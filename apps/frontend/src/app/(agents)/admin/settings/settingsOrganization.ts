@@ -7,6 +7,7 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
+  ['Sign-in provider', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],
@@ -94,6 +95,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.tencent_ses_from_email',
       'accounts.tencent_ses_from_name',
       'accounts.tencent_ses_template_verification',
+      'accounts.tencent_ses_template_verification_code',
       'accounts.tencent_ses_template_password_reset',
       'accounts.tencent_ses_template_approval',
       'accounts.tencent_ses_template_rejection',
@@ -121,6 +123,19 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Captcha',
     keys: ['accounts.turnstile_site_key', 'accounts.turnstile_secret_key'],
+  },
+  // Sign-in provider (its own registry category, on the Accounts tab)
+  {
+    title: 'Sign-in provider',
+    keys: [
+      'sign_in_provider.name',
+      'sign_in_provider.authorize_url',
+      'sign_in_provider.token_url',
+      'sign_in_provider.jwks_url',
+      'sign_in_provider.issuer',
+      'sign_in_provider.client_id',
+      'sign_in_provider.approve_new_accounts',
+    ],
   },
   {
     title: 'Sign-in and sign-up limits',
@@ -337,9 +352,29 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.name',
       'model_sign_in.authorize_url',
       'model_sign_in.key_url',
+      'model_sign_in.account_url',
       'model_sign_in.base_url',
       'model_sign_in.models',
       'model_sign_in.secret',
+    ],
+  },
+  // Bring your own subscription (on the Models tab)
+  {
+    title: 'Bring your own subscription',
+    keys: [
+      'subscription.claude_code.enabled',
+      'subscription.claude_code.models',
+      'subscription.codex.enabled',
+      'subscription.codex.models',
+      'subscription.codex.keep_sign_in',
+      'subscription.grok.enabled',
+      'subscription.grok.models',
+      'subscription.grok.keep_sign_in',
+      'subscription.muse.enabled',
+      'subscription.muse.models',
+      'subscription.muse.keep_sign_in',
+      'subscription.antigravity.enabled',
+      'subscription.antigravity.models',
     ],
   },
 ];
@@ -382,6 +417,10 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
   ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
+  [
+    'Bring your own subscription',
+    { tab: 'models', section: 'Models', title: 'Bring your own subscription' },
+  ],
 ]);
 
 /** The settings tab that shows an application settings category. */

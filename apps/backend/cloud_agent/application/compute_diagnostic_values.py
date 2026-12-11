@@ -25,7 +25,7 @@ def _now() -> datetime:
 def _safe_uuid_fields(source: dict[str, Any]) -> dict[str, str]:
     """The provider identifiers in ``source`` that are UUIDs, normalized."""
     details: dict[str, str] = {}
-    for key in ("provider_request_id", "external_id", "submission_request_id", "reservation_id"):
+    for key in ("provider_request_id", "external_id", "submission_request_id"):
         value = source.get(key)
         if isinstance(value, str):
             try:
@@ -62,12 +62,6 @@ _SAFE_PROVIDER_OPERATIONS = {
     "profiles.read",
     "profiles.request",
     "provider.request",
-    "reservations.create",
-    "reservations.delete",
-    "reservations.list",
-    "reservations.read",
-    "reservations.request",
-    "reservations.search",
 }
 _SAFE_PROVIDER_REASONS = {
     "account_not_found",
@@ -90,6 +84,7 @@ _SAFE_PROVIDER_REASONS = {
     "incomplete_resource_scope",
     "missing_or_invalid_experiment_id",
     "permission_denied",
+    "preferred_types_refused",
     "profile_not_found",
     "profile_rejected",
     "project_access_denied",
@@ -100,8 +95,6 @@ _SAFE_PROVIDER_REASONS = {
     "request_failed",
     "request_outcome_unknown",
     "reservation_conflict",
-    "reservation_scheduled",
-    "reserved_until",
     "resource_identity_mismatch",
     "resource_not_found",
     "response_too_large",
@@ -133,18 +126,13 @@ def _safe_provider_fields(source: dict[str, Any]) -> dict[str, str | int | bool]
         "requested_site",
         "requested_hardware",
         "provider_state",
-        "reserved_node_type",
     ):
         value = source.get(key)
         if isinstance(value, str) and _safe_diagnostic_label(value):
             details[key] = value
-    for key in ("provider_observed_at", "earliest_fit_at", "scheduled_start_at"):
-        moment = _safe_observed_at(source.get(key))
-        if moment is not None:
-            details[key] = moment
-    approved = source.get("reservation_approved")
-    if isinstance(approved, bool):
-        details["reservation_approved"] = approved
+    moment = _safe_observed_at(source.get("provider_observed_at"))
+    if moment is not None:
+        details["provider_observed_at"] = moment
     return details
 
 

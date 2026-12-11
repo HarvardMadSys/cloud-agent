@@ -51,7 +51,7 @@ type AccountField = [
   label: string,
   kind: 'string' | 'boolean' | 'integer',
   value: string | number | boolean,
-  extra?: { secret?: true; choices?: string[] },
+  extra?: { secret?: true; choices?: string[]; sent_to?: string[] },
 ];
 
 // A slice of the server's account registry: both built-in mail transports, phone
@@ -61,7 +61,13 @@ const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.signup_enabled', 'Open sign-up', 'boolean', true],
   ['accounts.email_provider', 'Email provider', 'string', 'smtp'],
   ['accounts.smtp_host', 'SMTP host', 'string', ''],
-  ['accounts.smtp_password', 'SMTP password', 'string', '', { secret: true }],
+  [
+    'accounts.smtp_password',
+    'SMTP password',
+    'string',
+    '',
+    { secret: true, sent_to: ['accounts.smtp_host'] },
+  ],
   ['accounts.smtp_from', 'Sender address', 'string', ''],
   [
     'accounts.tencent_ses_region',
@@ -109,6 +115,7 @@ export function accountProviderSnapshot(
       default: value,
       secret: !!extra.secret,
       ...(extra.choices ? { choices: extra.choices } : {}),
+      ...(extra.sent_to ? { sent_to: extra.sent_to } : {}),
     })),
     values: {
       ...Object.fromEntries(

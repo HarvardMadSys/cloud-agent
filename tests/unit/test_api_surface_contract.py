@@ -23,7 +23,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
+import pytest
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 
@@ -37,6 +39,12 @@ CONTRACT_FILE = REPO_ROOT / "apps" / "backend" / "openapi.json"
 AGENT_PREFIX = "/v1/agent"
 
 _METHODS = ("get", "post", "put", "patch", "delete")
+
+
+@pytest.fixture(scope="module")
+def served() -> dict[str, Any]:
+    """The OpenAPI document the app serves, built once: every test here only reads it."""
+    return create_app().openapi()
 
 
 def _surface_routes() -> list[tuple[APIRouter, APIRoute]]:
@@ -111,7 +119,7 @@ def _fake_surfaces(*routers: APIRouter) -> list[tuple[APIRouter, APIRoute]]:
     return [(router, route) for router in routers for route in router.routes]
 
 
-def test_every_agent_route_comes_from_a_surface_router() -> None:
+def test_every_agent_route_comes_from_a_surface_router(served: dict[str, Any]) -> None:
     """What the app publishes under the agent prefix is what the surfaces declare.
 
     The served side is read from the OpenAPI document and not from
@@ -121,10 +129,9 @@ def test_every_agent_route_comes_from_a_surface_router() -> None:
     kind of check that has to be rewritten when the framework changes and
     proves nothing about the surface in the meantime.
     """
-    document = create_app().openapi()
-    served = {
+    routes_served = {
         (path, method.upper())
-        for path, item in document["paths"].items()
+        for path, item in served["paths"].items()
         if path.startswith(AGENT_PREFIX)
         for method in item
         if method in _METHODS
@@ -138,7 +145,7 @@ def test_every_agent_route_comes_from_a_surface_router() -> None:
     # being covered here (``/v1/agent/v1/agent/...`` is what that looked like).
     # That none of them was lost outright is the contract file's job below: the
     # document it pins is the whole published surface.
-    assert declared <= served, f"declared but not served: {sorted(declared - served)}"
+    assert declared <= routes_served, f"declared but not served: {sorted(declared - routes_served)}"
 
 
 def test_no_surface_router_registers_a_route_twice() -> None:
@@ -205,9 +212,8 @@ def test_the_shadow_check_sees_same_path_with_different_methods() -> None:
     )
 
 
-def test_host_drain_contract_publishes_the_required_epoch_cas() -> None:
-    document = create_app().openapi()
-    schemas = document["components"]["schemas"]
+def test_host_drain_contract_publishes_the_required_epoch_cas(served: dict[str, Any]) -> None:
+    schemas = served["components"]["schemas"]
     host = schemas["AgentRunnerHost"]
     acquire = schemas["AcquireHostDrainFenceRequest"]
 
@@ -217,10 +223,9 @@ def test_host_drain_contract_publishes_the_required_epoch_cas() -> None:
     assert acquire["properties"]["expected_fence_epoch"]["format"] == "uuid"
 
 
-def test_the_served_openapi_is_the_committed_contract() -> None:
+def test_the_served_openapi_is_the_committed_contract(served: dict[str, Any]) -> None:
     """A shape change is a deliberate edit to the contract file, not a drift."""
     committed = json.loads(CONTRACT_FILE.read_text())
-    served = create_app().openapi()
 
     assert served == committed, (
         "the served OpenAPI no longer matches "

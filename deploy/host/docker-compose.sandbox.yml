@@ -2,15 +2,17 @@
 #
 # Standalone, and that is the point: this file contains exactly what a remote
 # runner host needs, and nothing that would start other services on a box that
-# was only ever meant to run jobs: the runners, their sandbox manager, two
-# purpose-scoped tunnels, and the network the sandbox groups discover their
-# MCP relay on.
+# was only ever meant to run jobs: the runners, their sandbox manager and its
+# archive relay, two purpose-scoped tunnels, and the network the sandbox groups
+# discover their MCP relay on.
 #
 #   sandbox ──→ mcp-tunnel ─────ssh──→ MCP-only relay
 #           └─→ host rules and NAT ───→ public IPv4, TCP 80/443 (the owner's
 #                                       model connection, and the rest of the
 #                                       public internet)
 #   runner  ──→ control-plane-tunnel ─ssh──→ control-plane API
+#   sandbox manager ──→ archive-relay ──→ control-plane-tunnel (archive
+#                                       requests to sign, and nothing else)
 #
 # Every sandbox group gets its own routable bridge, created outside Compose by
 # the runner and the sandbox manager. Before anything joins one, they install this
@@ -42,7 +44,7 @@ services:
       TUNNEL_REMOTE_HOST: ${AGENT_MCP_TUNNEL_REMOTE_HOST:-127.0.0.1}
       # **8001, the MCP-only listener — never 8000.** A sandbox reaches the far
       # end of this tunnel; 8000 serves jobs, sessions, host registration and
-      # admin, and no longer the relay at all. Pointing here fails every tool
+      # admin, and not the relay at all. Pointing here fails every tool
       # call, and it would put the entire trusted control plane one
       # authorization bug away from untrusted code — a reachability decision
       # that should not rest on an authorization one.
@@ -195,6 +197,49 @@ services:
         aliases:
           - ${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}
 
+  # The sandbox manager's one way to the control plane, for one purpose: having
+  # its archive requests signed. The sandbox manager runs every archive
+  # transfer but holds no S3 credential and not this host's credential. The
+  # control plane signs each exact S3 request for this host's credential, and
+  # only for objects the host may touch at that moment. This relay adds the
+  # credential to a batch of archive operations, passes the answer back, and
+  # serves nothing else (cloud_agent_host/archive_relay.py).
+  #
+  # Its own service rather than the runner's: a deployment drains the runner
+  # before the sandbox manager, whose shutdown still stores each retained
+  # group's final archive through this. The sandbox manager depends on it, so
+  # Compose starts it first and stops it after.
+  #
+  # No Docker socket, no published port, and not on the relay network: no
+  # sandbox reaches it, and it reaches only the control-plane tunnel.
+  archive-relay:
+    build:
+      context: ../..
+      dockerfile: deploy/host/Dockerfile.agent-runner
+    restart: unless-stopped
+    environment:
+      AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
+      AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
+      # What the one caller it serves presents.
+      AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
+      # The runner's control plane and credential, by the runner's values.
+      AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}
+      AGENT_HOST_CREDENTIAL_FILE: ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential
+    command:
+      - python
+      - -m
+      - cloud_agent_host.archive_relay
+    volumes:
+      # Read-only, and the directory rather than the file: enrollment replaces
+      # the credential whole, and a file mounted alone would go on showing the
+      # one it replaced. The relay reads it again for each request.
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:ro
+    networks:
+      - internal
+    depends_on:
+      control-plane-tunnel:
+        condition: service_started
+
   sandbox-manager:
     build:
       context: ../..
@@ -231,7 +276,7 @@ services:
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
       # Sandbox Manager-only archival receipts and temporary exports survive service
       # replacement. No sandbox or runner mounts this directory.
-      AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/broker-archives
+      AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/sandbox-archives
       # The importer and deletion lifecycle share only this dedicated state;
       # the sandbox manager must not receive the sibling host credential.
       AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
@@ -273,7 +318,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
       - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
-      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/broker-archives
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/sandbox-archives
       # Mount the receipt child, never the credential-bearing parent.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
       # Read-only image blobs, named by digest. The Sandbox Manager already reaches the
@@ -281,6 +326,11 @@ services:
       - ${AGENT_HOST_CONTAINERD_CONTENT_DIR:-/var/lib/containerd/io.containerd.content.v1.content}:/var/lib/hybridinference/containerd-content:ro
     networks:
       - internal
+    depends_on:
+      # Up before the sandbox manager and stopped after it: its shutdown
+      # stores each retained group's final archive through the relay.
+      archive-relay:
+        condition: service_started
 
   runner:
     # Fallback grace period for direct, out-of-band Compose operations. The
@@ -418,7 +468,7 @@ services:
       AGENT_HOST_STORAGE_PROBE: ${AGENT_HOST_STORAGE_PROBE:-overlay_root}
 
       AGENT_LEASE_TTL: ${AGENT_LEASE_TTL:-120}
-      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-3600}
+      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-7200}
       # Which machine this is, for the admin host switch. Filled in by
       # sandbox_host.sh from the host's own name — the whole reason a
       # second machine is worth adding is being able to select it.

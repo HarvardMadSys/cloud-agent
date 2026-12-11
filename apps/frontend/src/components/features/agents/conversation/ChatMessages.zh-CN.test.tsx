@@ -2,13 +2,14 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import type { AgentEvent } from '../types';
-import { EventRow, HistoryTurn } from './ChatMessages';
+import { EventRow, HistoryTurn, UserMessage } from './ChatMessages';
 import { SubagentLinks } from './SubagentSwitch';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -155,5 +156,41 @@ describe('a recorded call in Chinese', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
     expect(screen.getByText('正在等待工具结果…')).toBeInTheDocument();
+  });
+});
+
+describe('a message’s actions and the agent’s reasoning in Chinese', () => {
+  function inChinese(node: ReactNode) {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(<LocaleProvider>{node}</LocaleProvider>);
+  }
+
+  it('names a reply’s Copy and Fork from here', () => {
+    const onFork = vi.fn();
+    inChinese(
+      <EventRow event={{ kind: 'message', text: 'The change is ready.' }} onFork={onFork} />,
+    );
+    expect(screen.getByRole('button', { name: '复制消息' })).toHaveTextContent('复制');
+    fireEvent.click(screen.getByRole('button', { name: '从这里 Fork' }));
+    expect(onFork).toHaveBeenCalledOnce();
+  });
+
+  it('names a sent message’s Copy and Edit & rewind', () => {
+    inChinese(<UserMessage text="Check the tests." onRewind={vi.fn()} />);
+    expect(screen.getByRole('button', { name: '复制消息' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '编辑并回退' })).toHaveTextContent('编辑并回退');
+  });
+
+  it('names recorded reasoning, and reasoning still under way', () => {
+    inChinese(<EventRow event={{ kind: 'thinking', text: 'Weigh the two options.' }} />);
+    expect(screen.getByLabelText('Agent 推理')).toHaveTextContent('推理');
+    cleanup();
+    inChinese(<EventRow event={{ kind: 'thinking', text: '' }} />);
+    expect(screen.getByLabelText('Agent 推理')).toHaveTextContent('Agent 正在推理');
+  });
+
+  it('names a tool result it cannot pair with its call', () => {
+    inChinese(<EventRow event={{ kind: 'tool_result', text: 'ok', isError: false }} />);
+    expect(screen.getByText('未配对的工具结果')).toBeInTheDocument();
   });
 });

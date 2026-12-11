@@ -12,6 +12,21 @@ import { buttonClass, dangerClass, ErrorNotice } from './compute-ui';
 // in its activity, or a resource to release first.
 const SETTLE_OPERATION = new Set(['external_operation_unresolved']);
 const RELEASE_FIRST = new Set(['resource_release_required', 'autoscaling_member_active']);
+// Refusals a server whose machine is gone meets when its provider cannot
+// confirm it, so that its release never completes. Force removal takes the
+// administrator's word for it instead.
+const FORCEABLE = new Set([
+  'resource_release_required',
+  'autoscaling_member_active',
+  'retained_groups_present',
+  'external_operation_unresolved',
+]);
+// A forced removal ended the server, but something still holds its records.
+const ENDED_RECORDS_KEPT = 'server_ended_records_kept';
+
+function ended(allocation: ComputeAllocation): boolean {
+  return allocation.state === 'terminated' || allocation.state === 'absent';
+}
 
 export default function RemoveComputeServer({
   name,
@@ -37,6 +52,7 @@ export default function RemoveComputeServer({
   const [error, setError] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [remainingHosts, setRemainingHosts] = useState([...new Set(hosts)]);
+  const [forceOffered, setForceOffered] = useState(false);
 
   async function remove() {
     if (busy || !confirmed) return;
@@ -62,7 +78,33 @@ export default function RemoveComputeServer({
       setError(
         `${removedHosts > 0 ? `${removedHosts} Host record(s) removed. Remaining records: ` : ''}${getErrorMessage(error)}`,
       );
-      setRefusal(error instanceof APIError ? error.code : null);
+      const code = error instanceof APIError ? error.code : null;
+      setRefusal(code);
+      if (allocation && !ended(allocation) && code !== null && FORCEABLE.has(code)) {
+        setForceOffered(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forceRemove(server: ComputeAllocation) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setRefusal(null);
+    try {
+      await removeComputeServer(server.id, server.revision, { force: true });
+      onRemoved();
+    } catch (error) {
+      const code = error instanceof APIError ? error.code : null;
+      if (code === ENDED_RECORDS_KEPT) {
+        // The server is recorded as gone now; only an ordinary removal is left.
+        setForceOffered(false);
+        onPartialRemoval();
+      }
+      setError(getErrorMessage(error));
+      setRefusal(code);
     } finally {
       setBusy(false);
     }
@@ -123,6 +165,51 @@ export default function RemoveComputeServer({
           Cancel
         </button>
       </div>
+      {forceOffered && allocation && (
+        <ForceRemoval busy={busy} onForce={() => void forceRemove(allocation)} />
+      )}
     </form>
+  );
+}
+
+function ForceRemoval({ busy, onForce }: { busy: boolean; onForce: () => void }) {
+  const [goneConfirmed, setGoneConfirmed] = useState(false);
+  return (
+    <section
+      aria-label="Force removal"
+      className="space-y-3 rounded-xl border border-status-error/20 p-4"
+    >
+      <h4 className="text-sm font-semibold">Force removal</h4>
+      <p className="text-sm leading-6">
+        Only for a server whose machine is gone while its provider cannot confirm it, for example
+        because the provider now refuses the account&apos;s credential. Cloud Agent takes your word
+        for it without asking the provider: it cancels the server&apos;s waiting operations and
+        removes its records. Nothing is released at the provider, so delete anything left there
+        yourself.
+      </p>
+      <p className="text-sm leading-6">
+        Sandboxes kept only on this machine are lost, and their chats&apos; queued messages fail. A
+        sandbox with a saved checkpoint continues on another server. Refused while one of this
+        server&apos;s Hosts reported in the last 10 minutes.
+      </p>
+      <label className="flex items-start gap-3 text-sm leading-6">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={goneConfirmed}
+          disabled={busy}
+          onChange={(event) => setGoneConfirmed(event.target.checked)}
+        />
+        I confirm this server&apos;s machine is gone.
+      </label>
+      <button
+        type="button"
+        className={dangerClass}
+        disabled={!goneConfirmed || busy}
+        onClick={onForce}
+      >
+        {busy ? 'Removing server…' : 'Force remove server'}
+      </button>
+    </section>
   );
 }

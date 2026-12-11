@@ -33,7 +33,6 @@ def good_log() -> str:
             "[deploy] previous: unknown",
             "[deploy] pulling release images",
             "[deploy] starting deployment database",
-            "[deploy] checking that the Agent database is empty or holds Cloud Agent accounts",
             "[deploy] migrating deployment database",
             "[deploy] waiting for bootstrap control plane at http://127.0.0.1:8000/healthz",
             "[deploy] bootstrap control plane: ok",
@@ -297,12 +296,12 @@ def test_a_stage_that_never_happened_is_refused(stage: str) -> None:
 
 
 def test_the_stages_are_checked_in_order() -> None:
-    """A set would accept a deployment that migrated a database before checking it."""
+    """A set would accept a deployment that migrated before it pulled the release."""
     lines = good_log().splitlines()
+    pull = next(i for i, line in enumerate(lines) if "pulling release images" in line)
     migrate = next(i for i, line in enumerate(lines) if "migrating deployment database" in line)
-    check = next(i for i, line in enumerate(lines) if "holds Cloud Agent accounts" in line)
-    assert check < migrate
-    lines[migrate], lines[check] = lines[check], lines[migrate]
+    assert pull < migrate
+    lines[pull], lines[migrate] = lines[migrate], lines[pull]
     with pytest.raises(ac.AcceptanceFailure, match="never got as far as"):
         ac.check_stages(result("\n".join(lines)))
 

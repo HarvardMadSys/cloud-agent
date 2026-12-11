@@ -156,7 +156,6 @@ describe('TurnFooter', () => {
               no: 1,
               status: 'superseded',
               telemetry: {
-                continuityMode: 'replay',
                 contextStatus: 'lost',
                 durationMs: 3_000,
                 resources: first,
@@ -188,11 +187,9 @@ describe('TurnFooter', () => {
     { contextStatus: 'new' },
     { contextStatus: 'live' },
     { contextStatus: 'restored', continuityMode: 'warm_native' },
-    { contextStatus: 'lost', continuityMode: 'replay' },
+    { contextStatus: 'lost' },
     { continuityMode: 'hot' },
     { continuityMode: 'warm_native' },
-    { continuityMode: 'cold_native' },
-    { continuityMode: 'replay' },
   ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
@@ -785,8 +782,8 @@ describe('per-call resources, through both real adapters', () => {
       <TurnFooter
         job={job({
           resources: processOnlyResources({
-            // Even if an older/bad row claims completeness, explicit loss is
-            // authoritative and the adapter must keep the UI conservative.
+            // Even if a row claims completeness, explicit loss is authoritative
+            // and the adapter must keep the UI conservative.
             process_observation_complete: true,
             process_events_lost: 1,
           }),
@@ -920,8 +917,8 @@ describe('per-call resources, through both real adapters', () => {
   });
 
   it('treats every charged call as a floor when the census lost events', () => {
-    // The host marks this too; the adapter repeats it so an older or wrong
-    // row can never present an exit-accounted total beside a lossy census.
+    // The host marks this too; the adapter repeats it so a wrong row can
+    // never present an exit-accounted total beside a lossy census.
     openTable(
       withCalls(
         [

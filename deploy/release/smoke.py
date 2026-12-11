@@ -83,6 +83,7 @@ RUNTIME_COMMANDS: dict[str, str] = {
     "pi": "pi",
     "opencode": "opencode",
     "kilo": "kilo",
+    "grok": "grok",
 }
 
 STARTUP_TIMEOUT_S = 90

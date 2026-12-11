@@ -35,11 +35,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
     AuthKind,
     HeaderAuth,
+    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
+from cloud_agent_shared.storable_text import storable_text
 
 #: Where an imported entry runs, decided by its shape: an address is a remote
 #: service and a command is a program in each chat's sandbox. A ``command``
@@ -76,8 +79,26 @@ _PACKAGE_RUNNERS: Mapping[str, str] = {
 }
 
 
+#: The longest paste the import reads, in characters. Every server a person
+#: uses fits in a few kilobytes, and the bound keeps what one paste costs to
+#: read small and fixed, whatever it holds.
+_MAX_PASTE = 65_536
+
+#: The most dots one line of a TOML paste may hold. Reading a dotted key costs
+#: tomllib the square of its parts, and a key never spans lines, so this bounds
+#: every key without a second parser. A server's lines hold a few dots (an
+#: address, a version). A list of many addresses on one line is over it, and
+#: its refusal says to split the line, or to paste that server as JSON, which
+#: is read without this bound.
+_TOML_LINE_DOTS = 64
+
+
 class ImportError_(ValueError):
     """Raised when pasted configuration cannot be read as an MCP config."""
+
+
+class _CrowdedLine(ValueError):
+    """A line of a TOML paste holds more dots than the import reads."""
 
 
 @dataclass(frozen=True)
@@ -176,12 +197,39 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
     because a Codex config is never valid JSON and a JSON config is never valid
     TOML.
     """
+    if len(text) > _MAX_PASTE:
+        raise ImportError_(
+            f"that configuration is longer than {_MAX_PASTE:,} characters; "
+            "paste only the part that lists the MCP servers"
+        )
+    try:
+        return _read(text, kind=(format_hint or "").lower())
+    except RecursionError as exc:
+        # Neither format bounds how deeply a document nests, and json.loads,
+        # tomllib and str() of a nested value each follow a level with a call of
+        # their own. A paste deeper than they can follow is refused like any
+        # other unreadable one: no configuration nests more than a few levels.
+        raise ImportError_("that configuration is nested too deeply to read") from exc
+
+
+def _read(text: str, *, kind: str) -> ImportResult:
+    """Decode ``text`` in the first format that reads it, and build its drafts."""
     payload: Any
-    kind = (format_hint or "").lower()
     errors: list[str] = []
     for candidate in _candidate_formats(kind):
         try:
-            payload = json.loads(text) if candidate == "json" else tomllib.loads(text)
+            payload = json.loads(text) if candidate == "json" else _toml(text)
+        except _CrowdedLine as exc:
+            if errors and text.lstrip().startswith("{"):
+                # No TOML document opens with "{" ("[" opens a table), so this is
+                # broken JSON: JSON's error leads, and the line follows it as any
+                # reason TOML gives does.
+                errors.append(f"{candidate}: {exc}")
+                continue
+            # Not "neither JSON nor TOML": the paste may well be TOML, and that
+            # line is what to change. What JSON said, when it was tried, follows.
+            tried = "".join(f" ({error})" for error in errors)
+            raise ImportError_(f"{exc}{tried}") from exc
         except (json.JSONDecodeError, tomllib.TOMLDecodeError, ValueError) as exc:
             errors.append(f"{candidate}: {exc}")
             continue
@@ -189,6 +237,22 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
     raise ImportError_(
         "that is neither a JSON nor a TOML MCP configuration (" + "; ".join(errors) + ")"
     )
+
+
+def _toml(text: str) -> Any:
+    r"""Decode TOML, refusing first a line with more dots than any key needs.
+
+    Lines are split where TOML ends them, at ``\n``: a quoted key may hold any
+    other line break, so splitting there too would let one key span two lines.
+    """
+    for number, line in enumerate(text.split("\n"), start=1):
+        if line.count(".") > _TOML_LINE_DOTS:
+            raise _CrowdedLine(
+                f"line {number} holds more than {_TOML_LINE_DOTS} dots, more than the import "
+                "reads in one line of TOML; split it across lines, for example one list item "
+                "per line, or paste that server as JSON, which this limit does not apply to"
+            )
+    return tomllib.loads(text)
 
 
 def _candidate_formats(kind: str) -> tuple[str, ...]:
@@ -204,23 +268,118 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
     """Build drafts from a decoded configuration document."""
     if not isinstance(payload, Mapping):
         raise ImportError_("an MCP configuration must be an object at the top level")
+    _refuse_unstorable(payload)
     servers = _find_servers(payload)
     if servers is None:
         raise ImportError_(
             "no MCP servers found: expected an 'mcpServers', 'servers' or 'mcp_servers' key"
         )
     entries, declared_inputs = servers
-    drafts: list[ImportDraft] = []
+    drafts: dict[str, ImportDraft] = {}
     rejected: list[tuple[str, str]] = []
-    for name, raw in entries.items():
+    for key, raw in entries.items():
+        # A server's name is its connection's label, trimmed as one added by hand is.
+        name = str(key).strip()
+        if len(name) > MAX_LABEL_CHARS:
+            # Adding or editing a server by hand refuses such a label (422) too.
+            rejected.append((name, f"the name should have at most {MAX_LABEL_CHARS} characters"))
+            continue
         if not isinstance(raw, Mapping):
-            rejected.append((str(name), "the entry is not an object"))
+            rejected.append((name, "the entry is not an object"))
+            continue
+        if name in drafts:
+            # The save is given each draft's location and missing values by its
+            # name: two servers of one name would be given each other's.
+            rejected.append((name, "another server in this configuration has the same name"))
             continue
         try:
-            drafts.append(_draft(str(name), raw, declared_inputs=declared_inputs))
+            drafts[name] = _draft(name, raw, declared_inputs=declared_inputs)
         except ImportError_ as exc:
-            rejected.append((str(name), str(exc)))
-    return ImportResult(drafts=tuple(drafts), rejected=tuple(rejected), dialect=dialect)
+            rejected.append((name, str(exc)))
+    return ImportResult(drafts=tuple(drafts.values()), rejected=tuple(rejected), dialect=dialect)
+
+
+#: Where a walk stands in a document: the key or index it took last, and the
+#: link it took that step from, or ``None`` at the top.
+_Link = tuple[str | int, Any] | None
+
+#: Characters of one key a refusal shows, and steps of a location it shows from
+#: each end: enough to find the place, however long a key or deep a document is.
+_SHOWN_KEY = 64
+_SHOWN_STEPS = 8
+
+#: What makes a key ambiguous to show bare: the separators a location uses, the
+#: quotes that mark a key shown with them, and the ellipsis that marks a cut.
+_SEPARATORS = re.compile(r"[.\[\]'\"\u2026]")
+
+
+def _refuse_unstorable(payload: Mapping[str, Any]) -> None:
+    r"""Refuse a document in which any string, a key included, cannot be stored.
+
+    Postgres keeps NUL in neither ``text`` nor ``jsonb``, and a surrogate code
+    point is not UTF-8: what :func:`storable_text` would replace. Every name and
+    value an import keeps comes from the document, so one walk covers the label,
+    address, headers, command, arguments and environment. The check every
+    person's request body gets cannot see these characters: in the pasted text
+    they are still escapes (``\u0000`` in JSON and TOML, ``\ud800`` in JSON).
+
+    Each value waits on the stack with a link to where it was reached, not with
+    its location spelled out: a location repeats every key above it, so spelling
+    one out per value would cost the document's width times its keys' length.
+    """
+    pending: list[tuple[Any, _Link]] = [(payload, None)]
+    while pending:
+        value, at = pending.pop()
+        if isinstance(value, str):
+            if storable_text(value) != value:
+                _refuse(value, at)
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                here = (key, at)
+                if isinstance(key, str) and storable_text(key) != key:
+                    _refuse(key, here)
+                pending.append((item, here))
+        elif isinstance(value, list):
+            pending.extend((item, (index, at)) for index, item in enumerate(value))
+
+
+def _refuse(text: str, at: _Link) -> None:
+    """Refuse the document, saying which character ``text`` holds and where it is."""
+    what = "a NUL character" if "\x00" in text else "half of a surrogate pair"
+    raise ImportError_(f"{_location(at)} holds {what}, which cannot be saved")
+
+
+def _location(at: _Link) -> str:
+    """Spell out where a walk stands, top first: ``mcpServers.wiki.args[2]``.
+
+    A long location keeps its first and last steps around an ellipsis, so the
+    refusal stays one readable line.
+    """
+    steps: list[str] = []
+    while at is not None:
+        key, at = at
+        steps.append(f"[{key}]" if isinstance(key, int) else "." + _shown_key(key))
+    steps.reverse()
+    if len(steps) > 2 * _SHOWN_STEPS:
+        steps[_SHOWN_STEPS:-_SHOWN_STEPS] = ["\u2026"]
+    return "".join(steps).removeprefix(".")
+
+
+def _shown_key(key: str) -> str:
+    """One key as a refusal shows it: storable, quoted when bare is unclear, and cut short.
+
+    A key that is empty or only spaces, holds a character that does not print (a
+    line break, an escape sequence), or holds a separator is quoted and escaped
+    as Python quotes it, so a refusal can neither hide a step nor invent one.
+    The cut comes last, so it bounds what is shown: one character can take ten
+    to escape.
+    """
+    text = storable_text(key)
+    bare = bool(text.strip()) and text.isprintable() and not _SEPARATORS.search(text)
+    shown = text if bare else repr(text)
+    if len(shown) > _SHOWN_KEY:
+        shown = shown[:_SHOWN_KEY] + "\u2026"
+    return shown
 
 
 def _find_servers(
@@ -235,7 +394,7 @@ def _find_servers(
     inputs: Mapping[str, Any] = {}
     if isinstance(payload.get("inputs"), list):
         inputs = {
-            str(item.get("id")): item
+            _text(item.get("id"), "inputs"): item
             for item in payload["inputs"]
             if isinstance(item, Mapping) and item.get("id")
         }
@@ -313,6 +472,18 @@ def _draft(
             warnings.append(
                 "this server's arguments name paths on your computer, which a chat cannot reach"
             )
+        try:
+            launch = LaunchSpec(command=command, args=args, env=env)
+        except InvalidEnvironmentName as exc:
+            # An environment variable named "" or "A=B" starts no process. The
+            # spec's reason repeats the name whole, so the name is shown as a
+            # refusal shows a key.
+            raise ImportError_(
+                f"invalid environment variable name: {_shown_key(exc.name)}"
+            ) from exc
+        except ValueError as exc:
+            # The rest of what no process can be started with.
+            raise ImportError_(str(exc)) from exc
         runner = command.rsplit("/", 1)[-1].lower()
         ecosystem = _PACKAGE_RUNNERS.get(runner)
         return ImportDraft(
@@ -320,7 +491,7 @@ def _draft(
             transport=Transport.STDIO,
             # A command runs where the agent runs: in each chat's sandbox.
             location="sandbox",
-            launch=LaunchSpec(command=command, args=args, env=env),
+            launch=launch,
             # Its keys are environment values, sealed with the launch, not a
             # header the platform sends: there is nothing to sign in to.
             auth_kind=AuthKind.NONE,
@@ -332,6 +503,19 @@ def _draft(
         )
 
     raise ImportError_("the entry names neither a URL nor a command")
+
+
+def _text(value: Any, where: str) -> str:
+    """A pasted value written out as text, refusing a number too long to write out.
+
+    TOML reads a hexadecimal, octal or binary integer of any length, but Python
+    writes out no integer of more than 4,300 decimal digits: ``str()`` raises
+    ``ValueError`` instead, for the number and for anything that holds it.
+    """
+    try:
+        return str(value)
+    except ValueError as exc:
+        raise ImportError_(f"a number in {where} is too long to read") from exc
 
 
 def _first_string(entry: Mapping[str, Any], *keys: str) -> str | None:
@@ -354,7 +538,7 @@ def _string_list(raw: Any, field_name: str) -> list[str]:
     values: list[str] = []
     for item in raw:
         if isinstance(item, (str, int, float)):
-            values.append(str(item))
+            values.append(_text(item, field_name))
         else:
             raise ImportError_(f"{field_name} must contain only strings")
     return values
@@ -372,7 +556,7 @@ def _headers(
     secrets: list[ImportSecret] = []
     if isinstance(raw, Mapping):
         for header_name, value in raw.items():
-            text = _resolve_value(str(value), declared_inputs, warnings)
+            text = _resolve_value(_text(value, "headers"), declared_inputs, warnings)
             if text is None:
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
@@ -393,7 +577,7 @@ def _headers(
         and secrets[0].value is None
         and isinstance(raw, Mapping)
     ):
-        prefix, _, remainder = str(raw.get(header_name, "")).partition(" ")
+        prefix, _, remainder = _text(raw.get(header_name, ""), "headers").partition(" ")
         if remainder and prefix.lower() in _AUTH_SCHEMES:
             scheme = prefix
     if header_name.lower() == "authorization" and secrets[0].value:
@@ -431,7 +615,7 @@ def _env(
     if not isinstance(raw, Mapping):
         raise ImportError_("env must be an object")
     for key, value in raw.items():
-        text = _resolve_value(str(value), declared_inputs, warnings)
+        text = _resolve_value(_text(value, "env"), declared_inputs, warnings)
         if text is None:
             secrets.append(ImportSecret(name=str(key), target="env", value=None))
             env[str(key)] = f"secret://{key}"

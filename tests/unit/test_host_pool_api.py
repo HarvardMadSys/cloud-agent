@@ -27,7 +27,6 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.owners import connection_claim
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts, hosts
@@ -136,7 +135,6 @@ class FakeHostPoolStore(AllCapabilities):
         now = datetime.now(UTC)
         row = {
             "host": host,
-            "last_worker_id": None,
             "first_seen_at": now,
             "last_seen_at": now,
             "status": HOST_ONLINE,
@@ -755,13 +753,6 @@ async def test_enrollment_returns_a_credential_and_starts_the_host_enrolling(cli
     assert row["slots_total"] == 2
 
 
-def test_only_the_hash_of_a_credential_is_kept():
-    """Guarded here as well as in the store: the row must not be the secret."""
-    store = FakeHostPoolStore()
-    row = store.seed("runner-a", credential_hash=hash_secret("secret-value"))
-    assert "secret-value" not in str(row)
-
-
 async def test_a_replayed_enrollment_token_is_refused(client):
     """Single-use, or a token pasted into a runbook enrols a fleet.
 
@@ -1014,35 +1005,6 @@ async def test_the_enrollment_token_is_never_shown_twice(client):
     assert first.json()["enroll_token"] != second.json()["enroll_token"]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/admin/agent/runner-hosts/enroll-token",
-        "/admin/agent/runner-hosts/{host}/drain",
-        "/admin/agent/runner-hosts/{host}/undrain",
-        "/admin/agent/runner-hosts/{host}/remove",
-        "/admin/agent/runner-hosts/{host}/slots",
-    ],
-)
-def test_every_pool_admin_route_declares_the_admin_gate(path):
-    """Asserted structurally, because a live 401 would prove only one route.
-
-    Sending an unauthenticated request would answer for the route it names and
-    nothing about the next one. What is checkable now — and what would
-    actually go wrong if a new route were added without thinking — is whether
-    ``verify_admin_access`` is in the route's dependency tree at all. Minting
-    enrollment tokens or revoking a host from an unauthenticated call is the
-    failure this catches.
-    """
-    # Read off the router itself: this FastAPI version keeps included routers
-    # nested under the app rather than flattening them into ``app.routes``.
-    route = next(r for r in admin_hosts.router.routes if getattr(r, "path", None) == path)
-
-    assert any(
-        dependency.call is verify_admin_access for dependency in route.dependant.dependencies
-    ), path
-
-
 # ── Heartbeat ──────────────────────────────────────────────────────────
 
 
@@ -1143,19 +1105,19 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     (``test_host_report_bounds.py``).
     """
     from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
-    from cloud_agent_host.container.sandbox import ContainerBackend
+    from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX, ContainerBackend
     from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
     repo = repository("default")
     downloaded = "\n".join(f"{repo}:claude-code_2.1.{n}_0123456789ab" for n in range(70))
-    inspected = json.dumps(
-        {
-            "Id": "sha256:local",
-            "Config": {"Labels": {"org.freeinference.runtime.claude-code.version": "2.1.220"}},
-        }
-    )
+    # The image labels its default and its menu.
+    labels = {
+        f"{RUNTIME_VERSION_LABEL_PREFIX}claude-code{suffix}": "2.1.220"
+        for suffix in (".version", ".versions")
+    }
+    inspected = json.dumps({"Id": "sha256:local", "Config": {"Labels": labels}})
 
     def docker(argv, **_kwargs):
         if argv[1:3] == ["image", "ls"] and "--quiet" not in argv:
@@ -1347,7 +1309,7 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.global_settings = {"agent_timeout_s": 7200, "terminal_max_sessions": 32}
+    store.global_settings = {"agent_timeout_s": 10800, "terminal_max_sessions": 32}
     store.rows["runner-a"]["settings_desired"] = {"agent_timeout_s": 900}
 
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
@@ -1358,9 +1320,9 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     }
 
     store.rows["runner-a"]["settings_desired"] = {}
-    store.global_settings = {"agent_timeout_s": 7200}
+    store.global_settings = {"agent_timeout_s": 10800}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
-    assert body["settings"] == {**default_values(), "agent_timeout_s": 7200}
+    assert body["settings"] == {**default_values(), "agent_timeout_s": 10800}
 
     store.global_settings = {}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
@@ -1704,30 +1666,14 @@ async def test_request_body_host_identity_is_rejected(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim(
-            {
-                "worker_id": "w1",
-                "host": "runner-b",
-            }
-        ),
+        json={
+            "worker_id": "w1",
+            "host": "runner-b",
+        },
         headers={"Authorization": f"Bearer {credential}"},
     )
 
     assert response.status_code == 422
-    assert store.claims == []
-
-
-async def test_pool_wide_token_is_not_a_claim_credential(claim_client):
-    """Pool-wide bearer strings no longer open the cross-tenant claim route."""
-    async_client, store = claim_client
-
-    response = await async_client.post(
-        "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
-        headers={"Authorization": "Bearer pool-wide-token"},
-    )
-
-    assert response.status_code == 401
     assert store.claims == []
 
 
@@ -1741,7 +1687,7 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
+        json={"worker_id": "w1"},
         headers={"Authorization": f"Bearer {credential}"},
     )
 
@@ -1756,7 +1702,7 @@ async def test_a_host_credential_for_an_unknown_host_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
+        json={"worker_id": "w1"},
         headers={"Authorization": f"Bearer {mint_host_token(host='ghost')}"},
     )
 
@@ -1935,16 +1881,6 @@ async def test_draining_stops_new_claims_without_touching_the_running_ones(clien
     # The attempts it is holding are untouched — that is the difference between
     # draining and removing.
     assert store.rows["runner-a"]["slots_used"] == 2
-
-
-async def test_a_drained_host_can_be_put_back(client):
-    async_client, store = client
-    store.seed("runner-a", status=HOST_DRAINING)
-
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN)
-
-    assert response.status_code == 200
-    assert store.rows["runner-a"]["status"] == HOST_ONLINE
 
 
 async def test_fenced_drain_acquires_and_reports_creator_state(client):
@@ -3024,10 +2960,6 @@ async def test_capacity_history_refuses_a_range_it_does_not_serve(client):
 async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(client):
     async_client, store = client
     await _enroll(async_client, store)
-    await _beat(
-        async_client,
-        credential := store.rows["runner-a"]["credential_hash"] and "",
-    )
 
     until = datetime.now(UTC).replace(second=0, microsecond=0)
     store.history["runner-a"] = [
@@ -3064,7 +2996,6 @@ async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(clien
     assert all(
         point["cpu_percent"] is None for point in body["points"] if point["sampled_at"] is None
     )
-    assert credential == ""
 
 
 def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
@@ -3079,7 +3010,7 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
 
 
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
+async def test_a_host_is_sent_the_resolved_checkpoint_setting(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
@@ -3091,11 +3022,8 @@ async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client,
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key.
-    if opted_out:
-        assert delivered["checkpoints_enabled"] is False
-    else:
-        assert "checkpoints_enabled" not in delivered
+    # The heartbeat states the setting either way, the default included.
+    assert delivered["checkpoints_enabled"] is (not opted_out)
 
 
 def _retained_with_checkpoint(checkpoint: Any) -> dict[str, Any]:

@@ -26,6 +26,11 @@ export interface AccountIdentity {
   has_password: boolean;
   identity_verified: boolean;
   user_name: string | null;
+  /**
+   * Whether an account at the deployment's sign-in provider is linked to this
+   * one. Absent from a server that offers no provider sign-in.
+   */
+  provider_linked?: boolean;
   label: string;
 }
 export interface AccountEntry {
@@ -73,6 +78,11 @@ export interface AuthOptions {
   signup_enabled: boolean;
   phone_signup_enabled: boolean;
   email_delivery: boolean;
+  /**
+   * Whether verification mail shows a six-digit code, which can be typed in
+   * place of opening its link. Absent from an older server: no code.
+   */
+  email_code?: boolean;
   require_email_verification: boolean;
   phone: { enabled: boolean; default_country_code: string; allowed_prefixes: string[] };
   turnstile_site_key: string;
@@ -82,6 +92,33 @@ export interface AuthOptions {
   terms_by_locale?: Record<string, string>;
   setup_required: boolean;
   max_accounts_per_browser: number;
+  /**
+   * The identity provider people can continue with instead of a password, by
+   * the name the deployment gave it; null or absent when there is none.
+   */
+  sign_in_provider?: SignInProvider | null;
+  /**
+   * Whether continuing with that provider can create an account: one is
+   * offered and sign-up is open. It mails nothing, so it can be true while
+   * email sign-up is closed for want of mail.
+   */
+  provider_signup_enabled?: boolean;
+}
+
+/** The deployment's sign-in provider, as the sign-in pages name it. */
+export interface SignInProvider {
+  name: string;
+}
+
+/** What finishing a trip to the sign-in provider did. */
+export type ProviderSignInOutcome = 'signed_in' | 'created' | 'linked';
+export interface ProviderSignInResult {
+  outcome: ProviderSignInOutcome;
+  /**
+   * The session it opened, as a sign-in returns it. Absent for `linked`,
+   * which keeps the session it had.
+   */
+  session?: SessionUserApi | null;
 }
 export type PhonePurpose =
   | 'signup'
@@ -89,7 +126,10 @@ export type PhonePurpose =
   | 'bind'
   | 'delete_account'
   | 'bind_email'
-  | 'set_password';
+  | 'set_password'
+  | 'link_provider'
+  | 'unlink_provider'
+  | 'remove_phone';
 export interface BrowserAccount {
   id: string;
   label: string;
@@ -133,10 +173,10 @@ async function authPost<T>(path: string, body: object): Promise<T> {
 }
 /**
  * Sign in with an email or, for an account created without one, its login
- * name. The field keeps the name `email`, as HybridInference's does.
+ * name.
  */
-export const loginAccount = (email: string, password: string) =>
-  authPost<SessionUserApi>('login', { email, password });
+export const loginAccount = (identifier: string, password: string) =>
+  authPost<SessionUserApi>('login', { identifier, password });
 export const signupAccount = (email: string, password: string, details?: SignupDetails) =>
   authPost<{ ok: boolean }>('signup', { email, password, ...details });
 export const sendPhoneCode = (phone: string, purpose: PhonePurpose, turnstileToken?: string) =>
@@ -163,6 +203,25 @@ export const createSetupAdmin = (details: {
 export const switchAccount = (accountId: string) =>
   authPost<SessionUserApi>('switch', { account_id: accountId });
 export const signOutEverywhereHere = () => authPost<{ ok: boolean }>('logout-all', {});
+
+/**
+ * Where to send the browser to sign in with the deployment's identity
+ * provider. Pressing the button is the agreement to the Terms the button
+ * names. The server binds the trip to this browser with an HttpOnly cookie.
+ */
+export async function startProviderSignIn(): Promise<string> {
+  const started = await authPost<{ authorization_url: string }>('provider/start', {
+    accepted_tos: true,
+  });
+  return started.authorization_url;
+}
+
+/**
+ * Hand the provider's one-time code and the state back. The server signs in,
+ * creates or links the account the provider vouched for. Works once per state.
+ */
+export const finishProviderSignIn = (code: string, state: string) =>
+  authPost<ProviderSignInResult>('provider/finish', { code, state });
 
 export async function getAuthOptions(signal?: AbortSignal): Promise<AuthOptions> {
   return jsonOrThrow<AuthOptions>(
@@ -191,8 +250,28 @@ export async function removeBrowserAccount(accountId: string): Promise<BrowserAc
     }),
   );
 }
-export const verifyAccountEmail = (token: string) =>
-  authPost<{ ok: boolean }>('verify-email', { token });
+/**
+ * Redeem a verification or address-binding link. The server takes it from the
+ * browser that signed up, or one signed in to the account; anywhere else it
+ * refuses with `verification_needs_password` until the account's password is
+ * sent with the token.
+ */
+export const verifyAccountEmail = (token: string, password?: string) =>
+  authPost<{ ok: boolean }>(
+    'verify-email',
+    password === undefined ? { token } : { token, password },
+  );
+/**
+ * Verify an address with the six-digit code its verification mail showed. The
+ * code is its link's, and the same browsers may use it: the one that signed
+ * up, or one signed in to the account; anywhere else the server refuses with
+ * `verification_needs_password` until the account's password is sent with it.
+ */
+export const verifyAccountEmailCode = (email: string, code: string, password?: string) =>
+  authPost<{ ok: boolean }>(
+    'verify-email/code',
+    password === undefined ? { email, code } : { email, code, password },
+  );
 export const resendVerification = (email: string) =>
   authPost<{ ok: boolean }>('resend-verification', { email });
 export const forgotPassword = (email: string) =>

@@ -29,6 +29,7 @@ _RUNTIME_DEFAULT_VARIABLES = {
     "PI_VERSION",
     "OPENCODE_VERSION",
     "KILO_VERSION",
+    "GROK_VERSION",
 }
 
 
@@ -114,8 +115,6 @@ elif "config" in a and "--format" in a:
 elif a[:1] == ["compose"]:
     if "build" in a: raise SystemExit(91)
     if "pull" in a: raise SystemExit(int(os.getenv("TEST_PULL_EXIT", "0")))
-    if "run" in a and "cloud_agent.deployment.identity_namespace" in a:
-        raise SystemExit(int(os.getenv("TEST_IDENTITY_EXIT", "0")))
     if "run" in a and "cloud_agent.deployment.deploy_readiness" in a:
         raise SystemExit(int(os.getenv("TEST_READINESS_EXIT", "0")))
     if "ps" in a:
@@ -135,8 +134,6 @@ elif a[:1] == ["pull"]:
     raise SystemExit(int(os.getenv("TEST_SANDBOX_PULL_EXIT", "0")))
 elif a[:1] == ["info"]:
     if "--format" in a: print("/var/lib/docker")
-elif a[:2] == ["image", "inspect"]:
-    print("sha256:" + "1" * 64)
 elif a[:1] == ["inspect"]:
     print(json.dumps([{"NetworkSettings": {"Networks": {
         "artifact-test-agent-relays": {"IPAddress": "172.24.0.2"}}}}]))
@@ -149,10 +146,7 @@ elif a[:1] == ["exec"]:
     elif "retained_docker_data_root" in command: print("/var/lib/docker")
     elif "AGENT_CONTROL_PLANE_URL" in command: print("200")
 elif a[:1] == ["run"]:
-    if a[-2:] == ["initialize", "--mounted"]:
-        sys.stdin.read()
-        raise SystemExit(int(os.getenv("TEST_EPOCH_EXIT", "0")))
-    elif a[-1] == "uname -r":
+    if a[-1] == "uname -r":
         if os.getenv("TEST_BAD_KATA") == "1": print(os.uname().release)
         else: print("isolated-guest-kernel")
     else: print("200", end="")
@@ -220,8 +214,6 @@ def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tup
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    kata_root = tmp_path / "kata-root"
-    kata_root.mkdir(mode=0o755)
     executable(fake_bin / "docker", f"#!{sys.executable}\n{DOCKER}")
     executable(fake_bin / "git", '#!/bin/sh\necho "git was invoked" >&2\nexit 93\n')
     executable(fake_bin / "curl", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_CURL_LOG"\n')
@@ -251,7 +243,6 @@ def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tup
             "TEST_COMMAND_LOG": str(tmp_path / "commands.jsonl"),
             "TEST_CURL_LOG": str(tmp_path / "curl.log"),
             "KATA_SETUP_SCRIPT": str(fake_bin / "kata-check"),
-            "KATA_EXTRACT_ROOT": str(kata_root),
             "HEALTH_TIMEOUT": "1",
             "SHARED_READY_TIMEOUT": "1",
         }
@@ -448,27 +439,6 @@ def test_host_requires_real_isolation_before_draining(tmp_path: Path):
     assert all("stop" not in c["args"] for c in calls)
 
 
-def test_host_epoch_initialization_failure_keeps_the_serving_generation(tmp_path: Path):
-    script, env = deployment(tmp_path, "host")
-    env["TEST_EPOCH_EXIT"] = "19"
-    result, calls = run(script, env)
-    assert result.returncode != 0
-    assert "Kata epoch initialization failed" in result.stderr
-    assert all("stop" not in c["args"] and "up" not in c["args"] for c in calls)
-    assert (
-        Path(env["DEPLOY_ROOT"]) / ".shared-live-ready"
-    ).read_text().strip() == "previous-generation"
-    initializer = next(c["args"] for c in calls if c["args"][-2:] == ["initialize", "--mounted"])
-    assert initializer[initializer.index("--network") + 1] == "none"
-    assert initializer[initializer.index("--runtime") + 1] == "runc"
-    assert initializer[initializer.index("--cap-drop") + 1] == "ALL"
-    assert initializer.count("-v") == 1
-    assert initializer[initializer.index("-v") + 1].endswith(
-        "/var/lib/freeinference/kata-runtime:/run/agent-kata-runtime"
-    )
-    assert "sha256:" + "1" * 64 in initializer
-
-
 def test_artifact_host_refuses_a_stray_even_with_the_legacy_override(tmp_path: Path):
     script, env = deployment(tmp_path, "host")
     env.update(TEST_STRAY_STACK="unexpected unexpected-runner-1", ALLOW_STRAY_STACK="1")
@@ -608,8 +578,8 @@ def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):
 # ------------------------------------------------------------------ phases
 #
 # The release design sequences a deployment across two machines: both sides
-# prepare, the control plane then prepares its database and checks the identity
-# namespace, the runner host then publishes its generation, and only then does
+# prepare, the control plane then prepares its database, the runner host then
+# publishes its generation, and only then does
 # the control plane switch public services. A deployer could not express that
 # while each side had one entry point that did all of it (#270).
 #
@@ -659,7 +629,6 @@ def test_the_control_planes_database_phase_migrates_and_stops_there(tmp_path: Pa
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert any("migrate" in c["args"] for c in calls)
-    assert any("cloud_agent.deployment.identity_namespace" in c["args"] for c in calls)
     assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence belongs to activation"
     )

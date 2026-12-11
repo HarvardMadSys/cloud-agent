@@ -1,9 +1,9 @@
 """Where a session travels: its own cookie, or a bearer of its own shape.
 
-Any other cookie, including the retired Gateway sign-in's
-(``__Host-cloud_agent_session``), is never read, and a bearer that is not the
-session shape is refused before any lookup. The cookie is ``__Host-`` wherever
-it is ``Secure``, ``HttpOnly``, ``SameSite=Lax``, ``Path=/``, and the plain
+Any other cookie, the Gateway sign-in's ``__Host-cloud_agent_session``
+included, is never read (AGENTS.md § 5), and a bearer that is not the session
+shape is refused before any lookup. The cookie is ``__Host-`` wherever it is
+``Secure``, ``HttpOnly``, ``SameSite=Lax``, ``Path=/``, and the plain
 development name is read only where the cookie is not ``Secure``.
 """
 

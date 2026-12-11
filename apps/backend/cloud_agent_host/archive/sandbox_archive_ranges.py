@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 RANGED_DOWNLOAD_MIN_BYTES: Final = 64 * 1024 * 1024
 RANGE_BYTES: Final = 16 * 1024 * 1024
 RANGE_WORKERS: Final = 8
-#: Each range is fetched at most this many times. The SDK retries a request
-#: that fails on its own, but not a stream that breaks after its headers.
+#: Each range is fetched at most this many times. The S3 client retries a
+#: request that fails on its own, but not a stream that breaks after its headers.
 RANGE_ATTEMPTS: Final = 3
 _CHUNK_BYTES: Final = 1024 * 1024
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
@@ -116,6 +116,18 @@ def download_ranges(
         raise RangeMismatch(f"{what} object does not match its digest")
 
 
+def planned_ranges(size: int) -> list[str]:
+    """The ``Range`` of each request a pinned download of ``size`` bytes makes, in order.
+
+    Its first attempts, that is: a range whose stream breaks is asked for again.
+    """
+    return [_range_header(start, size) for start in range(0, size, RANGE_BYTES)]
+
+
+def _range_header(start: int, size: int) -> str:
+    return f"bytes={start}-{min(start + RANGE_BYTES, size) - 1}"
+
+
 def _fetch(
     get_range: Callable[..., Mapping[str, Any]],
     fd: int,
@@ -151,7 +163,7 @@ def _write_range(
     what: str,
 ) -> str:
     end = min(start + RANGE_BYTES, size) - 1
-    response = get_range(Range=f"bytes={start}-{end}", **condition)
+    response = get_range(Range=_range_header(start, size), **condition)
     body = response["Body"]
     offset = start
     try:

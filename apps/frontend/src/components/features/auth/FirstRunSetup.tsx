@@ -5,8 +5,9 @@
 // The new administrator then confirms the site address, the one setting a
 // deployment still needs from a person, and goes on to add the first server.
 import { useState, type FormEvent } from 'react';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
-import { createSetupAdmin } from '@/lib/api/accounts';
+import { createSetupAdmin, type AuthOptions } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import {
@@ -35,20 +36,31 @@ function SetupSteps({ current }: { current: number }) {
 }
 
 export function FirstRunSetup() {
+  const { state } = useAuth();
+  const options = useAuthOptions();
   const [step, setStep] = useState<'admin' | 'site'>('admin');
-  if (step === 'site')
+  // Once the administrator exists, the one signed in here comes back to the
+  // steps after it: a reload, or a return later, still offers the site address
+  // and then the first server. Anyone else is told an administrator exists.
+  const resume = options?.setup_required === false && state.user?.is_local_admin === true;
+  if (step === 'site' || resume)
     return (
       <SiteAddressStep
         steps={<SetupSteps current={1} />}
         onDone={() => window.location.assign(FINISH)}
       />
     );
-  return <AdministratorStep onCreated={() => setStep('site')} />;
+  return <AdministratorStep options={options} onCreated={() => setStep('site')} />;
 }
 
-function AdministratorStep({ onCreated }: { onCreated: () => void }) {
+function AdministratorStep({
+  options,
+  onCreated,
+}: {
+  options: AuthOptions | null;
+  onCreated: () => void;
+}) {
   const t = useT();
-  const options = useAuthOptions();
   const [code, setCode] = useState('');
   const [loginName, setLoginName] = useState('');
   const [displayName, setDisplayName] = useState('');

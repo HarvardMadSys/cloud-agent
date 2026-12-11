@@ -2,13 +2,17 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { ThreadTurn } from './ThreadTurn';
 
 vi.mock('@/lib/api/agents/threads', () => ({ getAgentThreadMessage: vi.fn() }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('explicit message preview expansion', () => {
@@ -90,4 +94,30 @@ describe('explicit message preview expansion', () => {
     await screen.findByText('prefix tail');
     expect(getAgentThreadMessage).toHaveBeenNthCalledWith(2, 'job', 8, 6);
   });
+});
+
+it('says in Chinese that a reply is a preview, and offers more of it and a fork', async () => {
+  await loadDictionary('zh-CN');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  const onFork = vi.fn();
+  render(
+    <LocaleProvider>
+      <ThreadTurn
+        message={{
+          id: 9,
+          jobId: 'job',
+          role: 'assistant',
+          content: 'prefix',
+          contentTruncated: true,
+          nextOffset: 6,
+          createdAt: null,
+        }}
+        onFork={onFork}
+      />
+    </LocaleProvider>,
+  );
+  expect(screen.getByText('消息预览。')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '加载这条消息的更多内容' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '从这里 Fork' }));
+  expect(onFork).toHaveBeenCalledOnce();
 });

@@ -170,15 +170,6 @@ fi
 # exotic one. A default would be a value somebody forgets to override exactly
 # once.
 COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
-# Configuration for the removed Gateway inference relay is refused rather than
-# ignored: a host that still names it expects a tunnel that no longer exists.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_GATEWAY_HOSTNAME \
-  AGENT_TUNNEL_SSH_DESTINATION AGENT_TUNNEL_SSH_PORT AGENT_TUNNEL_SSH_KEY \
-  AGENT_TUNNEL_SSH_KNOWN_HOSTS AGENT_TUNNEL_REMOTE_HOST AGENT_TUNNEL_REMOTE_PORT \
-  AGENT_TUNNEL_LISTEN_PORT; do
-  [[ -z "$(env_or_dotenv "$retired")" ]] \
-    || die "remove $retired from this host's environment and .env: hosts no longer use a Gateway inference relay or an account mode"
-done
 TUNNEL_PREFIXES=(AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL)
 # The model relay's tunnel is this host's only when it names the relay; its
 # service otherwise waits idle (deploy/host/agent-ssh-tunnel.sh).
@@ -225,7 +216,8 @@ SANDBOX_IMAGE="${SANDBOX_IMAGE:-freeinference-cloud-agent-job:latest}"
 # A source deployment normally builds its sandbox image. With this set it
 # pulls AGENT_SANDBOX_IMAGE instead: the image published for this same commit,
 # whose registry digest every host can fetch, so a group created here can be
-# restored on another host from its checkpoint.
+# restored on another host from its checkpoint. Pulled by digest only; see
+# pull_published_sandbox_image.
 SANDBOX_IMAGE_PULL="$(env_or_dotenv AGENT_SANDBOX_IMAGE_PULL)"
 case "${SANDBOX_IMAGE_PULL:-false}" in
   true|false) ;;
@@ -357,7 +349,7 @@ validate_retained_config() {
   # Admin -> Settings -> Agent versions; a new default changes both source pin
   # locations in one reviewed change.
   local default_pin configured_pin
-  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION; do
+  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION GROK_VERSION; do
     configured_pin="$(env_or_dotenv "$default_pin")"
     [[ -z "$configured_pin" ]] || die \
       "$default_pin is a source-level shared protocol pin, not a host override. Remove it from this host's configuration. To change the default, update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change; to run another version of an agent, update it from Admin -> Settings -> Agent versions."
@@ -917,30 +909,6 @@ cmd_preflight() {
   kata_smoke_test
 }
 
-initialize_kata_epoch() {
-  local runner_image="$1" backend="$2" runtime_root state_dir image_id
-  [[ "$backend" == "kata" ]] || return 0
-  runtime_root="${KATA_EXTRACT_ROOT:-/}"
-  state_dir="${runtime_root%/}/var/lib/freeinference/kata-runtime"
-  # Existing hosts predate the epoch file. This check is verification-only;
-  # an installer racing it publishes its own generation under the same lock,
-  # which the initializer preserves rather than replacing with a stale verdict.
-  "$KATA_SETUP_SCRIPT" --check || die "cannot initialize Kata runtime epoch before host verification"
-  python3 "$SCRIPT_DIR/kata_runtime_epoch.py" verify-path --root "$runtime_root" \
-    || die "Kata runtime epoch path is not trusted"
-  image_id="$(docker image inspect --format '{{.Id}}' "$runner_image")"
-  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || die "cannot resolve the trusted epoch initializer image"
-  log "initializing the host-wide Kata runtime epoch if absent"
-  # Docker creates only this dedicated directory when it is missing. The
-  # deploy user need not own /var/lib; root inside this networkless helper
-  # owns the marker. No Docker socket or runtime/config tree is mounted.
-  docker run --rm -i --pull never --runtime runc --network none \
-    --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
-    -v "$state_dir:/run/agent-kata-runtime" --entrypoint python \
-    "$image_id" - initialize --mounted <"$SCRIPT_DIR/kata_runtime_epoch.py" \
-    || die "Kata epoch initialization failed; repair the runtime before deploying"
-}
-
 check_candidate() {
   # Compose resolves both the source-built name and artifact-mode digest.
   # Use a separate container with no live stack mounts or credentials. This
@@ -975,7 +943,6 @@ check_candidate() {
     -e "AGENT_SANDBOX_MCP_URL=http://${MCP_HOSTNAME}:${MCP_TUNNEL_PORT}" \
     "$runner_image" python -c 'from cloud_agent_shared.egress import network_from_env; network_from_env()' \
     || die "the sandbox network settings were refused (see the error above); fix AGENT_EGRESS_CHAT_NETWORK_POOL, AGENT_EGRESS_DNS_SERVER or AGENT_EGRESS_PROTECTED_CIDRS before any runner is drained"
-  initialize_kata_epoch "$runner_image" "${backend:-kata}"
 }
 
 # This machine's name in the admin host switch. Resolved here because the
@@ -1002,6 +969,22 @@ resolve_host_identity() {
     log "this machine joins the host pool as '${AGENT_RUNNER_HOST}'" \
         "(set AGENT_RUNNER_HOST in .env to rename it)"
   fi
+}
+
+# A tag names whatever was last pushed to it, by anyone who can write to the
+# package, so a pulled sandbox is named by its digest: the control plane writes
+# one into .env only after the image's Sigstore attestation proved that this
+# repository's publish workflow built it from the commit being deployed
+# (cloud_agent/providers/compute/sandbox_provenance.py). A tag here was never
+# through that check (a hand-written .env, say), and this host cannot make it,
+# so it refuses rather than pulling whatever the tag names. Pulling by digest
+# makes Docker check the bytes it receives against it.
+pull_published_sandbox_image() {
+  if [[ ! "$SANDBOX_IMAGE" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    die "AGENT_SANDBOX_IMAGE_PULL=true pulls a sandbox image by digest (<repository>@sha256:<digest>), not '${SANDBOX_IMAGE}': a tag can be moved after the image it named was verified"
+  fi
+  log "pulling the published sandbox image (${SANDBOX_IMAGE})"
+  docker pull "$SANDBOX_IMAGE"
 }
 
 # Everything a rollout does while the generation it replaces is still serving.
@@ -1034,8 +1017,7 @@ cmd_prepare() {
     log "pulling sandbox image (${SANDBOX_IMAGE})"
     docker pull "$SANDBOX_IMAGE"
   elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
-    log "pulling the published sandbox image (${SANDBOX_IMAGE})"
-    docker pull "$SANDBOX_IMAGE"
+    pull_published_sandbox_image
   else
     # No build argument is passed: the image carries exactly the Dockerfile's
     # reviewed pins, which the runner and control plane attest as one protocol
@@ -1190,7 +1172,7 @@ cmd_activate() {
 # no phase.
 cmd_up() {
   if [[ $# -gt 0 ]]; then
-    die "'up' no longer takes a replica count: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
+    die "'up' takes no arguments: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
   fi
   cmd_prepare
   cmd_activate
@@ -1226,7 +1208,7 @@ cmd_check() {
 cmd_status() {
   compose ps
   printf '\n'
-  local services=(mcp-tunnel control-plane-tunnel sandbox-manager runner)
+  local services=(mcp-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
   compose logs --tail 20 "${services[@]}"
 }
 

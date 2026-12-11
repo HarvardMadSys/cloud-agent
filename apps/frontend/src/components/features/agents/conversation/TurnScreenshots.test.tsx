@@ -85,6 +85,8 @@ describe('turn screenshots', () => {
     fireEvent.click(open);
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('.cloud-agent-artifacts/playwright-mcp/page.png');
+    // Outside the turn: a stored turn's containment would confine the overlay.
+    expect(open.closest('section')).not.toContainElement(dialog);
     expect(screen.getByRole('img', { name: 'Preview of page.png' })).toHaveAttribute(
       'src',
       'blob:image-1',

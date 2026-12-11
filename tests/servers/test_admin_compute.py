@@ -20,13 +20,10 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api import admin_compute
 from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
 from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
+from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-    ProviderCapabilities,
-)
+from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.providers.compute import compute_registry
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -1115,7 +1112,7 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     [
         {"node_types": ["r6615", "r6615"]},
         {"node_types": ["invalid/type"]},
-        {"node_types": [f"type-{i}" for i in range(21)]},
+        {"node_types": [f"type-{i}" for i in range(MAX_CLOUDLAB_NODE_TYPES + 1)]},
         {"node_type_binding": "invalid.parameter"},
     ],
 )
@@ -1169,7 +1166,7 @@ async def test_server_access_projection_links_credentials_without_transport_secr
     row["configuration"].update(
         extra="private-config-canary",
         host_key_source="known_hosts",
-        ssh_known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
+        ssh_known_hosts_ref="ssh-access-id:known_hosts",
     )
     row["hosts"] = [
         {"host": "host-a", "compute_node_id": "node-a", "credential_hash": "private-hash-canary"}
@@ -1179,7 +1176,7 @@ async def test_server_access_projection_links_credentials_without_transport_secr
     public = response.json()["allocations"][0]
     assert public["connection_id"] == body["connection_id"]
     assert public["ssh_connection_id"] == "ssh-access-id"
-    assert public["ssh_host_key_policy"] == "unchecked"
+    assert public["ssh_host_key_policy"] == "known_hosts"
     assert public["nodes"] == [
         {
             "id": "node-a",
@@ -1191,7 +1188,7 @@ async def test_server_access_projection_links_credentials_without_transport_secr
         }
     ]
     assert "canary" not in response.text
-    assert UNCHECKED_CLOUDLAB_HOST_KEY_REF not in response.text
+    assert "ssh-access-id:known_hosts" not in response.text
     assert "configuration" not in public
     assert response.headers["cache-control"] == "no-store"
 

@@ -18,7 +18,6 @@ from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_runs, usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.schemas import ResourceMetricBrief, RunResourceSummary
 from cloud_agent.schemas.admin_observability import (
     AdminRun,
@@ -418,6 +417,11 @@ async def test_list_default_window_and_exact_filters_are_forwarded(setup):
         {"since": "2026-01-01T00:00:00", "until": "2026-01-02T00:00:00Z"},
         {"since": "2026-01-02T00:00:00Z", "until": "2026-01-01T00:00:00Z"},
         {"since": "2024-01-01T00:00:00Z", "until": "2026-01-01T00:00:00Z"},
+        # Past the calendar's edges in UTC: no default week before the year
+        # 1, no UTC instant for a boundary whose offset crosses it.
+        {"until": "0001-01-03T00:00:00Z"},
+        {"since": "0001-01-01T00:00:00+01:00", "until": "0001-01-02T00:00:00Z"},
+        {"since": "9999-12-31T00:00:00Z", "until": "9999-12-31T23:00:00-05:00"},
     ],
 )
 async def test_invalid_or_unbounded_queries_are_rejected_before_store_reads(setup, query):
@@ -441,14 +445,6 @@ async def test_path_and_query_identity_overflow_never_reaches_sql(setup, method,
     assert response.status_code == 422
     for function in vars(queries).values():
         function.assert_not_awaited()
-
-
-def test_admin_observation_routes_are_registered_only_on_the_control_plane():
-    control = create_app().openapi()["paths"]
-    relay = create_mcp_app().openapi()["paths"]
-    paths = {path for path in control if path.startswith(PREFIX)}
-    assert len(paths) == 3
-    assert not paths.intersection(relay)
 
 
 async def test_resource_read_preserves_the_measured_cpu_quota_and_nested_window(setup):

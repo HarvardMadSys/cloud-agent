@@ -247,10 +247,13 @@ def test_the_main_listener_publishes_no_api_docs_by_default(monkeypatch, path: s
     from fastapi.testclient import TestClient
 
     monkeypatch.delenv("AGENT_API_DOCS", raising=False)
-    app = create_app()
-    assert TestClient(app).get(path).status_code == 404
-    # The schema itself is still built, for the contract tests that read it.
-    assert "/healthz" in app.openapi()["paths"]
+    assert TestClient(create_app()).get(path).status_code == 404
+
+
+def test_the_main_listener_still_builds_the_schema_it_does_not_publish(monkeypatch) -> None:
+    """For the contract tests that read it; built once, not once per docs path above."""
+    monkeypatch.delenv("AGENT_API_DOCS", raising=False)
+    assert "/healthz" in create_app().openapi()["paths"]
 
 
 def test_the_main_listener_publishes_api_docs_when_asked(monkeypatch) -> None:

@@ -23,6 +23,11 @@ from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
 from cloud_agent_host.runtimes import NormalizedEvent  # noqa: TC001 — Public method introspection.
+from cloud_agent_shared.event_payloads import (
+    NUMBER_NOTICE,
+    flattened_event_payload,
+    needs_flattening,
+)
 from cloud_agent_shared.secret_redaction import SecretRedactor, merged_secrets
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.storable_text import storable_json
@@ -63,20 +68,44 @@ def keepalive_client(**kwargs: Any) -> httpx.Client:
 
 
 def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
-    """One event as an upload carries it, encoded the way httpx encodes JSON.
+    r"""One event as an upload carries it, encoded the way httpx encodes JSON.
 
     Encoded where it is reported, so an event that cannot be sent fails the
-    append that reported it, and the sender only joins what is encoded.
+    append that reported it, and the sender only joins what is encoded. The
+    payload has been redacted by then, so this is where it is flattened to the
+    depth the control plane stores (:func:`flattened_event_payload`).
+
+    Tool output can hold half a surrogate pair, which UTF-8 cannot encode, or a
+    NUL, which the control plane cannot store, and both are replaced
+    (:func:`storable_json`). The encoder escapes every NUL as ``\u0000`` and
+    leaves a surrogate for UTF-8 to refuse, so a payload is first encoded as it
+    is, and copied, replaced or flattened, and encoded again, only when its
+    text shows it must be.
     """
     body = {"event_type": event_type, "payload": payload, "event_seq": event_seq}
-    return json.dumps(
-        # Tool output can hold half a surrogate pair, which UTF-8 cannot
-        # encode, or a NUL, which the control plane cannot store.
-        storable_json(body),
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
+    try:
+        text = _upload_json(body)
+        if "\\u0000" not in text and not needs_flattening(payload, text):
+            return text.encode("utf-8")
+    # RecursionError: nested past what the encoder reads; ValueError, a
+    # surrogate, or a number the encoder refuses; TypeError, a value it cannot
+    # encode. Each is encoded below as before, after flattening, which may
+    # keep such a value as text.
+    except (RecursionError, TypeError, ValueError):
+        pass
+    body = storable_json({**body, "payload": flattened_event_payload(payload)})
+    try:
+        return _upload_json(body).encode("utf-8")
+    except ValueError:
+        # NaN or an infinite number, which JSON cannot write but a CLI line can
+        # hold, as the frame it came in did: each becomes a notice.
+        text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        body = json.loads(text, parse_constant=lambda _number: NUMBER_NOTICE)
+        return _upload_json(body).encode("utf-8")
+
+
+def _upload_json(body: dict[str, Any]) -> str:
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def _answers_stop(response: httpx.Response) -> bool:
@@ -166,6 +195,17 @@ class ControlPlane:
         Once set it stays set: a later answer without it takes nothing back.
         """
         return self._cancel_requested
+
+    @property
+    def redactor(self) -> SecretRedactor:
+        """What masks this attempt's posts, for text cut before it is posted.
+
+        A cut keeps no part of a value only once the text is masked, so text
+        that is cut takes its limit from :meth:`SecretRedactor.head` or
+        :meth:`SecretRedactor.tail` rather than a slice. Read it at each use:
+        :meth:`add_secrets` replaces it.
+        """
+        return self._redactor
 
     def add_secrets(self, values: Mapping[str, str]) -> None:
         """Mask ``values`` too, from the next write on.
@@ -632,6 +672,29 @@ class ControlPlane:
             timeout=10.0,
         )
 
+    def keep_subscription_login(
+        self, *, runtime: str, content: str, base_digest: str | None
+    ) -> bool:
+        """Give the control plane a chat's changed login for its owner; whether it is kept.
+
+        ``content`` is the login file in base64: the owner's credential, sent
+        as it is rather than through the redactor that masks the claim's
+        secrets in everything else this client sends, since the kept sign-in
+        a claim carried is one of them. Another chat's newer change, or a
+        deployment that stopped keeping the sign-in, is ``False``; a 409 is a
+        lost lease, as on every worker call.
+        """
+        response = self._client.post(
+            f"{self._base}/v1/agent/worker/jobs/{self.job_id}/subscription-login",
+            json={"runtime": runtime, "content": content, "base_digest": base_digest},
+            timeout=10.0,
+        )
+        if response.status_code == 409:
+            raise LeaseLost(response.text[:200])
+        response.raise_for_status()
+        body = response.json() if response.content else {}
+        return isinstance(body, dict) and body.get("kept") is True
+
     def abandon_chat_sandbox(
         self,
         *,
@@ -644,7 +707,7 @@ class ControlPlane:
         """Release a failed activation without claiming context continuity.
 
         The reason is kept to what the control plane accepts, since it refuses
-        the whole release for a longer one.
+        the whole release for a longer one, and is masked before it is cut.
         """
         return self._post(
             f"/v1/agent/worker/jobs/{self.job_id}/sandbox/abandon",
@@ -652,7 +715,11 @@ class ControlPlane:
                 "sandbox_generation": sandbox_generation,
                 "activation_generation": activation_generation,
                 "lost": lost,
-                "detail": None if detail is None else detail[:ABANDON_DETAIL_MAX_CHARS],
+                "detail": (
+                    None
+                    if detail is None
+                    else self._redactor.head(detail, ABANDON_DETAIL_MAX_CHARS)
+                ),
                 "idle_timeout_seconds": idle_timeout_seconds,
             },
         )

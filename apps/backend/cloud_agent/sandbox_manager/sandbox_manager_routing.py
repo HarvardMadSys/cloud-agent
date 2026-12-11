@@ -131,13 +131,11 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
       cloud metadata services answer (see ``_NEVER_SANDBOX_MANAGER_NETWORKS``).
     * **Allowlist**, when configured. Names or exact origins, not patterns: a
       pattern is a thing to get subtly wrong, and the set of machines in a pool
-      is small and known. A bare name admits that host on any port, as it
-      always did; an origin entry also pins the scheme and port, which is what
-      tells apart sandbox managers that share one tunnel address. Unconfigured means any
-      other host, which is what this did before — the check is opt-in so that turning
-      it on is a deployment's decision rather than something that breaks every
-      existing pool on upgrade. It is also the only check on what a *name*
-      resolves to.
+      is small and known. A bare name admits that host on any port; an origin
+      entry also pins the scheme and port, which is what tells apart sandbox
+      managers that share one tunnel address. Unconfigured means any other
+      host: the check is opt-in, a deployment's decision. It is also the only
+      check on what a *name* resolves to.
 
     Raises:
         SandboxManagerUrlRefused: If the URL is unusable, names a link-local

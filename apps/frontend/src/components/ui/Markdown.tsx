@@ -121,10 +121,49 @@ function FencedCode({ className, children }: { className?: string; children?: Re
   );
 }
 
-function Code({ className, children }: { className?: string; children?: ReactNode }) {
+/** `code` for react-markdown: highlighted inside a fence's `MarkdownPre`, a chip elsewhere. */
+export function MarkdownCode({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: ReactNode;
+}) {
   if (useContext(FencedContext)) return <FencedCode className={className}>{children}</FencedCode>;
   return <code className={INLINE_CODE}>{children}</code>;
 }
+
+/** `pre` for react-markdown: a fence, whose `MarkdownCode` is a block, not a chip. */
+export function MarkdownPre({ className, children }: { className: string; children?: ReactNode }) {
+  return (
+    <FencedContext.Provider value={true}>
+      <pre className={className}>{children}</pre>
+    </FencedContext.Provider>
+  );
+}
+
+// A reply's headings, a step down for each level and every one set apart from
+// the body's 14px. The CSS reset draws an element left unstyled as body text,
+// so `####` read as one more paragraph, and `#` and `##` shared a size. Each
+// takes more room above than below, which joins it to the text it heads. The
+// page's own headings come first, so `#` is an h3 here and the levels below
+// keep their order. Sizes are in em of that body, as the document view's are.
+const HEADING = {
+  h1: 'mb-2 mt-5 text-[1.35em] font-semibold leading-snug',
+  h2: 'mb-2 mt-5 text-[1.2em] font-semibold leading-snug',
+  h3: 'mb-1.5 mt-4 text-[1.1em] font-semibold leading-snug',
+  h4: 'mb-1.5 mt-4 text-[1em] font-semibold leading-snug',
+  h5: 'mb-1 mt-3 text-[0.9em] font-semibold',
+  h6: 'mb-1 mt-3 text-[0.9em] font-semibold text-muted',
+};
+
+// A table's text is 13px, a size under the body's so a wide table still fits,
+// and inline code in it 11px; at 12px that code was 10px. A table is as wide
+// as its columns need, as in the document view: at full width a two-column
+// summary spread its columns across the whole reply. A cell keeps the
+// alignment its column's delimiter row asks for, which react-markdown passes
+// as an inline `text-align`; these cells used to drop it.
+const TABLE_CELL = 'border border-border px-2.5 py-1.5';
 
 // Render each element explicitly with Tailwind utilities: the
 // @tailwindcss/typography (`prose`) plugin isn't installed, so element defaults
@@ -138,9 +177,12 @@ const components: Components = {
   ul: ({ children }) => <ul className="mb-2 list-disc space-y-1 pl-5">{children}</ul>,
   ol: ({ children }) => <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>,
   li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  h1: ({ children }) => <h3 className="mb-2 mt-1 text-base font-semibold">{children}</h3>,
-  h2: ({ children }) => <h3 className="mb-2 mt-1 text-base font-semibold">{children}</h3>,
-  h3: ({ children }) => <h4 className="mb-1 mt-1 text-sm font-semibold">{children}</h4>,
+  h1: ({ children }) => <h3 className={HEADING.h1}>{children}</h3>,
+  h2: ({ children }) => <h3 className={HEADING.h2}>{children}</h3>,
+  h3: ({ children }) => <h4 className={HEADING.h3}>{children}</h4>,
+  h4: ({ children }) => <h5 className={HEADING.h4}>{children}</h5>,
+  h5: ({ children }) => <h6 className={HEADING.h5}>{children}</h6>,
+  h6: ({ children }) => <h6 className={HEADING.h6}>{children}</h6>,
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   blockquote: ({ children }) => (
     <blockquote className="mb-2 border-l-2 border-gray-300 dark:border-white/15 pl-3 italic text-gray-600 dark:text-gray-400">
@@ -149,25 +191,28 @@ const components: Components = {
   ),
   hr: () => <hr className="my-3 border-gray-200 dark:border-white/10" />,
   pre: ({ children }) => (
-    <FencedContext.Provider value={true}>
-      <pre className="mb-3 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
-        {children}
-      </pre>
-    </FencedContext.Provider>
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
+      {children}
+    </MarkdownPre>
   ),
-  code: ({ className, children }) => <Code className={className}>{children}</Code>,
+  code: ({ className, children }) => <MarkdownCode className={className}>{children}</MarkdownCode>,
   table: ({ children }) => (
-    <div className="mb-3 overflow-x-auto">
-      <table className="w-full border-collapse text-xs">{children}</table>
+    <div className="mb-3 max-w-full overflow-x-auto">
+      <table className="border-collapse text-[13px] leading-normal">{children}</table>
     </div>
   ),
-  th: ({ children }) => (
-    <th className="border border-gray-200 bg-gray-50 px-2 py-1 text-left font-semibold dark:border-white/10 dark:bg-white/5">
+  th: ({ children, style }) => (
+    <th
+      style={style}
+      className={`${TABLE_CELL} bg-surface-hover/50 text-left align-bottom font-semibold`}
+    >
       {children}
     </th>
   ),
-  td: ({ children }) => (
-    <td className="border border-gray-200 dark:border-white/10 px-2 py-1">{children}</td>
+  td: ({ children, style }) => (
+    <td style={style} className={`${TABLE_CELL} align-top`}>
+      {children}
+    </td>
   ),
 };
 
@@ -227,8 +272,10 @@ export function Markdown({ text }: { text: string }) {
     outline.current = outlineMarkdown(outline.current, text);
     return outline.current.blocks;
   }, [text]);
+  // A reply that opens with a heading starts at the top, as one that opens
+  // with a paragraph does: a heading's room above is for the text before it.
   return (
-    <div className="break-words text-sm leading-relaxed [&>*:last-child]:mb-0">
+    <div className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       {blocks.map((block, index) => (
         // The line break is the one react-markdown puts between top-level elements.
         <Fragment key={block.key}>

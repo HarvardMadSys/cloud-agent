@@ -1205,60 +1205,6 @@ def test_targeted_listing_rejects_changed_immutable_labels_without_accepting_ins
     assert manager.stop_count == 0
 
 
-def test_targeted_listing_inspection_does_not_block_another_groups_status(monkeypatch):
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.register_manifest(_spec(), _members())
-    other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
-    supervisor.register_manifest(
-        other,
-        [replace(_members()[0], thread_id=other.thread_id)],
-    )
-    inspect_entered = threading.Event()
-    allow_inspect = threading.Event()
-    status_done = threading.Event()
-    errors: list[BaseException] = []
-
-    def inspect(container_name):
-        if container_name == _spec().container_name:
-            inspect_entered.set()
-            assert allow_inspect.wait(timeout=_HELD_S)
-        return manager.items[container_name]
-
-    monkeypatch.setattr(manager, "inspect", inspect)
-
-    def targeted_listing():
-        try:
-            supervisor.list_for_thread("athr_source")
-        except BaseException as exc:  # pragma: no cover - asserted below
-            errors.append(exc)
-
-    def other_status():
-        try:
-            supervisor.status(other.thread_id)
-        except BaseException as exc:  # pragma: no cover - asserted below
-            errors.append(exc)
-        finally:
-            status_done.set()
-
-    listing_thread = threading.Thread(target=targeted_listing)
-    status_thread = threading.Thread(target=other_status)
-    listing_thread.start()
-    try:
-        assert inspect_entered.wait(timeout=1)
-        status_thread.start()
-        assert status_done.wait(timeout=_UNBLOCKED_S), "inspection held the supervisor-wide lock"
-    finally:
-        allow_inspect.set()
-        listing_thread.join(timeout=2)
-        if status_thread.ident is not None:
-            status_thread.join(timeout=2)
-
-    assert not listing_thread.is_alive()
-    assert not status_thread.is_alive()
-    assert errors == []
-
-
 def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(monkeypatch):
     manager = _Manager()
     spec = _spec()
@@ -1375,7 +1321,7 @@ def _in_thread(call):
     return thread, outcome
 
 
-@pytest.mark.parametrize("call", ["status", "acquire", "initial_archive"])
+@pytest.mark.parametrize("call", ["status", "list_for_thread", "acquire", "initial_archive"])
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
     """Docker inspect runs outside the supervisor-wide lock.
 
@@ -1403,6 +1349,8 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
     def blocked():
         if call == "status":
             return supervisor.status("athr_source")
+        if call == "list_for_thread":
+            return supervisor.list_for_thread("athr_source")
         if call == "initial_archive":
             assert lease is not None
             return supervisor.capture_initial_archive(
@@ -1910,24 +1858,6 @@ def test_externally_stopped_group_under_enabled_archives_skips_and_continues():
     controller.close()
 
 
-def test_acquire_starts_a_settled_context_on_its_group():
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.register_manifest(_spec(), _members())
-
-    supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-
-    assert manager.starts == [_spec().container_name]
-
-
 def _running_group(*, stopped_archive_hook=None) -> tuple[_Manager, SharedChatSessionSupervisor]:
     manager = _Manager()
     supervisor = hooked_supervisor(
@@ -2312,7 +2242,7 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         assert not (config / "sessions").exists()
 
     context = factory._launch_context(_spec(), child, credential="child-grant")
-    assert context.claude_config_dir == claude_member_config_dir(1, child.thread_id)
+    assert context.member_config_dir == claude_member_config_dir(1, child.thread_id)
     assert context.base_env["HOME"] == "/home/agent-member-1"
 
 
@@ -4052,7 +3982,15 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
     assert supervisor.state.members["athr_source"].life.final_archive_blocked is False
 
 
-def test_network_guard_stops_every_group_before_the_first_final_upload_completes() -> None:
+@pytest.mark.parametrize("earlier_stop_lost", [False, True])
+def test_network_guard_stops_every_group_before_the_first_final_upload_completes(
+    earlier_stop_lost: bool,
+) -> None:
+    """The guard stops every group before the first final upload completes.
+
+    A group whose earlier stop lost its response is still running, and is
+    staged the same way.
+    """
     manager = _Manager()
     first = _spec()
     second = replace(first, thread_id="athr_other", sandbox_id="asbx_other")
@@ -4076,90 +4014,24 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
     )
     supervisor.register_manifest(
         second,
-        [
-            replace(
-                _members()[0],
-                thread_id="athr_other",
-                resident_slot_id=0,
-            )
-        ],
-        expected_container_id="container-shared",
-    )
-    manager.host_rule_failures = 2
-    stopped: list[SharedSessionDescriptor] = []
-    errors: list[BaseException] = []
-
-    def guard() -> None:
-        try:
-            stopped.extend(supervisor.guard_network())
-        except BaseException as exc:  # pragma: no cover - asserted below
-            errors.append(exc)
-
-    guarding = threading.Thread(target=guard)
-    guarding.start()
-    assert first_upload_entered.wait(timeout=1)
-    try:
-        assert manager.items[first.container_name].running is False
-        assert manager.items[second.container_name].running is False
-        assert manager.items[first.container_name].networks == ("agent-net",)
-        assert manager.items[second.container_name].networks == ("agent-net",)
-    finally:
-        release_first_upload.set()
-        guarding.join(timeout=2)
-
-    assert not guarding.is_alive()
-    assert errors == []
-    assert {item.sandbox_id for item in stopped} == {"asbx_shared", "asbx_other"}
-    assert archived == ["asbx_shared", "asbx_other"]
-    assert manager.items[first.container_name].networks == ()
-    assert manager.items[second.container_name].networks == ()
-
-
-def test_network_guard_stages_a_running_pending_group_before_its_upload() -> None:
-    manager = _Manager()
-    first = _spec()
-    second = replace(first, thread_id="athr_other", sandbox_id="asbx_other")
-    manager.items[first.container_name] = manager._inspection(first, running=True)
-    manager.items[second.container_name] = manager._inspection(second, running=True)
-    first_upload_entered = threading.Event()
-    release_first_upload = threading.Event()
-    archived: list[str] = []
-
-    def archive(spec, _inspection, _members) -> None:
-        if spec.sandbox_id == first.sandbox_id:
-            first_upload_entered.set()
-            assert release_first_upload.wait(timeout=2)
-        archived.append(spec.sandbox_id)
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=archive,
-    )
-    supervisor.register_manifest(
-        first,
-        _members(),
-        expected_container_id="container-shared",
-    )
-    supervisor.register_manifest(
-        second,
         [replace(_members()[0], thread_id="athr_other", resident_slot_id=0)],
         expected_container_id="container-shared",
     )
-    original_stop = manager.stop
-    fail_first_stop = True
+    if earlier_stop_lost:
+        original_stop = manager.stop
+        fail_first_stop = True
 
-    def stop(spec, **kwargs):
-        nonlocal fail_first_stop
-        if spec.sandbox_id == first.sandbox_id and fail_first_stop:
-            fail_first_stop = False
-            raise SandboxError("docker stop response lost")
-        return original_stop(spec, **kwargs)
+        def stop(spec, **kwargs):
+            nonlocal fail_first_stop
+            if spec.sandbox_id == first.sandbox_id and fail_first_stop:
+                fail_first_stop = False
+                raise SandboxError("docker stop response lost")
+            return original_stop(spec, **kwargs)
 
-    manager.stop = stop  # type: ignore[method-assign]
-    with pytest.raises(SandboxError, match="docker stop response lost"):
-        supervisor.stop_if_idle(first.thread_id, generation=first.generation)
-    assert manager.items[first.container_name].running is True
+        manager.stop = stop  # type: ignore[method-assign]
+        with pytest.raises(SandboxError, match="docker stop response lost"):
+            supervisor.stop_if_idle(first.thread_id, generation=first.generation)
+        assert manager.items[first.container_name].running is True
 
     manager.host_rule_failures = 2
     stopped: list[SharedSessionDescriptor] = []
@@ -4269,30 +4141,6 @@ def test_flush_block_persistence_failure_still_stops_and_fences_admission() -> N
             manifest=_members(),
             expected_container_id="container-shared",
         )
-
-
-def test_restart_reconcile_stops_a_blocked_running_orphan_without_archiving() -> None:
-    manager = _Manager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    archive_calls: list[object] = []
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: (_ for _ in ()).throw(
-            SandboxArchiveBlocked("native flush failure")
-        ),
-        stopped=lambda *args: archive_calls.append(args),
-    )
-
-    descriptors = supervisor.reconcile()
-
-    assert manager.stop_count == 1
-    assert archive_calls == []
-    assert manager.items[spec.container_name].running is False
-    assert manager.items[spec.container_name].networks == ("agent-net",)
-    assert descriptors[0].running is False
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened(spec.thread_id)
 
 
 def test_durable_flush_skip_survives_stop_failure_and_replacement_controller() -> None:

@@ -541,8 +541,7 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
             stop_requested_at = NULL, updated_at = NOW()
         WHERE id = $1 AND (
             state IN (
-                {GroupState.STOPPED.sql}, {GroupState.STOPPING.sql},
-                {GroupState.STOPPED_DIRTY.sql}, {GroupState.LOST.sql}
+                {GroupState.STOPPED.sql}, {GroupState.STOPPING.sql}, {GroupState.LOST.sql}
             )
             OR (state = {GroupState.RUNNING.sql} AND idle_deadline IS NOT NULL
                 AND idle_deadline <= clock_timestamp())

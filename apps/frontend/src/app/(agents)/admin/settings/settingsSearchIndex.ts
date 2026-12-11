@@ -85,7 +85,7 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 'enabled',
     label: 'Enable sandbox archives',
     description:
-      'With an access key, uploads use that key. Without one, sandbox managers use their workload identity and need the bucket owner and KMS key. Bucket versioning is required either way. Archive to S3 and delete works only while archives are enabled. While they are off, sandboxes of deleted chats are removed without an archive.',
+      'With an access key, the control plane signs archive requests with that key. Without one, it uses its own workload identity and needs the bucket owner and KMS key. Bucket versioning is required either way. Archive to S3 and delete works only while archives are enabled. While they are off, sandboxes of deleted chats are removed without an archive.',
   },
   {
     key: 'checkpoints',
@@ -271,7 +271,13 @@ function normalizeSearch(text: string): string {
     .trim();
 }
 
-/** Search only setting metadata, never saved values, defaults, or editor drafts. */
+/**
+ * Search only setting metadata, never saved values, defaults, or editor drafts.
+ *
+ * A setting the query names comes before one that only mentions it, its exact
+ * name first of all: Enter opens the first result. Equal matches keep the
+ * page's order.
+ */
 export function searchSettingsItems(
   items: SettingsSearchItem[],
   query: string,
@@ -279,10 +285,19 @@ export function searchSettingsItems(
   const normalizedQuery = normalizeSearch(query);
   if (!normalizedQuery) return [];
   const terms = normalizedQuery.split(/\s+/);
-  return items.filter((item) => {
-    const text = normalizeSearch(
-      [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
-    );
-    return terms.every((term) => text.includes(term));
-  });
+  const rank = (item: SettingsSearchItem) => {
+    const label = normalizeSearch(item.label);
+    if (label === normalizedQuery) return 0;
+    return terms.every((term) => label.includes(term)) ? 1 : 2;
+  };
+  return items
+    .filter((item) => {
+      const text = normalizeSearch(
+        [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
+      );
+      return terms.every((term) => text.includes(term));
+    })
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
 }

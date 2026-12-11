@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 import Link from 'next/link';
 import type { RefObject } from 'react';
 import { ActivityIcon } from '../conversation/ActivityWindow';
+import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import {
@@ -11,6 +12,7 @@ import {
   type TranscriptPresentation,
 } from '../conversation/transcriptPresentation';
 import type { AgentJob } from '../types';
+import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
@@ -35,6 +37,7 @@ export function JobDetailHeader({
   activityVisible,
   activityToggleRef,
   toggleActivity,
+  subagentPane,
   stopping,
   onStop,
 }: {
@@ -51,6 +54,7 @@ export function JobDetailHeader({
   activityVisible: boolean;
   activityToggleRef: RefObject<HTMLButtonElement>;
   toggleActivity: () => void;
+  subagentPane: Pick<SubagentPaneState, 'count' | 'visible' | 'toggle'>;
   stopping: boolean;
   onStop: () => void;
 }) {
@@ -123,6 +127,11 @@ export function JobDetailHeader({
             {tab === 'chat' ? (
               <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
             ) : null}
+            <SubagentPaneToggle
+              count={subagentPane.count}
+              open={subagentPane.visible}
+              onToggle={subagentPane.toggle}
+            />
             {hasActivity ? (
               <button
                 ref={activityToggleRef}

@@ -87,7 +87,7 @@ from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     import httpx
 
@@ -172,7 +172,69 @@ class _WorkWaiter:
 _HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S = 10.0
 
 
-def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
+class _HostBeatSandboxManager:
+    """The host-heartbeat thread's sandbox manager client, built at first use and kept.
+
+    The beat's observation and the residency cleanup its answer asks for both
+    call through it. Each used to build its own client on every beat: an HTTP
+    pool, a TLS context and a parse of the CA bundle, which a reference cycle
+    could keep alive after closing until the next full collection, hours away
+    on a host. A failed call costs only its beat; the pool opens a new
+    connection for the next one, after a sandbox manager restart too.
+
+    Nothing writes ``AGENT_SANDBOX_MANAGER_URL`` or ``AGENT_SANDBOX_MANAGER_TOKEN``
+    once this process is running, so reading them once is reading them on every
+    beat. Without them there is no client, and the next beat asks again.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._client: SandboxManagerClient | None = None
+        self._calls = 0
+        self._closed = False
+
+    @contextlib.contextmanager
+    def client(self) -> Iterator[SandboxManagerClient]:
+        """The client, built now if there is none yet; ``SandboxError`` if there can be none."""
+        with self._lock:
+            if self._closed:
+                raise SandboxError("the host service is stopping")
+            if self._client is None:
+                self._client = sandbox_manager_from_env(
+                    timeout=_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S
+                )
+            client = self._client
+            self._calls += 1
+        try:
+            yield client
+        finally:
+            with self._lock:
+                self._calls -= 1
+                last = self._closed and not self._calls
+                if last:
+                    self._client = None
+            if last:
+                client.close()
+
+    def close(self) -> None:
+        """Close the client now, or as the call in flight returns.
+
+        ``HostHeartbeat.stop`` waits for its thread only so long, and a beat
+        can still be waiting on the sandbox manager then; its connection is
+        not closed under it.
+        """
+        with self._lock:
+            self._closed = True
+            if self._calls:
+                return
+            client, self._client = self._client, None
+        if client is not None:
+            client.close()
+
+
+def _retained_sandbox_heartbeat_rows(
+    sandbox_manager: _HostBeatSandboxManager,
+) -> list[dict[str, Any]] | None:
     """Read Docker truth from the host singleton without breaking host beats.
 
     The host heartbeat must remain a liveness signal even while the workspace
@@ -184,11 +246,10 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
     carries of each member only what the control plane reconciles members by
     (``HeartbeatMember``), since it is resent on every beat.
     """
-    client: SandboxManagerClient | None = None
     try:
-        client = sandbox_manager_from_env(timeout=_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S)
-        incident_relay.confirm(client)
-        rows = client.list()
+        with sandbox_manager.client() as client:
+            incident_relay.confirm(client)
+            rows = client.list()
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
         for row in rows:
@@ -252,9 +313,6 @@ def _retained_sandbox_heartbeat_rows() -> list[dict[str, Any]] | None:
             flush=True,
         )
         return None
-    finally:
-        if client is not None:
-            client.close()
 
 
 _RETAINED_STOP_COMMAND_MAX = 128
@@ -420,7 +478,9 @@ def _stop_retained_sandboxes(commands: list[dict[str, Any]]) -> None:
             client.close()
 
 
-def _handle_host_residencies_lost(lost: list[dict[str, Any]]) -> None:
+def _handle_host_residencies_lost(
+    lost: list[dict[str, Any]], sandbox_manager: _HostBeatSandboxManager
+) -> None:
     """Fence supervisor-owned shared members whose renewable grant was lost.
 
     This runs on the host-heartbeat thread, between one beat and the next, so
@@ -429,34 +489,30 @@ def _handle_host_residencies_lost(lost: list[dict[str, Any]]) -> None:
     for now is named again by a later beat, for as long as the sandbox manager
     still reports it live under the generation the control plane refused.
     """
-    client: SandboxManagerClient | None = None
     deadline = time.monotonic() + _HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S
     try:
-        client = sandbox_manager_from_env(timeout=_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S)
-        shared_members = {
-            str(member.get("thread_id"))
-            for row in client.list()
-            for member in row.get("members") or []
-            if isinstance(member, dict) and member.get("thread_id")
-        }
-        for item in lost:
-            thread_id = str(item.get("thread_id") or "")
-            generation = item.get("generation")
-            if thread_id not in shared_members or not isinstance(generation, int):
-                continue
-            if time.monotonic() >= deadline:
-                break
-            with contextlib.suppress(SandboxManagerError):
-                client.shared_residency_lost(thread_id, generation=generation)
+        with sandbox_manager.client() as client:
+            shared_members = {
+                str(member.get("thread_id"))
+                for row in client.list()
+                for member in row.get("members") or []
+                if isinstance(member, dict) and member.get("thread_id")
+            }
+            for item in lost:
+                thread_id = str(item.get("thread_id") or "")
+                generation = item.get("generation")
+                if thread_id not in shared_members or not isinstance(generation, int):
+                    continue
+                if time.monotonic() >= deadline:
+                    break
+                with contextlib.suppress(SandboxManagerError):
+                    client.shared_residency_lost(thread_id, generation=generation)
     except (SandboxError, SandboxManagerError) as exc:
         print(
             f"agent runner: shared residency cleanup unavailable: {exc}",
             file=sys.stderr,
             flush=True,
         )
-    finally:
-        if client is not None:
-            client.close()
 
 
 def _sandbox_manager_url_from_env() -> str | None:
@@ -643,11 +699,6 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         capabilities=_environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
     )
-    if identity is None:
-        raise RuntimeError(
-            "shared-live sandbox execution requires an enrolled host identity; "
-            "configure AGENT_ENROLL_TOKEN or a persisted host credential"
-        )
 
     qualification_error = ""
     # The child the next turn goes to, started after each handover so its
@@ -783,6 +834,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # A menu too long to report keeps these first (``version_stamp``).
         offered.targets = downloads.targets
 
+    beat_sandbox_manager = _HostBeatSandboxManager()
     pool = HostHeartbeat(
         base_url=base_url,
         identity=identity,
@@ -810,7 +862,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         config_reports=None if downloads is None else downloads.registry_report,
         on_runtime_registry=None if downloads is None else downloads.set_registry,
         readiness_marker=_shared_live_ready_file(),
-        retained_sandbox_beats=_retained_sandbox_heartbeat_rows,
+        retained_sandbox_beats=lambda: _retained_sandbox_heartbeat_rows(beat_sandbox_manager),
         # Read per beat, so the age it carries is the age it had when the beat
         # was built. ``None`` before the first sample, and once the newest one
         # is older than the protocol allows: an unsent observation reads as
@@ -822,7 +874,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # admin page stops saying "applying" as soon as it is true.
         on_settings=lambda admin: pool.wake() if runtime_settings.apply(admin) else None,
         on_sandbox_archive_settings=apply_archive_settings,
-        on_residencies_lost=_handle_host_residencies_lost,
+        on_residencies_lost=lambda lost: _handle_host_residencies_lost(lost, beat_sandbox_manager),
         on_retained_sandboxes_stop=retained_stop_worker.submit,
     )
     if policy_sync is not None:
@@ -847,6 +899,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         if environment_tests is not None:
             environment_tests.close()
         pool.stop()
+        beat_sandbox_manager.close()
         if downloads is not None:
             downloads.stop()
         retained_stop_worker.close()

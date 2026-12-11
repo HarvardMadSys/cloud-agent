@@ -538,8 +538,8 @@ async def wait_for_shared_live(
 
         # deploy.sh runs this command with the control-plane service's complete
         # environment and mounts, before replacing the live API. It must
-        # therefore bootstrap missing settings itself: waiting for the new API
-        # to seed them would deadlock activation. Saved values remain
+        # therefore seed a missing settings row itself: waiting for the new API
+        # to seed it would deadlock activation. Saved values remain
         # authoritative; the MCP listener still never seeds its partial env.
         await initialize_settings(storage.settings, seed=True)
         sandbox_manager_token = (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip()

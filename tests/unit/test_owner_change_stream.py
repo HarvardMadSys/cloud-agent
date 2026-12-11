@@ -689,7 +689,10 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
     stream = await _open(queries, signal)
     assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))[0] == "hello"
     frame = asyncio.create_task(anext(stream))
-    await asyncio.sleep(0.05)
+    # One turn of the loop parks the stream in its wait. A timed sleep here
+    # only spends the cap: a test that wakes from it late on a loaded runner
+    # notifies after the stream has already ended.
+    await asyncio.sleep(0)
 
     _notify(signal, "queue", "athr_1")
 

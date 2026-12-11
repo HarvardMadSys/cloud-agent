@@ -57,7 +57,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
+from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -710,7 +710,6 @@ __all__ = [
     "REQUEST_KINDS",
     "ROUTE_FILES",
     "ROUTE_TERMINALS",
-    "SANDBOX_MANAGER_PRODUCER",
     "TERMINAL_CREATE",
     "TERMINAL_LIST",
     "TERMINAL_OPEN",

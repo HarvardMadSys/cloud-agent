@@ -9,7 +9,13 @@ session attached: a job cancelled, a conversation archived, a setting saved.
 Browsers say where a request came from, and that is what this checks, in the
 order Go's ``net/http.CrossOriginProtection`` uses:
 
-- A safe method (GET, HEAD, OPTIONS) passes; no route changes state on one.
+- A safe method (GET, HEAD, OPTIONS) passes, except on the GETs that change
+  state (:data:`STATE_CHANGING_GETS`): reading a chat's workspace files,
+  images, archive, Git view or terminals starts its stopped container and
+  counts that start, and reading an environment action records its outcome.
+  A page elsewhere that knew a job id could otherwise keep a victim's
+  container running past its idle stop and checkpoint. Those are checked as
+  writes are.
 - ``Sec-Fetch-Site: same-origin`` passes, and so does ``none``, a request the
   user started themselves. Any other value is refused unless ``Origin`` is one
   this deployment serves its web app or pgAdmin from.
@@ -35,6 +41,7 @@ long-lived event streams behind it are not buffered or re-framed.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -56,6 +63,19 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+#: The GET routes that change state, by the path the API serves them at: each
+#: may start a chat's stopped container and fence that start
+#: (``fence_workspace_start``), or records an environment action's outcome.
+#: ``tests/unit/test_cross_site_guard.py`` finds every such route and checks
+#: that it is here.
+STATE_CHANGING_GETS = re.compile(
+    r"/v1/agent/(?:"
+    r"jobs/[^/]+/(?:files|files/image|workspace/archive|artifacts/images|terminals"
+    r"|terminals/[^/]+/stream|git|git/metadata)"
+    r"|environment-action-runs/[^/]+"
+    r")"
+)
 
 #: ``Sec-Fetch-Site`` values that name this origin, or no page at all.
 _FIRST_PARTY = frozenset({"same-origin", "none"})
@@ -156,7 +176,10 @@ class CrossSiteWriteGuard:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass the request on, or answer 403 before it reaches any route."""
-        if scope["type"] != "http" or scope["method"] in _SAFE_METHODS:
+        if scope["type"] != "http" or (
+            scope["method"] in _SAFE_METHODS
+            and STATE_CHANGING_GETS.fullmatch(str(scope.get("path", ""))) is None
+        ):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)

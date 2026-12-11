@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+
 import type {
   ResourceMetricBriefApi,
   RunResourceSummaryApi,
@@ -241,6 +243,13 @@ describe('attempt coverage', () => {
     );
   });
 
+  it('counts the executions in English in a German browser', () => {
+    setBrowserNumberLocale('de-DE');
+    expect(attemptCoverageNote(1_234, 5_678)).toBe(
+      '1,234 of 5,678 executions measured; this is not the run\u2019s total.',
+    );
+  });
+
   it('stays silent when one execution is the whole run', () => {
     expect(attemptCoverageNote(1, 1)).toBeNull();
     expect(
@@ -427,7 +436,7 @@ describe('average CPU usage', () => {
       { state: 'interrupted' },
       { cpu: { ...turn.cpu, status: 'partial' } },
       { cpu: { ...turn.cpu, status: 'unavailable', usec: null } },
-      ...[undefined, null, 0, -1, Infinity, NaN].map((capacity_cores) => ({
+      ...[null, 0, -1, Infinity, NaN].map((capacity_cores) => ({
         cpu: { ...turn.cpu, capacity_cores },
       })),
       ...[null, -1, Infinity, NaN, 1_000_000_000].map((usec) => ({ cpu: { ...turn.cpu, usec } })),

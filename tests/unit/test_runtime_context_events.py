@@ -14,8 +14,16 @@ from tests.unit.test_runner_host_settings import _PAYLOAD
 
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, KiloRuntime, OpencodeRuntime, PiRuntime
+from cloud_agent_host.runtimes import (
+    TEXT_LIMITS,
+    ClaudeCodeRuntime,
+    KiloRuntime,
+    OpencodeRuntime,
+    PiRuntime,
+    cut_once_masked,
+)
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
 def _claude_user(content, **extra):
@@ -38,7 +46,10 @@ def test_claude_text_the_cli_added_is_an_injection_and_a_replay_is_not():
     }
     long = runtime.parse_event(_claude_user("x" * 5000, parent_tool_use_id="toolu_task"))
     assert long is not None
-    assert long.payload["chars"] == 5000 and len(long.payload["text"]) == 4000
+    # The runner cuts the text once it is masked.
+    assert long.payload[TEXT_LIMITS] == {"text": 4000}
+    assert long.payload["chars"] == 5000
+    assert cut_once_masked(long.payload, SecretRedactor({}))["text"] == "x" * 4000
     assert long.payload["truncated"] is True
     # A delegated agent's line keeps its owner, so it is not the conversation's.
     assert long.payload["parent_tool_use_id"] == "toolu_task"

@@ -847,14 +847,12 @@ async def insert_follow_up(
         """,
         thread_id,
     )
-    if sandbox is not None and (
-        sandbox["context_status"] == "lost" or sandbox["state"] in {"stopped_dirty", "lost"}
-    ):
+    if sandbox is not None and (sandbox["context_status"] == "lost" or sandbox["state"] == "lost"):
         return {"error": "sandbox_context_lost"}
     if sandbox is None and parent["state"] == SUCCEEDED:
-        # A successful native turn must have settled inside its group.
-        # Rows that predate that invariant are audit history, not a
-        # source from which the new runtime can fabricate continuity.
+        # A successful native turn settles inside its group, so a succeeded
+        # parent without one has no context to continue from, and the new
+        # turn is refused rather than given a fabricated continuity.
         return {"error": "sandbox_context_lost"}
     turn_no = parent["turn_no"] + 1
     connection_id = model_connection_id if model else parent["model_connection_id"]

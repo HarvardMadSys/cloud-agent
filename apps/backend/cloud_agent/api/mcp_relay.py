@@ -2,15 +2,13 @@
 
 MCP belongs here. This service owns the registry, each upstream's credential,
 the job that requested a server and the attempt fence that says whether that
-job is still running — every input a tool-call decision needs. The gateway had
-the token and none of the state, which is why the ownership amendment moved
-this whole surface across.
+job is still running — every input a tool-call decision needs.
 
-**Two credentials, deliberately not interchangeable.** A sandbox carries an
-``agr`` grant for model calls, which the gateway mints and verifies, and an
-MCP credential for tools, which this service mints and verifies. A leaked
-grant buys no tools; a leaked MCP credential buys no inference, no event log,
-no patch and no terminal state.
+**Credentials deliberately not interchangeable.** A chat's resident process
+holds an MCP credential for tools, which this service mints and verifies, and
+any relay credential it has for model calls or GitHub is a separate one. The
+MCP credential parses only as itself: a leaked one buys no inference, no event
+log, no patch and no terminal state.
 
 **The MCP credential names a residency, not a turn.** A chat's process
 outlives the turn it was started for and serves the next ones, which are other
@@ -22,8 +20,7 @@ and leased, as for any write of that turn.
 
 **Nothing else opens the relay.** An ``ajt`` worker token is the runner's
 control credential, and it is refused here whatever its scope: a runner has no
-business making tool calls. The per-attempt ``mcp``-scoped token that claims
-once carried is gone, and one minted before no longer parses.
+business making tool calls.
 
 **The upstream credential never travels.** A server's URL and headers stay in
 this process; the sandbox addresses the relay, and the relay addresses the

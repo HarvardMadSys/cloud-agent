@@ -5,7 +5,7 @@
 // Runners pull work, so nothing here moves a sandbox to a machine. The pin
 // chooses where chats without a sandbox may be materialized; an existing
 // retained chat remains claimable only by its Docker-owning host. "Pinned",
-// not "assigned"; "last polled", not "online".
+// not "assigned".
 //
 // ── Capacity ──────────────────────────────────────────────────────────
 //
@@ -88,12 +88,12 @@ import {
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 
-// A runner polls only between jobs, so silence can mean "busy for an hour" as
-// easily as "gone".
-const RECENT_POLL_SECONDS = 300;
+// A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
+// mean it has gone quiet, not that it is busy.
+const QUIET_HOST_SECONDS = 300;
 
-// Well under the staleness threshold, so a host that stops polling is reported
-// as stale within a poll or two of actually becoming so.
+// Well under the staleness threshold, so a host that stops heartbeating is
+// reported as stale within a poll or two of actually becoming so.
 const REFRESH_MS = 30_000;
 
 // Re-evaluate staleness once a second so a reading crosses the freshness
@@ -470,7 +470,7 @@ function HostsView() {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Everything here is time-relative — poll ages, and the warning that fires
+  // Everything here is time-relative — heartbeat ages, and the warning that fires
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
   // they were when the tab was opened and the warning can never appear for a
   // machine that dies afterwards, which is exactly when an operator is looking.
@@ -1112,7 +1112,7 @@ function HostsView() {
 
   // Silence blocks new-chat placement on the selected host. Existing retained
   // chats have the same host-local dependency on each of their own owners.
-  const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > RECENT_POLL_SECONDS);
+  const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > QUIET_HOST_SECONDS);
 
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
@@ -1147,7 +1147,7 @@ function HostsView() {
 
         {staleActive && (
           <div className="mt-6 rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
-            {staleActive.host} last polled{' '}
+            {staleActive.host} last reported{' '}
             {formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs))}. New chats may be
             unavailable. Existing retained chats stay on their owning server.
           </div>

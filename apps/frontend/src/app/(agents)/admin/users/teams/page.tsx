@@ -5,10 +5,11 @@
 // Read-only. Owners and admins manage their teams from Settings; this view is
 // for answering "which teams are there, and who is in them" across all of
 // them, deleted teams included. A team's member count opens its members in
-// the People view.
+// the People view. The search and the state shown stay in the address bar, as
+// People's filters do, so Back from a team, a reload or a link keeps them.
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   listAdminTeams,
@@ -20,6 +21,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import {
   accessDenied,
@@ -37,6 +39,26 @@ const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
+interface TeamFilters {
+  q: string;
+  state: AdminTeamStateFilter;
+}
+
+/** What a query asks for; a state the page does not offer reads as Active. */
+function filtersFromQuery(query: string): TeamFilters {
+  const params = new URLSearchParams(query);
+  const state = STATES.find((item) => item.key === params.get('state'))?.key ?? 'active';
+  return { q: (params.get('q') ?? '').trim().slice(0, 256), state };
+}
+
+/** The query for these filters, leaving out the defaults. */
+function queryFromFilters({ q, state }: TeamFilters): string {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (state !== 'active') params.set('state', state);
+  return params.toString();
+}
+
 /** What an empty list says. Under Active or Deleted, the other state may still hold teams. */
 function nothingFound(state: AdminTeamStateFilter, query: string): string {
   const kind = state === 'all' ? '' : `${state} `;
@@ -44,10 +66,9 @@ function nothingFound(state: AdminTeamStateFilter, query: string): string {
   return state === 'all' ? 'No teams yet.' : `No ${kind}teams.`;
 }
 
-export default function AdminTeamsPage() {
-  const [draft, setDraft] = useState('');
-  const [query, setQuery] = useState('');
-  const [state, setState] = useState<AdminTeamStateFilter>('active');
+function AdminTeams() {
+  const [{ q: query, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
+  const [draft, setDraft] = useState(query);
   const [teams, setTeams] = useState<AdminTeamSummary[] | null>(null);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -90,6 +111,11 @@ export default function AdminTeamsPage() {
     return () => request.current?.abort();
   }, [load]);
 
+  // A search the address bar brings (Back, Forward, a link) shows in the box.
+  useEffect(() => {
+    setDraft((current) => (current.trim() === query ? current : query));
+  }, [query]);
+
   if (denied) return <AdminRequired />;
 
   return (
@@ -108,7 +134,8 @@ export default function AdminTeamsPage() {
             className="flex min-w-0 flex-1 gap-2 sm:max-w-md"
             onSubmit={(event) => {
               event.preventDefault();
-              setQuery(draft.trim());
+              const q = draft.trim();
+              setFilters((current) => ({ ...current, q }));
             }}
           >
             <label className="sr-only" htmlFor="admin-team-search">
@@ -137,7 +164,7 @@ export default function AdminTeamsPage() {
                 key={item.key}
                 type="button"
                 aria-pressed={item.key === state}
-                onClick={() => setState(item.key)}
+                onClick={() => setFilters((current) => ({ ...current, state: item.key }))}
                 className={`ui-focus-ring min-h-9 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                   item.key === state
                     ? 'bg-surface text-foreground shadow-subtle'
@@ -222,7 +249,7 @@ export default function AdminTeamsPage() {
                     <td className="px-4 py-3 text-right tabular-nums">
                       <Link
                         href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-                        aria-label={`${team.member_count} members of ${team.name}`}
+                        aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
                         className="ui-focus-ring rounded text-foreground hover:underline"
                       >
                         {team.member_count}
@@ -252,5 +279,13 @@ export default function AdminTeamsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+export default function AdminTeamsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminTeams />
+    </Suspense>
   );
 }

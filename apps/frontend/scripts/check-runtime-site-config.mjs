@@ -22,8 +22,7 @@
 //      form itself renders in the browser, so the document carries no link of
 //      its own to check);
 //   4. every configured identity value — name, organisation, organisation
-//      URL, status URL — reaches the document, and the retired Gateway link
-//      and docs-assistant switch reach nothing;
+//      URL, status URL — reaches the document;
 //   5. no value from the *other* deployment appears anywhere, which is what a
 //      fallback to a build-time constant looks like;
 //   6. a secret-looking variable in the environment reaches neither the HTML
@@ -50,10 +49,11 @@
 //  12. stalled settings headers or bodies cannot delay pages for seconds:
 //      cold processes render neutral branding and warmed processes retain the
 //      last valid appearance, with successful edits still visible on recovery.
-//  13. every document carries the security headers, its mount point included,
-//      and every script in it is one its Content-Security-Policy allows: the
-//      policy comes from middleware, so a page its matcher misses is only
-//      visible in a served build. A
+//  13. every document carries the security headers, its mount point and the
+//      pages beside the build's assets included, and every script in it is
+//      one its Content-Security-Policy allows: the policy comes from
+//      middleware, so a page its matcher misses is only visible in a served
+//      build. A
 //      static script is served with the `next.config.js` headers too, and no
 //      response sends `X-Powered-By`.
 //
@@ -78,8 +78,6 @@ import {
 import { fail, runRuntimeGuard, withRuntimeResources } from './runtime-site-config-lifecycle.mjs';
 
 const SENTINEL = 'sentinel-runtime-config-must-not-leak';
-// Set as the retired Gateway link in every deployment's environment.
-const RETIRED_GATEWAY_URL = 'https://retired-gateway.example';
 const STARTUP_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 400;
 
@@ -109,10 +107,6 @@ function deployment(spec) {
       AGENT_WEB_STATUS_URL: spec.statusUrl,
       AGENT_WEB_DOCS_URL: spec.docsUrl,
       AGENT_WEB_CONTACT_URL: spec.contactUrl,
-      // Retired with the Gateway: the web server reads neither, so neither
-      // may reach the document. The control plane refuses both at startup.
-      AGENT_WEB_GATEWAY_URL: RETIRED_GATEWAY_URL,
-      AGENT_WEB_FEATURE_RAG: 'true',
       AGENT_DEPLOYMENT_SHA: spec.version,
       AGENT_WEB_DEPLOYED_AT: spec.deployedAt,
       // Not configuration. It is here to prove that an unrelated environment
@@ -433,8 +427,6 @@ function assertRendered(variant, target, rendered) {
     );
   }
 
-  assertNoRetired(where, html, payload);
-
   // Anything belonging to the other deployment means a fallback to a
   // build-time constant, which is the whole failure this work removed.
   assertNoForeignIdentity(where, 'the document', html, target);
@@ -445,21 +437,6 @@ function assertRendered(variant, target, rendered) {
   }
   if (payload.includes(SENTINEL)) {
     fail(`${where}: a variable that is not on the allowlist reached the RSC payload`);
-  }
-}
-
-/** The retired Gateway link and docs-assistant switch reach neither half of the page. */
-function assertNoRetired(where, html, payload) {
-  for (const [subject, text] of [
-    ['the document', html],
-    ['the RSC payload', payload],
-  ]) {
-    if (
-      text.includes('retired-gateway.example') ||
-      /"features":/.test(text.replaceAll('\\"', '"'))
-    ) {
-      fail(`${where}: ${subject} carries a retired Gateway setting`);
-    }
   }
 }
 
@@ -535,8 +512,6 @@ async function assertNeutralDeployment(variant) {
         `identity ${JSON.stringify(expected)}`,
     );
   }
-
-  assertNoRetired(where, rendered.html, payload);
 
   assertNoForeignIdentity(where, 'the document', rendered.html, NEUTRAL);
   assertNoForeignIdentity(where, 'the RSC payload', payload, NEUTRAL);
@@ -723,7 +698,10 @@ function assertStaticSecurityHeaders(where, headers) {
  * nothing may fall back to `'unsafe-inline'`, which would also allow the
  * script the policy is there to refuse. The mount point is checked as well as
  * a page under it, because that is the path a `basePath`-relative matcher can
- * miss while every other one matches.
+ * miss while every other one matches. So are pages beside the build's assets,
+ * which a matcher that skips the assets by prefix misses too: with no icon of
+ * its own, the app renders `/favicon.ico` as a conversation's page and the
+ * other two as its not-found page.
  */
 async function assertSecurityHeaders(variant) {
   const server = await startServer(DEPLOYMENTS[0].env);
@@ -731,12 +709,19 @@ async function assertSecurityHeaders(variant) {
   try {
     const nonces = new Set();
     let asset = null;
-    for (const path of [variant.basePath || '/', `${variant.basePath}/login`]) {
+    const documents = [
+      [variant.basePath || '/', 200],
+      [`${variant.basePath}/login`, 200],
+      [`${variant.basePath}/favicon.ico`, 200],
+      [`${variant.basePath}/_next/static-x`, 404],
+      [`${variant.basePath}/_next/imagex`, 404],
+    ];
+    for (const [path, status] of documents) {
       const where = `${variant.name} / security headers of ${path}`;
       const response = await waitForResponse(`${origin}${path}`, { server });
       const html = await response.text();
-      if (response.status !== 200) {
-        fail(`${where}: answered ${response.status}\n${server.logs.join('')}`);
+      if (response.status !== status) {
+        fail(`${where}: answered ${response.status}, not ${status}\n${server.logs.join('')}`);
       }
       assertStaticSecurityHeaders(where, response.headers);
 
@@ -774,7 +759,9 @@ async function assertSecurityHeaders(variant) {
       }
       asset ??= firstMatch(html, /src="([^"]*\/_next\/static\/[^"]*\.js)"/);
     }
-    if (nonces.size !== 2) fail(`${variant.name}: two documents were given the same nonce`);
+    if (nonces.size !== documents.length) {
+      fail(`${variant.name}: two documents were given the same nonce`);
+    }
 
     if (!asset) fail(`${variant.name}: no script asset to read the static headers from`);
     const response = await fetch(`${origin}${asset}`);

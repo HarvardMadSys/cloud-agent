@@ -1,5 +1,6 @@
-// The files a composer carries: each one's chip while it uploads, and the reason
-// when the composer refuses it before sending.
+// The files a composer carries: each one's chip while it uploads, the reason
+// when the composer refuses it before sending, and what it says when files
+// dropped on it cannot be read.
 
 export const attachmentsEn = {
   'attach.uploading': 'uploading…',
@@ -10,4 +11,5 @@ export const attachmentsEn = {
   'attach.errorFileTooLarge': 'over {limit}, not attached',
   'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
   'attach.errorTooMany': 'over {limit} files, not attached',
+  'attach.dropFailed': 'Could not read dropped files',
 };

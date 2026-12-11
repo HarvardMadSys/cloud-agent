@@ -21,11 +21,13 @@ from cloud_agent.application.cloudlab_inventory import (
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
+    RECLAIMED_QUIET_SECONDS,
     ComputeRefusal,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
     autoscaling_operation_is_terminal,
     autoscaling_retirement_needs_settlement,
+    bootstrap_reasons,
     fingerprint,
     normalize_host_keys,
     public_connection,
@@ -34,15 +36,18 @@ from cloud_agent.domain.compute import (
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent.ports.external.compute_provider import ProviderError, ResourceRef
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
+    from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.providers.compute.compute_config import ComputeConfiguration
     from cloud_agent.providers.compute.compute_registry import (
         ComputeProviderRegistration,
@@ -54,6 +59,7 @@ if TYPE_CHECKING:
         AddDeploymentProfile,
         AddServerRequest,
         AutomaticDeploymentSetup,
+        CheckServerRequest,
         ExtendComputeRequest,
         ImportComputeRequest,
         RetireComputeRequest,
@@ -65,14 +71,39 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# What a failed server check says when the machine could not be checked at
+# all. Other provider errors carry their own safe message.
+_CHECK_FAILURES = {
+    "ssh_connection_failed": (
+        "Cloud Agent could not sign in over SSH. Check the address, port and user, that the "
+        "key's public key is in that user's ~/.ssh/authorized_keys, and that the verified "
+        "host keys are this server's."
+    ),
+    "temporarily_unavailable": "The server did not answer over SSH in time.",
+    "result_unknown": "The server did not answer over SSH in time.",
+    "remote_step_failed": (
+        "The check could not run on the server. It needs Python 3 and a standard Ubuntu "
+        "installation."
+    ),
+    # Both usually mean the SSH user's shell startup files print text into
+    # every command's output, so what the check reads is not what it ran.
+    "machine_identity_unavailable": (
+        "Cloud Agent could not read the server's machine ID from /etc/machine-id. Check "
+        "that the file exists and that the SSH user's shell startup files print nothing "
+        "when a command runs over SSH."
+    ),
+    "invalid_response": (
+        "Cloud Agent could not read the server's answer to the check. Check that the SSH "
+        "user's shell startup files print nothing when a command runs over SSH."
+    ),
+}
+
 
 def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
     """The tunnel accounts automatic setup made for this setup; ``None`` for a manual one."""
-    automatic = row["configuration"].get("automatic_setup")
-    if automatic is None:
+    if row["configuration"].get("automatic_setup") is None:
         return None
-    endpoint = automatic.get("endpoint") or {}
-    return tunnel_leftovers(row["id"], model=endpoint.get("model_port") is not None)
+    return tunnel_leftovers(row["id"])
 
 
 #: The deploys that read a server's stored setup even once its machine was
@@ -124,6 +155,7 @@ class ComputeCommands:
         configuration: ComputeConfiguration,
         automatic_setup: AutomaticComputeSetup | None = None,
         cloudlab_inventory: CloudLabNodeInventory | None = None,
+        bootstrap: HostBootstrap | None = None,
     ) -> None:
         self.repository = repository
         self.registry = registry
@@ -131,6 +163,7 @@ class ComputeCommands:
         self.configuration = configuration
         self.automatic_setup = automatic_setup
         self.cloudlab_inventory = cloudlab_inventory
+        self.bootstrap = bootstrap
         self.queries = ServerQueries(
             repository,
             registry,
@@ -652,6 +685,75 @@ class ComputeCommands:
         )
         return await self.operation_view(operation)
 
+    async def check_server(self, request: CheckServerRequest, *, actor: str) -> dict[str, Any]:
+        """Run server setup's read-only preflight on a machine before it is added.
+
+        It records nothing and changes nothing on the machine. The server it
+        would add is checked again before anything is installed there. A log
+        line, not an audit row, says who checked which address.
+        """
+        if self.bootstrap is None:
+            raise ComputeRefusal(
+                "check_unavailable", "Server checks are not available here.", status=503
+            )
+        entry, config = await self._configuration(
+            request.provider_id,
+            "attach",
+            request.connection_id,
+            None,
+            request.configuration,
+            deploy=True,
+        )
+        profile = await self._deployment_profile(request.deployment_profile)
+        if request.sandbox_storage_path is not None:
+            profile = profile.model_copy(
+                update={"sandbox_storage_path": request.sandbox_storage_path}
+            )
+        try:
+            observation = await entry.provider.inspect(
+                ResourceRef(external_id="server-check", config=config)
+            )
+            (node,) = observation.nodes
+            result = await self.bootstrap.preflight(node, profile)
+        except ProviderError as exc:
+            message = _CHECK_FAILURES.get(exc.code, str(exc))
+            check: dict[str, Any] = {
+                "ready": False,
+                "reachable": False,
+                "operating_system": None,
+                "architecture": None,
+                "blocked_reasons": [{"code": exc.code, "message": message}],
+            }
+        else:
+            blocked = bootstrap_reasons(result.blocked_reasons)
+            if not result.ready and not blocked:
+                blocked = [
+                    {
+                        "code": "bootstrap_not_ready",
+                        "message": "The server did not pass the checks.",
+                    }
+                ]
+            check = {
+                "ready": result.ready,
+                "reachable": True,
+                "operating_system": result.operating_system or None,
+                "architecture": result.architecture or None,
+                "blocked_reasons": blocked,
+            }
+        logger.info(
+            "compute_server_checked",
+            extra={
+                "actor": actor,
+                "connection_id": request.connection_id,
+                "address": config.get("address"),
+                "port": config.get("port"),
+                "ready": check["ready"],
+                "reachable": check["reachable"],
+                "blocked": [reason["code"] for reason in check["blocked_reasons"]],
+            },
+        )
+        return check
+
     async def import_resource(self, request: ImportComputeRequest, *, actor: str) -> dict[str, Any]:
         """Import observation only, with no SSH deployment or management authority."""
         parameters = request.model_dump(mode="json")
@@ -873,6 +975,48 @@ class ComputeCommands:
             allocation_id=allocation_id, expected_revision=expected_revision
         )
 
+    async def force_remove_server(
+        self,
+        allocation_id: str,
+        *,
+        expected_revision: int,
+        on_ended: Callable[[], Awaitable[None]],
+    ) -> ConflictCode | None:
+        """Remove a server whose machine an administrator states is gone.
+
+        For a machine its provider cannot confirm gone, so that its release
+        never completes. The statement ends the server without asking the
+        provider (``record_allocation_gone``), and ``on_ended`` runs as soon as
+        it is saved. The groups that went with the machine are then marked lost
+        as for a machine its provider reclaimed, and the records are removed
+        with every guard of an ordinary removal.
+
+        A refusal before the statement changes nothing and raises, as does one
+        of a server that had already ended. A removal refused after the
+        statement keeps the ended server's records: its refusal is returned,
+        and ``None`` once the records are gone.
+        """
+        revision = await self.repository.record_allocation_gone(
+            allocation_id=allocation_id,
+            expected_revision=expected_revision,
+            quiet_seconds=RECLAIMED_QUIET_SECONDS,
+        )
+        if revision is not None:
+            await on_ended()
+        await self.repository.lose_reclaimed_groups(
+            allocation_id=allocation_id, quiet_seconds=RECLAIMED_QUIET_SECONDS
+        )
+        try:
+            await self.repository.remove_allocation(
+                allocation_id=allocation_id,
+                expected_revision=expected_revision if revision is None else revision,
+            )
+        except StorageConflict as exc:
+            if revision is None:
+                raise
+            return exc.code
+        return None
+
     def allocation_view(self, row: dict[str, Any]) -> dict[str, Any]:
         """Use the same public projection for command responses and queries."""
         return self.queries.allocation_view(row)
@@ -1083,7 +1227,7 @@ class ComputeCommands:
                 value = defaults.get(key)
                 if key not in effective and value is not None and value != "":
                     effective[key] = value
-        config = entry.configuration(effective, connection_id, ssh_connection_id)
+        config = entry.configuration(effective, connection_id, ssh_connection_id, mode=mode)
         return entry, entry.provider.validate_config(mode, config)
 
     @staticmethod

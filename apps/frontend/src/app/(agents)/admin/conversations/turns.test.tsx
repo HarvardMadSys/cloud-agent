@@ -80,6 +80,7 @@ import {
   UNKNOWN_REASON_SENTENCE,
 } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {
@@ -170,6 +171,14 @@ describe('turn level', () => {
     expect(screen.getByTitle('gpu-box')).toBeInTheDocument();
     expect(screen.queryByText('gpu-box-kata')).not.toBeInTheDocument();
     expect(screen.queryByText('+1')).not.toBeInTheDocument();
+  });
+
+  it('counts tool calls in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ tool_calls: 1_234 })]));
+    render(<SessionsPage />);
+    await screen.findByTitle('job-1');
+    expect(within(row('job-1')).getByTitle('1,234')).toHaveTextContent(/^1,234$/);
   });
 
   it('shows the number of additional physical machines', async () => {

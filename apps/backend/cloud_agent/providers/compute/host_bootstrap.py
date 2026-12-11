@@ -30,6 +30,8 @@ from cloud_agent.ports.external.host_bootstrap import (
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE
+from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
+from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.transfer_scripts import (
     _AUTHORIZE_TRANSFER,
@@ -39,6 +41,8 @@ from cloud_agent.providers.compute.transfer_scripts import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from pydantic import SecretStr
 
     from cloud_agent.ports.external.compute_provider import (
@@ -141,26 +145,34 @@ def deployment_storage_owned(deployment):
         return root.is_dir() and root.resolve() == root and not root.is_symlink() and marker.is_file() and not marker.is_symlink() and marker.resolve() == marker and deployment_identity_matches(json.loads(marker.read_text()), deployment['identity'])
     except (KeyError, TypeError, OSError, ValueError):
         return False
-def storage_state_compatible(base, owned):
+def store_mounted(target):
+    return target.is_dir() and subprocess.run(['mountpoint', '-q', str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+def storage_layout_compatible(base):
+    # Nothing else claims the daemon stores: no other fstab entry or mount
+    # unit, no link or file in their place, no mount of another disk.
     try:
         if storage_fstab_entries(base) is None or not storage_mount_units_compatible():
             return False
-        nonempty = False
-        bound = True
         for name in ('docker', 'containerd'):
             source, target = base / name, Path('/var/lib') / name
             if any(path.is_symlink() or path.resolve() != path or path.exists() and not path.is_dir() for path in (source, target)):
                 return False
-            mounted = target.is_dir() and subprocess.run(['mountpoint', '-q', str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-            if mounted and (not source.is_dir() or not os.path.samefile(source, target)):
+            if store_mounted(target) and (not source.is_dir() or not os.path.samefile(source, target)):
                 return False
-            nonempty = nonempty or any(path.is_dir() and any(path.iterdir()) for path in (source, target))
-            bound = bound and mounted
-        # A marker alone cannot authorize a newly substituted disk. Both daemon
-        # stores must already be bound to this exact managed deployment.
-        return not nonempty or owned and bound
+        return True
     except OSError:
         return False
+def storage_data_releasable(base, owned):
+    # A link in a store's place is the layout's conflict, never read as data.
+    try:
+        nonempty = any(path.is_dir() and not path.is_symlink() and any(path.iterdir()) for name in ('docker', 'containerd') for path in (base / name, Path('/var/lib') / name))
+        # A marker alone cannot authorize a newly substituted disk. Both daemon
+        # stores must already be bound to this exact managed deployment.
+        return not nonempty or owned and all(store_mounted(Path('/var/lib') / name) for name in ('docker', 'containerd'))
+    except OSError:
+        return False
+def storage_state_compatible(base, owned):
+    return storage_layout_compatible(base) and storage_data_releasable(base, owned)
 def _default_path(value, expected):
     return isinstance(value, str) and value.rstrip('/') == expected
 def _toml_key_path(value):
@@ -329,29 +341,50 @@ checks = {
     'docker': bool(shutil.which('docker')),
     'compose': bool(shutil.which('docker')) and works(['sudo', '-n', 'docker', 'compose', 'version']),
 }
+STORAGE_CHECKS = ('data_mount_available', 'data_mount_conflict_free', 'daemon_storage_default', 'daemon_services_installed', 'daemon_mounts_compatible', 'daemon_data_releasable')
 if params.get('data_mount'):
     # Root-owned daemon stores need privileged inspection. This helper only
     # reads paths and mount state; preflight never mounts or changes state.
-    storage_script = r'''
+    storage_script = 'STORAGE_CHECKS = ' + repr(STORAGE_CHECKS) + r'''
 import json, os, subprocess, sys
 from pathlib import Path
-def inspect_storage(data_mount, allow_missing=True, deployment=None):
-    result = {'data_mount_available': False, 'data_mount_conflict_free': False}
+def storage_mounted(base):
+    # A writable mount point, never a link, with no read-only daemon store.
+    # An unprivileged user sees this exactly as root does.
     quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
+    if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        return False
+    for name in ('docker', 'containerd'):
+        for path in (base / name, Path('/var/lib') / name):
+            if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
+                return False
+    return True
+def daemon_services_installed():
+    for service in ('docker', 'containerd'):
+        try:
+            shown = subprocess.run(['systemctl', 'show', service, '--property=LoadState'], capture_output=True, text=True)
+        except OSError:
+            return False
+        if shown.returncode or 'LoadState=not-found' in shown.stdout.splitlines():
+            return False
+    return True
+def inspect_storage(data_mount, allow_missing=True, deployment=None):
+    result = dict.fromkeys(STORAGE_CHECKS, False)
     try:
         base = Path(data_mount)
-        if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        if not storage_mounted(base):
             return result
-        for name in ('docker', 'containerd'):
-            for path in (base / name, Path('/var/lib') / name):
-                if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
-                    return result
         result['data_mount_available'] = True
-        if not daemon_storage_default(allow_missing):
-            return result
-        if not storage_state_compatible(base, deployment_storage_owned(deployment)):
-            return result
-        result['data_mount_conflict_free'] = True
+        # Each part is read on its own, so one check names every conflict to fix.
+        # Storage settings are read whether or not a daemon is installed; with
+        # installation off, setup runs the services already there, so both
+        # must exist. Together the two are the deploy script's
+        # daemon_storage_default(allow_missing).
+        result['daemon_storage_default'] = daemon_storage_default(True)
+        result['daemon_services_installed'] = allow_missing or daemon_services_installed()
+        result['daemon_mounts_compatible'] = storage_layout_compatible(base)
+        result['daemon_data_releasable'] = storage_data_releasable(base, deployment_storage_owned(deployment))
+        result['data_mount_conflict_free'] = all(result[key] for key in STORAGE_CHECKS[2:])
     except OSError:
         pass
     return result
@@ -369,9 +402,18 @@ def inspect_storage(data_mount, allow_missing=True, deployment=None):
             storage = json.loads(inspected.stdout) if inspected.returncode == 0 else {}
         except ValueError:
             storage = {}
-        checks.update({key: storage.get(key) is True for key in ('data_mount_available', 'data_mount_conflict_free')})
+        checks.update({key: storage.get(key) is True for key in STORAGE_CHECKS})
     else:
-        checks.update({'data_mount_available': False, 'data_mount_conflict_free': False})
+        # Without sudo the root-owned daemon stores stay unread, so there is no
+        # conflict verdict. Whether the path is a mount needs no privilege: it
+        # is reported now, so both things to fix are known from one check.
+        storage = {}
+        exec(storage_script, storage)
+        try:
+            mounted = storage['storage_mounted'](Path(params['data_mount']))
+        except OSError:
+            mounted = False
+        checks.update({**dict.fromkeys(STORAGE_CHECKS, False), 'data_mount_available': mounted})
 machine = Path('/etc/machine-id').read_text().strip().lower()
 print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest(),
     'operating_system': osinfo.get('ID', '') + ':' + osinfo.get('VERSION_ID', ''),
@@ -626,43 +668,18 @@ _ALLOWED_NON_AGENT_ENV = {
 #: The relays a host's sandboxes and runner reach: the MCP-only relay and the
 #: control-plane API. Each has its own key and known_hosts file.
 _TUNNEL_PREFIXES = ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL")
-#: Tunnels a profile may leave out: the model relay's, absent from setups
-#: saved before server setup wrote it. Present, it is held to the same rule.
+#: Tunnels a profile may leave out: the model relay's, which only a host that
+#: serves provided models needs. Present, it is held to the same rule.
 _OPTIONAL_TUNNEL_PREFIXES = ("AGENT_MODEL_TUNNEL",)
 _FORBIDDEN_ENV = {
     "AGENT_COMPUTE_SECRET_KEY",
     "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
     "AGENT_CONTROL_TOKEN_SECRET",
-    "AGENT_SESSION_SECRET",
+    "AGENT_SETTINGS_ENCRYPTION_KEY",
     "AGENT_LOCAL_SESSION_SECRET",
     "AGENT_SMTP_PASSWORD",
-    "AGENT_SANDBOX_ALLOW_OPEN_NETWORK",
-    "AGENT_EGRESS_AGENT_TIER",
     "ALLOW_UNSAFE_CONTAINER_BACKEND",
 }
-
-
-#: Host settings of the removed Gateway inference relay and account mode. The
-#: host recipe refuses them too (``sandbox_host.sh``).
-_RETIRED_ENV = frozenset(
-    {
-        "AGENT_AUTH_MODE",
-        "AGENT_GATEWAY_URL",
-        "AGENT_GATEWAY_HOSTNAME",
-        "AGENT_TUNNEL_SSH_DESTINATION",
-        "AGENT_TUNNEL_SSH_PORT",
-        "AGENT_TUNNEL_SSH_KEY",
-        "AGENT_TUNNEL_SSH_KNOWN_HOSTS",
-        "AGENT_TUNNEL_REMOTE_HOST",
-        "AGENT_TUNNEL_REMOTE_PORT",
-        "AGENT_TUNNEL_LISTEN_PORT",
-    }
-)
-
-
-def _retired_inference(values: dict[str, str | None]) -> bool:
-    """Whether a profile still configures the removed Gateway inference relay or mode."""
-    return any(value for name, value in values.items() if name in _RETIRED_ENV)
 
 
 def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
@@ -737,6 +754,18 @@ def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
     return output.getvalue()
 
 
+#: The part of a storage conflict each preflight check reads, and its reason.
+#: The deploy script keeps the generic data_mount_conflict: after a passing
+#: preflight it can only mean the machine changed while setup ran.
+_STORAGE_CONFLICTS = (
+    ("daemon_storage_default", "daemon_storage_customized"),
+    # With installation off, a missing service is Docker not installed as
+    # setup runs it: the "docker" reason, given once.
+    ("daemon_services_installed", "docker"),
+    ("daemon_mounts_compatible", "daemon_mount_conflict"),
+    ("daemon_data_releasable", "daemon_data_present"),
+)
+
 #: Every failure code the remote scripts in this module print. A node runs
 #: them, as root, and can print anything in their place; and a code travels on
 #: verbatim — as a ProviderError code or a blocked reason, into the operation
@@ -782,13 +811,6 @@ def _remote_reasons(value: object) -> tuple[str, ...]:
 
 def _check_host_environment(values: dict[str, str | None]) -> None:
     """Refuse a host environment outside the approved security boundary."""
-    if _retired_inference(values):
-        raise ProviderError(
-            "deployment_profile_invalid",
-            "Deployment profile still configures the removed Gateway inference relay "
-            "or account mode (AGENT_AUTH_MODE, AGENT_GATEWAY_*, AGENT_TUNNEL_SSH_* and "
-            "the relay's ports); remove those settings",
-        )
     if (
         any(not name.startswith("AGENT_") and name not in _ALLOWED_NON_AGENT_ENV for name in values)
         or any(name in values for name in _FORBIDDEN_ENV)
@@ -822,9 +844,18 @@ def _check_single_line(values: dict[str, str | None]) -> None:
 class SshHostBootstrap:
     """Install and verify the existing host deployment recipe through SSH."""
 
-    def __init__(self, *, transport: SshTransport, resolver: SecretResolver) -> None:
+    def __init__(
+        self,
+        *,
+        transport: SshTransport,
+        resolver: SecretResolver,
+        sandbox_image: Callable[[str, str], Awaitable[str]] = pin_sandbox_image,
+    ) -> None:
         self._transport = transport
         self._resolver = resolver
+        # (reference, deployment commit) -> the proven digest a pulling Host
+        # runs; raises ProvenanceRefused. See `_pinned_sandbox_image`.
+        self._sandbox_image = sandbox_image
 
     @staticmethod
     def _connection(node: NodeObservation) -> SshConnection:
@@ -846,7 +877,7 @@ class SshHostBootstrap:
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
 
-    async def _preflight(
+    async def preflight(
         self,
         node: NodeObservation,
         profile: DeploymentProfile,
@@ -870,15 +901,31 @@ class SshHostBootstrap:
         )
         result = self._json(text)
         checks = result.get("checks", {})
+        if not isinstance(checks, dict):
+            # The machine is the party being checked: its answer is read, never trusted.
+            raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         required = {"supported_os", "architecture", "privileged_deploy", "kvm"}
         if not profile.install_prerequisites:
-            required |= {"docker", "compose"}
+            required.add("docker")
+            # Compose is asked for through sudo: without sudo the answer says
+            # nothing about Compose, and privileged_deploy already blocks.
+            if checks.get("privileged_deploy") is True:
+                required.add("compose")
         blocked = [name for name in sorted(required) if checks.get(name) is not True]
         if data_mount:
             if checks.get("data_mount_available") is not True:
                 blocked.append("data_mount_unavailable")
-            elif checks.get("data_mount_conflict_free") is not True:
-                blocked.append("data_mount_conflict")
+            elif (
+                checks.get("privileged_deploy") is True
+                and checks.get("data_mount_conflict_free") is not True
+            ):
+                # Without sudo the daemon stores were never read: that is
+                # privileged_deploy's reason, which already blocks, not a conflict.
+                # An answer without its parts keeps the generic reason.
+                conflicts = [
+                    reason for check, reason in _STORAGE_CONFLICTS if checks.get(check) is False
+                ] or ["data_mount_conflict"]
+                blocked.extend(reason for reason in conflicts if reason not in blocked)
         if node.machine_identity and result.get("machine_identity") != node.machine_identity:
             blocked.append("machine_identity_changed")
         return PreflightResult(
@@ -922,17 +969,22 @@ class SshHostBootstrap:
             "identity": identity,
         }
 
-    async def _trusted_bundle(self, profile: DeploymentProfile) -> bytes:
-        """Read the stored profile's source bundle and verify its digest."""
+    async def _trusted_bundle(
+        self, profile: DeploymentProfile, bundle: bytes | None = None
+    ) -> bytes:
+        """Read the stored profile's source bundle, or take the one given, and verify its digest."""
         # The compute worker shares the API's event loop. Hashing and repacking
         # a bundle of up to 64 MiB takes seconds, so it runs in a thread:
         # requests and Host heartbeats are served meanwhile.
-        try:
-            source = await self._resolver.bundle(profile.source_bundle)
-        except ComputeSecretError:
-            raise ProviderError(
-                "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
-            ) from None
+        if bundle is not None:
+            source = bundle
+        else:
+            try:
+                source = await self._resolver.bundle(profile.source_bundle)
+            except ComputeSecretError:
+                raise ProviderError(
+                    "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
+                ) from None
         if (await asyncio.to_thread(hashlib.sha256, source)).hexdigest() != profile.source_sha256:
             raise ProviderError(
                 "deployment_profile_invalid",
@@ -945,8 +997,10 @@ class SshHostBootstrap:
         profile: DeploymentProfile,
         intent: BootstrapIntent,
         enrollment_token: SecretStr | None,
+        *,
+        bundle: bytes | None = None,
     ) -> bytes:
-        source = await self._trusted_bundle(profile)
+        source = await self._trusted_bundle(profile, bundle)
         approved = "stored-profile:"
         if not profile.environment_ref.startswith(approved) or any(
             not ref.startswith(approved) for ref in profile.files.values()
@@ -962,12 +1016,17 @@ class SshHostBootstrap:
             "allocation_id": intent.allocation_id,
             "deploy_root": profile.deploy_root,
             # Lets a template name the image published for exactly this
-            # commit, e.g. `...cloud-agent-sandbox:sandbox-{deployment_sha}`.
+            # commit, e.g. `...cloud-agent-sandbox:sandbox-{deployment_sha}`,
+            # which `_pinned_sandbox_image` turns into the digest it proves.
             "deployment_sha": profile.deployment_sha,
         }.items():
             template = template.replace("{" + key + "}", value)
         values = dict(dotenv_values(stream=io.StringIO(template), interpolate=False))
         _check_host_environment(values)
+        if values.get("AGENT_SANDBOX_IMAGE_PULL") == "true":
+            values["AGENT_SANDBOX_IMAGE"] = await self._pinned_sandbox_image(
+                values.get("AGENT_SANDBOX_IMAGE") or "", profile.deployment_sha
+            )
         values.update(
             {
                 "COMPOSE_PROJECT": intent.project,
@@ -998,8 +1057,8 @@ class SshHostBootstrap:
                     "deployment_profile_invalid",
                     "Deployed credential files must be inside .compute-secrets/",
                 )
-            # OpenSSH refuses a private key without its final newline, and
-            # profiles saved before inputs were kept exactly have lost it.
+            # OpenSSH refuses a private key without its final newline, which a
+            # key pasted into a manual profile can lack.
             assets[name] = ((await self._resolver.resolve(ref)).rstrip() + "\n").encode()
         prefixes = _TUNNEL_PREFIXES + tuple(
             prefix
@@ -1017,6 +1076,24 @@ class SshHostBootstrap:
                     )
         return await asyncio.to_thread(_repack, source, assets)
 
+    async def _pinned_sandbox_image(self, reference: str, commit: str) -> str:
+        """The digest a Host that pulls its sandbox image is given in place of ``reference``.
+
+        A Host that pulls runs whatever its `.env` names, and a tag names
+        whatever was last pushed to it. So the Host is given a digest, and only
+        one whose attestation proves this repository's publish workflow built it
+        from the commit being deployed. Nothing falls back to the tag: a
+        refusal stops the deploy before anything reaches the node.
+        """
+        try:
+            return await self._sandbox_image(reference, commit)
+        except ProvenanceRefused as exc:
+            raise ProviderError(
+                "sandbox_image_unverified",
+                f"The sandbox image was not deployed: {exc}",
+                retryable=exc.retryable,
+            ) from None
+
     async def deploy(
         self,
         node: NodeObservation,
@@ -1026,13 +1103,15 @@ class SshHostBootstrap:
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier, which keeps a Host takeover's pause short.
         ``reenroll`` discards the node's persisted Host credential so the
-        supplied token enrolls it again.
+        supplied token enrolls it again. ``bundle`` is installed in place of
+        the profile's stored bundle and must match the profile's digest.
         """
         if reenroll and enrollment_token is None:
             raise ProviderError("invalid_configuration", "Re-enrollment needs a fresh token")
@@ -1042,6 +1121,7 @@ class SshHostBootstrap:
             self._params(profile, intent, install=prerequisites, activate=True, reenroll=reenroll),
             intent,
             enrollment_token,
+            bundle=bundle,
         )
 
     async def stage(
@@ -1059,8 +1139,10 @@ class SshHostBootstrap:
         params: dict[str, Any],
         intent: BootstrapIntent,
         enrollment_token: SecretStr | None,
+        *,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
-        preflight = await self._preflight(
+        preflight = await self.preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
         )
         if not preflight.ready:
@@ -1070,7 +1152,7 @@ class SshHostBootstrap:
                 deployment_sha=profile.deployment_sha,
                 blocked_reasons=preflight.blocked_reasons,
             )
-        archive = await self._archive(profile, intent, enrollment_token)
+        archive = await self._archive(profile, intent, enrollment_token, bundle=bundle)
         command = (
             "sudo -n python3 -c " + shlex.quote(_DEPLOY) + " " + shlex.quote(json.dumps(params))
         )

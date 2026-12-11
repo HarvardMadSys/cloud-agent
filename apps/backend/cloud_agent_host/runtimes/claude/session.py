@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import queue
+import re
 import sys
 import threading
 import time
@@ -40,6 +40,7 @@ from cloud_agent_host.runtimes.claude.background import (
     SessionTasks,
     is_task_notification,
 )
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
 
 
 #: Claude answers a message it had not read by its result as a new turn of its
-#: own, at once (the pinned 2.1.220). How long to wait for that turn to start,
+#: own, at once (2.1.220 and the pinned 2.1.337). How long to wait for that turn to start,
 #: and then for it to end once interrupted, before giving up on it.
 CLAUDE_UNANSWERED_START_S = 5.0
 CLAUDE_UNANSWERED_END_S = 60.0
@@ -60,10 +61,49 @@ CLAUDE_UNANSWERED_END_S = 60.0
 
 def _json_object(line: str) -> dict[str, Any] | None:
     try:
-        value = json.loads(line)
+        value = parsed_cli_line(line)
     except (ValueError, TypeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
+    """A deep copy of an object read from a CLI line, made through JSON.
+
+    ``copy.deepcopy`` recurses, so a tool input nested deeper than Python's
+    recursion limit failed the turn; ``json`` copies any depth
+    :func:`parsed_cli_line` reads a line to.
+    """
+    return json.loads(json.dumps(value))
+
+
+#: The longest reason of the CLI's a refusal passes on to the model.
+_REFUSAL_REASON_MAX_CHARS = 400
+_TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def _refusal(request: dict[str, Any]) -> str:
+    """What the model is told when a tool call it made was asked about.
+
+    Nobody can answer a permission ask in a session, so every one but a
+    question or plan approval is refused. In bypass permissions mode the
+    pinned 2.1.337 still asks about some calls, a dangerous ``rm`` aimed at
+    the working folder or an ancestor for one, with its reason in
+    ``decision_reason``; the model is given that reason, cleaned of terminal
+    escapes and bounded, so it can choose a narrower command instead.
+    """
+    reason = request.get("decision_reason")
+    if isinstance(reason, str):
+        reason = _TERMINAL_ESCAPE.sub("", reason)
+        reason = " ".join("".join(c if c.isprintable() else " " for c in reason).split())
+        if len(reason) > _REFUSAL_REASON_MAX_CHARS:
+            reason = reason[: _REFUSAL_REASON_MAX_CHARS - 1].rstrip() + "…"
+        if reason:
+            return (
+                f"Refused: {reason.rstrip('.')}. Nobody can approve this in this session; "
+                "use a narrower command, or ask the user in chat."
+            )
+    return "This interaction is unavailable. Ask the user in chat instead."
 
 
 #: Where the claude CLI keeps its config inside the sandbox: under the state
@@ -211,7 +251,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
 
         With ``--replay-user-messages`` the CLI echoes a message on stdout at
         the moment it reads it into the conversation: after the tool it was
-        written during, before the model's next request (the pinned 2.1.220).
+        written during, before the model's next request (2.1.220 and the
+        pinned 2.1.337, tests/external/test_mid_turn_input_conformance.py).
         That echo is where the turn took the message. A task notification's
         echo is Claude reading the notification, never an owner's message.
         """
@@ -275,13 +316,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._track_plan_approval(native_id, original)
             return
         if tool_name != "AskUserQuestion":
-            self._reply_permission(
-                native_id,
-                {
-                    "behavior": "deny",
-                    "message": "This interaction is unavailable. Ask the user in chat instead.",
-                },
-            )
+            self._reply_permission(native_id, {"behavior": "deny", "message": _refusal(request)})
             return
         questions = question_choices(
             original.get("questions") if isinstance(original, dict) else None,
@@ -297,7 +332,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             )
             return
         assert isinstance(original, dict)
-        original_input: dict[str, Any] = copy.deepcopy(original)
+        original_input: dict[str, Any] = _json_copy(original)
 
         def respond(answers: dict[str, list[str]], reject: bool) -> None:
             response: dict[str, Any] = {
@@ -332,7 +367,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 },
             )
             return
-        original_input = copy.deepcopy(original)
+        original_input = _json_copy(original)
         text = "Approve this plan and continue implementation?"
         plan = original_input.get("plan")
         if isinstance(plan, str) and plan.strip():
@@ -439,8 +474,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
 
         Written while a tool call is running, Claude reads it after that tool
         and puts it in the same turn's next model request, where the model sees
-        it as a message sent while it was working (verified against the pinned
-        2.1.220). So it is written now if a tool is running, and otherwise held
+        it as a message sent while it was working (verified against 2.1.220
+        and the pinned 2.1.337). So it is written now if a tool is running, and otherwise held
         until the model calls one. Written at any other moment the CLI would
         answer it as a turn of its own after this one's result, which the
         platform never created: a turn that answers without another tool call
@@ -465,7 +500,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
 class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
     """A stdin-fed multi-turn session: the process survives between turns.
 
-    Measured against the pinned CLI (2.1.220, headless stream-json; see
+    Measured against the CLI (2.1.220 and the pinned 2.1.337, headless stream-json; see
     ``tests/external/test_credential_rotation.py``): the ``apiKeyHelper``
     result is fetched exactly once per process — ``CLAUDE_CODE_API_KEY_HELPER_
     TTL_MS`` of 0 and 1 change nothing, and a 401 on a revoked key produces an
@@ -506,8 +541,9 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             credential=context.credential,
             provides_isolation=context.provides_isolation,
             mcp_config=context.mcp_config,
-            config_dir=context.claude_config_dir or CLAUDE_STATE_CONFIG_DIR,
+            config_dir=context.member_config_dir or CLAUDE_STATE_CONFIG_DIR,
             resume_session_id=self._resume_session_id,
+            cli_version=context.runtime_version,
         )
         self._argv_template = argv
         self._extra_env = extra_env
@@ -571,7 +607,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
 
         Claude answers a message still unread at its result as a new turn of
         its own, starting at once with a ``system``/``init`` line (verified
-        against the pinned 2.1.220). That turn belongs to nobody: it is
+        against 2.1.220 and the pinned 2.1.337). That turn belongs to nobody: it is
         interrupted as soon as it starts and read to its end, so the platform's
         next turn begins on a clean stream. The message it carried goes as that
         next turn, so the native history holds it twice, once unanswered.

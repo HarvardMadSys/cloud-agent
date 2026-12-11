@@ -1,4 +1,4 @@
-"""Administrator mail to accounts: ``/v1/admin/account-mail`` (local mode).
+"""Administrator mail to accounts: ``/v1/admin/account-mail``.
 
 Adapted from HybridInference ``routers/admin/broadcast.py`` at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)

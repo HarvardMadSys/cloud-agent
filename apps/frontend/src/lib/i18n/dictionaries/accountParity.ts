@@ -26,6 +26,11 @@ export const accountParityEn = {
   'login.identifier': 'Email or username',
   'login.setupRequired': 'This deployment has no administrator yet.',
   'login.chooseAccount': 'Accounts on this browser',
+  'login.refused.credentials': 'The email, username or password is incorrect.',
+  'login.refused.tooMany': 'Too many attempts. Please try again later.',
+  'login.refused.unverified':
+    'Email not verified. Please check your email for the verification link.',
+  'login.refused.deleted': 'This account has been deleted.',
 
   'phone.number': 'Phone number',
   'phone.code': 'Verification code',
@@ -50,7 +55,7 @@ export const accountParityEn = {
   'terms.none': 'This deployment has not published its terms here. Ask its operator.',
 
   'account.resetReclaimed':
-    'This address joined while email verification was off, so anyone could have signed it up. What was entered at sign-up (name, Terms acceptance, language and application) was cleared. If you want Agent access, apply again from the waiting list; if the account holds work that is not yours, contact the administrator.',
+    'This address joined while email verification was off, so anyone could have signed it up. What was entered at sign-up (name, Terms acceptance, language and application) was cleared, any phone number or linked sign-in service was removed, and any agent sign-in kept for the account’s chats was forgotten. If you want Agent access, apply again from the waiting list; if the account holds work that is not yours, contact the administrator.',
   'setup.title': 'Create the first administrator',
   'setup.description':
     'Use the one-time setup code from the control plane’s startup log. The administrator signs in with a username, no email needed.',
@@ -110,6 +115,11 @@ export const accountParityEn = {
   'security.emailAlready': 'This address is already your email.',
   'security.bindPhone': 'Add phone number',
   'security.phoneBound': 'Phone number added.',
+  'security.remove': 'Remove',
+  'security.removePhoneName': 'Remove phone number',
+  'security.removePhoneExplain':
+    'This number will no longer sign in to this account, and its other sessions are signed out. You can add a number again later.',
+  'security.phoneRemoved': 'Phone number removed. This account’s other sessions were signed out.',
   'security.dangerZone': 'Delete account',
   'security.deleteExplanation':
     'Deleting signs you out everywhere and stops your Agent work. An administrator can restore the account, but not its Agent access.',

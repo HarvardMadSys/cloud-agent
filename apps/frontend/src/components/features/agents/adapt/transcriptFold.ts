@@ -37,25 +37,10 @@ function nativeItemKey(event: AgentJobEventApi, id: string): string {
   return `${'job_id' in event ? event.job_id : ''}:${event.attempt_id}:${id}`;
 }
 
-/** Whether a record identifies this native item, remembering one that none has yet. */
-function identifiedItem(
-  stored: AgentJobEventApi,
-  id: string,
-  identified: Set<string>,
-  unidentified: Set<string>,
-): boolean {
-  const key = nativeItemKey(stored, id);
-  if (identified.has(key)) return true;
-  unidentified.add(key);
-  return false;
-}
-
 /** A native item snapshot carries complete channels rather than text deltas. */
 function reasoningSnapshot(
   stored: AgentJobEventApi,
   projected: AgentJobEventApi,
-  identified: Set<string>,
-  unidentified: Set<string>,
 ): AgentJobEventApi {
   const notification = rawNotification(stored);
   if (!notification || notificationHasError(notification)) return projected;
@@ -65,9 +50,7 @@ function reasoningSnapshot(
   if (
     item.type !== 'reasoning' ||
     !id ||
-    !['item/started', 'item/updated', 'item/completed'].includes(String(method)) ||
-    (stored.payload?.protocol !== 'codex-app-server' &&
-      !identifiedItem(stored, id, identified, unidentified))
+    !['item/started', 'item/updated', 'item/completed'].includes(String(method))
   ) {
     return projected;
   }
@@ -175,8 +158,6 @@ export class TranscriptFold {
   private readonly ids = new Set<number>();
   private readonly attemptNos = new Map<number, number>();
   private lastAttempt = -Infinity;
-  private readonly identifiedReasoning = new Set<string>();
-  private readonly unidentifiedReasoning = new Set<string>();
   private readonly callCounts = new Map<string, number>();
   private readonly resultCounts = new Map<string, number>();
   private readonly toolsById = new Map<string, number>();
@@ -208,12 +189,7 @@ export class TranscriptFold {
     // tools without projecting message fragments a second time.
     const activity = new Map<number, AgentJobEventApi>();
     projected.forEach((event, index) => {
-      const read = reasoningSnapshot(
-        events[index],
-        event,
-        this.identifiedReasoning,
-        this.unidentifiedReasoning,
-      );
+      const read = reasoningSnapshot(events[index], event);
       if (ACTIVITY_TYPES.includes(read.event_type)) activity.set(read.id, read);
     });
     if (!this.count(activity.values())) return null;
@@ -238,15 +214,7 @@ export class TranscriptFold {
     if (added.length > 0 && added[0] < this.lastAttempt) return false;
     for (const id of added) this.attemptNos.set(id, this.attemptNos.size + 1);
     this.lastAttempt = added.at(-1) ?? this.lastAttempt;
-    let consistent = this.protocol.observe(events);
-    for (const event of events) {
-      const id = event.event_type === 'thinking' ? asText(event.payload, 'native_item_id') : '';
-      if (!id) continue;
-      const key = nativeItemKey(event, id);
-      if (this.unidentifiedReasoning.has(key)) consistent = false;
-      this.identifiedReasoning.add(key);
-    }
-    return consistent;
+    return this.protocol.observe(events);
   }
 
   /**

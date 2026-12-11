@@ -1,10 +1,10 @@
 """Stable API for opt-in timing of platform operations.
 
-Producer imports continue to use this module. Implementation lives in the
-``profiling`` package: ``schema`` and ``models`` define the vocabulary,
-``runs`` validates descriptors, ``policy`` owns control and admission,
-``measurement`` collects and freezes records, ``stages`` supplies observers,
-``context`` validates process handoffs, and ``export`` drains a bounded queue.
+Producers import this module; the implementation lives in the ``profiling``
+package: ``schema`` and ``models`` define the vocabulary, ``runs`` validates
+descriptors, ``policy`` owns control and admission, ``measurement`` collects
+and freezes records, ``stages`` supplies observers, ``context`` validates
+process handoffs, and ``export`` drains a bounded queue.
 
 The default-off path allocates no collector and reads no clock. Collection
 keeps the experiment's original manifest until its end boundary; a Stop ends
@@ -81,6 +81,7 @@ from .profiling.schema import (
     PROFILING_ANSWER_TRUNCATED_HEADER as PROFILING_ANSWER_TRUNCATED_HEADER,
     PROFILING_CONTEXT_HEADER as PROFILING_CONTEXT_HEADER,
     RUN_ID_PATTERN as RUN_ID_PATTERN,
+    SANDBOX_MANAGER_PRODUCER as SANDBOX_MANAGER_PRODUCER,
     SELECTION_TTL_S as SELECTION_TTL_S,
     SOURCE_ADMIN as SOURCE_ADMIN,
     STARTUP_OPERATION as STARTUP_OPERATION,
@@ -160,6 +161,7 @@ __all__ = [
     "PROFILING_ANSWER_TRUNCATED_HEADER",
     "PROFILING_CONTEXT_HEADER",
     "RUN_ID_PATTERN",
+    "SANDBOX_MANAGER_PRODUCER",
     "SELECTION_TTL_S",
     "SOURCE_ADMIN",
     "STARTUP_OPERATION",

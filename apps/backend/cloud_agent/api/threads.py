@@ -3,9 +3,9 @@
 The event log is append-only and the stream resumable — a client reconnects
 with ``Last-Event-ID`` and continues from the global cursor — so the SSE
 constants travel with the writer that uses them. ``_sse_frame`` validates the
-stored event name before it reaches an ``event:`` field: rows written before
-the schema constraint existed, or by any future non-HTTP writer, must not be
-able to inject frames into an owner's stream.
+stored event name before it reaches an ``event:`` field: the column admits any
+non-empty text, and no row, whichever writer stored it, may inject frames into
+an owner's stream.
 
 A frame's data is the event's JSON with the stored payload's text spliced in,
 never decoded and encoded again: every open stream renders every frame, and a
@@ -23,10 +23,11 @@ import asyncio
 import contextlib
 import json
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
+from pydantic import TypeAdapter
 
 from cloud_agent.api._job_views import (
     _EVENT_PAGE_SIZE,
@@ -60,6 +61,7 @@ from cloud_agent.schemas import (
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared.event_payloads import flattened_event_payload
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -235,9 +237,10 @@ async def get_agent_thread_stats(
 ) -> AgentThreadStatsResponse:
     """Summarize the thread containing a job: turns, timings, tokens.
 
-    Every number is derived from rows the platform already writes, so a
-    thread that predates this endpoint answers it in full. Measures the
-    thread's runtime does not report come back ``null`` rather than zero.
+    Every number is derived from the rows each turn writes anyway, with
+    nothing recorded for this endpoint alone, so every thread answers it in
+    full. Measures the thread's runtime does not report come back ``null``
+    rather than zero.
     """
     job_store = _require_store(store)
     # thread_stats is scoped to the caller's own, undeleted job and
@@ -255,7 +258,7 @@ async def list_agent_thread_events(
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
-) -> AgentThreadEventsResponse:
+) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
     job_store = _require_store(store)
     # list_thread_events_after is scoped to the caller's own, undeleted job
@@ -265,7 +268,7 @@ async def list_agent_thread_events(
     )
     if events is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return AgentThreadEventsResponse(
+    page = AgentThreadEventsResponse(
         events=[
             AgentThreadEvent(
                 id=event["id"],
@@ -281,6 +284,7 @@ async def list_agent_thread_events(
         ],
         next_cursor=events[-1]["id"] if events else after,
     )
+    return _events_page(_THREAD_EVENTS_PAGE, page)
 
 
 @router.get("/jobs/{job_id}/events", response_model=AgentJobEventsResponse)
@@ -290,17 +294,45 @@ async def list_agent_job_events(
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
-) -> AgentJobEventsResponse:
+) -> Response:
     """Page through a job's append-only event log (non-streaming)."""
     job_store = _require_store(store)
     await _require_owned_job(job_store.conversation_queries, job_id, user)
     events = await job_store.execution_queries.list_events_after(
         job_id=job_id, after_id=after, limit=limit
     )
-    return AgentJobEventsResponse(
+    page = AgentJobEventsResponse(
         events=[_event_response(event) for event in events],
         next_cursor=events[-1]["id"] if events else after,
     )
+    return _events_page(_JOB_EVENTS_PAGE, page)
+
+
+_Page = TypeVar("_Page", AgentThreadEventsResponse, AgentJobEventsResponse)
+_THREAD_EVENTS_PAGE = TypeAdapter(AgentThreadEventsResponse)
+_JOB_EVENTS_PAGE = TypeAdapter(AgentJobEventsResponse)
+
+
+def _events_page(adapter: TypeAdapter[_Page], page: _Page) -> Response:
+    """``page`` encoded as FastAPI encodes a response model, its payloads flattened if need be.
+
+    pydantic encodes a value nested at most 255 levels deep. What is stored
+    now nests no deeper than ``MAX_EVENT_PAYLOAD_DEPTH``, but a payload stored
+    before could, and every page that held it failed. Such a page is encoded
+    again with each payload flattened as it would be stored now.
+    """
+    try:
+        content = adapter.dump_json(page, by_alias=True)
+    # pydantic's serialization error is a ValueError.
+    except ValueError:
+        events = [
+            event.model_copy(update={"payload": flattened_event_payload(event.payload)})
+            if event.payload is not None
+            else event
+            for event in page.events
+        ]
+        content = adapter.dump_json(page.model_copy(update={"events": events}), by_alias=True)
+    return Response(content, media_type="application/json")
 
 
 async def _finished_job_frames(

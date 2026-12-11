@@ -33,6 +33,19 @@ name: Publish
 # (who may push and dispatch, and environment rules for the Docker Hub
 # secrets), which this file cannot enforce.
 #
+# Every job runs on a GitHub-hosted VM, never on the self-hosted pools CI
+# prefers. Each one holds a publishing credential (the registry token, the
+# OIDC token that signs the sandbox's provenance, the token that writes the
+# release) or decides what a later job publishes: the commit, the images, the
+# manifest, CI's verdict. The self-hosted machines also run other
+# repositories' jobs, outlive every job and keep a tool cache, and their runner
+# accounts are in the `docker` group, which amounts to root on the machine:
+# whatever one job leaves there runs in a later one, with that job's
+# credentials. An attestation shows which workflow signed, not that the
+# machine it ran on was clean. A hosted VM is made for one job and deleted
+# after it. For the same reason no job restores the Actions cache, which CI's
+# jobs on those machines can write.
+#
 # Publishing is idempotent per commit. A release that already exists is left
 # exactly as it is: a manifest that could be overwritten is one whose sha256 a
 # distribution cannot rely on.
@@ -85,8 +98,8 @@ jobs:
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success') }}
-    # Hosted, like CI's classifier: it reads git history and the API and holds
-    # no publishing credential, and the image builds below wait on it.
+    # Hosted, like every job here. It reads git history and the API, and the
+    # image builds below wait on it.
     runs-on: [ubuntu-24.04]
     # `actions: read` is what lets a job ask the API whether CI passed. The
     # default token grants nothing but what is listed.
@@ -97,8 +110,6 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       tag: ${{ steps.target.outputs.tag }}
       existing: ${{ steps.existing.outputs.existing }}
-      general: ${{ steps.pools.outputs.general }}
-      arm64: ${{ steps.pools.outputs.arm64 }}
     steps:
       # dev, whatever branch the dispatch form was left on: the check below is
       # against dev's history, and a `workflow_run` job is filed under the
@@ -107,15 +118,7 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
-
-      # Self-hosted when a runner of the pool is online, hosted otherwise; the
-      # jobs below run where this says. dev's copy of the action, checked out
-      # above.
-      - name: Pick runner pools
-        id: pools
-        uses: ./.github/actions/runner-pools
-        with:
-          token: ${{ secrets.RUNNER_POOLS_TOKEN }}
+          persist-credentials: false
 
       - name: Resolve the commit to publish
         id: target
@@ -200,19 +203,31 @@ jobs:
             }
 
   # --------------------------------------------------------------- artifacts
-  # One cell per artifact, on the architecture it is deployed to: the same
-  # matrix CI verifies, and `test_publish_workflow.py` fails if the two ever
-  # differ. Each cell pushes by digest, pulls that digest back, and only then
-  # starts it — so the smoke is applied to the bytes the registry holds, and
-  # the pull is the first proof that they can be pulled at all.
+  # One cell per artifact, on the architecture it is deployed to: the cells CI
+  # verifies, built and started the same way, and `test_publish_workflow.py`
+  # fails if they ever differ in anything but the runner. CI may build them on
+  # the self-hosted pools; here each one runs on the hosted VM the catalog's
+  # `publish_runner_labels` name, `ubuntu-24.04` or `ubuntu-24.04-arm`, and the
+  # catalog refuses any other runner (see the header). Each cell pushes by
+  # digest, pulls that digest back, and only then starts it — so the smoke is
+  # applied to the bytes the registry holds, and the pull is the first proof
+  # that they can be pulled at all.
   artifacts:
     name: Publish ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: commit
     if: needs.commit.outputs.existing == ''
-    runs-on: ${{ fromJSON(matrix.artifact.arch == 'arm64' && needs.commit.outputs.arm64 || matrix.artifact.runner) }}
+    runs-on: ${{ fromJSON(matrix.artifact.runner) }}
+    # `id-token` and `attestations` are the sandbox cell's, for the step that
+    # signs its build provenance: the first lets the job ask GitHub for an
+    # OIDC token, which Sigstore exchanges for a certificate naming this
+    # workflow, this repository and this commit; the second stores the signed
+    # statement with the repository's attestations. Permissions are per job,
+    # not per cell, so the other cells hold both and use neither.
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -238,29 +253,32 @@ jobs:
             arch: amd64
             smoke_args: --role runner
             dockerfile: deploy/host/Dockerfile.agent-runner
-            runner: '["self-hosted","Linux","X64","chameleon"]'
+            runner: '["ubuntu-24.04"]'
             build_args: ""
           - name: sandbox
             arch: amd64
             smoke_args: --role sandbox
             dockerfile: deploy/sandbox/Dockerfile.agent-sandbox
-            runner: '["self-hosted","Linux","X64","chameleon"]'
+            runner: '["ubuntu-24.04"]'
             build_args: ""
           - name: tunnel
             arch: amd64
             smoke_args: --role tunnel
             dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
-            runner: '["self-hosted","Linux","X64","chameleon"]'
+            runner: '["ubuntu-24.04"]'
             build_args: ""
           # END GENERATED ARTIFACT MATRIX
     steps:
+      # Nothing after the checkout fetches or pushes, so it keeps no token for
+      # the steps that follow, which run the smoke and its dependencies.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      # Named per run, artifact included: several cells land on the same
-      # Docker host, and the cleanup below removes containers by this label.
+      # Named per run, artifact included: the smoke labels the containers it
+      # starts with this suffix, and the cleanup below removes them by it.
       - name: Name this cell's artifacts
         run: |
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
@@ -273,16 +291,16 @@ jobs:
           else
             echo "PUBLISH_REPOSITORY=${IMAGE_REPOSITORY}" >> "${GITHUB_ENV}"
           fi
-          # Credentials of this job's own. The runners on this machine share
-          # one $HOME, and docker/login-action's post step logs *out* at the
-          # end of its job — from the shared ~/.docker/config.json. On the
-          # first live run of this workflow (2026-09-11) web-root's logout at
-          # 14:44:16 removed the credentials control was tagging with three
-          # seconds later, and the sandbox push arrived after the runner cell
-          # had logged the shared file out: three cells failed with anonymous
-          # 401s and a "denied" while the token was perfectly valid. A config
-          # directory per job makes the logout a no-op for everyone else.
-          # Buildx state is unaffected; it lives in BUILDX_CONFIG.
+          # Credentials of this job's own. docker/login-action's post step logs
+          # *out* at the end of its job, from ~/.docker/config.json, and the
+          # self-hosted runners this workflow once used shared one $HOME. On
+          # its first live run (2026-09-11) web-root's logout at 14:44:16
+          # removed the credentials control was tagging with three seconds
+          # later, and the sandbox push arrived after the runner cell had
+          # logged the shared file out: three cells failed with anonymous 401s
+          # and a "denied" while the token was perfectly valid. A config
+          # directory per job keeps a logout to the job that logged in, on any
+          # runner. Buildx state is unaffected; it lives in BUILDX_CONFIG.
           mkdir -p "${RUNNER_TEMP}/docker-config"
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
@@ -309,10 +327,9 @@ jobs:
         run: |
           echo "RELEASE_CACHE=${PUBLISH_REPOSITORY}:buildcache-${{ matrix.artifact.name }}-$(date -u +%G-w%V)" >> "${GITHUB_ENV}"
 
-      # Authenticated base-image pulls: the anonymous allowance is per IP and
-      # shared with the other repository's CI, and it ran out twice in one day.
-      # Before the builder step, because creating a builder pulls
-      # `moby/buildkit` from Docker Hub too.
+      # Authenticated base-image pulls: the anonymous allowance is per IP, and
+      # a runner's address is shared with others. Before the builder step,
+      # because creating a builder pulls `moby/buildkit` from Docker Hub too.
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -330,15 +347,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # A builder of this job's own, configured under RUNNER_TEMP and removed
-      # when the job ends. Not CI's per-runner `ci-<runner>` builder: CI builds
-      # on these same runners, and that builder's layer cache and cache mounts
-      # outlive the jobs that wrote them. A release is built only from the
-      # vetted tree and the registries; the one layer state it reuses is the
-      # release cache named below, which it reads from the registry.
+      # when the job ends. Never one another job made, such as CI's per-runner
+      # `ci-<runner>` builder, whose layer cache and cache mounts outlive the
+      # jobs that wrote them. A release is built only from the vetted tree and
+      # the registries; the one layer state it reuses is the release cache
+      # named below, which it reads from the registry.
       #
       # The name carries the runner as well as the run, attempt and cell:
-      # buildx names the buildkitd container after the builder alone, and
-      # several cells share one Docker host.
+      # buildx names the buildkitd container after the builder alone, and the
+      # sweep below tells an orphan from this job's container by that name.
       - name: Make this job's own builder
         run: |
           set -euo pipefail
@@ -426,6 +443,7 @@ jobs:
             echo "::error title=Publish::the build reported no digest, so nothing was pushed"
             exit 1
           fi
+          echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"
           echo "IMAGE_REF=${PUBLISH_REPOSITORY}@${digest}" >> "${GITHUB_ENV}"
           echo "pushed ${PUBLISH_REPOSITORY}@${digest}"
 
@@ -443,11 +461,15 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
+      # The uv CI pins, not whichever release setup-uv would fetch today: the
+      # steps below run it with this job's credentials. Nothing comes from the
+      # Actions cache, which CI's jobs on the self-hosted pools can write (see
+      # the header).
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          enable-cache: true
-          prune-cache: false
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
 
       # The same script, and the same checks, as CI runs on a pull request —
       # applied here to the bytes that are being published.
@@ -478,11 +500,40 @@ jobs:
             --source-commit "${SHA}" \
             --output "cells/${{ matrix.artifact.name }}.json"
 
-      # A tag for people. Nothing selects on it — the manifest names the
-      # digest — but `docker pull …/cloud-agent:control-<sha>` is how a person
-      # looks at what a release contains, and an untagged manifest is a version
-      # the registry's UI can only show as a hash. Written after the smoke, so
-      # a tag exists only for an image that started.
+      # What a Host checks before it runs this sandbox. The `sandbox-<sha>` tag
+      # below says which image a commit published, but anyone who can write to
+      # the package can move it. A Sigstore signature cannot be moved: its
+      # certificate names the workflow file and ref that ran, this repository,
+      # and the commit the run was started for. The control plane refuses a
+      # sandbox digest unless such a statement names it for the commit being
+      # deployed (cloud_agent/providers/compute/sandbox_provenance.py), and
+      # hands the Host the digest, never the tag.
+      #
+      # Only dev's own copy of this file, and only when the run's commit is
+      # the one these bytes were built from: the certificate names the commit
+      # the run was started for, which for a `workflow_run` is the head of the
+      # default branch and for a dispatch the head of the branch it ran on.
+      # A release published without an attestation has no sandbox a Host will
+      # pull; its Hosts are refused rather than given the tag, and the next
+      # push to dev publishes one they will. Before the tag, so a tag written
+      # by a routine push names an image already attested.
+      - name: Attest the sandbox's build provenance
+        if: >-
+          ${{ matrix.artifact.name == 'sandbox' &&
+          github.ref == 'refs/heads/dev' &&
+          github.sha == needs.commit.outputs.sha }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.PUBLISH_REPOSITORY }}
+          subject-digest: ${{ env.IMAGE_DIGEST }}
+
+      # A tag for people. Nothing trusts it — the manifest names the digest,
+      # and the control plane, which finds a commit's sandbox by its
+      # `sandbox-<sha>` tag, keeps the digest only if the attestation above
+      # names it — but `docker pull …/cloud-agent:control-<sha>` is how a
+      # person looks at what a release contains, and an untagged manifest is a
+      # version the registry's UI can only show as a hash. Written after the
+      # smoke, so a tag exists only for an image that started.
       - name: Tag the digest for humans
         run: docker buildx imagetools create --tag "${PUBLISH_REPOSITORY}:${{ matrix.artifact.name }}-${SHA}" "${IMAGE_REF}"
 
@@ -495,9 +546,10 @@ jobs:
           retention-days: 7
 
       # Containers first — an image with a container still referencing it is
-      # not removed even with -f. Scoped by this cell's label: a shared runner
-      # hosts several cells at once. Not forced: a forced removal untags an
-      # image another run may still be starting containers from.
+      # not removed even with -f. Scoped by this cell's label, and not forced,
+      # so that wherever the cell runs it removes nothing another run is using:
+      # a forced removal untags an image another run may still be starting
+      # containers from.
       - name: Drop this run's containers and image
         if: always()
         run: |
@@ -529,14 +581,14 @@ jobs:
   # documents with one sha256 between them, and the one a distribution pins would
   # be the one nobody deployed.
   #
-  # ARM64 because the control and web images are: this job starts them. The
-  # ARM64 pool `commit` picked, like the arm64 cells: self-hosted when one of
-  # its runners is online, a hosted ARM64 VM otherwise.
+  # ARM64 because the control and web images are: this job starts them. A
+  # hosted ARM64 VM, like the arm64 cells, because the documents it writes are
+  # the ones `publish` attaches (see the header).
   acceptance:
     name: Deploy the release before publishing it
     needs: [commit, artifacts]
     if: needs.commit.outputs.existing == ''
-    runs-on: ${{ fromJSON(needs.commit.outputs.arm64) }}
+    runs-on: [ubuntu-24.04-arm]
     permissions:
       contents: read
       packages: read
@@ -545,6 +597,7 @@ jobs:
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Name this acceptance
         run: |
@@ -556,7 +609,7 @@ jobs:
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
       # The stack's own Postgres and nginx come from Docker Hub, and the
-      # anonymous allowance is shared with the other repository's CI.
+      # anonymous allowance is per IP, shared with others.
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -578,12 +631,12 @@ jobs:
 
       # The uv CI checks the lock with: `--locked` then judges it the same way
       # here, rather than by whichever release setup-uv would fetch today.
+      # Nothing from the Actions cache (see the header).
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          prune-cache: false
+          enable-cache: false
 
       # `--locked`, as in CI: a stale uv.lock fails instead of being re-resolved.
       - name: Sync dependencies
@@ -654,8 +707,8 @@ jobs:
           retention-days: 7
 
       # The acceptance removes its own stack; this is the backstop for the paths
-      # where it never got that far. A shared runner must not accumulate a
-      # Postgres volume per attempt.
+      # where it never got that far, so that no Postgres volume outlives the
+      # attempt that made it.
       - name: Drop this acceptance's stack
         if: always()
         run: |
@@ -680,7 +733,7 @@ jobs:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
     if: needs.commit.outputs.existing == ''
-    runs-on: ${{ fromJSON(needs.commit.outputs.general) }}
+    runs-on: [ubuntu-24.04]
     timeout-minutes: 60
     permissions:
       actions: read
@@ -734,25 +787,29 @@ jobs:
     name: Publish the release
     needs: [commit, acceptance, ci]
     if: needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'
-    runs-on: ${{ fromJSON(needs.commit.outputs.general) }}
+    runs-on: [ubuntu-24.04]
     permissions:
       contents: write
     steps:
+      # The release is made through the API, with github-script's own token,
+      # and nothing here pushes: the checkout keeps no `contents: write` token
+      # for `uv sync` and the notes step to find.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Isolate uv cache dir
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
+      # Pinned, and nothing from the Actions cache (see the header).
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          prune-cache: false
+          enable-cache: false
 
       - name: Sync dependencies
         run: uv sync --locked

@@ -14,7 +14,13 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { buttonClass, ErrorNotice, inputClass, primaryClass } from './compute-ui';
+import {
+  buttonClass,
+  ErrorNotice,
+  inputClass,
+  primaryClass,
+  revealInvalidControl,
+} from './compute-ui';
 
 const CREDENTIALS = [
   ['mcp.key', 'MCP tunnel private key'],
@@ -287,6 +293,7 @@ function AutomaticComputeSetup({
   return (
     <form
       className="space-y-5"
+      onInvalid={revealInvalidControl}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -494,6 +501,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
   return (
     <form
       className="space-y-5"
+      onInvalid={revealInvalidControl}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

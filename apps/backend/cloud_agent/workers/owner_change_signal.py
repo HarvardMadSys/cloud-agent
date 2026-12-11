@@ -1,11 +1,11 @@
 """Collect, per owner, which of their jobs and threads changed, and wake their tabs.
 
 Triggers notify ``agent_owner_changes`` with the owner, the kind of row and its
-id (migrations ``0031`` and ``0032``), and the process's shared listener
+id, and the process's shared listener
 (``notifications``) hands it here. A model call's usage is the exception: the
 store hands it to this process's :class:`~cloud_agent.workers.change_wakes.ProcessWakes`
 once the upload that carried it has committed, which calls :meth:`changed`
-directly and notifies the other processes (migration ``0130``). Each open
+directly and notifies the other processes. Each open
 stream of that owner adds the id to its own pending set and is woken; it then
 reads changed jobs and threads and sends their current values, and forwards
 the other kinds as hints.

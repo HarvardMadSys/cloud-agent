@@ -1,31 +1,23 @@
-"""Migration-chain hygiene: one head, unique numbers, and no orphaned tables.
+"""Migration-chain hygiene: one head, unique numbers, no orphaned tables, no undocumented ones.
 
-The chain is healthy in the ways that matter and untidy in ways that cost
-reviewers. Both facts are worth pinning, because the failure modes are quiet:
+Both failure modes are quiet, which is why they are pinned:
 
 * **A duplicate revision number** is legal to Alembic -- revisions are keyed by
-  the full id, not the number -- so ``0046_job_claim_retry`` and
-  ``0046_admin_sandbox_trajectory`` both exist and both revise ``0045``. The
-  cost is human: two branches picked the same number, noticed at merge time,
-  and the resolution needed a merge revision. A third collision is not a
-  disaster; it is a sign nobody is checking, so this checks.
+  the full id, not the number -- so two branches that pick the same number
+  both apply. The cost is human: "which file is 0143?" becomes ambiguous in
+  review and in the release manifest's ``database_revision``, and merging the
+  branches needs a merge revision. Nothing else notices, so this does.
 
 * **An orphaned table** is a table the chain creates and nothing ever reads.
-  ``agent_pr_archive_checks`` belonged to a feature deleted in #736, and the
-  table stayed until ``0132``. It is harmless in production and it is a lie in
-  the schema: a reader of the baseline sees a feature that no longer exists.
+  It is harmless in production and it is a lie in the schema: a reader of the
+  baseline sees a feature that no longer exists.
 
-The distinction this file cares about is *live* versus *created*. Several
-tables are created and dropped inside the chain -- ``agent_thread_residencies``
-(created in the baseline, dropped by ``0004``) and ``agent_mcp_legacy_bindings``
-(created by ``0008``, dropped by ``0138``). Those are history, correct and
-finished. Only a table that is still standing after the last revision can be
-an orphan, so the set is computed by replaying the chain rather than by
-scanning for ``CREATE TABLE``.
-
-Deliberately not asserted: that the chain has no churn at all. Rewriting the
-history to squash ``0008``'s create-then-drop into the baseline would change
-every deployed revision id, which is a far worse problem than an untidy chain.
+The distinction this file cares about is *live* versus *created*. A table the
+baseline creates and a later revision drops is history, correct and finished:
+``0142`` drops the two identity namespace tables the baseline still creates.
+Only a table that is still standing after the last revision can be an orphan,
+so the set is computed by replaying the chain rather than by scanning for
+``CREATE TABLE``.
 """
 
 from __future__ import annotations
@@ -37,28 +29,18 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 VERSIONS = REPO / "apps/backend/migrations/versions"
+BASELINE_PARTS = VERSIONS / "baseline"
 BACKEND = REPO / "apps" / "backend"
 MIGRATIONS = BACKEND / "migrations"
 
-#: Revision-number collisions that already happened and were resolved by hand.
-#: Listed so a *new* collision fails while these three stay documented. Each
-#: entry is the number and the revisions that share it.
-KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {
-    "0046": ("0046_admin_sandbox_trajectory", "0046_job_claim_retry"),
-    "0051": ("0051_host_drain_fence_epoch", "0051_web_search_admission"),
-    "0053": ("0053_gitlab_refresh_fence", "0053_project_memory"),
-}
+#: Revision-number collisions resolved by hand, each the number and the
+#: revisions that share it. Listed so a *new* collision fails while a known one
+#: stays documented. The squash into the baseline left none.
+KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {
-    "agent_attempt_ledger": (
-        "Copied the Gateway's per-attempt grants, which no residency has carried since the "
-        "Gateway went. Nothing in this release reads or writes it, but the control plane it "
-        "replaces still names it when it admits a turn, so a later revision drops it "
-        "(0135_drop_attempt_grant)."
-    ),
-}
+KNOWN_ORPHANS: dict[str, str] = {}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -90,12 +72,11 @@ def _chain() -> dict[str, tuple[Path, tuple[str, ...]]]:
 def _upgrade_text(path: Path) -> str:
     """The string literals an ``upgrade()`` runs, in order, and nothing from ``downgrade()``.
 
-    See ``test_lifecycle_vocabulary`` for why the split matters: several
-    migrations re-create in ``downgrade()`` what ``upgrade()`` removed, so a
+    See ``test_lifecycle_vocabulary`` for why the split matters: a migration
+    re-creates in ``downgrade()`` what ``upgrade()`` removed (``0142`` does), so a
     whole-file scan reads the reverse migration as the forward one. What
     ``upgrade()`` calls runs with it: a module-level helper is read where it is
-    called (``0008`` creates its tables in helpers), and so is a module-level
-    string it names.
+    called, and so is a module-level string it names.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
@@ -132,8 +113,24 @@ def _upgrade_text(path: Path) -> str:
     return "\n".join(literals)
 
 
+def _baseline_text() -> str:
+    """What the baseline creates: its statements live in ``baseline/``, one module per domain."""
+    return "\n".join(
+        part.read_text(encoding="utf-8") for part in sorted(BASELINE_PARTS.glob("*.py"))
+    )
+
+
 def _live_tables() -> set[str]:
     """Tables standing after the last revision, computed by replaying the chain."""
+    return set(_replay())
+
+
+def _replay() -> dict[str, str]:
+    """Each table standing after the last revision, and the file under ``versions/`` creating it.
+
+    That file is the baseline part for a table the baseline creates, and the
+    revision's own file for a table a later revision creates.
+    """
     chain = _chain()
     ordered: list[str] = []
     done: set[str] = set()
@@ -147,19 +144,24 @@ def _live_tables() -> set[str]:
             progressed = True
         assert progressed, "the migration chain has a cycle or a missing parent"
 
-    live: set[str] = set()
+    live: dict[str, str] = {}
     for revision in ordered:
         path = chain[revision][0]
-        body = (
-            path.read_text(encoding="utf-8")
-            if revision.startswith("0001_")
-            else _upgrade_text(path)
+        sources = (
+            [(path.name, _upgrade_text(path))]
+            if chain[revision][1]
+            else [
+                (f"{BASELINE_PARTS.name}/{part.name}", part.read_text(encoding="utf-8"))
+                for part in sorted(BASELINE_PARTS.glob("*.py"))
+            ]
         )
-        for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
-            live.add(match.group(1))
-        # One DROP may name several tables, as tables that reference each other must.
-        for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
-            live.difference_update(re.split(r"\s*,\s*", match.group(1)))
+        for source, body in sources:
+            for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
+                live[match.group(1)] = source
+            # One DROP may name several tables, as tables that reference each other must.
+            for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
+                for table in re.split(r"\s*,\s*", match.group(1)):
+                    live.pop(table, None)
     return live
 
 
@@ -235,8 +237,8 @@ def test_every_revision_is_reachable_from_the_root() -> None:
     """A revision off to the side would be silently skipped by ``upgrade head``."""
     chain = _chain()
     roots = [revision for revision, (_, parents) in chain.items() if not parents]
-    assert roots == ["0001_schema_baseline"], roots
-    reachable = {"0001_schema_baseline"}
+    assert roots == ["0141_schema_baseline"], roots
+    reachable = {"0141_schema_baseline"}
     while True:
         newly = {
             revision
@@ -287,28 +289,61 @@ def test_the_orphan_register_does_not_rot() -> None:
 def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> None:
     """The distinction the replay exists for.
 
-    ``agent_thread_residencies`` is created in the baseline and dropped by
-    ``0004``. A scan for ``CREATE TABLE`` alone would call it an orphan and
-    invite a "fix" that re-creates a table the design retired.
+    The baseline creates both identity namespace tables and ``0142`` drops
+    them. A scan for ``CREATE TABLE`` alone would call them orphans and invite
+    a "fix" that re-creates tables the design retired.
     """
     live = _live_tables()
     retired_in_chain = {
-        "agent_thread_residencies",  # 0001 -> dropped by 0004
-        "agent_mcp_legacy_bindings",  # created by 0008's helpers -> dropped by 0138
-        "agent_mcp_connectors",  # created by 0008's helpers -> dropped by 0138
-        "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
-        "agent_snapshot_jobs",  # 0001 -> dropped by 0132
+        "agent_identity_namespace",  # the baseline -> dropped by 0142
+        "agent_local_identity_namespace",  # the baseline -> dropped by 0142
     }
+    assert retired_in_chain <= set(re.findall(r"CREATE TABLE (\w+)", _baseline_text()))
     still_standing = retired_in_chain & live
     assert not still_standing, (
         f"tables the chain retires are standing again: {sorted(still_standing)}"
     )
 
 
-def test_the_replay_reads_what_upgrade_calls() -> None:
-    """``0008`` creates its tables in helpers; reading only ``upgrade()``'s body misses them.
-
-    Missed, a table can stand unread with nothing noticing, as
-    ``agent_mcp_legacy_bindings`` did until ``0138``.
-    """
+def test_the_replay_reads_the_baseline_parts() -> None:
+    """The baseline's revision file holds no DDL; reading only it would miss every table."""
+    assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
     assert "agent_mcp_transport_sessions" in _live_tables()
+
+
+# ── the schema page ───────────────────────────────────────────────────────
+
+SCHEMA_PAGE = REPO / "docs/developer/database-schema.md"
+
+
+def test_the_schema_page_describes_every_table_the_chain_leaves() -> None:
+    """The schema page has one row for each live table, and none for a dropped one.
+
+    It is where a reader looks up what a table is for, and each row ends with
+    the file under ``versions/`` whose statement creates the table: a baseline
+    part, or a later revision. A table added without a row is invisible there,
+    and a row left for a dropped table describes a schema that no longer exists.
+    """
+    page = SCHEMA_PAGE.relative_to(REPO)
+    rows = re.findall(
+        r"^\| `(agent_\w+)` \|.*\| `([\w/.]+)` \|$",
+        SCHEMA_PAGE.read_text(encoding="utf-8"),
+        re.M,
+    )
+    counts = collections.Counter(table for table, _ in rows)
+    twice = sorted(table for table, count in counts.items() if count > 1)
+    assert not twice, f"{page} has more than one row for: {twice}"
+    live = _replay()
+    missing = sorted(set(live) - set(counts))
+    assert not missing, (
+        f"{page} has no row for these tables. Add `| `<table>` | <what a row is> | "
+        f"`<file that creates it>` |` to the section for their area: {missing}"
+    )
+    dropped = sorted(set(counts) - set(live))
+    assert not dropped, (
+        f"{page} describes tables the chain drops or never creates; remove their rows: {dropped}"
+    )
+    wrong = sorted(
+        f"{table} names {named}, not {live[table]}" for table, named in rows if live[table] != named
+    )
+    assert not wrong, f"{page} names the wrong file for: {wrong}"

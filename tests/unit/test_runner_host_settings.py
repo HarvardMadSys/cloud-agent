@@ -24,6 +24,7 @@ from cloud_agent_host.service import host_capabilities, host_service, local_sett
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
 from cloud_agent_shared import shared_protocol
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _JOB = ClaimedJob(
     model_connection=connection_access("claude-code"),
@@ -239,7 +240,7 @@ def _run_new_chat(
         "_prefetch_retained_source",
         lambda **kwargs: checkouts.append(kwargs) or prepared,
     )
-    control = Mock(spec=control_plane_client.ControlPlane)
+    control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}
     control.establish_shared_residency.return_value = {
         "credential": _JOB.model_connection.api_key,

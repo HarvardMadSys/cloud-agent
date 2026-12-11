@@ -10,12 +10,13 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import (
     HTTPException,
     Request,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cloud_agent.accounts.config import (
@@ -35,7 +36,8 @@ from cloud_agent.accounts.policy import (
 from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
+from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import (
     AgentConfigurationError,
@@ -56,6 +58,7 @@ from cloud_agent.application.accounts import (
     EmailNotVerified,
     InvalidCredentials,
     InvalidEmail,
+    InvalidEmailCode,
     InvalidLoginName,
     InvalidToken,
     LocalAccountFlows,
@@ -96,6 +99,9 @@ logger = get_logger(__name__)
 
 #: One rule: ``(bucket, key, window seconds, attempts allowed in the window)``.
 RateRule = tuple[str, str, int, int]
+#: How many times a per-address limit the one window that every request
+#: without a client address shares allows (:func:`unresolved_windows`).
+UNRESOLVED_SHARE = 10
 
 #: The fixed answer for each refusal a flow raises.
 _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
@@ -112,6 +118,11 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
     AccountSuspended: (403, "account_suspended", None),
     AccountDeleted: (403, "account_deleted", "This account has been deleted."),
     InvalidToken: (400, "invalid_token", "This link is invalid or has expired."),
+    InvalidEmailCode: (
+        400,
+        "invalid_code",
+        "That code is not valid. Enter the code from the latest email, or open its link.",
+    ),
     IdentifierTaken: (409, "identifier_taken", "That cannot be used for this account."),
     SelfDeleteRefused: (403, "self_delete_refused", None),
     BrowserFull: (
@@ -157,24 +168,21 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
 
 
 class LocalAuthRoute(SensitiveRoute):
-    """No caching, input-free validation errors, and the flows' refusals typed."""
+    """No caching, input-free validation errors, and the flows' refusals typed.
+
+    The class also marks its routes' bodies as a person's, so the parameter
+    check (``api/_parameters.py``) refuses NUL and half a surrogate pair in them
+    before the route runs. A route that takes what a machine sends, such as a
+    webhook, belongs on another router. The mark is this class's own: a
+    subclass is not marked unless it sets it too.
+    """
+
+    #: Read by ``api/_parameters.py`` from this class itself: a body here is a person's.
+    body_written_by_a_person: ClassVar[bool] = True
 
     def validation_response(self, exc: Exception) -> Response:
-        """Field and rule only; the refused value is never repeated."""
-        errors: list[dict[str, Any]] = list(getattr(exc, "errors", list)())
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": [
-                    {
-                        "loc": list(error.get("loc", ())),
-                        "msg": error.get("msg"),
-                        "type": error.get("type"),
-                    }
-                    for error in errors
-                ]
-            },
-        )
+        """Field and rule only, as every validation answer is: no value is repeated."""
+        return validation_answer(exc.errors() if isinstance(exc, RequestValidationError) else [])
 
     def domain_response(self, exc: Exception) -> Response | None:
         """Translate a flow's refusal into its fixed envelope."""
@@ -190,10 +198,19 @@ class LocalAuthRoute(SensitiveRoute):
             )
             error = AgentConfigurationError()
             return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
-        for kind, (status, code, message) in _REFUSALS.items():
-            if isinstance(exc, kind):
-                return _envelope(status, code, message or str(exc))
-        return None
+        return refusal_response(exc)
+
+
+def refusal_response(exc: Exception) -> JSONResponse | None:
+    """The fixed answer to a flow's refusal, or ``None`` for any other exception.
+
+    For a route that answers a refusal itself, with a header of its own,
+    rather than raising it for :class:`LocalAuthRoute` to answer.
+    """
+    for kind, (status, code, message) in _REFUSALS.items():
+        if isinstance(exc, kind):
+            return _envelope(status, code, message or str(exc))
+    return None
 
 
 def _envelope(status: int, code: str, message: str) -> JSONResponse:
@@ -297,6 +314,16 @@ def mail_available(request: Request) -> bool:
     return account_mailer(request).configured and _web_base_or_none() is not None
 
 
+def email_codes_available(request: Request) -> bool:
+    """Whether verification mail shows its code here, so a code may be typed in its place.
+
+    Every verification link has a code, but only a transport that shows it
+    (:attr:`~cloud_agent.accounts.mail.AccountMailer.carries_codes`) mails
+    it: a code nobody was shown is never accepted.
+    """
+    return mail_available(request) and account_mailer(request).carries_codes
+
+
 def signup_enabled(request: Request) -> bool:
     """Whether email sign-up is offered: switched on, and able to verify what it creates.
 
@@ -358,19 +385,90 @@ def local_flows(
     )
 
 
-def client_bucket(request: Request) -> str:
-    """The client address as abuse limits key it: IPv6 by its /64."""
+#: Whether this process has said that the addresses it sees are a proxy's.
+_collapse_reported = False
+
+
+def _report_collapsed(address: str) -> None:
+    """Say once that client addresses collapse into a proxy's, and what that turns off."""
+    global _collapse_reported
+    if _collapse_reported:
+        return
+    _collapse_reported = True
+    logger.warning(
+        "agent_client_addresses_collapsed",
+        extra={
+            "event": "agent_client_addresses_collapsed",
+            "client_ip": address,
+            "detail": (
+                "Requests arrive from a loopback, private or link-local address, which is a "
+                "proxy's or a local network's: they have no per-address abuse windows of their "
+                "own. Sign-in attempts, mail and phone-code sends from all of them share one "
+                "window per limit, at ten times it, beside the per-account and per-number "
+                "windows, device cookies and the captcha. Put the shipped edge in front, or set "
+                "AGENT_TRUST_PROXY_HEADERS when your own proxy is the only way to the API."
+            ),
+        },
+    )
+
+
+def client_bucket(request: Request) -> str | None:
+    """The client address as abuse limits key it: IPv6 by its /64.
+
+    ``None`` when the address is no one client's own: a loopback, private or
+    link-local one, which is a proxy's, or a whole local network's. Every
+    client behind that proxy would share its windows, and anyone could fill
+    them, so callers keep no per-address window then (:func:`address_windows`).
+    A request with no address at all answers ``unknown``.
+    """
     address = get_client_ip(request)
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return address
+    if is_local(address):
+        _report_collapsed(address)
+        return None
     if parsed.version == 6:
         mapped = parsed.ipv4_mapped
         if mapped is not None:
             return str(mapped)
         return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
     return str(parsed)
+
+
+def unresolved_windows(*windows: tuple[str, int, int]) -> list[RateRule]:
+    """Each ``(bucket, window_s, limit)`` as the one window every request without an address shares.
+
+    Its limit is :data:`UNRESOLVED_SHARE` times the per-address one: wide
+    enough that ordinary use from behind one proxy stays well inside it, and
+    still a cap on what is spread across many accounts, mailboxes or numbers,
+    which their own windows cannot see.
+    """
+    return [
+        (f"{bucket}_unresolved", "", window_s, limit * UNRESOLVED_SHARE)
+        for bucket, window_s, limit in windows
+    ]
+
+
+def address_windows(
+    request: Request, *windows: tuple[str, int, int], shared: bool = False
+) -> list[RateRule]:
+    """Each ``(bucket, window_s, limit)`` keyed by this request's client.
+
+    A request whose address is no one client's own (:func:`client_bucket`)
+    has no window of its own. With ``shared`` it counts in one window per
+    bucket that every such request shares (:func:`unresolved_windows`): for
+    limits on what can be spread across many accounts, mailboxes or numbers,
+    such as guessed passwords or mail and text messages sent. Without it, in
+    none: where what is checked cannot be guessed (a link's token, the setup
+    code) or is limited per number, a shared window would only let one caller
+    lock everyone out. Its other windows and the captcha still apply.
+    """
+    address = client_bucket(request)
+    if address is None:
+        return unresolved_windows(*windows) if shared else []
+    return [(bucket, address, window_s, limit) for bucket, window_s, limit in windows]
 
 
 async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> None:
@@ -440,6 +538,7 @@ def account_identity(record: AccountRecord) -> AccountIdentity:
         identity_verified=record.identity_verified,
         user_name=record.user_name,
         label=record.label,
+        provider_linked=record.provider_key is not None,
     )
 
 
@@ -476,20 +575,25 @@ def local_session_user(record: AccountRecord, decision: AgentAccessDecision) -> 
 
 
 __all__ = [
+    "UNRESOLVED_SHARE",
     "LocalAuthRoute",
     "RateRule",
     "account_entry",
     "account_identity",
     "account_mailer",
+    "address_windows",
     "client_bucket",
+    "email_codes_available",
     "enforce_rate_limits",
     "local_accounts",
     "local_flows",
     "local_session_user",
     "mail_available",
+    "refusal_response",
     "require_json",
     "signup_enabled",
     "sms_sender",
     "terminal_open_fence",
+    "unresolved_windows",
     "waitlist_entry",
 ]

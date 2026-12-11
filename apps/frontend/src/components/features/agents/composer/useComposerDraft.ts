@@ -10,6 +10,8 @@ import {
   type SetStateAction,
 } from 'react';
 
+import { forgetComposerDraft } from '../githubReturn';
+
 export interface ComposerDraftSnapshot {
   readonly scope: string;
   readonly value: string;
@@ -36,8 +38,34 @@ interface DraftEntry {
   persisted: boolean;
 }
 
+/** Every key `composerDraftStorageKey` gives one account starts with this. */
+function draftKeyPrefix(userId: string): string {
+  return `agents.composer.draft.${encodeURIComponent(userId)}:`;
+}
+
 export function composerDraftStorageKey(userId: string, threadId: string): string {
-  return `agents.composer.draft.${encodeURIComponent(userId)}:${encodeURIComponent(threadId)}`;
+  return `${draftKeyPrefix(userId)}${encodeURIComponent(threadId)}`;
+}
+
+const DRAFTS_CLEARED = 'agents:composer-drafts-cleared';
+
+/**
+ * Forget an account's unsent drafts as it signs out. This browser keeps them
+ * past the session otherwise, for whoever uses it next: each chat's draft,
+ * the copy noted for a trip to GitHub, and the text a composer on screen holds.
+ */
+export function clearComposerDrafts(userId?: string): void {
+  if (!userId) return;
+  const prefix = draftKeyPrefix(userId);
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch {
+    /* Signing out still succeeds when storage is unavailable. */
+  }
+  forgetComposerDraft(userId);
+  window.dispatchEvent(new CustomEvent(DRAFTS_CLEARED, { detail: userId }));
 }
 
 function readDraft(storageKey: string | null): {
@@ -101,8 +129,9 @@ interface ComposerDraftOptions {
   userId?: string;
   threadId: string;
   /**
-   * For a caller that keeps its own copy of the text: the draft it shows went
-   * with a send made by a composer that has since been left.
+   * For a caller that keeps its own copy of the text: the draft it shows is
+   * gone. It went with a send made by a composer that has since been left, or
+   * its account signed out.
    */
   onSentElsewhere?: () => void;
 }
@@ -188,6 +217,28 @@ export function useComposerDraftStore({
       mounted.current = false;
       mountedComposers.delete(clearIfSent);
     };
+  }, [rerender]);
+
+  useEffect(() => {
+    // The account signed out and its saved drafts are gone. The copies held
+    // here go too, so a composer still on screen neither shows nor saves one.
+    const forget = (event: Event) => {
+      const { detail } = event as CustomEvent<unknown>;
+      if (typeof detail !== 'string') return;
+      const prefix = draftKeyPrefix(detail);
+      let shown = false;
+      for (const entry of entries.current.values()) {
+        if (!entry.storageKey?.startsWith(prefix)) continue;
+        const { scope, revision } = entry.snapshot;
+        entry.snapshot = { scope, value: '', revision: revision + 1 };
+        if (scope === activeScope.current) shown = true;
+      }
+      if (!shown) return;
+      rerender();
+      onSentElsewhereRef.current?.();
+    };
+    window.addEventListener(DRAFTS_CLEARED, forget);
+    return () => window.removeEventListener(DRAFTS_CLEARED, forget);
   }, [rerender]);
 
   if (!entries.current.has(scope)) {

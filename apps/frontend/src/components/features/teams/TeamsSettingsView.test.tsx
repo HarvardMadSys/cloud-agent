@@ -7,6 +7,7 @@ import {
   createInvitation,
   createTeam,
   decideJoinRequest,
+  deleteTeam,
   leaveTeam,
   listInvitations,
   listJoinRequests,
@@ -15,6 +16,7 @@ import {
   listTeams,
   renameTeam,
   setTeamMemberRole,
+  transferOwnership,
   type Team,
   type TeamMember,
 } from '@/lib/api/teams';
@@ -37,9 +39,11 @@ vi.mock('@/lib/api/teams', async (original) => ({
   listJoinRequests: vi.fn(),
   createInvitation: vi.fn(),
   decideJoinRequest: vi.fn(),
+  deleteTeam: vi.fn(),
   leaveTeam: vi.fn(),
   renameTeam: vi.fn(),
   setTeamMemberRole: vi.fn(),
+  transferOwnership: vi.fn(),
 }));
 
 const owned: Team = {
@@ -79,6 +83,16 @@ describe('TeamsSettingsView', () => {
     vi.mocked(listJoinRequests).mockResolvedValue([]);
   });
   afterEach(cleanup);
+
+  it('counts a team of one as 1 member, and a larger team in the plural', async () => {
+    vi.mocked(listTeams).mockResolvedValue([
+      owned,
+      { ...owned, id: 'ateam_2', name: 'Data', role: 'member', member_count: 3 },
+    ]);
+    view();
+    expect(await screen.findByText('1 member')).toBeVisible();
+    expect(screen.getByText('3 members')).toBeVisible();
+  });
 
   it('shows a new invitation link once, with the token only in its fragment', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
@@ -240,6 +254,48 @@ describe('TeamsSettingsView', () => {
     vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
     view();
     expect(await screen.findByText(/not in any team yet/)).toBeVisible();
+    expect(screen.queryByText('Teams could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('drops a deleted team without asking for it again', async () => {
+    // Asked again, the deleted team answers 404, and the card showed
+    // "Teams could not be loaded." until the list dropped it.
+    vi.mocked(deleteTeam).mockImplementation(async () => {
+      vi.mocked(listTeams).mockResolvedValue([]);
+      vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
+    });
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete team' }));
+    const confirm = await screen.findByRole('group', { name: 'Delete Platform?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete team' }));
+    expect(await screen.findByText(/not in any team yet/)).toBeVisible();
+    expect(listMembers).toHaveBeenCalledTimes(1);
+    expect(listJoinRequests).toHaveBeenCalledTimes(1);
+    expect(listInvitations).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a handed-over team as a member, never again as its owner', async () => {
+    const bob = { ...alice, user_id: 'bob', display_name: 'Bob', role: 'member' as const };
+    vi.mocked(listMembers).mockResolvedValue([alice, { ...bob, you: false }]);
+    vi.mocked(transferOwnership).mockImplementation(async () => {
+      // Only owners and admins may read requests and invitations: as a
+      // member, the old owner is refused with 403.
+      const forbidden = new APIError('forbidden', 'Owner or admin only.', 403);
+      vi.mocked(listJoinRequests).mockRejectedValue(forbidden);
+      vi.mocked(listInvitations).mockRejectedValue(forbidden);
+      vi.mocked(listTeams).mockResolvedValue([
+        { ...owned, role: 'member', owner_user_id: 'bob', revision: 2 },
+      ]);
+      return { ...owned, role: 'member', owner_user_id: 'bob', revision: 2 };
+    });
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Make owner' }));
+    const confirm = await screen.findByRole('group', { name: 'Make Bob the owner?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
+    expect(await screen.findByRole('button', { name: 'Leave team' })).toBeVisible();
+    await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
+    expect(listJoinRequests).toHaveBeenCalledTimes(1);
+    expect(listInvitations).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Teams could not be loaded.')).not.toBeInTheDocument();
   });
 

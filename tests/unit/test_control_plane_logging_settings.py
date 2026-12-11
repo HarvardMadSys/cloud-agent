@@ -123,7 +123,7 @@ def test_repeated_snapshots_leave_formatter_and_new_server_handlers_alone(pristi
     "level,format_name,expected_level,expected_format",
     [("debug", "JSON", "DEBUG", "json"), ("warn", "jsom", "WARNING", "text")],
 )
-def test_initial_environment_import_preserves_legacy_logging_normalization(
+def test_initial_environment_import_normalizes_logging_as_process_startup_does(
     monkeypatch, level, format_name, expected_level, expected_format
 ):
     for definition in settings.SETTINGS:

@@ -468,6 +468,7 @@ async def test_the_models_page_offers_the_provider_by_name_and_base_url():
     assert listed["sign_in"] == {
         "name": "Example Inference",
         "base_url": "https://api.provider.example/v1",
+        "creates_account": False,
     }
 
 

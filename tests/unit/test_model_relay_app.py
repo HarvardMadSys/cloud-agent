@@ -10,6 +10,7 @@ from tests.support.held_upstream import HeldUpstream
 
 from cloud_agent import app as app_module
 from cloud_agent.api import model_relay
+from cloud_agent.api._model_relay_limits import ReadLane, RelayLimits
 from cloud_agent.mcp.net_policy import EgressPolicy, check_addresses
 from cloud_agent.tokens import mint_residency_model_token
 
@@ -38,6 +39,25 @@ async def test_the_listener_owns_no_background_work_and_forwards_with_its_own_cl
         assert not client.is_closed
     assert client.is_closed
     assert seen == [{"background": False}]
+
+
+async def test_the_listener_ends_the_process_large_bodies_are_decoded_in(monkeypatch):
+    closed: list[bool] = []
+
+    class _Lane(ReadLane):
+        def close(self) -> None:
+            closed.append(True)
+
+    @contextlib.asynccontextmanager
+    async def nothing(app, **kwargs):
+        yield
+
+    monkeypatch.setattr(app_module, "lifespan", nothing)
+    monkeypatch.setattr(model_relay, "_LIMITS", RelayLimits(lane=_Lane()))
+    relay = app_module.create_model_relay_app()
+    async with relay.router.lifespan_context(relay):
+        assert closed == []
+    assert closed == [True]
 
 
 async def test_the_relay_holds_every_running_turn_s_answer_open_at_once():

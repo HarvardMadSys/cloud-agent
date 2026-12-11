@@ -75,6 +75,8 @@ const FIXED: Record<string, string> = {
   'agent.compute.profile.remove': 'Removed a server setup',
   'agent.compute.cloudlab_autoscaling.set': 'Changed CloudLab autoscaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
+  'agent.compute.server.force_remove':
+    "Forced a server's removal, stating its machine is gone without the provider's confirmation",
   'agent.compute.allocation.rotate': 'Requested replacing a server',
   'agent.compute.operation.confirm_absent':
     'Confirmed a server operation left nothing behind at the provider',
@@ -211,13 +213,14 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   transfer_team: (who) => `Handed ${who}'s team to another member`,
   setup_admin: (who) => `Created the first administrator, ${who}`,
   import: (who) => `Imported ${who} from another service, approved`,
-  provision_invite: (who) => `Invited ${who} to set up its inference account`,
-  provision_revoke: (who) => `Revoked ${who}'s inference account key`,
   signup: (who) => `${who} signed up`,
   password_set: (who) => `${who} set a password`,
   password_change: (who) => `${who} changed its password`,
   request_bind_email: (who) => `${who} asked to add an email address`,
   bind_phone: (who) => `${who} added a phone number`,
+  remove_phone: (who) => `${who} removed its phone number`,
+  link_provider: (who) => `${who} linked a sign-in provider`,
+  unlink_provider: (who) => `${who} unlinked a sign-in provider`,
   reclaim: (who) => `${who} was reclaimed with a password reset`,
   self_delete: (who) => `${who} deleted its own account`,
 };
@@ -314,8 +317,8 @@ const SENTENCES: Record<string, Sentence> = {
     return table ? `Queried database table ${table}` : 'Queried the database';
   },
   'agent.sandbox_archive_settings.set': (details) => {
-    const previous = flag(record(details.old_settings).enabled) ?? flag(details.old_enabled);
-    const next = flag(record(details.new_settings).enabled) ?? flag(details.new_enabled);
+    const previous = flag(record(details.old_settings).enabled);
+    const next = flag(record(details.new_settings).enabled);
     if (previous !== null && next !== null && previous !== next) {
       return next ? 'Enabled sandbox archives' : 'Disabled sandbox archives';
     }
@@ -367,10 +370,6 @@ const SENTENCES: Record<string, Sentence> = {
     `Requested stopping ${sandbox(entry, details)} on ${host}`,
   'agent.profiling.start': (details) => measurementChange('on', details),
   'agent.profiling.stop': (details) => measurementChange('off', details),
-  'agent.run.event_content.read': (details) => {
-    const turn = text(details.job_id);
-    return turn ? `Viewed a step's content in turn ${turn}` : "Viewed a step's content";
-  },
 };
 
 /** What happened, as one sentence. */
@@ -399,6 +398,8 @@ const SYSTEM: Record<string, string> = {
   'user-deletion-sweeper': 'Deleted-chat cleanup',
   'signup-policy': 'Sign-up policy',
   'admin-emails': 'Administrator email list',
+  // Approves the accounts it creates when "Approve new accounts" is on.
+  'sign-in-provider': 'Sign-in provider',
 };
 
 interface AuditActor {

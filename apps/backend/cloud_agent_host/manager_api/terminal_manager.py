@@ -17,6 +17,7 @@ from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, TerminalNotSupportedError
 from cloud_agent_host.environment_process import tool_environment
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.subscription_sign_in import sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.sandbox import SandboxBackend, TerminalProcess
+    from cloud_agent_host.manager_api.models import TerminalSignIn
     from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction
 
 # The sandbox manager's own logger: its terminal events keep their name.
@@ -175,8 +177,12 @@ class _TerminalManager:
         environment: BoundEnvironment | None = None,
         action_id: str | None = None,
         run_id: str | None = None,
+        sign_in: TerminalSignIn | None = None,
     ) -> dict[str, Any]:
         """Create one PTY while atomically enforcing the per-workspace cap.
+
+        ``sign_in`` runs a member's own agent CLI login as that member
+        instead of a shell (``cloud_agent_host.subscription_sign_in``).
 
         Resolving an action's directory and spawning the PTY are Docker calls
         that can take seconds, so they hold only this workspace's own lock,
@@ -217,28 +223,34 @@ class _TerminalManager:
                 try:
                     if action is not None:
                         workdir = self._action_workdir(backend, action)
-                    spec = SandboxSpec(
-                        argv=["/bin/sh", "-lc", action.command] if action else ["/bin/sh"],
-                        workdir=str(workdir),
-                        env={
-                            **backend.base_env(),
-                            "GIT_CONFIG_NOSYSTEM": "1",
-                            "TERM": "xterm-256color",
-                            **(tool_environment() if environment else {}),
-                            **(environment.values("runtime") if environment else {}),
-                            **(
-                                {
-                                    "AGENT_ACTION_UID": str(
-                                        31000
-                                        + next(
-                                            i for i in range(64) if 31000 + i not in operation_uids
+                    spec = (
+                        sign_in_spec(backend.base_env(), sign_in)
+                        if sign_in
+                        else SandboxSpec(
+                            argv=["/bin/sh", "-lc", action.command] if action else ["/bin/sh"],
+                            workdir=str(workdir),
+                            env={
+                                **backend.base_env(),
+                                "GIT_CONFIG_NOSYSTEM": "1",
+                                "TERM": "xterm-256color",
+                                **(tool_environment() if environment else {}),
+                                **(environment.values("runtime") if environment else {}),
+                                **(
+                                    {
+                                        "AGENT_ACTION_UID": str(
+                                            31000
+                                            + next(
+                                                i
+                                                for i in range(64)
+                                                if 31000 + i not in operation_uids
+                                            )
                                         )
-                                    )
-                                }
-                                if action
-                                else {}
-                            ),
-                        },
+                                    }
+                                    if action
+                                    else {}
+                                ),
+                            },
+                        )
                     )
                     previous = self._reserve_action_run(
                         workspace_id,

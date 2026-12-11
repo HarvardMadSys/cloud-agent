@@ -8,7 +8,9 @@ These tests run that path end to end into the events a control plane stores,
 and walk every launch facet: a field marked
 :data:`~cloud_agent_host.launch.facet.SECRET` must be named by its facet's
 ``secrets()``, and every value a facet keeps out of its ``repr`` must reach
-the launch's masked set.
+the launch's masked set. The sandbox manager masks a member's launch values in
+the stderr its diagnostics quote before it cuts their end, since the runner,
+which masks whole values only, cannot find a value that cut split.
 """
 
 from __future__ import annotations
@@ -17,21 +19,32 @@ import importlib
 import json
 import pkgutil
 from dataclasses import fields, is_dataclass, replace
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pytest
 from tests.support.owners import residency_connection
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
+from tests.unit.test_inference_variable_handoff import _bound, _launch_context as _handoff_context
+from tests.unit.test_secret_redaction import held_pieces
 
 import cloud_agent_host.launch
 from cloud_agent_host.control_plane_client import ControlPlane
+from cloud_agent_host.drivers import (
+    STDERR_DIAGNOSTIC_CHARS,
+    DriverError,
+    LaunchContext,
+    stderr_diagnostic,
+)
 from cloud_agent_host.launch.facet import LaunchFacet
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
-from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, CodexRuntime, NormalizedEvent
+from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
@@ -306,3 +319,72 @@ def test_residency_credentials_the_member_prints_are_stored_masked(monkeypatch):
         if event["event_type"] == "message_delta"
     )
     assert previews == "token [secret:mcp_credential] [secret:github_credential]"
+
+
+#: The value the diagnostics below straddle: the launch's inference credential.
+_OWNER_KEY = _fake("owner-key")
+
+
+def _stderr_ending(inside: int) -> str:
+    """Stderr whose diagnostic, cut before masking, began ``inside`` characters before its end."""
+    stderr = "z" * 100 + "\n" + _OWNER_KEY + "\n" + "y" * (STDERR_DIAGNOSTIC_CHARS - inside - 1)
+    assert held_pieces(" ".join(stderr.split())[-STDERR_DIAGNOSTIC_CHARS:], _OWNER_KEY)
+    return stderr
+
+
+class _ExitedProcess:
+    """A resident process that printed ``stderr`` and exited before it said a line."""
+
+    def __init__(self, stderr: str) -> None:
+        self._stderr = stderr
+
+    def write_line(self, _text: str) -> None:
+        """The initialize request goes nowhere."""
+
+    def lines(self) -> Any:
+        return iter(())
+
+    def poll(self) -> None:
+        return None
+
+    def wait(self) -> int:
+        return 1
+
+    def stderr_text(self) -> str:
+        return self._stderr
+
+
+@pytest.mark.parametrize("inside", [12, len(_OWNER_KEY) - 12])
+def test_a_members_stderr_diagnostics_mask_its_launch_values_before_the_cut(tmp_path, inside):
+    stderr = _stderr_ending(inside)
+    values = launch_secrets(_FULL)
+    diagnostic = stderr_diagnostic(stderr, values)
+    assert len(diagnostic) == STDERR_DIAGNOSTIC_CHARS
+    assert held_pieces(diagnostic, _OWNER_KEY) == []
+    # The supervisor's log of a transport it cannot settle with.
+    transport = ResidentTransport(launch=_FULL, session=SimpleNamespace(stderr_text=lambda: stderr))
+    assert transport.stderr_text() == diagnostic
+    # A resident process that ended before its protocol began, as a turn reports it.
+    context = LaunchContext(
+        workdir="/w",
+        model_base_url="http://gw",
+        credential=_OWNER_KEY,
+        provides_isolation=True,
+        mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
+        state_dir=str(tmp_path),
+        spawn_live=lambda _argv, _env: _ExitedProcess(stderr),
+        secrets=values,
+    )
+    session = driver_for(CodexRuntime()).launch_live(context)
+    with pytest.raises(DriverError) as caught:
+        session.ensure_started(model="model-a", reasoning_effort=None)
+    assert str(caught.value).endswith(f": {diagnostic}")
+    # With nothing to mask, the diagnostic is the end of the stderr it always was.
+    assert stderr_diagnostic(stderr, {}) == " ".join(stderr.split())[-STDERR_DIAGNOSTIC_CHARS:]
+
+
+def test_a_members_launch_context_carries_its_launch_values():
+    token = _fake("env-token")
+    context, _events = _handoff_context(_bound(EnvironmentVariable(name="TOKEN", value=token)))
+    assert token in context.secrets.values()
+    assert "secrets=" not in repr(context)

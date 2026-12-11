@@ -47,6 +47,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.showKey': '显示 API key',
   'connections.hideKey': '隐藏 API key',
   'connections.keyKept': '留空则保留已保存的密钥',
+  'connections.keyForChangedUrl': 'Base URL 已修改，请填写 API key',
   'connections.secretHint':
     'Agent 及其运行的代码可以在你的沙箱内读取此密钥。建议使用专用密钥，并在服务商处设置额度限制。',
   'connections.models': '模型 ID',
@@ -106,6 +107,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '可选，计入每小时检查次数。不会保存任何内容，选中的模型会在保存时验证。',
   'connections.suggest.needsDetails': '填写 Base URL 和 API key 后即可获取服务商的模型。',
   'connections.suggest.needsKey': 'Base URL 已修改，请填写 API key 后再获取模型。',
+  'connections.suggest.needsUrl':
+    '要获取模型，请使用 HTTPS Base URL，不含用户名、密码、查询参数或片段。',
   'connections.suggest.loading': '正在获取服务商的模型…',
   'connections.suggest.listed': '服务商提供 {total} 个模型。点击即可添加，也可以手动输入任意 ID。',
   'connections.suggest.narrow': '显示 {total} 个中的 {shown} 个，可在上方输入以筛选。',
@@ -124,4 +127,17 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '过去一小时内检查次数过多，请稍后重试，或手动输入模型 ID。',
   'connections.suggest.problem.keyRequired': 'Base URL 已修改，请填写 API key 后再获取模型。',
   'connections.suggest.problem.failed': '未能获取模型列表，仍可手动输入模型 ID。',
+  'connections.kept.noticeTitle': '有新模型可用',
+  'connections.kept.title': '「{name}」还可以添加这些模型',
+  'connections.kept.hint':
+    '这些模型是服务商专门给本服务保留的。添加前会先用这个连接的密钥验证一下，计入每小时检查次数；这几次请求服务商可能会计费。',
+  'connections.kept.full': '这个连接的模型已经加满了，先删掉一个才能再添加。',
+  'connections.kept.add': '添加 {model}',
+  'connections.kept.adding': '正在添加 {model}…',
+  'connections.kept.verifying': '正在用你的密钥验证 {model}，可能需要一分钟左右。',
+  'connections.kept.unusable': '{model} 没有通过任何 Agent 的验证，所以没有添加。',
+  'connections.kept.limited': '过去一小时内验证次数过多，没有添加任何模型，请稍后再试。',
+  'connections.kept.failed': '未能添加 {model}，没有做任何更改，请稍后再试。',
+  'connections.kept.manage': '打开模型设置',
+  'connections.kept.dismiss': '暂不添加',
 };

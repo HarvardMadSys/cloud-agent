@@ -28,6 +28,7 @@ vi.mock('@/lib/api/accountSelf', () => ({
   changePassword: vi.fn(),
   requestEmailBind: vi.fn(),
   bindPhone: vi.fn(),
+  removePhone: vi.fn(),
   deleteOwnAccount: vi.fn(),
 }));
 

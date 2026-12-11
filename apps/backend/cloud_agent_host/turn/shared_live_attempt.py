@@ -70,9 +70,11 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
+from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
+from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -104,6 +106,16 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     """
     version = job.runtime_version
     if not version:
+        release = release_runtimes().get(job.runtime)
+        if release is not None:
+            # No image carries it, so there is no default to fall back on.
+            vendor = subscription_vendor(job.runtime)
+            agent = vendor.agent if vendor is not None else job.runtime
+            return (
+                f"{agent} is not installed on this server. An admin installs it from "
+                f"Settings → Agent versions, which downloads {release.publisher}'s release "
+                "to every server."
+            )
         # No selection reached this attempt: the image default is exactly right.
         return None
     available = (
@@ -816,8 +828,13 @@ class _SharedLiveAttempt:
             self._abandon_before_finish(lost=False, detail=self.failure_detail)
             self.finish_attempt("failed", self.failure_detail, base_sha=self.base_sha)
             return 1
-        if self.lease.get("resident_state") != "live" and not self.retained.has_binary(
-            self.runtime.binary
+        # A release no image carries is on no PATH until its member starts and
+        # copies the version in (``runtime_install``): the version check above
+        # is the whole of its preflight.
+        if (
+            self.lease.get("resident_state") != "live"
+            and self.job.runtime not in release_runtimes()
+            and not self.retained.has_binary(self.runtime.binary)
         ):
             self.failure_detail = f"runtime binary {self.runtime.binary!r} is not installed"
             self._abandon_before_finish(lost=False, detail=self.failure_detail)
@@ -897,6 +914,45 @@ class _SharedLiveAttempt:
         self.launch = launch
         self._record_resident(resident_descriptor, resident_call)
 
+    def _give_kept_login(self, supervisor: SandboxManagerClient, token: str) -> None:
+        """Give the control plane the chat's login when it changed in this chat.
+
+        Only on a subscription whose sign-in the deployment keeps: the claim
+        carried what was kept. Copied out while this turn still holds the
+        member, marked once the control plane has kept it. Anything but a
+        lost lease leaves the chat's own login as it is, and the next turn's
+        end gives it again; only the error's type is logged.
+        """
+        job = self.job
+        if job.kept_login is None or not job.kept_login.keeping:
+            return
+        try:
+            copy = supervisor.capture_kept_login(job.thread_id, token=token)
+            if not copy.get("changed"):
+                return
+            kept = self.control.keep_subscription_login(
+                runtime=job.kept_login.runtime,
+                content=str(copy["content"]),
+                base_digest=copy.get("base"),
+            )
+            if kept:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+            logger.info(
+                "chat sign-in given to the control plane",
+                extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
+            )
+        except LeaseLost:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "chat sign-in was not given to the control plane",
+                extra={
+                    "event": "kept_login_not_given",
+                    "job_id": job.job_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+
     def _resident_launch(self) -> ResidentLaunch:
         job = self.job
         slot_id = int(
@@ -923,6 +979,9 @@ class _SharedLiveAttempt:
             sandbox_mcp_servers=job.sandbox_mcp_servers if job.mcp_bindings else (),
             slot_id=slot_id,
             residency_generation=int(self.running.get("residency_generation") or 0),
+            # A probe never carries the kept sign-in: only a process opened
+            # below takes it in (``_open_resident``).
+            kept_login=None,
             **model_connection_launch(job),
         )
 
@@ -938,8 +997,13 @@ class _SharedLiveAttempt:
             runtime_version=job.runtime_version,
         )
         credential = str(residency.get("credential") or "")
-        if not credential:
+        # A turn on its owner's own vendor sign-in has none: its CLI holds the
+        # owner's login in its member's home.
+        subscription = job.model_connection is not None and job.model_connection.subscription
+        if not credential and not subscription:
             raise SandboxError("control plane returned no shared residency credential")
+        if credential and subscription:
+            raise SandboxError("control plane returned a credential for a subscription turn")
         # The residency's: this process serves later turns' tools without a restart.
         mcp_credential = str(residency.get("mcp_credential") or "") if job.mcp_bindings else ""
         if job.mcp_bindings and not mcp_credential:
@@ -953,6 +1017,9 @@ class _SharedLiveAttempt:
             credential=credential,
             mcp_credential=mcp_credential,
             residency_generation=int(residency["generation"]),
+            # Only to a process about to start: a probe borrows a live one,
+            # which took what was kept when it started.
+            kept_login=job.kept_login,
             **residency_github_launch(job.repo, residency),
         )
         # The claim's values built the redactor before the residency existed;
@@ -1147,6 +1214,7 @@ class _SharedLiveAttempt:
         supervisor, token = self._acquired()
         job = self.job
         self.stage = _stage(self.measurement, "settlement")
+        self._give_kept_login(supervisor, token)
         local_settle = _retry_lifecycle_receipt(
             "supervisor_settlement_retry",
             job.job_id,
@@ -1289,7 +1357,10 @@ class _SharedLiveAttempt:
     def _report_failure(self) -> None:
         # Telemetry availability must never gate the authoritative transition.
         # Keep trying finish even when the error-event endpoint is unavailable.
-        detail = (self.failure_detail or "shared live execution failed")[:1000]
+        # Masked before it is cut, so the cut splits no value.
+        detail = self.control.redactor.head(
+            self.failure_detail or "shared live execution failed", 1000
+        )
         try:
             self.control.append_event(NormalizedEvent("error", {"text": detail}))
         except Exception as exc:

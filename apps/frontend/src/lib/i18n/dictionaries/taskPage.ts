@@ -45,6 +45,10 @@ export const taskPageEn = {
   'transcript.compact': 'Compact',
   'transcript.standard': 'Standard',
   'transcript.detailed': 'Detailed',
+  // A long conversation opens on its latest turns; older ones load on request.
+  'transcript.loadOlder': 'Load older conversation history',
+  'transcript.loadingOlder': 'Loading history…',
+  'transcript.olderFailed': 'Could not load older history',
   'transcript.viewExecution': 'View execution',
   'transcript.showProcess': 'Show process ({count})',
   'transcript.hideProcess': 'Hide process ({count})',
@@ -61,6 +65,9 @@ export const taskPageEn = {
   // A run of ordinary calls: its list, the toggle that shows each call's input
   // and result, and the mark on a call a subagent made.
   'transcript.calls': 'Tool calls',
+  // A long run's middle chips, folded into one that counts them, and the way back.
+  'transcript.moreCalls': '+{count} more',
+  'transcript.fewerCalls': 'Show fewer',
   'transcript.showCalls.one': 'Show tool call',
   'transcript.showCalls.other': 'Show tool calls',
   'transcript.hideCalls.one': 'Hide tool call',
@@ -73,6 +80,21 @@ export const taskPageEn = {
   'transcript.noOutputText': 'No output text recorded.',
   'transcript.waitingResult': 'Waiting for the tool result…',
   'transcript.sendFailed': 'Could not send the message.',
+  'transcript.copy': 'Copy',
+  'transcript.copyMessage': 'Copy message',
+  'transcript.copied': 'Message copied',
+  'transcript.copyFailed': 'Could not copy the message',
+  'transcript.rewind': 'Edit & rewind',
+  'transcript.forkHere': 'Fork from here',
+  'transcript.unmatchedResult': 'Unmatched tool result',
+  'transcript.preview': 'Message preview.',
+  'transcript.loadMore': 'Load more of this message',
+  'transcript.loadMoreFailed': 'Could not load message',
+  'transcript.reasoning': 'Reasoning',
+  'transcript.reasoningLabel': 'Agent reasoning',
+  'transcript.reasoningSummary': 'Summary',
+  'transcript.reasoningDetailed': 'Detailed reasoning',
+  'transcript.reasoningLive': 'Agent is reasoning',
   'turnResults.region': 'Recorded turn results',
   'turnResults.title': 'Recorded changes',
   'turnResults.files': '{count} changed files',
@@ -99,7 +121,20 @@ export const taskPageEn = {
     'Ask the agent to watch tests and reviews, then merge. It acts on GitHub as you, so your GitHub account needs merge access.',
   'watchPr.unavailable': 'Available once this chat can continue and nothing is running in it.',
   'watchPr.sendFailed': 'Could not start watching this PR.',
+  'outcome.stoppedBeforeStart':
+    'It was stopped before it started, so nothing changed. Send a follow-up to try again.',
   'outcome.openPr': 'Open PR',
+  'outcome.stopped': 'Run stopped',
+  'outcome.failed': 'Run failed',
+  'outcome.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
+  'outcome.failedFollowUp': 'Review the failure details, then send a follow-up to try again.',
+  'outcome.repositoryLimit':
+    'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
+  'outcome.siteMisconfigured': 'Site misconfigured',
+  'outcome.contextLost':
+    'We couldn’t reconnect this chat. You can still review the conversation and any available workspace files. Start a new chat to continue.',
+  'outcome.newChat': 'New chat',
+  'outcome.viewChanges': 'View changes',
   'sideChat.new': 'New Side Chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',
@@ -158,6 +193,10 @@ export const taskPageEn = {
   // The pane that holds the workspace beside the conversation, and its seam.
   'workspace.region': 'Job workspace',
   'workspace.resize': 'Resize workspace',
+  // Full screen gives the workspace the whole window; Escape gives it back.
+  'workspace.fullScreen': 'Full screen',
+  'workspace.exitFullScreen': 'Exit full screen',
+  'workspace.exitFullScreenTitle': 'Exit full screen · Esc',
 
   'workspaceFiles.region': 'Workspace files',
   'workspaceFiles.unavailable': 'Unavailable',
@@ -175,6 +214,11 @@ export const taskPageEn = {
   'workspaceFiles.selectFile': 'Select a file to preview it here.',
   'workspaceFiles.symlink': 'Symlinks are not previewed.',
   'workspaceFiles.truncated': 'Preview truncated',
+  'workspaceFiles.previewLimited': 'Preview limited to the first {count} lines.',
+  // A Markdown file shows as a document or as its source, as on GitHub.
+  'workspaceFiles.markdownView': 'Markdown view',
+  'workspaceFiles.preview': 'Preview',
+  'workspaceFiles.source': 'Source',
 
   'terminal.region': 'Workspace terminal',
   'terminal.loadFailed': 'Could not load terminals',
@@ -197,6 +241,12 @@ export const taskPageEn = {
   'terminal.starting': 'Starting…',
   'terminal.note':
     'Changes appear in Git and Files, but do not automatically update an existing pull request.',
+  // Shown in the terminal itself, around the shell's own output, or in its place.
+  'terminal.inputFailed': 'Could not send terminal input',
+  'terminal.streamLost': 'Terminal stream disconnected',
+  'terminal.truncated': '[Earlier output truncated]',
+  'terminal.processExited': '[process exited with code {code}]',
+  'terminal.runtimeFailed': 'Could not load terminal',
 
   'gitPanel.region': 'Git workspace',
   'gitPanel.unavailable': 'Unavailable',

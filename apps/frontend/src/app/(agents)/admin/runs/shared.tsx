@@ -14,6 +14,11 @@ export const TOOLBAR_SELECT = 'ui-input min-h-11 px-3 transition-colors hover:bo
 export const ICON_BUTTON = 'ui-icon-button ui-button-ghost h-11 w-11 shrink-0';
 export const INPUT = 'ui-input min-h-11 w-full placeholder:text-muted';
 
+/**
+ * What an account without admin access sees instead of an admin page: the
+ * admin layout shows it for every Admin page, and a page shows it when its
+ * reads are refused, so it names no page in particular.
+ */
 export function AdminRequired() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
@@ -21,7 +26,7 @@ export function AdminRequired() {
         Admin access required
       </h1>
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        Sessions and turns across users are visible to admins only.
+        This page is visible to admins only.
       </p>
     </div>
   );
@@ -129,10 +134,15 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   });
 }
 
+/**
+ * A count as the English admin pages say it, `1,234`, whatever the browser's
+ * language: like {@link dateTime}, never in the host locale's default, which
+ * would read `1.234` on a German browser beside English words.
+ */
 export function number(value: number | null | undefined): string {
   // Any finite number is shown, including a negative one. Hiding a value the
   // code produced behind "Unavailable" is how a wrong count goes unnoticed.
   return typeof value === 'number' && Number.isFinite(value)
-    ? value.toLocaleString()
+    ? value.toLocaleString('en-US')
     : 'Unavailable';
 }

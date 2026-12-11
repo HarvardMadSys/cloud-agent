@@ -53,12 +53,22 @@ class RuntimeUpgradeItem(BaseModel):
     default_version: str | None = Field(
         None, description="The sandbox image's own default, when every online host agrees."
     )
-    latest_version: str | None = Field(None, description="npm's latest release.")
+    latest_version: str | None = Field(
+        None, description="npm's latest release, or the newest vendor release pinned here."
+    )
     latest_error: str | None = Field(None, description="Why the latest release is unknown.")
     update_available: bool = Field(
         False, description="Whether the latest release is newer than what new chats use."
     )
     upgrade: RuntimeUpgradeProgress | None = None
+    source: Literal["npm", "release"] = Field(
+        "npm",
+        description=(
+            "Where its versions come from: npm, or its vendor's own releases, which no "
+            "image carries and which servers hold only once an admin installs one."
+        ),
+    )
+    publisher: str | None = Field(None, description="Who publishes a vendor release.")
 
 
 class RuntimeUpgradesResponse(BaseModel):

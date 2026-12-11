@@ -25,12 +25,17 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
     '此部署已关闭模型连接功能。请先开启，再添加、验证或启用提供的连接。',
   'adminModels.error.generic': '请求失败，请重试。',
   'adminModels.invalid.name': '请输入名称，最多 64 个字符。',
+  'adminModels.invalid.keyAgain': '请为新的 Base URL 重新填写 API key。',
+  'adminModels.error.keyRequired':
+    '要保存修改后的 Base URL，请重新填写 API key：已保存的 key 只会发送到保存它时的 Base URL。',
   'adminModels.form.addTitle': '新建提供的连接',
   'adminModels.form.editTitle': '编辑提供的连接',
   'adminModels.form.name': '名称',
   'adminModels.form.nameHint': '所有账号都会在模型选择器里看到这个名称。',
   'adminModels.form.keyHint':
     '只写：加密保存，之后不再显示，也不会发到沙箱。请使用专供此部署的 key：服务商为它列出的模型都会提供出去，这里也不限制账号的花费，所以请在服务商那边给这个 key 设好可用模型和预算。',
+  'adminModels.form.keyAgainHint':
+    'Base URL 已修改，请重新填写 API key：已保存的 key 只会发送到保存它时的 Base URL。',
   'adminModels.form.verifying':
     '正在读取服务商为这个 key 列出的模型，并逐个验证……最长可能需要四分钟，请不要关闭此页面。',
   'adminModels.form.createNote':

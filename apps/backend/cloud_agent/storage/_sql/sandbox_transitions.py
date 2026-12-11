@@ -25,8 +25,8 @@ from __future__ import annotations
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.storage._sql.accounts import local_access_ended
-from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST, UNDELETED_GROUP_SQL
+from cloud_agent.storage._sql.fences import LIVE_ATTEMPT, leased_attempt_sql
+from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
@@ -516,12 +516,12 @@ STOP_ORPHANED_PROVISIONING_GROUP_SQL = f"""
 STOP_LOST_ONLY_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = CASE
-                            WHEN state IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY)} THEN state
+                            WHEN state = {GroupState.LOST.sql} THEN state
                             ELSE {GroupState.STOPPING.sql}
                         END,
                         idle_deadline = NULL, updated_at = NOW()
                     WHERE id = $1
-                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY, GroupState.STOPPING)}
+                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPING)}
                            OR idle_deadline IS NOT NULL)
                     RETURNING state
                     """
@@ -921,7 +921,10 @@ REAP_ATTEMPT_MEMBERS_3_SQL = """
 
 # -- repositories/residency.py ------------------------------------------------
 
-#: Executed by ``establish_residency``.
+#: Executed by ``establish_residency``. The attempt ``$3`` under lease
+#: generation ``$5`` must be :data:`~cloud_agent.storage._sql.fences.LIVE_ATTEMPT`,
+#: the fence every relay reads: a turn that was stopped, or whose host was
+#: removed, mints no residency, and so is handed no key.
 ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships AS m
                 SET {mint_residency_sql("$2")},
@@ -932,10 +935,9 @@ ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                   AND g.id = m.sandbox_id AND g.host = $4
                   AND ($6::text IS NULL OR m.sandbox_id = $6)
                   AND j.thread_id = m.thread_id
-                  AND j.current_attempt_id = a.id
-                  AND {leased_attempt_sql("$3", "$5")}
+                  AND a.id = $3 AND a.lease_generation = $5
                   AND a.job_id = j.id AND a.host_id = $4
-                  AND {LIVE_ATTEMPT_HOST}
+                  AND {LIVE_ATTEMPT}
                   AND NOT {local_access_ended("j.user_id")}
                 RETURNING m.thread_id, m.sandbox_id,
                           m.residency_generation AS generation,

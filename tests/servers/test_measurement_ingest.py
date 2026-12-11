@@ -136,7 +136,6 @@ def _record(**overrides: Any) -> dict[str, Any]:
         "interaction_id": "msm_1",
         "profiling_run_id": "run-1",
         "operation": "attempt.startup",
-        "request_kind": "attempt.startup",
         "boundary_version": 1,
         "coverage_scope": "host_startup",
         "start_boundary": "runner.claim.request",
@@ -148,7 +147,7 @@ def _record(**overrides: Any) -> dict[str, Any]:
         "collection_complete": True,
         "end_to_end_complete": False,
         "observed_at": datetime.now(UTC).isoformat(),
-        "facts": {"operation": "attempt.startup"},
+        "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
     }
     record.update(overrides)
     return record
@@ -475,10 +474,10 @@ def test_a_malformed_run_manifest_is_refused(changes: dict[str, Any]):
 def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
     """Validation strips before hashing, so the hash describes what is stored."""
     stored = measurement_ingest.validate_measurement(
-        _record(facts={"kind": "file", "content": "secret"})
+        _record(facts={"request_kind": "attempt.startup", "kind": "file", "content": "secret"})
     )
 
-    assert stored.record["facts"] == {"kind": "file"}
+    assert stored.record["facts"] == {"request_kind": "attempt.startup", "kind": "file"}
     assert stored.payload_hash == measurement_ingest.canonical_hash(stored.record)
     assert "secret" in json.dumps(_record(facts={"kind": "file", "content": "secret"}))
     assert "secret" not in json.dumps(stored.record)
@@ -499,27 +498,22 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
         # ...and every terminal request as the same empty string.
         ({"request_kind": "terminal.create"}, "request_kind", "terminal.create"),
         ({"request_kind": "terminal.stream_attach"}, "request_kind", "terminal.stream_attach"),
-        ({"coverage_scope": "host_startup"}, "coverage_scope", "host_startup"),
         ({"runtime_id": "claude-code"}, "runtime_id", "claude-code"),
         ({"runtime_version": "2.1.0"}, "runtime_version", "2.1.0"),
         ({"execution_profile": "untrusted-kata-v1"}, "execution_profile", "untrusted-kata-v1"),
     ],
 )
-def test_a_grouping_field_is_read_from_facts_when_it_is_only_there(
-    facts: dict[str, Any], field: str, expected: str
-):
+def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, expected: str):
     """The four startup paths must not all collapse into one null group.
 
-    The record carries the field *only* in facts here, which is what the
-    collector emits: it states these as facts about the operation, and a reader
-    that looked only at the top level filed every startup path as null and
-    every terminal request as the same empty string.
+    The collector states these only as facts about the operation, and a reader
+    that looked at the top level filed every startup path as null and every
+    terminal request as the same empty string.
     """
     if field == "request_kind":
         record = _record(
             operation="terminal.open",
             producer="control-plane",
-            request_kind=expected,
             coverage_scope="server_request",
             outcome="completed",
             start_boundary="control_plane.operation.selected",
@@ -530,45 +524,36 @@ def test_a_grouping_field_is_read_from_facts_when_it_is_only_there(
         record = _record(
             operation="attempt.startup",
             producer="runner",
-            request_kind="attempt.startup",
             coverage_scope="host_startup",
-            facts={"operation": "attempt.startup", **facts},
+            facts={"operation": "attempt.startup", "request_kind": "attempt.startup", **facts},
         )
-    record.pop(field, None)
 
     stored = measurement_ingest.validate_measurement(record)
 
     assert getattr(stored, field) == expected
 
 
-def test_a_stated_top_level_field_wins_over_the_same_name_in_facts():
-    """The fallback never overrides evidence stated where it belongs."""
-    stored = measurement_ingest.validate_measurement(
-        _record(
-            operation="terminal.open",
-            producer="control-plane",
-            coverage_scope="server_request",
-            request_kind="terminal.list",
-            outcome="completed",
-            start_boundary="control_plane.operation.selected",
-            end_boundary="control_plane.business_result.validated",
-            facts={"operation": "terminal.open", "request_kind": "terminal.create"},
-        )
-    )
-
-    assert stored.request_kind == "terminal.list"
+def test_a_fact_stated_at_the_top_level_is_refused():
+    """A request kind is a fact about the operation, not a field of the record."""
+    with pytest.raises(MeasurementRejected, match=r"unknown record field.*request_kind"):
+        measurement_ingest.validate_measurement(_record(request_kind="attempt.startup"))
 
 
 @pytest.mark.parametrize(
     "evidence",
     [
         {"truncated": True},
-        {"missing_fragments": ["broker:c1:read"]},
-        {"missing_producers": ["broker"]},
-        {"truncated_fragments": ["broker:c1"]},
+        {"missing_fragments": ["sandbox_manager:c1:read"]},
+        {"missing_producers": ["sandbox_manager"]},
+        {"truncated_fragments": ["sandbox_manager:c1"]},
         {"dropped_spans": 1},
-        {"profiling_stopped": "expired"},
-        {"measurement_complete": False},
+        {
+            "facts": {
+                "operation": "attempt.startup",
+                "request_kind": "attempt.startup",
+                "profiling_stopped": "expired",
+            }
+        },
         {"boundary_frozen": False},
     ],
 )
@@ -591,6 +576,7 @@ def test_run_ids_are_safe_admin_path_segments():
     "changes",
     [
         {"coverage_scope": "browser_interaction"},
+        {"interaction_id": None},
         {"end_to_end_complete": True},
         {"producer": "control-plane"},
         {"start_boundary": None},
@@ -633,6 +619,11 @@ def test_a_credential_inside_a_stage_is_refused():
             "stages",
             {"stage": "read", "duration_us": 5, "span_id": "span-1"},
             "span_id",
+        ),
+        (
+            "stages",
+            {"stage": "read", "duration_us": 5, "attributes": {"bytes_bucket": "10k-100k"}},
+            "attributes",
         ),
         (
             "spans",
@@ -683,23 +674,6 @@ def test_optional_v3_span_and_milestone_fields_survive_ingest():
     assert stored.record["spans"][0]["parent_span_id"] == "span-1"
     assert stored.record["spans"][0]["attributes"] == {"path": "warm"}
     assert stored.record["milestones"] == [{"name": "ready", "offset_us": 30, "source": "runner"}]
-
-
-def test_an_attribute_may_still_hold_a_value_with_an_unknown_name():
-    """Attributes are the one place a producer names its own dimensions."""
-    stored = measurement_ingest.validate_measurement(
-        _record(
-            stages=[
-                {
-                    "stage": "read",
-                    "duration_us": 5,
-                    "attributes": {"bytes_bucket": "10k-100k"},
-                }
-            ]
-        )
-    )
-
-    assert stored.record["stages"][0]["attributes"] == {"bytes_bucket": "10k-100k"}
 
 
 def test_nested_children_are_walked_too():
@@ -962,12 +936,12 @@ async def test_worker_http_cannot_submit_a_control_plane_file_record(
         json={
             "record": _record(
                 operation="files.list",
-                request_kind="files.list",
                 coverage_scope="server_request",
                 producer="control-plane",
                 outcome="completed",
                 start_boundary="control_plane.operation.selected",
                 end_boundary="control_plane.business_result.validated",
+                facts={"operation": "files.list", "request_kind": "files.list"},
             ),
             "run": _manifest(operations=["files.list"]),
         },

@@ -54,9 +54,7 @@ def _removable(repo) -> None:
     repo.remove_deployment_profile = remove_deployment_profile
 
 
-def _automatic(
-    repo, profile_id: str, *, model_port: int | None, ready: bool = True, request: str = "old"
-) -> None:
+def _automatic(repo, profile_id: str, *, ready: bool = True, request: str = "old") -> None:
     repo.profiles[profile_id] = {
         "id": profile_id,
         "label": "Automatic Cloud Agent server 1",
@@ -69,7 +67,7 @@ def _automatic(
             "automatic_setup": {
                 "request_id": request,
                 "ready": ready,
-                "endpoint": {"model_port": model_port},
+                "endpoint": {"model_port": 8002},
             },
         },
         "revision": 2,
@@ -140,7 +138,7 @@ async def test_only_an_administrator_removes_anything(compute_api):
     client, repo, _app = compute_api
     _removable(repo)
     connection_id = await connection(client)
-    _automatic(repo, "auto-unused", model_port=8002)
+    _automatic(repo, "auto-unused")
 
     for path in (
         f"/admin/agent/compute-connections/{connection_id}",
@@ -153,10 +151,10 @@ async def test_only_an_administrator_removes_anything(compute_api):
 
 async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_api):
     client, repo, _app = compute_api
-    _automatic(repo, "auto-unused", model_port=8002)
-    _automatic(repo, "auto-autoscaled", model_port=None)
-    _automatic(repo, "auto-preparing", model_port=8002, ready=False, request="current")
-    _automatic(repo, "auto-abandoned", model_port=8002, ready=False, request="earlier")
+    _automatic(repo, "auto-unused")
+    _automatic(repo, "auto-autoscaled")
+    _automatic(repo, "auto-preparing", ready=False, request="current")
+    _automatic(repo, "auto-abandoned", ready=False, request="earlier")
     repo.autoscaling["policy"]["deployment_profiles"] = ["auto-autoscaled"]
     await repo.set_provider_defaults("automatic_setup", {"request": {"request_id": "current"}})
     await allocation(client)
@@ -170,7 +168,7 @@ async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_ap
     unused = setups["auto-unused"]
     assert (unused["removable"], unused["automatic"], unused["ready"]) == (True, True, True)
     assert unused["revision"] == 2
-    assert unused["control_plane"] == tunnel_leftovers("auto-unused", model=True)
+    assert unused["control_plane"] == tunnel_leftovers("auto-unused")
     # The saved request's run is still preparing one; an earlier run left the other.
     preparing, abandoned = setups["auto-preparing"], setups["auto-abandoned"]
     assert (preparing["pending"], preparing["removable"]) == (True, False)
@@ -195,7 +193,7 @@ async def test_a_server_observed_gone_keeps_its_setup_while_it_still_deploys(com
 async def test_a_setup_still_being_prepared_is_kept_and_the_reason_given(compute_api):
     client, repo, _app = compute_api
     _removable(repo)
-    _automatic(repo, "auto-preparing", model_port=8002, ready=False, request="current")
+    _automatic(repo, "auto-preparing", ready=False, request="current")
 
     response = await client.request(
         "DELETE",
@@ -214,32 +212,22 @@ async def test_a_setup_still_being_prepared_is_kept_and_the_reason_given(compute
 async def test_removing_an_automatic_setup_names_the_accounts_it_left(compute_api):
     client, repo, _app = compute_api
     _removable(repo)
-    _automatic(repo, "auto-with-models", model_port=8002)
-    _automatic(repo, "auto-before-models", model_port=None)
+    _automatic(repo, "auto-unused")
 
-    removed = {}
-    for profile_id in ("auto-with-models", "auto-before-models"):
-        response = await client.request(
-            "DELETE",
-            f"/admin/agent/compute-deployment-profiles/{profile_id}",
-            headers=ADMIN,
-            json={"expected_revision": 2},
-        )
-        assert response.status_code == 200
-        removed[profile_id] = response.json()
+    response = await client.request(
+        "DELETE",
+        "/admin/agent/compute-deployment-profiles/auto-unused",
+        headers=ADMIN,
+        json={"expected_revision": 2},
+    )
 
-    assert removed["auto-with-models"] == {
-        "removed": True,
-        "control_plane": tunnel_leftovers("auto-with-models", model=True),
-    }
-    assert len(removed["auto-with-models"]["control_plane"]["accounts"]) == 3
-    assert len(removed["auto-before-models"]["control_plane"]["accounts"]) == 2
+    assert response.status_code == 200
+    removed = response.json()
+    assert removed == {"removed": True, "control_plane": tunnel_leftovers("auto-unused")}
+    assert len(removed["control_plane"]["accounts"]) == 3
     assert "canary" not in str(removed)
     assert set(await _setups(client)) == {"kata"}
-    assert [row["details"] for row in _removals(repo)] == [
-        {"profile_id": "auto-with-models"},
-        {"profile_id": "auto-before-models"},
-    ]
+    assert [row["details"] for row in _removals(repo)] == [{"profile_id": "auto-unused"}]
 
 
 async def test_a_setup_a_live_server_uses_is_kept(compute_api):

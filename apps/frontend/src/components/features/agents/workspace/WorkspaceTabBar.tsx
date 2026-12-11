@@ -4,6 +4,34 @@ import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
+/** Fill the window with the workspace, or give the page back: the corners out, or in. */
+function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onToggle: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      aria-label={t(fullScreen ? 'workspace.exitFullScreen' : 'workspace.fullScreen')}
+      title={t(fullScreen ? 'workspace.exitFullScreenTitle' : 'workspace.fullScreen')}
+      onClick={onToggle}
+      className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d={
+            fullScreen
+              ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5'
+              : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'
+          }
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
 export function WorkspaceTabBar({
   selected,
   chats,
@@ -12,6 +40,8 @@ export function WorkspaceTabBar({
   onAdd,
   onClose,
   onBack,
+  fullScreen = false,
+  onToggleFullScreen,
 }: {
   selected: WorkspaceTab;
   chats: SideChatTab[];
@@ -20,6 +50,8 @@ export function WorkspaceTabBar({
   onAdd: () => WorkspaceTab;
   onClose: (id: SideChatTab['id']) => WorkspaceTab;
   onBack?: () => void;
+  fullScreen?: boolean;
+  onToggleFullScreen?: () => void;
 }) {
   const t = useT();
   const [focusTab, setFocusTab] = useState<WorkspaceTab | null>(null);
@@ -152,6 +184,9 @@ export function WorkspaceTabBar({
               />
             </svg>
           </button>
+          {onToggleFullScreen ? (
+            <FullScreenButton fullScreen={fullScreen} onToggle={onToggleFullScreen} />
+          ) : null}
           {onBack ? (
             <button
               type="button"

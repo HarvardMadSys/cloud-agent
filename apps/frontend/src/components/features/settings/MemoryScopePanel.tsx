@@ -18,6 +18,11 @@ import { ChevronIcon, PencilIcon, TrashIcon } from './icons';
 
 const CONTENT_LIMIT = 240;
 
+// A control is marked aria-disabled while a change is sent, not disabled: a
+// browser takes focus from a disabled control, and that is often the one just
+// pressed. A press then does nothing. It looks as a disabled one would.
+const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
 const PROBLEMS = {
   error: 'settings.memory.error',
   conflict: 'settings.memory.conflict',
@@ -48,6 +53,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const mounted = useRef(false);
   const request = useRef<AbortController | null>(null);
+  const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
@@ -98,13 +104,36 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
     };
   }, [run]);
 
+  // The control to give focus to once the one just pressed has gone with the
+  // change it made: a confirmation or an editor that closed, a memory deleted
+  // or restored, the last archive page loaded. Its `data-focus` names it, and
+  // 'add' the field for a new memory. Focus moved elsewhere meanwhile stays.
+  const panel = useRef<HTMLDivElement>(null);
+  const [refocus, setRefocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (refocus === null) return;
+    setRefocus(null);
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const controls = panel.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
+    const target =
+      refocus === 'add'
+        ? document.getElementById(addId)
+        : [...controls].find((control) => control.dataset.focus === refocus);
+    target?.focus();
+  }, [addId, refocus]);
+
   const loadArchives = async () => {
     if (!scope?.archived_next_cursor || pending) return;
     const previous = scope.archived;
-    await run(async (signal) => {
+    const added: { first?: string } = {};
+    const loaded = await run(async (signal) => {
       const page = await getMemories(repo, signal, scope.archived_next_cursor!);
+      added.first = page.archived[0]?.id;
       return { ...page, archived: [...previous, ...page.archived] };
     }, true);
+    // Show more stays while there are more: it keeps focus, and this moves nothing.
+    if (loaded && added.first) setRefocus(`restore:${added.first}`);
   };
 
   const formatDate = (value: string) =>
@@ -138,7 +167,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
     : t('settings.memory.confirmTitle');
 
   return (
-    <div aria-busy={pending}>
+    <div ref={panel} aria-busy={pending}>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
         <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
           <input
@@ -146,20 +175,24 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
             role="switch"
             checked={scope.enabled}
             onChange={(event) => {
+              if (pending) return;
               const enabled = event.target.checked;
               void run((signal) => setMemoryEnabled(repo, enabled, signal), true);
             }}
-            disabled={pending}
-            className="h-4 w-4 accent-crimson"
+            aria-disabled={pending}
+            className={`h-4 w-4 accent-crimson ${BUSY}`}
           />
           {t('settings.memory.enabled')}
         </label>
         <button
           type="button"
+          data-focus="clear"
           aria-expanded={confirmClear}
-          onClick={() => setConfirmClear((current) => !current)}
-          disabled={pending}
-          className="ui-button ui-button-ghost min-h-11 aria-expanded:bg-surface-hover aria-expanded:text-foreground sm:ml-auto"
+          onClick={() => {
+            if (!pending) setConfirmClear((current) => !current);
+          }}
+          aria-disabled={pending}
+          className={`ui-button ui-button-ghost min-h-11 aria-expanded:bg-surface-hover aria-expanded:text-foreground sm:ml-auto ${BUSY}`}
         >
           {t('settings.memory.clear')}
         </button>
@@ -182,18 +215,24 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
             <button
               type="button"
               onClick={async () => {
-                if (await run((signal) => clearMemories(repo, signal))) setConfirmClear(false);
+                if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
+                setConfirmClear(false);
+                setRefocus('clear');
               }}
-              disabled={pending}
-              className="ui-button ui-button-secondary min-h-11 text-status-error"
+              aria-disabled={pending}
+              className={`ui-button ui-button-secondary min-h-11 text-status-error ${BUSY}`}
             >
               {t('settings.memory.confirmClear')}
             </button>
             <button
               type="button"
-              onClick={() => setConfirmClear(false)}
-              disabled={pending}
-              className="ui-button ui-button-ghost min-h-11"
+              onClick={() => {
+                if (pending) return;
+                setConfirmClear(false);
+                setRefocus('clear');
+              }}
+              aria-disabled={pending}
+              className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
             >
               {t('settings.memory.cancel')}
             </button>
@@ -212,20 +251,31 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
         onSubmit={async (event) => {
           event.preventDefault();
           const content = draft.trim();
-          if (!content) return;
+          if (!content || pending) return;
+          const form = event.currentTarget;
           if (await run((signal) => addMemory(repo, content, signal))) setDraft('');
+          // Add is disabled while the memory is sent, and a browser takes focus
+          // from it: give focus back to the field, for the next memory or to
+          // correct a refused one, unless the owner has moved on meanwhile.
+          const active = document.activeElement;
+          if (!active || active === document.body || form.contains(active)) {
+            addField.current?.focus();
+          }
         }}
       >
         <label htmlFor={addId} className="sr-only">
           {t('settings.memory.addLabel')}
         </label>
+        {/* Read-only, not disabled, while a memory is sent: a disabled field
+            loses focus, and what the owner types next with it. */}
         <input
+          ref={addField}
           id={addId}
           value={draft}
           maxLength={CONTENT_LIMIT}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={t('settings.memory.addPlaceholder')}
-          disabled={pending}
+          readOnly={pending}
           className="ui-input min-h-11 min-w-0 flex-1 rounded-lg"
         />
         <button
@@ -245,7 +295,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
       </div>
       {scope.memories.length ? (
         <ul className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-          {scope.memories.map((memory) => (
+          {scope.memories.map((memory, index) => (
             <MemoryRow
               key={memory.id}
               memory={memory}
@@ -253,16 +303,31 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
               editing={editing?.id === memory.id ? editing.text : null}
               removing={removing === memory.id}
               formatDate={formatDate}
-              onEdit={(text) => setEditing(text === null ? null : { id: memory.id, text })}
-              onSave={async () => {
-                if (!editing) return;
-                const text = editing.text.trim();
-                if (await run((signal) => updateMemory(memory, text, memory.repo, signal)))
-                  setEditing(null);
+              onEdit={(text) => {
+                if (pending) return;
+                setEditing(text === null ? null : { id: memory.id, text });
+                if (text === null) setRefocus(`edit:${memory.id}`);
               }}
-              onRemove={(confirming) => setRemoving(confirming ? memory.id : null)}
+              onSave={async () => {
+                if (!editing || pending) return;
+                const text = editing.text.trim();
+                if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
+                  return;
+                setEditing(null);
+                setRefocus(`edit:${memory.id}`);
+              }}
+              onRemove={(confirming) => {
+                if (pending) return;
+                setRemoving(confirming ? memory.id : null);
+                if (!confirming) setRefocus(`remove:${memory.id}`);
+              }}
               onConfirmRemove={async () => {
-                if (await run((signal) => deleteMemory(memory, signal))) setRemoving(null);
+                if (pending) return;
+                // The memory that takes its place, else the one before, else the field.
+                const next = scope.memories[index + 1] ?? scope.memories[index - 1];
+                if (!(await run((signal) => deleteMemory(memory, signal)))) return;
+                setRemoving(null);
+                setRefocus(next ? `edit:${next.id}` : 'add');
               }}
             />
           ))}
@@ -284,16 +349,23 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
               {t('settings.memory.archivedHint')}
             </p>
             <ul className="mt-2 space-y-2">
-              {scope.archived.map((memory) => (
+              {scope.archived.map((memory, index) => (
                 <li key={memory.id} className="flex items-start gap-3">
                   <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-muted">
                     {memory.content}
                   </p>
                   <button
                     type="button"
-                    onClick={() => void run((signal) => restoreMemory(memory, signal))}
-                    disabled={pending}
-                    className="ui-button ui-button-secondary min-h-11"
+                    data-focus={`restore:${memory.id}`}
+                    onClick={async () => {
+                      if (pending) return;
+                      // The next archived memory to restore, else the one restored.
+                      const next = scope.archived[index + 1] ?? scope.archived[index - 1];
+                      if (!(await run((signal) => restoreMemory(memory, signal)))) return;
+                      setRefocus(next ? `restore:${next.id}` : `edit:${memory.id}`);
+                    }}
+                    aria-disabled={pending}
+                    className={`ui-button ui-button-secondary min-h-11 ${BUSY}`}
                   >
                     {t('settings.memory.restore')}
                   </button>
@@ -303,9 +375,9 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
             {scope.archived_next_cursor ? (
               <button
                 type="button"
-                disabled={pending}
+                aria-disabled={pending}
                 onClick={() => void loadArchives()}
-                className="ui-button ui-button-secondary mt-2 min-h-11"
+                className={`ui-button ui-button-secondary mt-2 min-h-11 ${BUSY}`}
               >
                 {t('sidebar.loadMore')}
               </button>
@@ -366,16 +438,17 @@ function MemoryRow({
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="submit"
-              disabled={pending || !editing.trim()}
-              className="ui-button ui-button-primary min-h-11"
+              disabled={!editing.trim()}
+              aria-disabled={pending}
+              className={`ui-button ui-button-primary min-h-11 ${BUSY}`}
             >
               {t('settings.memory.save')}
             </button>
             <button
               type="button"
               onClick={() => onEdit(null)}
-              disabled={pending}
-              className="ui-button ui-button-ghost min-h-11"
+              aria-disabled={pending}
+              className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
             >
               {t('settings.memory.cancel')}
             </button>
@@ -403,22 +476,24 @@ function MemoryRow({
           </div>
           <button
             type="button"
+            data-focus={`edit:${memory.id}`}
             onClick={() => onEdit(memory.content)}
-            disabled={pending}
+            aria-disabled={pending}
             aria-label={t('settings.memory.edit')}
             title={t('settings.memory.edit')}
-            className="ui-icon-button ui-button-ghost min-h-11 min-w-11"
+            className={`ui-icon-button ui-button-ghost min-h-11 min-w-11 ${BUSY}`}
           >
             <PencilIcon />
           </button>
           <button
             type="button"
+            data-focus={`remove:${memory.id}`}
             onClick={() => onRemove(!removing)}
-            disabled={pending}
+            aria-disabled={pending}
             aria-expanded={removing}
             aria-label={t('settings.memory.remove')}
             title={t('settings.memory.remove')}
-            className="ui-icon-button ui-button-ghost min-h-11 min-w-11"
+            className={`ui-icon-button ui-button-ghost min-h-11 min-w-11 ${BUSY}`}
           >
             <TrashIcon />
           </button>
@@ -430,16 +505,16 @@ function MemoryRow({
           <button
             type="button"
             onClick={onConfirmRemove}
-            disabled={pending}
-            className="ui-button ui-button-secondary min-h-11 text-status-error"
+            aria-disabled={pending}
+            className={`ui-button ui-button-secondary min-h-11 text-status-error ${BUSY}`}
           >
             {t('settings.memory.confirmRemove')}
           </button>
           <button
             type="button"
             onClick={() => onRemove(false)}
-            disabled={pending}
-            className="ui-button ui-button-ghost min-h-11"
+            aria-disabled={pending}
+            className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
           >
             {t('settings.memory.cancel')}
           </button>

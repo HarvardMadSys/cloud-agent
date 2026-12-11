@@ -1,4 +1,4 @@
-"""``0139_owner_wake_after_commit`` against Postgres.
+"""Waking a conversation's owner after the upload that moved it commits, against Postgres.
 
 An upload carrying the main agent's answer moves its conversation's
 ``updated_at``, and the conversation's owner trigger notified the owner's tabs
@@ -28,7 +28,6 @@ import asyncpg
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.pg_listen import Heard, listen as _listen
 
 from cloud_agent.bootstrap.lifespan import _release_as_is
@@ -40,7 +39,6 @@ from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0138_settle_older_release_rows"
 _SENTINEL = {"user": "sentinel", "kind": "job", "id": "sentinel"}
 _ANSWER = ("message", {"text": "The fixture's clock is the culprit."})
 
@@ -152,34 +150,5 @@ async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(job
         assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])], (
             "a caller that does not wake the owner itself leaves it to the trigger"
         )
-    finally:
-        await owners.connection.close()
-
-
-async def test_a_downgrade_notifies_from_inside_the_upload_again(job_store, job_pool):
-    """Without 0139 the trigger ignores the setting; the upload's answer notifies at commit.
-
-    The store here holds its own wakes back, so whatever is heard came from
-    the upload's transaction.
-    """
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
-    held = Storage(job_pool, wakes=ProcessWakes(NotifyOutbox()))
-    owners = await _listen(OWNER_CHANGES_CHANNEL)
-    config = db_config()
-    try:
-        await _heard_until_quiet(owners, job_pool)
-        assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 1)])
-        assert await _heard_until_quiet(owners, job_pool) == [], "0139 leaves it to the writer"
-        try:
-            downgrade_to(config, _BEFORE)
-            assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 2)])
-            assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])]
-        finally:
-            apply_migrations(config)
-        assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 3)])
-        assert await _heard_until_quiet(owners, job_pool) == []
     finally:
         await owners.connection.close()

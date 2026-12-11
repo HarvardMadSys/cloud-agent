@@ -64,9 +64,11 @@ function mount() {
   );
 }
 
+/** A changed Base URL is saved with a key: the saved one never goes to another URL. */
 function editBaseUrl(value: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.change(screen.getByLabelText('Base URL'), { target: { value } });
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'fixture-key' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
 }
 
@@ -197,8 +199,10 @@ it('a verifying save cannot be submitted twice', async () => {
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
   const busy = screen.getByRole('button', { name: 'Verifying…' });
-  expect(busy).toBeDisabled();
+  // Waiting, not disabled: a disabled button would lose focus.
+  expect(busy).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(busy);
+  fireEvent.submit(busy.closest('form')!);
   expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
   await act(async () => {
     save.resolve({ ...connection, base_url: 'https://new.example/v1', updated_at: 'later' });

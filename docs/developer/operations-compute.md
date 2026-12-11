@@ -51,6 +51,78 @@ control-plane-to-sandbox-manager health check pass. Automatic deployment handles
 one node per allocation and refuses multi-node CloudLab experiments, which can
 still be observed. A failed installation leaves the resource visible and intact.
 
+### Preparing an existing SSH server
+
+An existing machine must meet these requirements before it is added. A new
+machine often lacks two of them. Run these on the server as an account that can
+already use `sudo`, with your SSH user in place of `agent` and your sandbox
+storage path in place of `/mydata`:
+
+- passwordless `sudo` for the SSH user:
+
+  ```bash
+  rule=$(mktemp)
+  echo 'agent ALL=(ALL) NOPASSWD:ALL' > "$rule"
+  sudo visudo -cf "$rule" && sudo install -m 0440 -o root -g root "$rule" /etc/sudoers.d/90-cloud-agent
+  ```
+
+- a mount point for the [sandbox storage path](#sandbox-storage-path). On a
+  machine with one disk, bind an empty folder onto itself:
+
+  ```bash
+  sudo mkdir -p /mydata
+  echo '/mydata /mydata none bind 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload
+  sudo mount /mydata
+  ```
+
+- no Docker or containerd data of its own. Setup binds `/var/lib/docker` and
+  `/var/lib/containerd` onto the `docker` and `containerd` folders of the
+  sandbox storage and never moves or deletes what is already in any of them,
+  so a machine that has run Docker, even once, is refused until that data is
+  moved aside. Stop both daemons, unmount a store an earlier setup left
+  mounted, and keep the old data in dated `.old-` folders, which you can
+  remove once nothing in them is needed. A store that is not there is
+  skipped, so the commands can run again. They act only where the sandbox
+  storage is mounted, so on any other machine, such as the one running Cloud
+  Agent, they change nothing:
+
+  ```bash
+  if sudo mountpoint -q /mydata; then
+    sudo systemctl stop docker.socket docker containerd
+    for store in /var/lib/docker /var/lib/containerd; do
+      if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
+    done
+    for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
+      if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
+    done
+  else
+    echo 'Nothing changed: /mydata is not mounted on this machine. Run this on the server.'
+  fi
+  ```
+
+  Both daemons must also keep their default storage: no `data-root` in
+  `/etc/docker/daemon.json`, no `root` in `/etc/containerd/config.toml`, and
+  the distribution's service commands.
+
+**Add server** checks an existing machine before it records anything. It signs
+in with the selected key and runs setup's read-only checks of the operating
+system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
+fails, the form lists what to fix, with these commands for the user and path
+you entered, and adds nothing; press **Add server** again once the machine is
+fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
+stores, so a storage conflict shows only once `sudo` works. A storage conflict
+names each part that failed: a daemon off its default storage, another mount or
+link at the daemon stores, or data already in them. Setup checks again before
+it installs anything. A CloudLab node does not exist until its server is added,
+so setup checks it once it boots. The API for the check is
+`POST /admin/agent/servers/check`, with the provider, credential, configuration
+and storage path of the server it would add; it records nothing.
+
+If setup stops after a server is added, the server's **Overview** shows why,
+with the same commands, and **Retry setup**. The setup operation under
+**Activity** has the same retry.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -61,7 +133,8 @@ general-purpose families from 2021 or later with at least 16 physical cores,
 2026. The rest are older or smaller x86 fallbacks, roughly strongest first, for
 when reservations hold every one of the first six. They were checked against
 the same pages and the [Emulab hardware catalog](https://docs.emulab.net/hardware.html)
-on November 28, 2026. The catalogs give no introduction year for them.
+on November 28, 2026, and `rs630`, `rs620` and `c220g1` on December 4, 2026. The
+catalogs give no introduction year for them.
 
 | Preference | Type | Cluster | Introduced | Total nodes | Physical cores | RAM (GiB) |
 |---|---|---|---|---|---|---|
@@ -76,52 +149,55 @@ on November 28, 2026. The catalogs give no introduction year for them.
 | 9 | `d6515` | Utah | — | 28 | 32 | 128 |
 | 10 | `c6320` | Clemson | — | 84 | 28 | 256 |
 | 11 | `c220g2` | Wisconsin | — | 163 | 20 | 160 |
-| 12 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
-| 13 | `c8220` | Clemson | — | 96 | 20 | 256 |
-| 14 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
-| 15 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
-| 16 | `d820` | Emulab | — | 10 | 32 | 128 |
-| 17 | `xl170` | Utah | — | 199 | 10 | 64 |
-| 18 | `d430` | Emulab | — | 160 | 16 | 64 |
-| 19 | `c6220` | APT | — | 64 | 16 | 64 |
-| 20 | `m510` | Utah | — | 270 | 8 | 64 |
+| 12 | `rs630` | Mass | — | 38 | 20 | 256 |
+| 13 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
+| 14 | `c8220` | Clemson | — | 96 | 20 | 256 |
+| 15 | `rs620` | Mass | — | 38 | 16–20 | 128–384 |
+| 16 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
+| 17 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
+| 18 | `d820` | Emulab | — | 10 | 32 | 128 |
+| 19 | `c220g1` | Wisconsin | — | 88 | 16 | 128 |
+| 20 | `xl170` | Utah | — | 199 | 10 | 64 |
+| 21 | `d430` | Emulab | — | 160 | 16 | 64 |
+| 22 | `c6220` | APT | — | 64 | 16 | 64 |
+| 23 | `m510` | Utah | — | 270 | 8 | 64 |
 
-`c240g5` also has one NVIDIA P100 GPU. Smaller nodes hold fewer sandbox slots.
+`c240g5` also has one NVIDIA P100 GPU, and most `rs620` nodes have 256 GiB RAM.
+Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
 Change the list in **Admin → Settings → CloudLab**, or override it for one
-server or autoscaling policy; each allocation saves the list it used. Free
-counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
-the next type, an uncertain answer pauses acquisition for review, and when every
-type lacks capacity the operation waits and retries from the top five minutes
-later. A nonempty
+server or autoscaling policy; each allocation saves the list it used. A list
+holds up to 40 types. Free counts are shown but do not reorder it. A confirmed
+capacity refusal moves to the next type, an uncertain answer pauses acquisition
+for review, and when every type lacks capacity the operation waits and retries
+from the top five minutes later. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
 projects' reservations, and an experiment that needs one is accepted, then fails
-about a minute later with no reason in the API; the portal's experiment page
-shows "Resource reservation violation". So before creating an experiment,
-Cloud Agent asks CloudLab's reservation search when one node of each listed type
-fits for the experiment's duration, and submits the first type that fits now. A
-type it cannot check is submitted as before: one whose cluster the adapter does
-not know, or whose search fails. Cloud Agent never reserves a node. When no
-listed type fits now, the operation names the earliest slot it found, waits,
-and checks every listed type again five minutes later, for a server an
-administrator adds as for autoscaling and replacement nodes.
-
-Servers added by an earlier release may still hold a reservation and an
-experiment scheduled for it. Until CloudLab starts it, such a server shows
-**Reserved: the provider starts this server at …**, and the node's host-key
-registration stays open until it boots. Removing the server deletes its
-experiment and the reservation before the start: neither the release nor its
-checks wait for a machine that does not exist yet.
+about a minute later with no reason in the API; the portal's experiment page and
+CloudLab's email to the account show "Resource reservation violation". Its
+reservation search cannot tell beforehand: a project whose reservations need
+approval gets no slot before the next business morning, even with nodes free
+now. So Cloud Agent submits the first listed type and waits for CloudLab to place
+a node, and the server takes the experiment only then. An experiment CloudLab
+fails before placing a node is deleted and the next listed type submitted; the
+acquisition skips a type it could not place for an hour, and when no listed type
+is left it waits until the first hour has passed. CloudLab may still hold a
+deleted experiment's name, so each later attempt's experiment name ends in its
+type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
+fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
+policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 ### Sandbox storage path
 
-When you add or create a server, enter **Sandbox storage path**: an existing,
-writable data disk mounted on the server, for example `/mydata`. New CloudLab
+When you add or create a server, enter **Sandbox storage path**: a writable
+mount point on the server, usually a mounted data disk, for example `/mydata`. A
+machine with one disk can bind a folder onto itself
+([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
 servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
 mount their data disk; change it if your template mounts the disk elsewhere.
 Observation-only imports need no path.
@@ -166,7 +242,8 @@ listener ports and Docker bridge. Supply these once:
    control-plane deployer supplies the node's FQDN; override it with
    `AGENT_CONTROL_PLANE_SSH_HOST` when SSH uses another address (other deployers
    must supply it). Saved and pending setups take precedence. The machine needs
-   Python 3, passwordless `sudo` and the supported Docker Compose deployment.
+   Python 3, passwordless `sudo`, nftables (`/usr/sbin/nft`), systemd and the
+   supported Docker Compose deployment.
 3. Enter an approved private IPv4 pool for chat networks, a reachable DNS
    resolver outside it, and the protected infrastructure CIDRs. These depend on
    your network and need an administrator's decision.
@@ -178,6 +255,24 @@ the MCP credential reaches only the MCP-only listener, and the control
 credential only the main API and its assigned reverse sandbox manager route.
 Setup refuses SSH policies that would not permit these accounts rather than
 broadening them.
+
+Each reverse route listens on the control-plane Docker bridge gateway, on a port
+from 20000–49999. Linux accepts a packet for any of its addresses on any
+interface, so the bind address alone does not keep out a LAN neighbour that
+routes the gateway address to the machine, and every sandbox manager accepts
+the one pool-wide token. Before it authorizes any key, setup therefore installs
+a firewall table of its own, `ip cloud_agent_tunnels`, and reads it back. The
+table drops TCP to that gateway on those ports unless the packet arrives on the
+interface that holds the address (the bridge, which carries the control plane's
+own traffic) or comes from the machine itself. It matches no other traffic and
+no port sshd listens on, leaves Docker's and your own rules alone, and keeps the
+gateway of every control plane that setup has run for on the machine. Setup
+writes it to `/etc/cloud-agent-tunnels.nft`, which the
+`cloud-agent-tunnels-firewall` systemd unit loads at every boot, after
+`nftables.service`. A tool that flushes the whole ruleset removes it
+until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
+`sudo nft list table ip cloud_agent_tunnels` shows it, with a counter of the
+packets it dropped.
 
 Keys and configuration are encrypted in Postgres before remote authorization
 starts. A setup becomes selectable once all its slots finish. If a request fails
@@ -205,21 +300,47 @@ the deployment that drained the Host, or override it with
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
 `ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this
-release, the generated Host configuration pulls
-`<repository>:sandbox-{deployment_sha}` instead of building, and a profile that
-advances with a release pulls that release's image. A pulled image is recorded
-by its digest, so another Host can restore the node's chats from their
-checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
+release, and the publish workflow attested that image, the generated Host
+configuration pulls `<repository>:sandbox-{deployment_sha}` instead of
+building, and a profile that advances with a release pulls that release's
+image. A pulled image is recorded by its digest, so another Host can restore
+the node's chats from their checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
 a built image keeps chats on their Host. The profile's
 `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
 setups keep the environment they were created with: use **Start new setup** to
 move existing slots to the published image. A setup that pulls fails on a later
-release whose image was never published.
+release whose image was never published or attested.
+
+The tag says only where to look, because anyone who can write to the package
+can move it. Each deploy resolves it once, then verifies with Sigstore an
+attestation GitHub keeps for that digest: its certificate must name
+`.github/workflows/publish.yml` on `refs/heads/dev`, the
+`HarvardMadSys/cloud-agent` repository (by name and by GitHub's id) and the
+commit being deployed, and its statement must name the digest. The Host's
+`.env` then gets the digest, never the tag, and `sandbox_host.sh` refuses to
+pull a tag. A deploy whose image is not proven stops before anything reaches
+the node, with `sandbox_image_unverified`: it is retried while GitHub, the
+registry or Sigstore's trusted root (`tuf-repo-cdn.sigstore.dev`) is out of
+reach, and blocked when the proof fails. Nothing falls back to the tag. The
+workflow attests a sandbox only in its own run on `dev` for the commit it
+built, which every push to `dev` is; a `workflow_run` or dispatch that
+publishes an older commit is not, so that release has no attested sandbox and
+its Hosts are refused until a later push to `dev` publishes one.
+
+To pull a published sandbox on a Host you configure by hand, write its digest
+into `AGENT_SANDBOX_IMAGE` after making the same check:
+
+```bash
+gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<digest> \
+  --repo HarvardMadSys/cloud-agent \
+  --signer-workflow HarvardMadSys/cloud-agent/.github/workflows/publish.yml \
+  --source-ref refs/heads/dev --source-digest <commit>
+```
 
 Automatic setup needs a control-plane image built with its full release
 revision, plus the compute encryption key and the sandbox manager token, which a
-new deployment generates. The form shows missing prerequisites; update older
-images or use manual setup.
+new deployment generates. The form shows missing prerequisites; deploy an image
+built with its release revision, or use manual setup.
 
 ### Manual setup
 
@@ -297,7 +418,12 @@ holding the setup's tunnel keys can use those accounts until you delete them:
 end their sessions (`sudo pkill -KILL -u <account>`), run
 `sudo userdel --remove <account>`, delete the files, then
 `sudo sshd -t && sudo systemctl reload ssh`. Skip any that does not exist: a run
-that stopped before it authorized the tunnels created none.
+that stopped before it authorized the tunnels created none. The firewall table
+serves every setup on the machine and stays. Once no setup is left, remove it
+with `sudo systemctl disable cloud-agent-tunnels-firewall` and
+`sudo nft delete table ip cloud_agent_tunnels`, then delete
+`/etc/cloud-agent-tunnels.nft` and
+`/etc/systemd/system/cloud-agent-tunnels-firewall.service`.
 
 `DELETE /admin/agent/compute-connections/{connection_id}`, with the revision
 from `GET /admin/agent/compute-connections`, removes an account or SSH key and
@@ -338,17 +464,20 @@ to `known_hosts`; `ssh-keyscan` finds a candidate key but does not authenticate
 it. These transports use strict host-key checking, isolated keys, no ambient SSH
 configuration or agent, and no trust on first use.
 
-CloudLab VMs use the manifest's SSH port, and by default the control plane
-connects without verifying the VM's host key. That allows automatic setup but
-leaves the connection open to impersonation of the node. Select **SSH host-key
-checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned.
+CloudLab VMs use the manifest's SSH port, and their host keys are checked like
+any other server's: setup sends the Host's enrollment token, Sandbox Manager
+token and tunnel keys over that connection, so the check cannot be turned off.
+A new experiment registers its key at first boot, as described below. An
+attached experiment, or a new one with **SSH host-key checking → Verified keys
+saved on the SSH key**, is checked against the verified host keys saved on its
+SSH key.
 
 ### CloudLab nodes that register their own host keys
 
-Automatic replacement needs **SSH host-key checking → Registered by the node at
-first boot**, in the CloudLab server's advanced options. It works only for
-experiments this control plane creates from the Cloud Agent profile:
+New CloudLab servers use **SSH host-key checking → Registered by the node at
+first boot**, the default in the server's advanced options, and automatic
+replacement and autoscaling need it. It works only for experiments this control
+plane creates from the Cloud Agent profile:
 
 1. Publish [`deploy/cloudlab/cloud-agent-node.py`](../../deploy/cloudlab/cloud-agent-node.py)
    as a **project-private** CloudLab profile and set its project and name as
@@ -408,16 +537,22 @@ the key blank to use the keys already on the CloudLab account.
 1. In **Admin → Servers**, choose **Add server**, then existing SSH or
    CloudLab.
 2. Create or select credentials. Existing SSH needs a private key and verified
-   host keys. CloudLab needs an API token and a management SSH private key; its
-   advanced options can replace the unchecked host key with first-boot
-   registration.
+   host keys. CloudLab needs an API token and a management SSH private key. A
+   new experiment registers its host key at first boot, which needs the Cloud
+   Agent profile as its template and a public HTTPS control-plane address
+   ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
+   connect an existing experiment, or to choose **Verified keys saved on the
+   SSH key** in the advanced options, save the node's verified host keys on
+   the SSH key.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
    provision, plus its SSH user. A public key set for that user is added to a
    new experiment.
-4. Submit and follow the operation until it is ready. HTTP 202 only means the
-   operation was recorded; allocation, installation, enrollment and readiness
-   follow.
+4. Submit and follow the operation until it is ready. An existing SSH server is
+   checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
+   HTTP 202 only means the operation was recorded; allocation, installation,
+   enrollment and readiness follow.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -455,8 +590,12 @@ so does a terminal experiment object with the same UUID and project. A `404`
 alone does not, because token visibility can change: the adapter reports
 `resource_visibility_unknown` and keeps the reservation, and a lost DELETE
 acknowledgement followed by `404` stays pending until the provider confirms.
-Restore access and retry; never edit the database to infer deletion. A missing
-experiment counts as `expired_not_found` only ten minutes past a recorded lease
+The one exception is an experiment its acquisition never saw with a node:
+CloudLab fails one it cannot place and removes it on its own, so after a DELETE
+a `404` lets the acquisition try the next type. Restore access and retry; never
+edit the database to infer deletion. When the machine is gone and access cannot
+be restored, [force the server's removal](operations.md#removing-a-server)
+instead. A missing experiment counts as `expired_not_found` only ten minutes past a recorded lease
 deadline. Renewal continues while retirement waits on retained state, and does
 not clear a manual drain or resource-owned admission holds. The claim
 transaction enforces the last known lease cutoff even if the resource worker
@@ -469,7 +608,7 @@ stops.
 | `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; unmoved sandboxes stay on it. |
 | `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it. |
 | `Retire/release` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
-| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). |
+| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. |
 
 A Host held by a deployment drain shows `updating`; one drained through the
 `/drain` API shows `paused` and offers `Resume new work`. There is no separate
@@ -570,7 +709,7 @@ operation.
 
 The candidate installs the host recipe and takes a live pre-copy without
 enrolling or claiming; the source then waits for an idle moment. At the drain
-deadline, 100 minutes before expiry with the default one-hour turn limit, new
+deadline, 160 minutes before expiry with the default two-hour turn limit, new
 claims pause even if the candidate is still preparing. Running turns finish and
 new messages queue; no move kills an active turn. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox

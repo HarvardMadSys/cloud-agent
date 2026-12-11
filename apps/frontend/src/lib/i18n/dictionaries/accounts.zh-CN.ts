@@ -3,6 +3,8 @@
 
 import { accountAdminZh } from './accountAdmin.zh-CN';
 import { accountParityZh } from './accountParity.zh-CN';
+import { providerSignInZhCN } from './providerSignIn.zh-CN';
+import { sessionGateZh } from './sessionGate.zh-CN';
 import { termsReaderZh } from './termsReader.zh-CN';
 
 import type { accountsEn } from './accounts';
@@ -10,7 +12,9 @@ import type { accountsEn } from './accounts';
 export const accountsZh: Record<keyof typeof accountsEn, string> = {
   ...accountParityZh,
   ...termsReaderZh,
+  ...providerSignInZhCN,
   ...accountAdminZh,
+  ...sessionGateZh,
   'common.loading': '加载中…',
   'common.retry': '重试',
   'common.refreshFailed': '刷新失败，正在显示上次成功读取的内容。',
@@ -42,14 +46,25 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   'account.checkEmail': '查看邮箱',
   'account.signupSent':
     '如果该邮箱可以注册，你将收到验证链接。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
+  'account.signupSentCode':
+    '如果该邮箱可以注册，你将收到一封含验证链接和 6 位验证码的邮件。请在下方输入验证码，或打开邮件中的链接。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
   'account.mailSent': '如果该账号符合条件，我们将发送邮件。请检查收件箱和垃圾邮件。',
   'account.mailUnavailable': '此部署无法发送邮件，因此无法发送该链接。请联系服务管理员。',
   'account.resetPassword': '重置密码',
   'account.verifyEmail': '验证邮箱',
   'account.verifyDescription': '确认此邮箱地址以完成账号创建。',
   'account.verifyDone': '邮箱验证成功。请登录并申请使用 Cloud Agent。',
+  'account.verifyNeedsPassword':
+    '请输入你为此账号设置的密码，或在你注册或登录时使用的浏览器中打开邮件里的链接。忘记密码？可通过邮件重置：重置链接在任何浏览器中都能使用，并会同时验证此邮箱。',
   'account.resetDone': '密码已更新，之前的登录会话已失效。请使用新密码登录。',
   'account.missingToken': '此链接不完整。请重新获取邮件并打开其中的链接。',
+  'account.missingTokenCode': '此链接不完整。请改为输入邮件中的验证码，或重新获取邮件。',
+  'account.emailCode': '邮件中的验证码',
+  'account.emailCodeHint': '请在此输入验证邮件中的 6 位验证码，或打开邮件中的链接。',
+  'account.emailCodeNeedsPassword':
+    '请连同验证码输入你为此账号设置的密码，或在你注册或登录时使用的浏览器中输入验证码。忘记密码？可通过邮件重置：重置链接在任何浏览器中都能使用，并会同时验证此邮箱。',
+  'account.emailCodeInvalid':
+    '验证码无效。请输入最新一封验证邮件中的验证码，或打开其中的链接。输错五次后，请重新获取邮件。',
   'account.newLink': '获取新链接',
   'account.unavailable': '账号注册暂不可用',
   'account.registrationClosed': '此服务目前未开放本地账号注册。',

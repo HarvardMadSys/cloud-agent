@@ -29,7 +29,6 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import _claim_body as _shared_claim
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
-from tests.support.model_connections import with_connection_capability
 from tests.support.owners import on_connection
 
 from cloud_agent.api import worker
@@ -169,13 +168,17 @@ async def _approved_account(env: SimpleNamespace, email: str) -> dict[str, Any]:
     """Sign up, verify, sign in and be approved; returns ``/v1/session/me``."""
     client = env.client
     client.cookies.clear()
-    credentials = {"email": email, "password": _PASSWORD}
     assert (
-        await client.post("/v1/auth/signup", json={**credentials, "accepted_tos": True})
+        await client.post(
+            "/v1/auth/signup", json={"email": email, "password": _PASSWORD, "accepted_tos": True}
+        )
     ).status_code == 200
     verify = await client.post("/v1/auth/verify-email", json={"token": _token(env.mails[-1])})
     assert verify.status_code == 200, verify.text
-    assert (await client.post("/v1/auth/login", json=credentials)).status_code == 200
+    signed_in = await client.post(
+        "/v1/auth/login", json={"identifier": email, "password": _PASSWORD}
+    )
+    assert signed_in.status_code == 200
     applied = await client.post("/v1/waitlist", json={"purpose": "my own coding tasks"})
     assert applied.status_code == 200, applied.text
     # Pending: no model connections, no tasks, nothing that reaches a provider.
@@ -192,7 +195,7 @@ async def _approved_account(env: SimpleNamespace, email: str) -> dict[str, Any]:
 
 
 async def _claim(env: SimpleNamespace) -> Any:
-    body = with_connection_capability(_shared_claim("onboarding"))
+    body = _shared_claim("onboarding")
     response = await env.client.post("/v1/agent/worker/claim", json=body)
     assert response.status_code == 200, response.text
     return response.json()

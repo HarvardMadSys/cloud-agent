@@ -12,9 +12,16 @@ the web app. What it must get right besides the split (which
   neither buffered nor compressed, so each event leaves when it arrives.
 - **Everything else is buffered in memory and JSON is gzipped**, except
   pgAdmin's pages, which carry its CSRF token.
+- **A path reaches the route the browser checked.** A dot segment that an
+  escape hides from the browser is refused before nginx resolves it, here and
+  at the local stack's edge.
 
 And the control plane's Docker logs rotate, while the API keeps the access log
 that is the only record of requests that never pass the edge.
+
+- **Each client is recorded as itself.** The edge believes ``X-Forwarded-For``
+  only from its local hops, and the control plane believes the edge, which it
+  finds by the service name the Compose file gives it.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ from fastapi.routing import APIRoute
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
+LOCAL_EDGE = REPO_ROOT / "deploy/local/nginx.conf"
 COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
@@ -392,6 +400,69 @@ def test_pgadmin_pages_are_never_compressed(api: list) -> None:
     assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/admin/agent/pgadmin/"]
 
 
+# --- Paths ----------------------------------------------------------------------
+
+#: Paths with a dot segment that an escape hides from a browser and its
+#: Content-Security-Policy, some with the prefix escaped as well. nginx
+#: resolves each once it has decoded the path (a backslash, where a proxy
+#: reads it as a slash).
+HIDDEN_DOT_SEGMENTS = [
+    "/api/admin/agent/pgadmin/..%2Fsettings",
+    "/api/admin/agent/pgadmin/..%2fsettings",
+    "/api/admin/agent/pgadmin/%2E%2E%2Fsettings",
+    "/api/admin/agent/pgadmin/..%5Csettings",
+    "/api/admin/agent/pgadmin/x%2F..%2F..%2Fsettings",
+    "/api/admin/agent/pgadmin/.%2e/settings",
+    "/api/admin/agent/pgadmin%2F..%2Fsettings",
+    "/api/admin/agent/pgadmi%6E/..%2Fsettings",
+    "/%61pi/admin/agent/pgadmin/..%2Fsettings",
+    "/api%2Fadmin%2Fagent%2Fpgadmin%2F..%2Fsettings",
+    "/api/admin/agent/pgadmin/browser%2F..",
+    "/api/admin/agent/pgadmin/browser%2F..?next=%2F",
+    # No browser sends a dot segment it can see, and nginx would resolve it.
+    "/api/admin/agent/pgadmin/../settings",
+]
+
+#: Paths that name what they reach: escapes in the query or in a name, and dots
+#: within a name.
+PLAIN_PATHS = [
+    "/api/admin/agent/pgadmin/",
+    "/api/admin/agent/pgadmin/browser/?next=%2F..%2Fsettings",
+    "/api/admin/agent/pgadmin/static/js/generated/app.bundle.js",
+    "/api/admin/agent/pgadmin/browser/a%2Fb%5Cc%2E",
+    "/api/admin/agent/pgadmin/..x/.y/z../...",
+    "/.well-known/security.txt",
+]
+
+
+@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
+def test_a_dot_segment_hidden_by_an_escape_is_refused_before_any_location(config: Path) -> None:
+    """nginx decodes a path and resolves its dot segments before choosing a location.
+
+    A browser resolves only the dot segments it can see, so `..%2F` under
+    pgAdmin's path passes the Content-Security-Policy that keeps pgAdmin there,
+    and nginx would send it to another API route. A server-level check runs
+    before any location, and it checks every path: the browser and nginx both
+    decode escapes in the prefix too.
+    """
+    server = _block(_parse(config.read_text()), "server")
+    checks = [
+        (arguments, children)
+        for arguments, children in server
+        if children is not None and arguments[0] == "if"
+    ]
+    assert len(checks) == 1, "one check, in the server block itself"
+    arguments, children = checks[0]
+    assert arguments[1:3] == ["($request_uri", "~*"], "the raw path, before nginx decodes it"
+    assert arguments[4:] == [")"]
+    assert children == [(["return", "400"], None)]
+    pattern = re.compile(_unquote(arguments[3]), re.IGNORECASE)
+    for path in HIDDEN_DOT_SEGMENTS:
+        assert pattern.search(path), path
+    for path in PLAIN_PATHS:
+        assert not pattern.search(path), path
+
+
 # --- Logs -----------------------------------------------------------------------
 
 
@@ -448,3 +519,52 @@ def test_the_api_keeps_its_access_log() -> None:
     command = _api_command()
     assert command[:2] == ["uvicorn", "cloud_agent.app:create_app"]
     assert "--no-access-log" not in command
+
+
+# --- Client addresses ---------------------------------------------------------
+
+#: Where a tunnel or reverse proxy of the deployment connects to the edge from.
+TRUSTED_HOPS = {"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1", "fc00::/7"}
+
+
+def test_the_edge_believes_a_forwarded_address_from_its_local_hops_only(
+    edge: list, server: list
+) -> None:
+    """A client cannot choose its address; a local tunnel's client is recorded as itself.
+
+    A peer outside these ranges is the client, and its own header is ignored;
+    reading recursively, the nearest address that is not such a hop wins, so
+    whatever a caller wrote to the left of it is never believed.
+    """
+    assert _directives(edge, "set_real_ip_from") == []
+    assert {value for (value,) in _directives(server, "set_real_ip_from")} == TRUSTED_HOPS
+    assert _directive(server, "real_ip_header") == ["X-Forwarded-For"]
+    assert _directive(server, "real_ip_recursive") == ["on"]
+    for _arguments, children, _settings in _locations(server):
+        assert _directives(children, "set_real_ip_from") == []
+        assert _directive(children, "real_ip_header") is None
+
+
+def test_every_hop_the_edge_believes_is_one_the_control_plane_keys_no_window_on() -> None:
+    """An address the edge cannot see past is a proxy's: it must never be one client's bucket."""
+    from ipaddress import ip_network
+
+    from cloud_agent.api.client_address import LOCAL_NETWORKS
+
+    for hop in TRUSTED_HOPS:
+        network = ip_network(hop)
+        assert any(
+            network.version == local.version and network.subnet_of(local)  # type: ignore[arg-type]
+            for local in LOCAL_NETWORKS
+        ), hop
+
+
+def test_the_control_plane_finds_the_edge_by_its_service_name() -> None:
+    """Renamed, the edge would be believed by nobody: its requests would key no window."""
+    from cloud_agent.api.client_address import EDGE_SERVICE
+
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    edge_service = services[EDGE_SERVICE]
+    assert edge_service["image"].startswith("nginx:")
+    assert set(edge_service["networks"]) & set(services["control-plane"]["networks"])
+    assert "cloud_agent_api" in EDGE.read_text()

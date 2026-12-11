@@ -33,6 +33,7 @@ import {
   CARD,
   dateTime,
   ErrorNotice,
+  number,
 } from '../../runs/shared';
 
 const PAGE_SIZE = 200;
@@ -614,7 +615,7 @@ function DeletionReceipt({ sandbox }: { sandbox: AdminSandbox }) {
         </p>
       )}
       {sandbox.deletion_size_bytes != null && (
-        <p className="mt-1">Archive size: {sandbox.deletion_size_bytes.toLocaleString()} bytes</p>
+        <p className="mt-1">Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
       )}
     </div>
   );

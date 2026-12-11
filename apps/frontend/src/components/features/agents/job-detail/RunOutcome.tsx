@@ -5,8 +5,13 @@ import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { useT } from '@/components/providers';
 import Link from 'next/link';
 import { siteMisconfiguredReason } from '../adapt/jobState';
-import { hasLostContext, ownerRunNote } from '../conversationJob';
+import { hasLostContext, ownerRunNote, workspaceStarted } from '../conversationJob';
 import type { AgentJob } from '../types';
+
+/** Whether the card offers the workspace's files: a chat stopped before it ran has none. */
+function offersDownload(job: AgentJob): boolean {
+  return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
+}
 
 /** The pull request to show for this turn: its own, or the workspace's latest. */
 function turnPullRequestUrl(job: AgentJob): string | undefined {
@@ -14,35 +19,43 @@ function turnPullRequestUrl(job: AgentJob): string | undefined {
 }
 
 function RunGuidance({ job }: { job: AgentJob }) {
+  const t = useT();
   if (hasLostContext(job)) {
     return (
       <div className="mt-2 space-y-2 text-xs text-gray-600 dark:text-gray-400">
-        <p>
-          We couldn’t reconnect this chat. You can still review the conversation and any available
-          workspace files. Start a new chat to continue.
-        </p>
+        <p>{t('outcome.contextLost')}</p>
         <Link
           href="/"
           className="inline-flex rounded-md bg-white px-3 py-1.5 font-medium text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:ring-white/10 dark:hover:bg-white/5"
         >
-          New chat
+          {t('outcome.newChat')}
         </Link>
       </div>
+    );
+  }
+  // Stopped before a host took it: nothing ran, so there is nothing to continue from.
+  if (job.state === 'cancelled' && !workspaceStarted(job)) {
+    return (
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        {t('outcome.stoppedBeforeStart')}
+      </p>
     );
   }
   if (job.state === 'cancelled') {
     return (
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        Send a follow-up to continue from any saved intermediate changes.
+        {t('outcome.stoppedFollowUp')}
       </p>
     );
   }
   if (job.state === 'failed') {
     return (
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {job.failureCause === 'repository_too_large'
-          ? 'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.'
-          : 'Review the failure details, then send a follow-up to try again.'}
+        {t(
+          job.failureCause === 'repository_too_large'
+            ? 'outcome.repositoryLimit'
+            : 'outcome.failedFollowUp',
+        )}
       </p>
     );
   }
@@ -102,11 +115,11 @@ function RunActions({
           onClick={onOpenDiff}
           className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
         >
-          View changes
+          {t('outcome.viewChanges')}
         </button>
       ) : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
-      {isTemporaryWorkspace(job.repo) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
+      {offersDownload(job) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
       {prUrl ? (
         <>
           <a
@@ -187,6 +200,7 @@ function SiteMisconfiguredAlert({
   note: string | undefined;
   onOpenDiff: () => void;
 }) {
+  const t = useT();
   return (
     <div
       role="alert"
@@ -195,7 +209,7 @@ function SiteMisconfiguredAlert({
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-            Site misconfigured
+            {t('outcome.siteMisconfigured')}
           </p>
           {note ? (
             <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]">
@@ -209,26 +223,122 @@ function SiteMisconfiguredAlert({
   );
 }
 
+/** The sign-in a turn that failed for want of it offers on its card. */
+export interface OutcomeSignIn {
+  agent: string;
+  account: string;
+  /**
+   * What becomes of the message: sent again by itself once the owner is
+   * signed in, or left for them to send again, with its files when it had any.
+   */
+  resend: 'auto' | 'manual' | 'files';
+  onSignIn: () => void;
+}
+
+const RESEND_NOTES = {
+  auto: 'subscription.failedResends',
+  manual: 'subscription.failedSendAgain',
+  files: 'subscription.failedSendAgainFiles',
+} as const;
+
+/**
+ * A turn whose agent was not signed in to its owner's own subscription. The
+ * card offers the sign-in itself, which opens the chat's Terminal tab with the
+ * agent's own login running, and says what then becomes of the message.
+ */
+function SignInRequiredCard({
+  job,
+  signIn,
+  onOpenDiff,
+}: {
+  job: AgentJob;
+  signIn: OutcomeSignIn;
+  onOpenDiff: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+            {t('subscription.failedTitle', { agent: signIn.agent, account: signIn.account })}
+          </p>
+          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            {t(RESEND_NOTES[signIn.resend])}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={signIn.onSignIn}
+          className="rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+        >
+          {t('subscription.signIn', { account: signIn.account })}
+        </button>
+        <RunActions job={job} onOpenDiff={onOpenDiff} />
+      </div>
+    </div>
+  );
+}
+
+/** A turn that failed or was stopped: why, and what the owner can do next. */
+function StoppedOutcome({
+  job,
+  onOpenDiff,
+  signIn,
+}: {
+  job: AgentJob;
+  onOpenDiff: () => void;
+  signIn?: OutcomeSignIn;
+}) {
+  const t = useT();
+  const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
+  if (job.failureCause === 'site_misconfigured') {
+    return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
+  }
+  if (job.failureCause === 'subscription_sign_in_required' && signIn) {
+    return <SignInRequiredCard job={job} signIn={signIn} onOpenDiff={onOpenDiff} />;
+  }
+  return (
+    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+            {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
+          </p>
+          {runNote ? (
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
+              {runNote}
+            </p>
+          ) : null}
+          <RunGuidance job={job} />
+        </div>
+        <RunActions job={job} onOpenDiff={onOpenDiff} />
+      </div>
+    </div>
+  );
+}
+
 export function OutcomeCard({
   job,
   onOpenDiff,
   onReview,
   onWatchPr,
+  signIn,
   firstRun = false,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** The sign-in a turn that failed for want of it offers, when this chat can. */
+  signIn?: OutcomeSignIn;
   firstRun?: boolean;
 }) {
   if (job.state === 'running' || job.state === 'queued') return null;
   const successful = job.state === 'done' || job.state === 'needs_review';
   if (successful) {
     const hasActions =
-      job.diffFiles.length > 0 ||
-      Boolean(turnPullRequestUrl(job)) ||
-      isTemporaryWorkspace(job.repo);
+      job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
     if (!hasActions && !hasLostContext(job)) return null;
     if (firstRun && job.prUrl)
       return (
@@ -255,26 +365,5 @@ export function OutcomeCard({
       </div>
     );
   }
-  const runNote = ownerRunNote(job);
-  if (job.failureCause === 'site_misconfigured') {
-    return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
-  }
-  return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {job.state === 'failed' ? 'Run failed' : 'Run stopped'}
-          </p>
-          {runNote ? (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
-              {runNote}
-            </p>
-          ) : null}
-          <RunGuidance job={job} />
-        </div>
-        <RunActions job={job} onOpenDiff={onOpenDiff} />
-      </div>
-    </div>
-  );
+  return <StoppedOutcome job={job} onOpenDiff={onOpenDiff} signIn={signIn} />;
 }

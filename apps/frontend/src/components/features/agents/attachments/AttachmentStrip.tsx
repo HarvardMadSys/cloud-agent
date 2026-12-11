@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/attachmentLimits';
 import { useT } from '@/components/providers';
 import type { AttachmentEntry } from './useAttachments';
@@ -273,10 +273,17 @@ export function AttachmentStrip({
   // Pictures first, as one row of their own, then everything else as chips:
   // mixing a short chip into a row of tall pictures leaves both ragged.
   const groups = groupAttachments(entries);
-  const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length);
   const shown = (group: Group) => previewable(group) && !broken.has(group.key);
   const pictures = groups.filter(shown);
   const files = groups.filter((group) => !shown(group));
+  // What the rows are drawn from can change their height without a change in
+  // count: a picture that cannot be decoded becomes a chip, an upload that
+  // lands or is refused changes what its chip says. A new value on each such
+  // change lets the space ease to the new height in the same commit, instead
+  // of a frame after it is drawn. A composer's entries change only when a file
+  // is added, lands, is refused or removed, or all are cleared.
+  const drawnFrom = useMemo(() => ({ entries, broken }), [entries, broken]);
+  const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length, drawnFrom);
 
   useEffect(() => {
     const next = pending.current;

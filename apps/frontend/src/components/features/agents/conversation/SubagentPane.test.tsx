@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AgentEvent } from '../types';
+import { useResizablePane } from '../useResizablePane';
+import { buildActivityOverview, type OverviewSubagent } from './activityOverview';
+import { SubagentPane } from './SubagentPane';
+
+type ToolUse = Extract<AgentEvent, { kind: 'tool_use' }>;
+
+const launch: ToolUse = {
+  kind: 'tool_use',
+  tool: 'Agent',
+  id: 'toolu_scan',
+  detail: 'Scan the repository',
+  input: { description: 'Scan the repository', prompt: 'List the dead code.' },
+  resultState: 'waiting',
+  attemptNo: 1,
+};
+
+function subagent(result: Partial<ToolUse> = {}): OverviewSubagent {
+  return buildActivityOverview([{ ...launch, ...result }]).subagents[0];
+}
+
+const replied: Partial<ToolUse> = { resultState: 'received', output: ['No dead code found.'] };
+
+// The subagent's own records: one call and no message, so its box shows the
+// reply the main agent received. The same array throughout, as the transcript
+// cache keeps it while only the main agent's records change.
+const own: AgentEvent[] = [
+  {
+    kind: 'tool_use',
+    tool: 'Read',
+    id: 'toolu_read',
+    detail: 'src/app.ts',
+    input: { file_path: 'src/app.ts' },
+    resultState: 'received',
+    output: ['export {};'],
+    parentToolUseId: 'toolu_scan',
+    attemptNo: 1,
+  },
+];
+
+function Pane({ agent }: { agent: OverviewSubagent }) {
+  const pane = useResizablePane({
+    storageKey: 'test.subagents.width',
+    defaultWidth: 420,
+    minWidth: 320,
+    maxWidth: 1200,
+    side: 'end',
+  });
+  return (
+    <SubagentPane
+      pane={pane}
+      records={[{ agent, events: own }]}
+      turnNo={1}
+      jobId="ajob_1"
+      openKey={null}
+      onOpen={() => {}}
+      onClose={() => {}}
+    />
+  );
+}
+
+/** Gives the box's scroller a height and a scroll position jsdom does not lay out. */
+function scrollGeometry(body: HTMLElement) {
+  const geometry = { height: 100, top: 0 };
+  Object.defineProperty(body, 'clientHeight', { configurable: true, value: 100 });
+  Object.defineProperty(body, 'scrollHeight', {
+    configurable: true,
+    get: () => geometry.height,
+  });
+  Object.defineProperty(body, 'scrollTop', {
+    configurable: true,
+    get: () => geometry.top,
+    set: (value: number) => {
+      geometry.top = value;
+    },
+  });
+  return geometry;
+}
+
+describe('SubagentPane', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('follows a reply that arrives while the subagent’s own records stay the same', () => {
+    const { rerender } = render(<Pane agent={subagent()} />);
+    expect(screen.getByText("Waiting for the agent's reply…")).toBeInTheDocument();
+    const geometry = scrollGeometry(screen.getByRole('group', { name: 'Subagent activity' }));
+
+    // The reader is at the end, so the reply is brought into view.
+    geometry.height = 500;
+    rerender(<Pane agent={subagent(replied)} />);
+    expect(screen.getByText('No dead code found.')).toBeInTheDocument();
+    expect(geometry.top).toBe(500);
+  });
+
+  it('leaves a reader who scrolled up where they are when the reply arrives', () => {
+    const { rerender } = render(<Pane agent={subagent()} />);
+    const body = screen.getByRole('group', { name: 'Subagent activity' });
+    const geometry = scrollGeometry(body);
+    geometry.height = 400;
+    geometry.top = 100;
+    fireEvent.scroll(body);
+
+    geometry.height = 800;
+    rerender(<Pane agent={subagent(replied)} />);
+    expect(screen.getByText('No dead code found.')).toBeInTheDocument();
+    expect(geometry.top).toBe(100);
+  });
+});

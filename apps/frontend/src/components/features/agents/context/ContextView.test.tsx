@@ -185,8 +185,10 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
+    tokens: null,
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
     ...overrides,
@@ -480,7 +482,7 @@ describe('ContextView', () => {
     const { onOpenPoint } = show();
     const events = await vi.waitFor(() => card('Context events'));
     const filters = within(events).getByRole('group', { name: 'Show events of one kind' });
-    // An older recording: the compaction is in the view's record, not in its events.
+    // The compaction is in the view's record, not in its events.
     expect(within(filters).getByRole('button', { name: /Compactions 1/ })).toBeInTheDocument();
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
@@ -524,7 +526,7 @@ describe('ContextView', () => {
         copied: false,
       },
     ];
-    data.event_counts = { compaction: 1 };
+    data.event_counts = { ...data.event_counts, compaction: 1 };
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     show();
     const events = await vi.waitFor(() => card('Context events'));
@@ -550,7 +552,7 @@ describe('ContextView', () => {
     data.latest = { ...data.latest!, point: data.requests[259] };
     data.peak = data.requests[259];
     data.events = [];
-    data.event_counts = { compaction: 1 };
+    data.event_counts = { ...data.event_counts, compaction: 1 };
     data.compactions = [
       {
         job_id: 't3',

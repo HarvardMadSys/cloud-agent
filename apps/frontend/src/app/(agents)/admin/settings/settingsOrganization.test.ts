@@ -32,6 +32,7 @@ describe('application settings organization', () => {
     ['Appearance', 'General'],
     ['Sign-in', 'General'],
     ['Accounts', 'Accounts'],
+    ['Sign-in provider', 'Accounts'],
     ['Security', 'Security'],
     ['Source control', 'Source control'],
     ['MCP', 'MCP'],
@@ -111,6 +112,8 @@ describe('application settings organization', () => {
     ['mcp_allow_private_targets', 'MCP connections'],
     ['runtime_registry_url', 'Package registry'],
     ['compute.cloudlab_api_url', 'CloudLab API'],
+    ['sign_in_provider.issuer', 'Sign-in provider'],
+    ['sign_in_provider.approve_new_accounts', 'Sign-in provider'],
   ])('organizes %s into its related group', (key, group) => {
     const field = definition(key, 'General');
     expect(applicationSettingGroup(field)).toBe(group);

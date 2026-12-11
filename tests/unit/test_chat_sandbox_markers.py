@@ -57,7 +57,7 @@ def _run(
 def root(tmp_path: Path) -> Path:
     # The programs refuse a parent anyone else may write to.
     tmp_path.chmod(0o755)
-    return tmp_path / "freeinference-broker"
+    return tmp_path / markers.INITIAL_ARCHIVE_MARKER_ROOT.rsplit("/", 1)[-1]
 
 
 def test_an_absent_marker_is_the_one_soft_outcome(root: Path) -> None:
@@ -156,6 +156,13 @@ def test_deleting_removes_only_the_marker_the_caller_read(root: Path) -> None:
 
     assert _run(markers._DELETE_PROGRAM, root, stdin=b"receipt").returncode == 0
     assert _run(markers._READ_PROGRAM, root).returncode == markers._ABSENT
+
+
+def test_the_markers_stay_where_retained_containers_carry_them() -> None:
+    """Retained containers, their checkpoints and snapshots hold markers at this one path."""
+    root = "/var/lib/freeinference-broker"
+    assert root == markers.INITIAL_ARCHIVE_MARKER_ROOT
+    assert f"{root}/{NAME}" == markers.FINAL_ARCHIVE_MARKER_PATH
 
 
 CONTAINER = "sha256:container-one"

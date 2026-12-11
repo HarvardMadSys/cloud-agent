@@ -1,10 +1,16 @@
 import type { AgentPluginInputApi } from '@/lib/api/agents';
 import { readDraftPlugins } from '@/lib/pluginConfiguration';
+import type { ComposerMode } from './providedModels';
 
 /** What New task keeps of an unsent task between visits. */
 interface NewTaskDraft {
   task: string;
   repo: string;
+  /**
+   * The mode the owner switched to. Missing when they did not, and the
+   * composer follows their default model's source.
+   */
+  mode?: ComposerMode;
   runtime: string;
   /**
    * The model the owner picked in this composer, or empty. Never the model
@@ -38,7 +44,9 @@ export function readNewTaskDraft(value: string): NewTaskDraft | null {
     const draft = saved as NewTaskDraft;
     // A source with no model picked from it is no pick.
     const chosenModelConnectionId = draft.chosenModel ? draft.chosenModelConnectionId : '';
-    return { ...draft, chosenModelConnectionId, plugins };
+    const mode =
+      record.mode === 'models' || record.mode === 'subscription' ? record.mode : undefined;
+    return { ...draft, mode, chosenModelConnectionId, plugins };
   } catch {
     return null;
   }

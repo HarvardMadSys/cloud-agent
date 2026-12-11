@@ -442,8 +442,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
             if priority < 0:
                 return
-            # Attached without the priority, by hand or by an earlier build: this
-            # bridge may already be the relay's way out. Attach it again below.
+            # Attached without the priority, for example by hand: this bridge
+            # may already be the relay's way out. Attach it again below.
             self._disconnect_endpoint(network, container_id)
         command = [
             self.backend.docker_binary,

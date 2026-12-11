@@ -5,10 +5,10 @@ agent. Read it first.
 
 ## 1. What this is
 
-Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo) in
-sandboxed containers against a user's repository. When the owner asks, the
-agent pushes a branch and opens a pull request itself, as that owner, through
-the platform's GitHub relay.
+Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo, Grok
+Build) in sandboxed containers against a user's repository. When the owner
+asks, the agent pushes a branch and opens a pull request itself, as that owner,
+through the platform's GitHub relay.
 
 It began inside the HybridInference LLM gateway
 (`HarvardMadSys/hybridInference`) and is now a separate service with its own
@@ -41,19 +41,21 @@ implementation package imports the other (shared facts live in
 callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
-`apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision builds on it: most add to the schema, and a few drop what no code
-reads any more. The baseline replaced the first chain of revisions before the
-service took real traffic: that chain carried the gateway's schema and
-compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design.
+`apps/backend/migrations/versions/0141_schema_baseline.py`, which runs the
+statements of its parts under `versions/baseline/`, one part per domain. Every
+later revision builds on it. The baseline replaced the revisions before it
+while the service was unreleased: it creates exactly the schema they left,
+under the id of the last of them, so a database already there upgrades from it
+unchanged. Neither the baseline nor its parts are ever edited: a change to the
+schema is a new revision. The baseline's docstring records the design, git
+history keeps the revisions it replaced, and
+[Database schema](docs/developer/database-schema.md) maps every table.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/deployment/identity_namespace.py` | Binds an empty database to the account system once, and refuses a Gateway-era one |
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
@@ -154,16 +156,27 @@ move out of HybridInference and are retired.
    transport credential an operator chooses to share (SMTP) is configuration,
    not identity.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
-   Gateway sign-in, admission, grant or catalog. They were removed
-   ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)), and
-   a configuration that names them is refused at startup. Signing in at a
-   model provider to get the owner's own key (`api/model_sign_in.py`) is none
-   of these, as long as it meets the four conditions in its
+   Gateway sign-in, admission, grant or catalog: they were removed. Signing in
+   at a model provider to get the owner's own key (`api/model_sign_in.py`) is
+   none of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
    a change that breaks one of them changes this rule. The one secret a
    deployment may send that provider with its requests
    (`application/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+   A provider that makes the owner's account itself, in one click
+   (`model_sign_in.account_url`), is also sent one random handle per owner,
+   made for this alone and the same on every setup, so that it comes back to
+   the account it made. It is never matched to anything else there, and says
+   nothing about who the owner is here
+   ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
+   Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
+   which a Gateway's identity service may be, is allowed while it meets the
+   three conditions in its
+   [design](docs/agents/specs/2026-12-06-provider-sign-in.md#agentsmd--5): it
+   only proves who is signing in, it links an account only through that
+   sign-in, and it is optional, configured by URL through a contract any
+   service can implement. A change that breaks one of them changes this rule.
 
 ## 6. Key concepts
 
@@ -193,7 +206,8 @@ that model and API and that the agent's CLI can send
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's
 included. The model relay records the tokens and listed-price cost of each
-provided-model request but limits nothing. The Usage pages show the tokens
+provided-model request but limits nobody's use; it bounds only what it holds at
+once. The Usage pages show the tokens
 agents reported for calls attributable to a turn (`runtime_reported`), which
 may undercount the provider's bill. If a task seems to need a budget field,
 stop: having none is a settled decision.
@@ -207,7 +221,8 @@ process.
 **Host.** A machine in the pool running the host agent. It registers with a
 one-time enrollment token, heartbeats, and claims jobs it has the capacity and
 capabilities for. Hosts are added and removed without redeploying the control
-plane.
+plane. Enrolling a name again replaces its credential and, as removing a host
+does, ends the leases of every turn and residency the machine it replaced held.
 
 **Sandbox.** A sandbox group is one retained container and its workspace. Each
 chat is a member with its own native session and CLI process; Fork adds a
@@ -259,6 +274,9 @@ design change, not a configuration.
   share one writable workspace, `.git` included, so code a member plants there
   (a Git hook, `core.fsmonitor`, a build or test script) runs with the
   credentials of whichever member executes it next.
+- A member's CLI sends its MCP credential to the sandbox MCP gateway's fixed
+  loopback address only after this launch's admission and gateway start
+  succeeded, and the gateway does not start while another user listens there.
 - Accepted: a member sandbox holds its owner's provider key for the turn it
   runs, and code or instructions it meets may send the key out. It is the
   owner's own key and quota, and grants no MCP or platform-management authority
@@ -266,7 +284,11 @@ design change, not a configuration.
   On a provided model the sandbox holds only a placeholder
   ([Provided models](#provided-models)). So does it on an owner's connection
   to the sign-in provider while the deployment holds a secret for that
-  provider ([Owner model connections](#owner-model-connections)).
+  provider ([Owner model connections](#owner-model-connections)). On an
+  agent's own subscription the member's CLI holds its owner's vendor login
+  instead, and where the deployment keeps that agent's sign-ins, the owner's
+  other chats start with the same login
+  ([Bring your own subscription](#bring-your-own-subscription)).
 
 ### GitHub
 
@@ -276,18 +298,40 @@ the residency serves a running turn, the relay sends requests about the
 conversation's repository, and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
-reads it: one with a dot segment, or with an escaped character in the segments
-that name a repository. In the conversation's repository it also refuses
-branch deletion and tags; any other API write it does not list; reads of the
-repository's administration, its secrets, variables and secret-scanning
-alerts, and its unpublished vulnerability data (security advisories, code
-scanning, Dependabot and vulnerability alerts); an API path with an empty
-segment or a backslash; and anything but git's smart HTTP protocol at its Git
-address. Commits are authored as the owner; the owner's token and refresh
+reads it: one with a dot segment, a fragment or a control character, or with
+an escaped character in the segments that name a repository. In the
+conversation's repository it also refuses branch deletion and tags; any other
+API write it does not list; a query string on a write whose JSON body it
+checks, and such a body in any other type or naming a key twice (GitHub is
+sent the checked document, written out again); reads of the repository's
+administration, its secrets, variables and secret-scanning alerts, and its
+unpublished vulnerability data (security advisories, code scanning, Dependabot
+and vulnerability alerts), also with whitespace or a `;` parameter beside the
+name; comparing with a branch of another repository; an API path with an
+empty or a dot segment, also with whitespace or a `;` parameter beside it, or
+a backslash; and anything but git's smart HTTP
+protocol at its Git address. A chat may have 32 requests at GitHub
+at once, and requests without a placeholder 500 together; past either, the
+relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
 ([operations](docs/developer/operations.md#the-github-relay)).
+
+An agent cannot change a workflow file or dispatch a workflow: the App has no
+`workflows` permission, so GitHub refuses a push that creates or changes a file
+under `.github/workflows/`, and the relay refuses a dispatch. Accepted: a push
+still runs the repository's existing workflows on the pushed code, with
+whatever secrets and token permissions those workflows give it, so deploy
+credentials belong in protected environments. An administrator who grants the
+App `workflows` themselves accepts that a sandbox can then run any workflow it
+writes with the repository's secrets.
+
+Accepted: reviewing a pull request is on the relay's allowlist, approving and
+dismissing reviews included, so an agent can approve, or dismiss a review of,
+any pull request in the conversation's repository as its owner, another
+person's included. Where the owner's approval counts toward required reviews,
+an agent's approval satisfies them.
 
 ### Owner environment credentials
 
@@ -322,8 +366,9 @@ trust domain for its environments, as for a repository they can all push to
   run time, so the installation is the same for everyone.
 - A binding records the member's access generation. Every read that hands its
   values to a container (each turn's claim, terminals, actions, Fork,
-  preparation, tests) refuses once the member has left or the team is deleted.
-  A value already read cannot be taken back: rotate it.
+  preparation, tests) refuses once the member has left or the team is deleted,
+  and so does an open terminal's input, resize, list and stream; only closing
+  it is still allowed. A value already read cannot be taken back: rotate it.
 
 ### Owner SSH servers
 
@@ -371,11 +416,15 @@ call and has a 240-second deadline. It dials only public IPv4 HTTPS, under the
 MCP connection policy and the sandbox's protected ranges, pinned, with no
 redirects, and echoes no upstream body. Listing a provider's models to fill in
 the form writes nothing and spends one hourly check; it uses the key just
-entered, or a saved key only at the exact Base URL it was saved with.
+entered, or a saved key only at the exact Base URL it was saved with. Saving
+follows the same rule: an edit that changes the Base URL must bring the key
+too, the saved one or another, and is refused before any check without it,
+so a saved key is never sent to another endpoint.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,
-Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Codex and Claude
+Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Grok Build runs
+on no connection, only on its owner's own sign-in. Codex and Claude
 Code may also use a model verified only for Chat Completions, through a
 member-private translator: a loopback service forked as the same member UID,
 bound to that one upstream, key and model, and dying with the CLI. It answers
@@ -408,12 +457,24 @@ connection whose Base URL is on that provider's origin is *relayed*, however
 it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
-calls to that origin carry the secret too. It goes to that origin and nowhere
-else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+calls to that origin carry the secret too, all but one listing of the read
+below, and so does the request that has the provider make an owner's account
+(`model_sign_in.account_url`, which must be on that origin). It goes to that
+origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model
 ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+
+**Kept models.** What the provider keeps for this deployment is what it lists
+for a connection's saved key with the secret and not without it. While the
+secret is set, an owner's Models page and composer read that for at most four
+of the owner's live, enabled connections on that origin, and offer each model
+none of the owner's connections lists. The read lists twice with the saved key,
+at its exact saved Base URL, under the form listing's rules. It runs no model,
+writes nothing and spends no hourly check: each connection's answer is kept in
+the process for 15 minutes instead. An offer adds nothing. Adding one is the
+owner's click, an edit that verifies that model like any other.
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
@@ -432,7 +493,9 @@ sixteen) to every admitted owner alike, with no setup on their part
   host, sandbox, response, log or audit row. A turn's claim marks the
   connection *relayed* and carries no key. The member's CLI is launched at the
   connection's path on its host's model tunnel and holds its residency's
-  `amd.` placeholder, which no provider accepts.
+  `amd.` placeholder, which no provider accepts. The saved key goes only to
+  the Base URL it was saved with: an edit that changes the Base URL must send
+  the key again, and is refused before any provider call otherwise.
 - Only the model relay accepts the placeholder, on a listener of its own that
   serves nothing else, and only while the residency is the chat's hot one,
   serving a running, leased, unstopped turn on an enrolled host, on that
@@ -443,13 +506,29 @@ sixteen) to every admitted owner alike, with no setup on their part
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
-  calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so no sandbox presents a provider key
-  here. Nothing falls back between a provided connection and an owner's own.
+  calls, matched whole, with only the query parameters those CLIs send. A
+  request whose body names a model, a token count included, goes on only for
+  a model the connection lists and an agent can use there, and names no
+  other. The relay refuses any credential but its own placeholder, so no
+  sandbox presents a provider key here, and sends the key the way the
+  connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
+  bearer token otherwise), however the CLI carried its placeholder; on the one
+  listing path both APIs share (a Base URL ending `/v1`), the way the CLI
+  carried it. Of the provider's answer only the headers the CLIs read go back:
+  its type, request ids, retry and rate-limit headers, never a cookie or the
+  key's organization or project. A provider's `401` marks the key refused only
+  when the provider also refuses it on its model listing, which nothing from
+  the sandbox is part of and which one key's `401`s ask at most once a minute.
+  Nothing falls back between a provided connection and an owner's own.
   The one owner connection it serves is a relayed one, with that owner's own
   key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
-  key bound what the deployment spends.
+  key bound what the deployment spends. What a sandbox can make the relay hold
+  at once is bounded instead: a request's turn is checked before any of its
+  body is read, and requests in flight, per residency and in all, the body
+  bytes held and the time a body takes to arrive are capped, answered 429 with
+  `Retry-After` (408 for a late body). A large body is decoded in a process of
+  its own, so none pauses the relay's other answers.
 - Accepted: an owner can relay their own running turn's requests to something
   outside the sandbox, under their own name and up to the key's own limits;
   one owner's heavy use spends the key's budget for every owner; a sibling can
@@ -461,11 +540,107 @@ sixteen) to every admitted owner alike, with no setup on their part
   unless at least one model has an agent that can use it. Every change is in
   the admin audit trail, without the key.
 
+### Bring your own subscription
+
+An administrator may let owners run an agent on their own vendor subscription
+(Claude Code on a Claude plan, Codex on a ChatGPT plan, Grok Build on a Grok
+plan) instead of a model connection. Each agent is off by default, and the vendor's terms decide whether
+a deployment may turn it on
+([operations](docs/developer/operations.md#bring-your-own-subscription)).
+
+- The owner signs in with the agent's own, unmodified CLI and its own login
+  command, run as the chat's member in a terminal the platform only relays.
+  Unless it keeps an agent's sign-ins (below), Cloud Agent never reads,
+  stores, copies or forwards the login. It never takes a token pasted into a
+  form, and never calls a vendor with it. A subscription
+  turn starts the CLI with no key, Base URL, relay, meter or translator, and
+  without any variable that would outrank the login.
+- The login is kept on the member's own tmpfs, never on the sandbox's disk, so
+  no checkpoint, archive, deletion backup or Fork copy carries it out of the
+  sandbox. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;
+  Codex's `auth.json` is a link there, which holds only because Codex writes
+  that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`.
+  A pinned CLI that moves its login, or renames a new file over the link,
+  breaks this boundary: check both on every upgrade.
+- Before the CLI starts, the host runs the CLI's own status command as the
+  member and reads only its exit status. Grok Build has none: its session
+  refuses to open without a login.
+- Grok Build runs on nothing else, from a release the image pins by the SHA-256
+  of each architecture's binary, with `GROK_DISABLE_API_KEY_AUTH=1` so it
+  refuses any key. It never trusts the workspace folder, so a repository's own
+  Grok settings cannot redirect its requests or its login. Its protocol (ACP)
+  has no fork: its chats offer none, and the control plane refuses one.
+- The deployment never pays for subscription use and never shares one owner's
+  login with another; a slot keeps only its current chat's login.
+- Kept sign-ins
+  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): per
+  agent, off by default, an administrator may have Cloud Agent keep each
+  owner's sign-in across their chats, for Codex, Grok Build and Muse Code
+  only. Never for Claude Code or Antigravity, whose vendors forbid a platform
+  storing or using their sign-ins: they have no switch. Only the one login
+  file travels, encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its
+  own domain, one row per owner and agent.
+  - At the end of a turn, under the turn's lease, the host reads that file as
+    the member and gives it to the control plane, which keeps it by
+    compare-and-swap.
+  - Before a later chat's CLI starts, the claim carries it back and the host
+    writes it into that chat's tmpfs.
+  - A marker beside the login says where the login comes from. Only a sign-in
+    made in a Terminal while the agent's sign-ins were kept, or a refresh of a
+    kept one, is ever given. A login with no marker is the chat's own: it was
+    signed in under "this service never receives it", and it never is.
+  - Forget (Settings → Models), and turning the switch off, leave a tombstone.
+    A chat holding the copy drops it at its CLI's next start.
+- Accepted: anything that runs as the member during a turn can read the
+  owner's login and send it out, as with an owner's own key. With keeping on,
+  it can also change the login that the owner's other chats start with. A
+  login that is not kept is lost when the sandbox stops, and the owner signs
+  in again.
+
+### Archive storage
+
+No host holds an S3 credential, and the access key an administrator saves never
+leaves the control plane: no heartbeat, sandbox marker or container carries it.
+The control plane signs each archive request a host makes, for one exact
+operation on one object and for at most 5 minutes
+([operations](docs/developer/operations.md#archive-requests)), and only for
+what the host is entitled to now:
+
+- lifecycle archives of sandboxes it holds, at the generation it holds them;
+  the namespace in their keys is a digest of the host's Compose project name,
+  which is not secret, so it is the sandbox check that keeps hosts apart;
+- checkpoints: written for groups it holds, and read only to restore the group
+  assigned to it, from that exact object and version, under the attempt's live
+  lease;
+- environment snapshots: written by the build it runs, under the build's live
+  lease, read by a live attempt whose job may start from one, and deleted under
+  its deletion lease.
+
+It refuses and logs (`archive_request_refused`) everything else, and a removed
+or revoked host's `aht.` credential signs nothing. Within that, a host can still
+write any number of checkpoints for a sandbox it holds, complete a multipart
+upload larger than its metadata declares (up to about 51 GiB), replace a
+sandbox's final lifecycle archive (versioning keeps the older versions), have
+writes signed for up to a minute after bucket versioning is suspended (the
+control plane reuses an `Enabled` answer for 60 seconds), and use the URLs it
+was given for up to 5 minutes after it is removed or revoked. The
+Sandbox Manager, which does the archive I/O and holds no control-plane
+credential, asks for signatures only through its host's archive relay, which
+carries batches of archive operations and nothing else and holds no Docker
+socket. In the host stack, only the runner and the relay mount the host's
+credential, the relay read-only; the deployment tests pin both.
+
 ### Isolation and the Docker socket
 
 - Public multi-tenant use requires Kata isolation, non-root, dropped
   capabilities, seccomp and resource limits. Plain Docker containers are for
   trusted internal repositories only.
+- The Sandbox Manager is one process for every group on a host. What it
+  reads back from a sandbox is held to a byte bound: a bounded exec
+  (`exec_capture`) keeps at most 1 MiB of each stream, unless its caller names
+  the larger bound its honest reply needs, and stops a command that writes
+  past it. A script that walks a tree the sandbox controls discards what
+  `find` prints about it.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host

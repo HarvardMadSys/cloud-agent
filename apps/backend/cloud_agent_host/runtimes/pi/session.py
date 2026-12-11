@@ -14,6 +14,7 @@ from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import (
     ERROR,
     PiRuntime,
+    cut_by_runner,
 )
 
 
@@ -79,7 +80,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             # The prompt failed before it ran (0.73.1 answers this way only
             # before preflight succeeds); later failures end in agent_end.
             text = str(value.get("error") or "pi did not accept the prompt")
-            return HarnessEvent(ERROR, {"text": text[:2000]}, raw_line=line)
+            return HarnessEvent(ERROR, cut_by_runner({"text": text}, text=2000), raw_line=line)
         event = self.runtime.parse_event(line)
         if event is None:
             return HarnessEvent(LINE, raw_line=line)

@@ -9,6 +9,8 @@ but it must not replace the error that started the teardown.
 from __future__ import annotations
 
 import asyncio
+import gc
+import weakref
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock
@@ -18,7 +20,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
@@ -70,7 +71,6 @@ _BEFORE_SOURCE = _BEFORE_SETTINGS_TASK | frozenset(
 )
 
 _QUIET_ENV = (
-    *RETIRED_GATEWAY_VARIABLES,
     "AGENT_GITHUB_APP_ID",
     "AGENT_GITHUB_APP_PRIVATE_KEY",
     "AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
@@ -572,6 +572,35 @@ async def test_successful_shutdown_keeps_its_order(
     assert started in caplog.text
 
 
+class _Cycle:
+    """Garbage that only the cyclic collector can reclaim."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+async def test_startup_freezes_the_heap_and_shutdown_releases_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full collections skip what existed at startup, and nothing stays frozen after shutdown.
+
+    The suite starts the application many times in one process, so each
+    startup's freeze must end with its shutdown rather than pile up.
+    """
+    for _ in range(2):
+        prepared = _prepare(monkeypatch)
+        garbage = _Cycle()
+        reclaimed = weakref.ref(garbage)
+        async with lifespan(prepared.app, background=True):
+            del garbage
+            gc.collect()
+            # It existed when startup froze the heap, so no collection reaches it.
+            assert reclaimed() is not None
+        assert gc.get_freeze_count() == 0
+        gc.collect()
+        assert reclaimed() is None
+
+
 @pytest.mark.parametrize("providers_answer", [True, False], ids=["answered", "hung"])
 async def test_shutdown_waits_for_token_rotations_before_closing_their_client_and_pool(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, providers_answer: bool
@@ -973,21 +1002,6 @@ async def test_the_lifespan_installs_the_account_directory(monkeypatch: pytest.M
         assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
         for removed in ("gateway", "grants", "renewal_schedule"):
             assert not hasattr(prepared.app.state, removed)
-
-
-@pytest.mark.parametrize("variable", ["GATEWAY_ISSUER", "AGENT_AUTH_MODE"])
-async def test_retired_configuration_stops_startup_before_the_database(
-    monkeypatch: pytest.MonkeyPatch, variable: str
-) -> None:
-    """Refused before a pool is opened, so a stale deployment touches nothing."""
-    from cloud_agent.accounts.config import RetiredConfiguration
-
-    prepared = _prepare(monkeypatch)
-    monkeypatch.setenv(variable, "local")
-    with pytest.raises(RetiredConfiguration, match=variable):
-        async with lifespan(prepared.app, background=True):
-            pass
-    asyncpg.create_pool.assert_not_awaited()
 
 
 async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:

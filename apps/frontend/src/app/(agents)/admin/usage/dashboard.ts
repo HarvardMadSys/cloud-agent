@@ -132,13 +132,16 @@ function count(value: number, noun: string): string {
  * What keeps these numbers from being final.
  *
  * `clauses` is the one line the page shows, and only when it is not empty:
- * turns still running and turns not fully counted. `detail` is the
+ * turns not finished, whether still queued or running (`active_runs`, every
+ * turn in neither final state), and turns not fully counted. `detail` is the
  * breakdown behind it, for a tooltip.
  */
 export function notFinal(aggregate: AdminUsageAggregate): { clauses: string[]; detail: string[] } {
   const statuses = aggregate.status_counts;
   const clauses: string[] = [];
-  if (aggregate.active_runs) clauses.push(`${count(aggregate.active_runs, 'turn')} still running`);
+  if (aggregate.active_runs) {
+    clauses.push(`${count(aggregate.active_runs, 'turn')} queued or running`);
+  }
   const incomplete = aggregate.run_count - (statuses.available ?? 0);
   if (incomplete > 0) clauses.push(`${count(incomplete, 'turn')} not fully counted`);
 

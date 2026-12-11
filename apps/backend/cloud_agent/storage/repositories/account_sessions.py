@@ -53,16 +53,19 @@ class SessionsMixin:
         ttl_s: float,
         password_hash: str | None = None,
         phone: str | None = None,
+        provider_key: str | None = None,
     ) -> AccountRecord | None:
         """Open a session if the account may still sign in with the proof it gave.
 
-        The proof is the password hash the sign-in verified (still the stored
-        one), or the phone number whose code it spent (still the account's).
-        The account row is share-locked, so a suspension, deletion or password
-        change that commits first is seen here, and one that starts later
-        waits for this session to exist before it revokes every session.
+        The proof is exactly one of: the password hash the sign-in verified
+        (still the stored one), the phone number whose code it spent (still
+        the account's), or the identity provider link its token named (still
+        linked to it). The account row is share-locked, so a suspension,
+        deletion, password change or unlinking that commits first is seen
+        here, and one that starts later waits for this session to exist before
+        it revokes every session.
         """
-        if (password_hash is None) == (phone is None):
+        if sum(proof is not None for proof in (password_hash, phone, provider_key)) != 1:
             return None
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_account_row(conn, account_id, mode="SHARE"):
@@ -76,6 +79,8 @@ class SessionsMixin:
             if password_hash is not None and row["password_hash"] != password_hash:
                 return None
             if phone is not None and row["phone"] != phone:
+                return None
+            if provider_key is not None and row["provider_key"] != provider_key:
                 return None
             account = record(row)
             if not may_sign_in(account):
@@ -126,7 +131,8 @@ class SessionsMixin:
             if browser is None:
                 return None
             rows = await conn.fetch(
-                f"SELECT b.session_id, {_SESSION_LIVE} AS live, {ACCOUNT_COLUMNS} "
+                f"SELECT b.session_id, {_SESSION_LIVE} AS live, "
+                f"s.created_at AS session_started_at, {ACCOUNT_COLUMNS} "
                 f"{ACCOUNT_FROM} JOIN agent_local_browser_accounts b ON b.account_id = a.id "
                 "JOIN agent_local_sessions s ON s.id = b.session_id "
                 "WHERE b.browser_id = $1 ORDER BY b.added_at, a.id",
@@ -137,7 +143,10 @@ class SessionsMixin:
             active_account_id=browser["active_account_id"],
             accounts=[
                 BrowserAccount(
-                    account=record(row), session_id=row["session_id"], session_live=row["live"]
+                    account=record(row),
+                    session_id=row["session_id"],
+                    session_live=row["live"],
+                    session_started_at=row["session_started_at"],
                 )
                 for row in rows
             ],

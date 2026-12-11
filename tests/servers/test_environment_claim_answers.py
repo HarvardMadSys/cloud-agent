@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.observers import parked_waits
 
 from cloud_agent.api import environments, worker
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
@@ -23,7 +24,7 @@ from cloud_agent.workers.work_signal import WorkSignal
 
 HOST = "runner-a"
 CLAIM = "/v1/agent/worker/environment-runs/claim"
-CLAIM_BODY = {"capabilities": [], "attestation": {}}
+CLAIM_BODY = {"attestation": {}}
 WAIT = "/v1/agent/worker/wait"
 
 
@@ -51,6 +52,18 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
     return app, repository
 
 
+async def _parked(signal: WorkSignal) -> None:
+    """Until the host's wait has reached ``signal`` and parked there.
+
+    A request that is not answered yet may still be on its way through the
+    HTTP stack, longer than any fixed sleep on a loaded machine, and a run
+    announced before the wait parks wakes nothing.
+    """
+    async with asyncio.timeout(5):
+        while not parked_waits(signal, HOST):
+            await asyncio.sleep(0.01)
+
+
 async def test_an_idle_host_hears_of_a_run_in_its_wait_and_the_claim_that_takes_it_closes_it():
     signal = WorkSignal()
     run = {
@@ -68,7 +81,7 @@ async def test_an_idle_host_hears_of_a_run_in_its_wait_and_the_claim_that_takes_
         parked = asyncio.ensure_future(
             http.post(WAIT, json={"since": first["token"], "timeout_seconds": 30})
         )
-        await asyncio.sleep(0.05)
+        await _parked(signal)
         assert not parked.done()
 
         signal.notified(environment_run_payload("erun_1"))
@@ -103,7 +116,8 @@ async def test_a_host_whose_claim_took_a_run_is_not_woken_for_the_next():
         parked = asyncio.ensure_future(
             http.post(WAIT, json={"since": first["token"], "timeout_seconds": 0.3})
         )
-        await asyncio.sleep(0.05)
+        # Parked first: a run announced before then wakes nothing either way.
+        await _parked(signal)
 
         signal.notified(environment_run_payload("erun_2"))
 

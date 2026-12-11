@@ -1,4 +1,4 @@
-"""Opaque account credentials: session cookies, emailed tokens and account ids.
+"""Opaque account credentials: session cookies, emailed tokens and codes, and account ids.
 
 A session is a random value the database knows only by its keyed hash. It is
 not a JWT and carries no claims, so it cannot be mistaken for a worker token
@@ -28,6 +28,8 @@ BROWSER_PREFIX = SESSION_PREFIX
 
 #: An emailed token: 256 random bits, URL-safe, no prefix.
 _EMAIL_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")
+#: The code a verification mail shows beside its link: six decimal digits.
+_EMAIL_CODE_SHAPE = re.compile(r"[0-9]{6}")
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -83,6 +85,25 @@ def looks_like_email_token(value: str | None) -> bool:
     return bool(value) and _EMAIL_TOKEN_SHAPE.fullmatch(value or "") is not None
 
 
+def new_email_code() -> str:
+    """Return a fresh six-digit code for a verification mail."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def looks_like_email_code(value: str | None) -> bool:
+    """Whether a presented value has a verification code's shape."""
+    return bool(value) and _EMAIL_CODE_SHAPE.fullmatch(value or "") is not None
+
+
+def email_code_hash(account_id: str, code: str) -> bytes:
+    """Bind a verification mail's code to its account, under a key of its own.
+
+    The key keeps a leaked table from enumerating the codes, and the account
+    keeps one account's code from matching another's.
+    """
+    return keyed_hash("email-code", "\x00".join(("email-otp-v1", account_id, code)))
+
+
 def keyed_hash(purpose: str, value: str) -> bytes:
     """The 32-byte keyed hash the database stores in place of ``value``."""
     return hmac.new(derived_key(purpose), value.encode(), hashlib.sha256).digest()
@@ -122,13 +143,16 @@ __all__ = [
     "BROWSER_PREFIX",
     "SESSION_PREFIX",
     "browser_hash",
+    "email_code_hash",
     "email_token_hash",
     "keyed_hash",
     "looks_like_browser_token",
+    "looks_like_email_code",
     "looks_like_email_token",
     "looks_like_session_token",
     "new_account_id",
     "new_browser_token",
+    "new_email_code",
     "new_email_token",
     "new_session_id",
     "new_session_token",

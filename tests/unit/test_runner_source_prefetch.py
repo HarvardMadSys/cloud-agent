@@ -34,6 +34,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.setup import SetupResult
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
 from cloud_agent_host.turn.source_preparation import WorktreeError
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -109,7 +110,7 @@ def _run_turn(
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
-    control = Mock(spec=control_plane_client.ControlPlane)
+    control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}
     control.reserve_chat_sandbox.side_effect = lambda seed: {
         **seed,

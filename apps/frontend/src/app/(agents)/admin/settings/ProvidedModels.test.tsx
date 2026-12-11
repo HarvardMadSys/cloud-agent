@@ -421,6 +421,46 @@ describe('editing a provided connection', () => {
     expect(await within(await card()).findByText('house-new')).toBeInTheDocument();
   });
 
+  it('asks for the key again before it saves a new Base URL', async () => {
+    vi.mocked(api.updateOperatorModelConnection).mockResolvedValue(
+      providedConnection({ base_url: 'https://other.example.com/v1' }),
+    );
+    const form = await openEditor();
+    const key = within(form).getByLabelText('API key');
+    expect(key).not.toBeRequired();
+    type('Base URL', 'https://other.example.com/v1');
+    // The saved key is sent only to the Base URL it was saved with.
+    expect(key).toBeRequired();
+    expect(key).not.toHaveAttribute('placeholder');
+    expect(key).toHaveAccessibleDescription(/The Base URL changed, so enter the API key again/);
+    const save = within(form).getByRole('button', { name: 'Verify and save' });
+    expect(save).toBeDisabled();
+    type('API key', 'sk-deployment-key');
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
+        base_url: 'https://other.example.com/v1',
+        api_key: 'sk-deployment-key',
+      }),
+    );
+  });
+
+  it('marks the key field when the server asks for the key', async () => {
+    vi.mocked(api.updateOperatorModelConnection).mockRejectedValue(
+      refusal('operator_model_connection_key_required', 'Enter the API key.', 422),
+    );
+    const form = await openEditor();
+    type('Name', 'Renamed');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Enter the API key again to save a changed Base URL/,
+    );
+    const key = within(form).getByLabelText('API key');
+    expect(key).toBeInvalid();
+    expect(key).toHaveAccessibleDescription(/Enter the API key again for the new Base URL\./);
+  });
+
   it('sends nothing for an editor closed unchanged, and holds the cards while it is open', async () => {
     const form = await openEditor();
     const house = await card();

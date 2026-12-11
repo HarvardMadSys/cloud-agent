@@ -21,7 +21,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 export interface ProvidedFields {
   name: string;
   base_url: string;
-  /** Write-only; blank keeps the saved key on an edit. */
+  /** Write-only; blank keeps the saved key on an edit that keeps the Base URL. */
   key: string;
 }
 
@@ -34,15 +34,27 @@ export function initialFields(connection?: OperatorModelConnection): ProvidedFie
   return { name: connection?.name ?? '', base_url: connection?.base_url ?? '', key: '' };
 }
 
+/**
+ * Whether the form needs the key: a new connection does, and so does an edit
+ * that moves a connection to another Base URL, because the server sends the
+ * saved key only to the Base URL it was saved with.
+ */
+export function providedKeyRequired(
+  connection: OperatorModelConnection | undefined,
+  fields: ProvidedFields,
+): boolean {
+  return !connection || !sameBaseUrl(fields.base_url, connection.base_url);
+}
+
 /** What is wrong with each field before anything is sent; empty when nothing is. */
 export function providedFieldProblems(
   fields: ProvidedFields,
-  creating: boolean,
+  keyRequired: boolean,
 ): Partial<Record<ProvidedField, true>> {
   const problems: Partial<Record<ProvidedField, true>> = {};
   if (!fields.name || fields.name.length > OPERATOR_MAX_NAME_CHARS) problems.name = true;
   if (!validBaseUrl(fields.base_url)) problems.base_url = true;
-  if ((creating && !fields.key) || /[^\x21-\x7e]/.test(fields.key)) problems.api_key = true;
+  if ((keyRequired && !fields.key) || /[^\x21-\x7e]/.test(fields.key)) problems.api_key = true;
   return problems;
 }
 
@@ -104,6 +116,9 @@ export function pricesText(prices: OperatorModelPrices | undefined, t: Translato
 /** The refusal of a create, a verifying edit or an enable while model connections are off. */
 const FEATURE_OFF = 'model_connections_disabled';
 
+/** The refusal of a new Base URL sent without the key. */
+const KEY_REQUIRED = 'operator_model_connection_key_required';
+
 /**
  * Whether a failure means this administrator's access ended. Not every 403
  * does: with model connections switched off for the deployment the server
@@ -118,6 +133,7 @@ export function isAccessDenied(cause: unknown): boolean {
 const REFUSALS = {
   [FEATURE_OFF]: 'adminModels.error.featureOff',
   operator_model_connection_changed: 'connections.changed',
+  [KEY_REQUIRED]: 'adminModels.error.keyRequired',
   model_connection_check_limit: 'connections.limited',
   model_connection_verification_timeout: 'connections.timedOut',
   operator_model_connection_name_taken: 'adminModels.error.nameTaken',
@@ -160,6 +176,7 @@ export function providedFailure(cause: unknown, t: Translator): string {
 
 /** The fields a refused request named, as the connection form's own field names. */
 export function refusedFields(cause: unknown): Partial<Record<ProvidedField, true>> {
+  if (cause instanceof APIError && cause.code === KEY_REQUIRED) return { api_key: true };
   const problems: Partial<Record<ProvidedField, true>> = {};
   for (const field of invalidFields(cause) ?? []) {
     const name = field.split('.')[0] as ProvidedField;

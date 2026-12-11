@@ -29,7 +29,6 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.accounts import AccountRecord
 from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
-    MODEL_CONNECTION_CAPABILITY,
     PROTOCOLS,
     ModelConnectionAccess,
     runtime_protocol,
@@ -252,16 +251,3 @@ def residency_connection(runtime: str = "claude-code") -> dict[str, Any]:
         "model_connection_revision": access.revision,
         "model_connection_plan": access.plan.identity,
     }
-
-
-def connection_claim(body: dict[str, Any]) -> dict[str, Any]:
-    """A claim request from a host that can launch members on owner connections.
-
-    Every turn runs on one now, so a claim from a host that cannot is handed
-    back; a test about something else claims as a capable host.
-    """
-    attestation = dict(body.get("attestation") or {})
-    capabilities = list(attestation.get("runner_capabilities") or [])
-    if MODEL_CONNECTION_CAPABILITY not in capabilities:
-        capabilities.append(MODEL_CONNECTION_CAPABILITY)
-    return {**body, "attestation": {**attestation, "runner_capabilities": capabilities}}

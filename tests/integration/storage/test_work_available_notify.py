@@ -22,7 +22,6 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.work_signal import CHANNEL, WorkSignal
@@ -157,50 +156,6 @@ async def test_an_ended_turn_names_the_turn_its_end_releases(job_store, job_pool
         assert await heard.next() == f":{follow['id']}"
     finally:
         await heard.connection.close()
-
-
-async def test_the_triggers_go_with_a_downgrade_and_come_back_with_the_upgrade(job_store, job_pool):
-    """Without them hosts are back to polling: the wait still times out."""
-    config = db_config()
-
-    async def triggers() -> set[str]:
-        async with job_pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT tgname FROM pg_trigger "
-                "WHERE tgrelid = 'agent_jobs'::regclass AND NOT tgisinternal"
-            )
-            function = await conn.fetchval(
-                "SELECT count(*) FROM pg_proc WHERE proname = 'agent_notify_work_available'"
-            )
-        return {row["tgname"] for row in rows} | ({"function"} if function else set())
-
-    assert {"agent_jobs_work_queued", "agent_jobs_work_released", "function"} <= await triggers()
-    # Created at head: the store reads columns a downgraded schema lacks, so
-    # once downgraded the queued follow-up is written the way the schema allows.
-    job = await _create_job(job_store)
-    try:
-        downgrade_to(config, "0028_host_settings")
-        assert not {"agent_jobs_work_queued", "agent_jobs_work_released", "function"} & (
-            await triggers()
-        )
-        heard = await _listen()
-        try:
-            async with job_pool.acquire() as conn:
-                await conn.execute(
-                    "INSERT INTO agent_jobs (id, thread_id, user_id, turn_no, parent_job_id, "
-                    "task_prompt, runtime, model, state) "
-                    "VALUES ($1, $2, $3, 2, $4, 'a follow-up', 'claude-code', 'glm-5.1', 'queued')",
-                    f"{job['id']}_next",
-                    job["thread_id"],
-                    job["user_id"],
-                    job["id"],
-                )
-            assert await _nothing_heard_since(heard, job_pool)
-        finally:
-            await heard.connection.close()
-    finally:
-        apply_migrations(config)
-    assert {"agent_jobs_work_queued", "agent_jobs_work_released", "function"} <= await triggers()
 
 
 async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(job_store):

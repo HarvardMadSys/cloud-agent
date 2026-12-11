@@ -26,6 +26,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     AddDeploymentProfile,
     AddServerRequest,
     AutomaticDeploymentSetup,
+    CheckServerRequest,
     CloudLabDefaults,
     ComputeOperationAction,
     ExtendComputeRequest,
@@ -43,7 +44,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
 # surface inherits it, so the next compute action cannot ship without one by
 # omission. Mutating routes keep their per-route ``actor`` parameter for the
 # audit trail — FastAPI runs a shared dependency once per request, so the two
-# do not double-ask the gateway.
+# do not check the caller twice.
 router = APIRouter(
     prefix="/admin/agent",
     route_class=ComputeSensitiveRoute,
@@ -280,16 +281,59 @@ async def add_server(
     return {"operation": operation}
 
 
+@router.post("/servers/check")
+async def check_server(
+    payload: CheckServerRequest,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Check a machine against server setup before it is added, recording nothing.
+
+    The check only reads the machine, so, like a connection check, it is not
+    audited; a log line names the administrator and the address.
+    """
+    return {"check": await commands.check_server(payload, actor=actor)}
+
+
 @router.delete("/servers/{allocation_id}")
 async def remove_server(
     allocation_id: str,
     request: Request,
     payload: RemoveComputeRequest,
+    force: bool = Query(
+        False,
+        description=(
+            "For a machine its provider cannot confirm gone: record the "
+            "administrator's statement that it is, without asking the provider, "
+            "then remove the server's records. Refused while one of its Hosts "
+            "reported in the last 10 minutes."
+        ),
+    ),
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, bool]:
-    """Remove safe local inventory without orphaning provider resources or work."""
-    await commands.remove_server(allocation_id, expected_revision=payload.expected_revision)
+    """Remove safe local inventory without orphaning provider resources or work.
+
+    A forced removal is audited as soon as the server ends, and a removal
+    refused after that answers ``server_ended_records_kept``: the server stays
+    recorded as gone, and an ordinary removal finishes once the reason clears.
+    """
+    if force:
+        kept_by = await commands.force_remove_server(
+            allocation_id,
+            expected_revision=payload.expected_revision,
+            on_ended=lambda: _audit(
+                request, actor, "server.force_remove", allocation_id=allocation_id
+            ),
+        )
+        if kept_by is not None:
+            raise ComputeRefusal(
+                "server_ended_records_kept",
+                "The server is now recorded as gone, but its records were kept. "
+                + compute_storage_error_message(kept_by),
+            )
+    else:
+        await commands.remove_server(allocation_id, expected_revision=payload.expected_revision)
     await _audit(request, actor, "server.remove", allocation_id=allocation_id)
     return {"removed": True}
 

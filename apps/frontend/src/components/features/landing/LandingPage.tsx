@@ -13,11 +13,13 @@ import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { LandingHero } from './LandingHero';
 import {
+  AcknowledgementsSection,
+  AgentabilitySection,
   AgentStrip,
   ClosingSection,
   ContinuitySection,
-  ReviewSection,
-  StackSection,
+  FreeSection,
+  MemorySection,
 } from './LandingSections';
 
 const PRIMARY =
@@ -118,13 +120,20 @@ export function LandingPage() {
           }
         />
         <AgentStrip />
-        <ReviewSection />
+        {/*
+          The two features the hero names come first, a section each, as the
+          README leads with them: what agents learn, then how their owner does.
+          What is free comes last.
+        */}
+        <MemorySection />
+        <AgentabilitySection />
         <ContinuitySection />
-        <StackSection />
+        <FreeSection />
         <ClosingSection
           signupOpen={signupOpen}
           actions={<AccountActions signupOpen={signupOpen} loading={loading} onDark />}
         />
+        <AcknowledgementsSection />
       </main>
       <DeploymentFooter />
     </div>

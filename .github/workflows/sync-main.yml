@@ -56,12 +56,17 @@ jobs:
     # standard hosted runners are free, so they are the fallback.
     runs-on: ${{ fromJSON(needs.pools.outputs.general) }}
     steps:
+      # The push is the one command that needs the token, so only the push is
+      # given it. Persisted, it would sit in a credentials file that every git
+      # command after the checkout reads.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Fast-forward main to dev
+        env:
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           # -B rather than a plain checkout: these runners reuse their
@@ -71,7 +76,15 @@ jobs:
           git checkout -B main origin/main
           before="$(git rev-parse HEAD)"
           git merge --ff-only origin/dev
-          git push origin main
+          # The header actions/checkout would have persisted, in the push's own
+          # environment: never in an argument, which any account on a shared
+          # machine can read, and never in a file. printf is a shell builtin.
+          basic="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 | tr -d '\n')"
+          echo "::add-mask::${basic}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}" \
+            git push origin main
           after="$(git rev-parse HEAD)"
           if [ "${before}" = "${after}" ]; then
             echo "main was already at ${after}; nothing to do."

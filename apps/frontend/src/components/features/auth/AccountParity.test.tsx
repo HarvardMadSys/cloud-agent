@@ -15,6 +15,8 @@ import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
+vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
 const sync = vi.hoisted(() => ({
   handlers: [] as ((message: { userId: string | null }) => void)[],
 }));
@@ -30,6 +32,7 @@ vi.mock('@/lib/api/accounts', () => ({
   signupAccount: vi.fn(),
   signupPhone: vi.fn(),
   sendPhoneCode: vi.fn(),
+  verifyAccountEmailCode: vi.fn(),
   loginAccount: vi.fn(),
   loginPhone: vi.fn(),
   listBrowserAccounts: vi.fn(),
@@ -47,6 +50,7 @@ vi.mock('@/lib/api/accountSelf', () => ({
   changePassword: vi.fn(),
   requestEmailBind: vi.fn(),
   bindPhone: vi.fn(),
+  removePhone: vi.fn(),
   deleteOwnAccount: vi.fn(),
 }));
 
@@ -169,6 +173,44 @@ describe('sign-up', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     await waitFor(() => expect(currentStep()).toBe('Verify email'));
   });
+  it('takes the code from the verification mail on the page that signed up', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, email_code: true });
+    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
+    vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
+    render(<SignupPage />);
+    await agreeToTerms();
+    fill('Email', ' ada@example.edu ');
+    fill('Password', 'Goodpass123');
+    fill('Confirm password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    expect(
+      await screen.findByText(/a verification email with a link and a 6-digit code/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(currentStep()).toBe('Verify email');
+    // The page knows the address it signed up and asks for no password.
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fill('Code from the email', '123456');
+    fireEvent.submit(screen.getByRole('button', { name: 'Verify email' }).closest('form')!);
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('ada@example.edu', '123456');
+    expect(currentStep()).toBe('Get access');
+    expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
+  });
+  it('mails only the link where the mail shows no code', async () => {
+    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
+    render(<SignupPage />);
+    await agreeToTerms();
+    fill('Email', 'ada@example.edu');
+    fill('Password', 'Goodpass123');
+    fill('Confirm password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    expect(await screen.findByText(/a verification link is on its way/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
+  });
   it('leaves the email check out when only phone sign-up is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, signup_enabled: false });
     render(<SignupPage />);
@@ -246,6 +288,41 @@ describe('the accounts on this browser', () => {
     await waitFor(() => expect(api.switchAccount).toHaveBeenCalledWith('b'));
     expect(assign).toHaveBeenCalledWith('/');
   });
+  it('marks the account in use as signed out once its session has ended', async () => {
+    // Its session ended elsewhere (a password change, an expiry) while it was
+    // still this browser's active account: the row offers Sign in, so it must
+    // not also say the account is in use.
+    vi.mocked(api.listBrowserAccounts).mockResolvedValue({
+      active_account_id: 'a',
+      max_accounts: 5,
+      accounts: [
+        {
+          id: 'a',
+          label: 'a@example.edu',
+          user_name: null,
+          active: true,
+          signed_in: false,
+          agent_access: null,
+        },
+        {
+          id: 'b',
+          label: 'b@example.edu',
+          user_name: null,
+          active: false,
+          signed_in: true,
+          agent_access: true,
+        },
+      ],
+    });
+    render(<BrowserAccounts />);
+    const row = (await screen.findByText('a@example.edu')).closest('li')!;
+    expect(within(row).getByText('Signed out')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?add=1',
+    );
+    expect(screen.queryByText('In use')).toBeNull();
+  });
   it('reloads the list when another tab changes the accounts (review F10)', async () => {
     sync.handlers.length = 0;
     vi.mocked(api.listBrowserAccounts).mockResolvedValue({
@@ -321,11 +398,17 @@ describe('account security', () => {
     fill('Current password', 'Oldpass123');
     fill('Password', 'Newpass123');
     fill('Confirm password', 'Newpass123');
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled();
+    const save = screen.getByRole('button', { name: 'Save password' });
+    fireEvent.click(save);
+    // Waiting, not disabled: a disabled button would lose focus.
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cancel);
     fireEvent.keyDown(screen.getByLabelText('Current password'), { key: 'Escape' });
+    fireEvent.click(save);
     expect(screen.getByLabelText('Current password')).toBeInTheDocument();
+    expect(self.changePassword).toHaveBeenCalledTimes(1);
     answer({ ok: true });
     expect(await screen.findByText(/Password saved/)).toBeInTheDocument();
   });
@@ -356,6 +439,69 @@ describe('account security', () => {
     await open('Set a password');
     expect(screen.getByText(/A code will be sent to your verified number/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).toBeNull();
+  });
+  it('adds a number only with its code and the owner’s proof', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
+    vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
+    vi.mocked(self.bindPhone).mockResolvedValue({ ...IDENTITY, phone: '+8613800138000' });
+    render(<AccountSecurity />);
+    await open('Add phone number');
+    const form = screen.getByRole('group', { name: 'Add phone number' });
+    fill('Phone number', '13800138000');
+    fireEvent.click(within(form).getByRole('button', { name: 'Send code' }));
+    await waitFor(() =>
+      expect(api.sendPhoneCode).toHaveBeenCalledWith('13800138000', 'bind', undefined),
+    );
+    fill('Verification code', '123456');
+    fill('Current password', 'Oldpass123');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add phone number' }));
+    await waitFor(() =>
+      expect(self.bindPhone).toHaveBeenCalledWith('13800138000', '123456', {
+        password: 'Oldpass123',
+      }),
+    );
+    expect(await screen.findByText('Phone number added.')).toBeInTheDocument();
+  });
+  it('removes the number with the owner’s proof', async () => {
+    vi.mocked(self.getOwnAccount)
+      .mockResolvedValueOnce({ ...IDENTITY, phone: '+8613800138000' })
+      .mockResolvedValue(IDENTITY);
+    vi.mocked(self.removePhone).mockResolvedValue(IDENTITY);
+    render(<AccountSecurity />);
+    await open('Remove phone number');
+    expect(screen.getByText(/will no longer sign in to this account/)).toBeInTheDocument();
+    fill('Current password', 'Oldpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    await waitFor(() => expect(self.removePhone).toHaveBeenCalledWith({ password: 'Oldpass123' }));
+    expect(await screen.findByText(/Phone number removed/)).toBeInTheDocument();
+    expect(self.getOwnAccount).toHaveBeenCalledTimes(2);
+  });
+  it('confirms removing a number without a password by a code to it, and says why it stays', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue({
+      ...IDENTITY,
+      email: null,
+      email_verified: false,
+      has_password: false,
+      phone: '+8613800138000',
+      label: '+8613800138000',
+    });
+    vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
+    vi.mocked(self.removePhone).mockRejectedValue(
+      new APIError('last_sign_in_method', 'Add an email address and a password first.', 409),
+    );
+    render(<AccountSecurity />);
+    await open('Remove phone number');
+    expect(screen.queryByLabelText('Current password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await waitFor(() =>
+      expect(api.sendPhoneCode).toHaveBeenCalledWith('+8613800138000', 'remove_phone', undefined),
+    );
+    fill('Verification code', '654321');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Add an email address and a password first.',
+    );
+    expect(self.removePhone).toHaveBeenCalledWith({ phone_code: '654321' });
   });
   it('deletes only once the identifier is typed, and never for an administrator', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
@@ -407,6 +553,9 @@ const saveButton = () => screen.getByRole('button', { name: 'Save and continue' 
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
 describe('first-run setup', () => {
+  afterEach(() => {
+    auth.state.user = null;
+  });
   it('creates the administrator with the setup code, then asks for the site address', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     await createAdministrator();
@@ -502,5 +651,31 @@ describe('first-run setup', () => {
       4,
     );
     expect(adminSettings.getAgentAdminSettings).toHaveBeenCalledTimes(2);
+  });
+  it('takes the administrator, signed in, back to the site address after a reload', async () => {
+    // The administrator exists, so a reload no longer offers step 1.
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
+      settingsSnapshot('https://saved.example.edu'),
+    );
+    auth.state.user = { is_local_admin: true };
+    render(<FirstRunSetup />);
+    await screen.findByRole('heading', { name: 'Confirm the site address' });
+    expect(currentStep()).toBe('Site address');
+    await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
+    fireEvent.click(await readySaveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    expect(screen.queryByText(/already has an administrator/)).toBeNull();
+  });
+  it.each([
+    ['signed out', null],
+    ['signed in without administration', { is_local_admin: false }],
+  ])('tells someone %s that the administrator exists', async (_who, user) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    auth.state.user = user;
+    render(<FirstRunSetup />);
+    expect(await screen.findByText(/already has an administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Confirm the site address' })).toBeNull();
+    expect(adminSettings.getAgentAdminSettings).not.toHaveBeenCalled();
   });
 });

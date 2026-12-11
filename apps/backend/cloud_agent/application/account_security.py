@@ -8,13 +8,17 @@ Harvard SEAS).
 A session proves a session, not a person: one lifted from a shared computer
 holds it for its lifetime. So each of these asks again, the way the account
 signs in: its password, or for an account without one a code sent to its own
-verified number (:func:`confirm_owner`). The caller counts each password
-attempt against the sign-in limits, so this is never a second place to guess.
+verified number (:func:`confirm_owner`). An account that signs in only with
+the identity provider has neither, so its owner signs in with the provider
+again: a session opened in the last :data:`PROVIDER_PROOF_WINDOW` confirms it.
+The caller counts each password attempt against the sign-in limits, so this
+is never a second place to guess.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from cloud_agent.accounts.mail import AccountMail
@@ -31,6 +35,11 @@ if TYPE_CHECKING:
     from cloud_agent.application.accounts import LocalAccountFlows
     from cloud_agent.application.phone_accounts import PhoneFlows
     from cloud_agent.domain.accounts import AccountRecord
+
+
+#: How recently an account without a password or phone must have signed in with
+#: the identity provider for that sign-in to confirm its owner.
+PROVIDER_PROOF_WINDOW = timedelta(minutes=10)
 
 
 class WrongPassword(Exception):
@@ -73,8 +82,14 @@ async def confirm_owner(
     password: str | None,
     phone_code: str | None,
     purpose: str,
+    session_started_at: datetime | None = None,
 ) -> str | None:
     """Prove the owner is present; the password hash checked, or ``None`` for a code.
+
+    An account with neither a password nor a phone but linked to the identity
+    provider is confirmed by a session opened in the last
+    :data:`PROVIDER_PROOF_WINDOW`: such an account can only have opened it by
+    signing in with the provider.
 
     Raises:
         WrongPassword: The account has a password and this is not it.
@@ -94,6 +109,16 @@ async def confirm_owner(
             raise OwnerProofRequired("Enter the verification code sent to your phone.")
         await phone.verify(account.phone, purpose, account.id, phone_code)
         return None
+    if account.provider_key is not None:
+        if (
+            session_started_at is not None
+            and datetime.now(UTC) - session_started_at <= PROVIDER_PROOF_WINDOW
+        ):
+            return None
+        raise OwnerProofRequired(
+            "Sign out, sign in again with the service this account is linked to, "
+            "and try again within ten minutes."
+        )
     raise OwnerProofRequired(
         "This account has no password or verified phone to confirm this with. "
         "Please contact the administrator."
@@ -109,6 +134,7 @@ async def change_password(
     old_password: str | None,
     phone_code: str | None,
     new_password: str,
+    session_started_at: datetime | None = None,
 ) -> bool:
     """Change the password, or set a first one; every other session ends.
 
@@ -126,6 +152,7 @@ async def change_password(
         password=old_password,
         phone_code=phone_code,
         purpose="set_password",
+        session_started_at=session_started_at,
     )
     if expected is not None and old_password == new_password:
         raise SamePassword("New password must be different from current password.")
@@ -156,6 +183,7 @@ async def request_email_bind(
     email: str,
     password: str | None,
     phone_code: str | None,
+    session_started_at: datetime | None = None,
 ) -> EmailBindRequest:
     """Mail a link that makes ``email`` the account's address once followed.
 
@@ -179,6 +207,7 @@ async def request_email_bind(
         password=password,
         phone_code=phone_code,
         purpose="bind_email",
+        session_started_at=session_started_at,
     )
     owner = await flows.accounts.identifier_owner("email", normalized)
     if owner is not None and owner != account.id:
@@ -196,6 +225,7 @@ async def delete_own_account(
     password: str | None,
     phone_code: str | None,
     admin_ip: str,
+    session_started_at: datetime | None = None,
 ) -> AccountRecord:
     """Delete the account at its owner's request, after the owner is confirmed.
 
@@ -220,6 +250,7 @@ async def delete_own_account(
         password=password,
         phone_code=phone_code,
         purpose="delete_account",
+        session_started_at=session_started_at,
     )
     deleted = await flows.accounts.delete_own_account(
         account_id=account.id, expected_version=account.version, admin_ip=admin_ip
@@ -230,6 +261,7 @@ async def delete_own_account(
 
 
 __all__ = [
+    "PROVIDER_PROOF_WINDOW",
     "AccountChanged",
     "ConfirmationMismatch",
     "EmailBindRequest",

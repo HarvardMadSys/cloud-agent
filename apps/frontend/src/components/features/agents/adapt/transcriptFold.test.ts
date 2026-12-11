@@ -127,18 +127,6 @@ describe('folding appended events', () => {
       [stored(3, 'tool_result', { tool_use_id: 'c', content: 'two' })],
     ],
     [
-      'a record naming an item an earlier notification used',
-      [
-        stored(1, 'raw', {
-          line: JSON.stringify({
-            method: 'item/started',
-            params: { item: { type: 'reasoning', id: 'r', text: 'Planning' } },
-          }),
-        }),
-      ],
-      [stored(2, 'thinking', { text: 'Planning', native_item_id: 'r', stream_state: 'snapshot' })],
-    ],
-    [
       'a collaboration snapshot of a call that already started',
       [
         codex(1, 'item/started', {

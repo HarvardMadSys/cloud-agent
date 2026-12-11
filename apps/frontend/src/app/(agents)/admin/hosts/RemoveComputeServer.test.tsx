@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import * as api from '@/lib/api/compute';
+import type { ComputeAllocation } from '@/lib/api/compute';
+import { APIError } from '@/lib/utils/errors';
+import { renewalPolicy } from '@/test/compute';
+
+import RemoveComputeServer from './RemoveComputeServer';
+
+vi.mock('@/lib/api/compute', () => ({ removeComputeServer: vi.fn() }));
+vi.mock('@/lib/api/admin', () => ({ forgetAgentRunnerHost: vi.fn() }));
+
+const RELEASE_FIRST = new APIError(
+  'resource_release_required',
+  "Release cloud resources or disable attached hosts before removing this server's records.",
+  409,
+);
+
+function server(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
+  return {
+    id: 'resource-a',
+    name: 'experiment',
+    provider_id: 'cloudlab',
+    connection_id: 'cloudlab-account',
+    state: 'ready',
+    external_id: 'experiment-a',
+    expires_at: null,
+    observed_at: null,
+    revision: 3,
+    allowed_actions: ['retire', 'remove'],
+    blocked_reasons: [],
+    nodes: [],
+    policy: renewalPolicy(),
+    ...over,
+  };
+}
+
+function renderRemoval(allocation = server()) {
+  const callbacks = { onRemoved: vi.fn(), onPartialRemoval: vi.fn(), onCancel: vi.fn() };
+  render(<RemoveComputeServer name={allocation.name} allocation={allocation} {...callbacks} />);
+  return callbacks;
+}
+
+async function removeRefused(error: APIError) {
+  vi.mocked(api.removeComputeServer).mockRejectedValueOnce(error);
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm permanent removal/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Permanently remove server' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+}
+
+function forceRemoval() {
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Force remove server' }));
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+afterEach(cleanup);
+
+describe('force removal', () => {
+  it('is offered once a release a gone machine never finishes holds the removal', async () => {
+    const callbacks = renderRemoval();
+    expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
+
+    await removeRefused(RELEASE_FIRST);
+
+    expect(screen.getByRole('region', { name: 'Force removal' })).toHaveTextContent(
+      'Nothing is released at the provider',
+    );
+    expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
+    vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
+    forceRemoval();
+
+    await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
+    expect(api.removeComputeServer).toHaveBeenLastCalledWith('resource-a', 3, { force: true });
+    expect(callbacks.onPartialRemoval).not.toHaveBeenCalled();
+  });
+
+  it('is not offered for a refusal it cannot settle, or for a server that already ended', async () => {
+    renderRemoval();
+    await removeRefused(
+      new APIError('placement_pinned', 'Choose another default location for new sandboxes first.'),
+    );
+    expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
+    cleanup();
+
+    renderRemoval(server({ state: 'terminated' }));
+    await removeRefused(
+      new APIError(
+        'retained_groups_present',
+        "Delete the server's retained sandboxes and wait for cleanup before removal.",
+      ),
+    );
+    expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
+  });
+
+  it('refreshes the server it ended when its records were kept', async () => {
+    const callbacks = renderRemoval();
+    await removeRefused(RELEASE_FIRST);
+    const kept =
+      "The server is now recorded as gone, but its records were kept. Delete the server's retained sandboxes and wait for cleanup before removal.";
+    vi.mocked(api.removeComputeServer).mockRejectedValueOnce(
+      new APIError('server_ended_records_kept', kept, 409),
+    );
+
+    forceRemoval();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(kept);
+    expect(callbacks.onPartialRemoval).toHaveBeenCalledOnce();
+    expect(callbacks.onRemoved).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
+  });
+
+  it('stays on offer when the machine still reports, and says so', async () => {
+    const callbacks = renderRemoval();
+    await removeRefused(RELEASE_FIRST);
+    const reporting =
+      'A Host on this server reported in the last 10 minutes, so its machine is not gone. Release the server instead, or stop its host agent and try again later.';
+    vi.mocked(api.removeComputeServer).mockRejectedValueOnce(
+      new APIError('host_still_reporting', reporting, 409),
+    );
+
+    forceRemoval();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(reporting);
+    expect(callbacks.onPartialRemoval).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Force removal' })).toBeInTheDocument();
+  });
+});

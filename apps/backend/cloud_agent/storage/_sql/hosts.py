@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 HOST_COLUMN_NAMES = (
     "host",
     "compute_node_id",
-    "last_worker_id",
     "first_seen_at",
     "last_seen_at",
     "status",
@@ -151,6 +150,13 @@ HOST_RETAINED_GROUP = (
     f"g.deletion_state <> {DeletionState.DELETED.sql} AND g.state <> {GroupState.COLD.sql}"
 )
 
+#: :data:`HOST_RETAINED_GROUP` for a host whose machine the provider confirmed
+#: gone. A ``lost`` group lost its only copy there, and a turn on it is never
+#: claimed again. Only its host observing the container again would move it
+#: out of ``lost``, and that machine no longer exists. Its row stays, naming
+#: the host, as a ``cold`` group's does.
+GONE_MACHINE_RETAINED_GROUP = f"{HOST_RETAINED_GROUP} AND g.state <> {GroupState.LOST.sql}"
+
 
 #: :data:`~cloud_agent.domain.sandbox_group.DELETED_GROUP_STATES` as an SQL list.
 DELETED_GROUP_STATES_SQL = sql_list(*DELETED_GROUP_STATES)
@@ -201,6 +207,32 @@ async def release_host_slot(conn: Any, host: str | None) -> None:
     )
 
 
+async def cancel_enroll_tokens(conn: Any, hosts: list[str]) -> None:
+    """Delete every enrollment token issued for ``hosts``, spent or not.
+
+    A token stays spendable until it expires, a day at most, and spending it
+    makes the name's row ``enrolling`` again, with a new credential and no
+    removal pending. Tokens are left over: an administrator issues a second
+    one, a retried server setup issues one per deployment, a machine's
+    ``.env`` holds one never spent. Left in place, any of them lets a removed
+    machine enrol itself again under the name that was removed. So removing a
+    host deletes them, whether it is revoked now or its removal is waiting.
+
+    Spent tokens go as well. Registration spends its token, then looks for the
+    spent row again under the compute fence (``register_host``), which Host
+    Remove and a resource release hold exclusively: a token spent just before
+    either committed is gone by then, and the removal stands.
+
+    A token issued after this is a new decision to enrol the machine, as for
+    any rebuild. The caller holds the host rows; the tokens come after them.
+    """
+    await conn.execute(
+        "DELETE FROM agent_host_enroll_tokens "
+        "WHERE host = ANY($1::text[]) OR consumed_host = ANY($1::text[])",
+        hosts,
+    )
+
+
 async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
     """Disable execution identities without deleting hosts or provider machines.
 
@@ -208,6 +240,10 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
     credential transition shared by Host Remove and committed resource release.
     Every caller takes the rows this writes below the host rows first: Host
     Remove itself, a resource release through :func:`lock_hosts_for_revocation`.
+
+    **The machine's enrollment ends with its credential.** The enrollment
+    tokens issued for its name go too (:func:`cancel_enroll_tokens`), so an
+    unspent one cannot enrol the removed machine again.
 
     **The work the machine was holding ends with its credential.** Clearing
     the hash stops the host's own requests, but its attempts run on worker
@@ -227,6 +263,22 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
         "WHERE host=ANY($1::text[])",
         hosts,
     )
+    await cancel_enroll_tokens(conn, hosts)
+    await end_host_leases(conn, hosts)
+    await release_covered_sandboxes(conn, hosts)
+
+
+async def end_host_leases(conn: Any, hosts: list[str]) -> None:
+    """Bring forward the expiry of every lease the machines named ``hosts`` hold.
+
+    Their running attempts' and their hot residencies', so from this commit on
+    no fenced write, heartbeat, renewal or tool call succeeds for them: the
+    worker tokens and residency credentials those leases carry name no
+    machine, and only the lease ends what they open. Nothing is superseded or
+    released here; the reaper's next pass does that, as for any lapsed lease.
+    ``LEAST`` so an already-lapsed lease is never pushed back out. Callers
+    hold the rows :func:`lock_hosts_for_revocation` takes, in its order.
+    """
     await conn.execute(
         "UPDATE agent_attempts SET lease_expires_at = LEAST(lease_expires_at, NOW()) "
         "WHERE host_id = ANY($1::text[]) AND status = 'running'",
@@ -242,7 +294,6 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
         """,
         hosts,
     )
-    await release_covered_sandboxes(conn, hosts)
 
 
 async def lock_revocation_rows(conn: Any, hosts: list[str]) -> None:

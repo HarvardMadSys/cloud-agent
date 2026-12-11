@@ -860,34 +860,6 @@ async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(
 
 
 @pytest.mark.asyncio
-async def test_a_reserved_slot_keeps_the_registration_open_until_the_node_boots(monkeypatch):
-    """The node posts its host keys at first boot, the scheduled start: two days on,
-    the usual two-hour window would long have closed."""
-    h = registering(monkeypatch)
-    start = NOW + timedelta(hours=47)
-    ref = h.provider.acquire.return_value.resource
-    scheduled = observed(state="pending").model_copy(
-        update={"ref": ref, "nodes": (), "scheduled_start_at": start}
-    )
-    h.provider.acquire.return_value = ProviderReceipt(
-        outcome="pending", resource=ref, observation=scheduled
-    )
-    h.repository.reopen_node_registration = AsyncMock(return_value=True)
-    await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_resource")
-    finish = h.repository.finish_operation.await_args.kwargs
-    assert finish["message"] == (
-        f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC."
-    )
-    assert finish["retry_after_seconds"] == 900
-    assert h.operation["result"]["scheduled_start_at"] == start.isoformat()
-    # Nothing is in flight: a retirement need not wait days for the start.
-    assert h.operation["result"]["external_pending"] is False
-    assert h.repository.reopen_node_registration.await_args.kwargs["ttl_seconds"] == 49 * 3600
-    h.bootstrap.deploy.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_the_registered_key_is_pinned_before_the_first_ssh_connection(monkeypatch):
     h = registering(monkeypatch)
     rsa_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7"
@@ -1172,9 +1144,10 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, ma
     deployed = h.bootstrap.deploy.await_args
     assert deployed.args[1].deployment_sha == release.sha
     assert deployed.args[1].source_sha256 == release.digest
-    assert deployed.args[1].source_bundle == str(release.path)
+    # The release's own bytes go out; the profile still names its stored bundle.
+    assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False}
+    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,

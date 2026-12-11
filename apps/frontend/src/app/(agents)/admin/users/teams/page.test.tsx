@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -46,6 +49,7 @@ function team(overrides: Partial<AdminTeamSummary> = {}): AdminTeamSummary {
 
 beforeEach(() => {
   vi.mocked(listAdminTeams).mockReset();
+  window.history.replaceState(null, '', '/admin/users/teams');
 });
 
 afterEach(() => cleanup());
@@ -77,6 +81,16 @@ describe('Admin → Teams', () => {
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('names the member count of a team of one in the singular', async () => {
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team({ member_count: 1 }), team({ id: 'ateam_2', name: 'Data', member_count: 0 })],
+      next_before: null,
+    });
+    render(<AdminTeamsPage />);
+    expect(await screen.findByRole('link', { name: '1 member of Platform' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '0 members of Data' })).toBeVisible();
   });
 
   it('searches, filters by state and shows more', async () => {
@@ -113,6 +127,33 @@ describe('Admin → Teams', () => {
       ),
     );
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Platform' })).toHaveLength(2));
+  });
+
+  it('keeps the search and the state shown in the address bar', async () => {
+    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [team()], next_before: null });
+    render(<AdminTeamsPage />);
+    await screen.findByRole('link', { name: 'Platform' });
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search teams' }), {
+      target: { value: '  bob  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deleted' }));
+    await waitFor(() => expect(window.location.search).toBe('?q=bob&state=deleted'));
+  });
+
+  it('opens with the search and state the address bar holds, as on Back from a team', async () => {
+    window.history.replaceState(null, '', '/admin/users/teams?q=bob&state=all');
+    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
+    render(<AdminTeamsPage />);
+
+    expect(await screen.findByText('No team matches “bob”.')).toBeInTheDocument();
+    expect(listAdminTeams).toHaveBeenCalledExactlyOnceWith(
+      { q: 'bob', state: 'all', before: null },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole('searchbox', { name: 'Search teams' })).toHaveValue('bob');
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('says when nothing matches', async () => {

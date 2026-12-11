@@ -20,6 +20,9 @@ from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     BoundEnvironment,
 )
+from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    KeptLogin,
+)
 from cloud_agent_shared.model_connections import (
     MAX_BASE_URL_CHARS,
     MODEL_RELAY_URL_ENV,
@@ -63,7 +66,11 @@ class SharedResidentLaunchConfig(BaseModel):
         "", max_length=MAX_BASE_URL_CHARS, pattern=r"^(https://[!-~]+)?$"
     )
     inference_protocol: Literal["", "chat_completions", "responses", "anthropic_messages"] = ""
-    inference_source: str = Field("", max_length=128, pattern=r"^([mo]conn_[0-9a-f]{32}@[0-9]+)?$")
+    inference_source: str = Field(
+        "",
+        max_length=128,
+        pattern=r"^(([mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})@[0-9]+)?$",
+    )
     # ``"1"`` on a relayed connection: the member is launched at this host's
     # model relay, at the connection's own path.
     inference_relayed: Literal["", "1"] = ""
@@ -72,6 +79,13 @@ class SharedResidentLaunchConfig(BaseModel):
     inference_client_protocol: Literal["", "responses", "anthropic_messages"] = ""
     # That member's own loopback token, issued by the control plane; a secret.
     inference_local_token: str = Field("", pattern=r"^([0-9a-f]{64})?$", repr=False)
+    # ``"1"`` on its owner's own vendor sign-in: the CLI runs on the login in
+    # its member's home, with no key, relay or translation.
+    inference_subscription: Literal["", "1"] = ""
+    # On a subscription whose sign-in the deployment keeps: what is kept for
+    # the owner, the login file included, taken into the member's login dir
+    # before its CLI starts. Not fixed at process start; never in a repr.
+    kept_login: KeptLogin | None = Field(None, repr=False)
 
 
 def model_relay_url() -> str:
@@ -112,6 +126,16 @@ def resident_launch(
         raise SandboxError("a resident launch needs its owner's model connection")
     if not body.inference_relayed and body.inference_source.startswith("oconn_"):
         raise SandboxError("a provided model connection is always relayed")
+    if bool(body.inference_subscription) != body.inference_source.startswith("sub_"):
+        raise SandboxError("a subscription launch, and only one, names a subscription")
+    if body.inference_subscription and (
+        body.inference_relayed or body.inference_client_protocol or body.credential
+    ):
+        raise SandboxError("a subscription launch carries no key, relay or translation")
+    if body.kept_login is not None and (
+        not body.inference_subscription or body.kept_login.runtime != body.runtime_id
+    ):
+        raise SandboxError("a kept sign-in comes only with its own agent's subscription")
     return ResidentLaunch(
         thread_id=thread_id,
         runtime_id=body.runtime_id,
@@ -150,4 +174,6 @@ def resident_launch(
         inference_source=body.inference_source,
         inference_client_protocol=body.inference_client_protocol,
         inference_local_token=body.inference_local_token,
+        inference_subscription=body.inference_subscription,
+        kept_login=body.kept_login,
     )

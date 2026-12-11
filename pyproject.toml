@@ -29,17 +29,22 @@ dependencies = [
     "fastapi>=0.110.0",
     "httpx>=0.28.1",
     "pydantic>=2.0.0",
-    "PyJWT>=2.13.0",
+    "PyJWT>=2.15.0",
     "python-dotenv>=1.1.1",
     "pyyaml>=6.0",
     "uvicorn[standard]>=0.27.0",
     "google-re2>=1.1.20251105",
     "uritemplate>=4.2.0",
     "email-validator>=2.2",
-    # Local accounts (AGENT_AUTH_MODE=local) hash passwords with Argon2id.
+    # Local accounts hash passwords with Argon2id.
     "argon2-cffi>=23.1.0",
-    "pillow>=12.3.0",
+    "pillow>=13.0.0",
     "markdown-it-py>=4.0",
+    # Verifies the publish workflow's Sigstore attestation for a sandbox image
+    # before a compute Host is told to pull it
+    # (`cloud_agent/providers/compute/sandbox_provenance.py`). 4.6 is the
+    # release this was written and tested against.
+    "sigstore>=4.6.0",
 ]
 
 [tool.setuptools]

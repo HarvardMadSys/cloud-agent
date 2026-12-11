@@ -121,6 +121,7 @@ function storeDraft(fields: Record<string, unknown>) {
         chosenModelConnectionId: '',
         effort: '',
         branch: '',
+        plugins: [],
         ...fields,
       }),
     }),

@@ -18,15 +18,26 @@ import {
   type MailMessage,
   type MailPreview,
 } from '@/lib/api/accountAdmin';
-import { say, type Message } from '@/lib/i18n/translate';
+import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { FILTERS, STATES, stateLabel } from '../options';
 
 // A deleted account is never mailed, so it is no audience.
 const STATUSES: AccountStatus[] = ['active', 'suspended'];
 const ADMISSIONS: WaitlistStatus[] = ['approved', 'pending', 'not_applied', 'rejected', 'revoked'];
-const TEMPLATE_FIELDS: Record<'maintenance' | 'announcement', string[]> = {
-  maintenance: ['date', 'duration'],
-  announcement: ['feature_name', 'description'],
+// Each template's values, and the label its field shows.
+const TEMPLATE_FIELDS: Record<
+  'maintenance' | 'announcement',
+  { field: string; label: TranslationKey }[]
+> = {
+  maintenance: [
+    { field: 'date', label: 'adminAccounts.mail.field.date' },
+    { field: 'duration', label: 'adminAccounts.mail.field.duration' },
+  ],
+  announcement: [
+    { field: 'feature_name', label: 'adminAccounts.mail.field.featureName' },
+    { field: 'description', label: 'adminAccounts.mail.field.description' },
+  ],
 };
 
 function toggle<T>(list: T[], value: T): T[] {
@@ -80,12 +91,15 @@ type RequestKind = 'preview' | 'send';
 function Choices<T extends string>({
   legend,
   all,
+  labelOf,
   chosen,
   onChange,
   disabled,
 }: {
   legend: string;
   all: T[];
+  /** A state's label: the one the account list's filter shows for it. */
+  labelOf: (value: T) => string;
   chosen: T[];
   onChange: (value: T[]) => void;
   disabled: boolean;
@@ -100,7 +114,7 @@ function Choices<T extends string>({
             checked={chosen.includes(value)}
             onChange={() => onChange(toggle(chosen, value))}
           />
-          {value.replaceAll('_', ' ')}
+          {labelOf(value)}
         </label>
       ))}
     </fieldset>
@@ -141,12 +155,12 @@ function MessageFields({
         ]}
       />
       {template ? (
-        TEMPLATE_FIELDS[template].map((field) => (
+        TEMPLATE_FIELDS[template].map(({ field, label }) => (
           <input
             key={field}
             className="ui-input w-full"
-            aria-label={field.replaceAll('_', ' ')}
-            placeholder={field.replaceAll('_', ' ')}
+            aria-label={t(label)}
+            placeholder={t(label)}
             value={message.template_vars[field] ?? ''}
             disabled={disabled}
             onChange={(e) =>
@@ -180,6 +194,7 @@ function MessageFields({
       <Choices
         legend={t('adminAccounts.mail.accountState')}
         all={STATUSES}
+        labelOf={(value) => stateLabel(STATES, value, t)}
         chosen={message.target_statuses}
         onChange={(target_statuses) => onMessage({ target_statuses })}
         disabled={disabled}
@@ -187,6 +202,7 @@ function MessageFields({
       <Choices
         legend={t('adminAccounts.mail.applicationState')}
         all={ADMISSIONS}
+        labelOf={(value) => stateLabel(FILTERS, value, t)}
         chosen={message.target_admissions}
         onChange={(target_admissions) => onMessage({ target_admissions })}
         disabled={disabled}
@@ -210,9 +226,12 @@ function SendConfirmation({
 }) {
   const t = useT();
   const when = scheduledAt?.toLocaleString();
-  const question = when
-    ? t('adminAccounts.mail.confirmScheduleText', { count, when })
-    : t('adminAccounts.mail.confirmSendText', { count });
+  const one = count === 1;
+  const schedule = one
+    ? 'adminAccounts.mail.confirmScheduleTextOne'
+    : 'adminAccounts.mail.confirmScheduleText';
+  const send = one ? 'adminAccounts.mail.confirmSendTextOne' : 'adminAccounts.mail.confirmSendText';
+  const question = when ? t(schedule, { count, when }) : t(send, { count });
   return (
     <div className="space-y-2 rounded-lg border border-border p-3" role="alertdialog">
       <p className="text-sm">{question}</p>
@@ -235,10 +254,12 @@ function PreviewPanel({ preview }: { preview: MailPreview }) {
   return (
     <div className="space-y-2 rounded-lg border border-border p-3">
       <p className="text-sm">
-        {t('adminAccounts.mail.recipients', {
-          count: preview.recipient_count,
-          subject: preview.subject,
-        })}
+        {t(
+          preview.recipient_count === 1
+            ? 'adminAccounts.mail.recipientsOne'
+            : 'adminAccounts.mail.recipients',
+          { count: preview.recipient_count, subject: preview.subject },
+        )}
       </p>
       {preview.delivery_problem && <AccountNotice error>{preview.delivery_problem}</AccountNotice>}
       <iframe
@@ -431,7 +452,10 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
               setConfirming(false);
               setShown(null);
               onSent();
-              return { key: 'adminAccounts.mail.queued', vars: { count: created.recipient_count } };
+              const count = created.recipient_count;
+              const key =
+                count === 1 ? 'adminAccounts.mail.queuedOne' : 'adminAccounts.mail.queued';
+              return { key, vars: { count } };
             });
           }}
         />

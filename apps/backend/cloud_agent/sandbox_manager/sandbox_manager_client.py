@@ -357,12 +357,12 @@ class SandboxManagerClient:
             invalid="The shared chat supervisor returned invalid data.",
         )
 
-    async def _sandbox_manager_capabilities(
-        self,
-        *,
-        unavailable: str = "Sandbox manager capability is unavailable",
-    ) -> list[str]:
-        """Read bounded capabilities from the actual authenticated broker replica."""
+    async def require_reachable(self) -> None:
+        """Require the actual authenticated broker replica to answer its health check.
+
+        Within five seconds, so a step that would hand it Secrets or wait on it
+        for far longer fails fast on one that is gone or stuck.
+        """
         try:
             async with self._http(5) as client:
                 status_code, body = await self._exchange(
@@ -373,29 +373,17 @@ class SandboxManagerClient:
                     headers=self._headers,
                     timeout=5,
                 )
-            answer = _json_object(body) if status_code < 400 and body is not None else None
-            if answer is None:
-                raise ValueError("the sandbox manager gave no capability answer")
-            return [str(c) for c in answer.get("capabilities", [])]
-        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
-            raise SandboxManagerError(503, unavailable) from None
-
-    async def require_environment_capability(self) -> list[str]:
-        """Require a sandbox manager that answers, and return every capability it declares.
-
-        Callers send optional fields, such as an environment's snapshot fields,
-        only to a sandbox manager that declares it can use them.
-        """
-        return await self._sandbox_manager_capabilities(
-            unavailable="Sandbox manager environment capability is unavailable"
-        )
+            if status_code >= 400 or body is None or _json_object(body) is None:
+                raise ValueError("the sandbox manager gave no answer")
+        except (httpx.HTTPError, ValueError):
+            raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
 
     async def prepare_environment(self, workspace_id: str, environment: Any) -> dict[str, Any]:
-        """Require actual broker support before sending value-bearing configuration.
+        """Require a reachable broker before sending value-bearing configuration.
 
         The steps' output is stored, so what Postgres cannot store is replaced.
         """
-        await self.require_environment_capability()
+        await self.require_reachable()
         return storable_json(
             await self._request(
                 "POST",
@@ -549,10 +537,15 @@ class SandboxManagerClient:
         environment: Any = None,
         action_id: str | None = None,
         run_id: str | None = None,
+        sign_in: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Open one interactive terminal in a durable workspace."""
+        """Open one interactive terminal in a durable workspace.
+
+        ``sign_in`` names a member whose own agent CLI runs its login there
+        instead of a shell: its runtime and version, slot and thread.
+        """
         if environment is not None and environment.required:
-            await self.require_environment_capability()
+            await self.require_reachable()
         else:
             environment = None
         return await self._request(
@@ -568,6 +561,7 @@ class SandboxManagerClient:
                     else {}
                 ),
                 **({"action_id": action_id, "run_id": run_id} if action_id else {}),
+                **({"sign_in": dict(sign_in)} if sign_in is not None else {}),
             },
             headers=self._profiling_headers(profiling),
         )

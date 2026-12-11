@@ -70,16 +70,6 @@
     "kind": "change"
   },
   {
-    "action": "agent.local_account.provision_invite",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.local_account.provision_revoke",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
     "action": "agent.local_account.signup",
     "category": "accounts",
     "kind": "self_service"
@@ -101,6 +91,21 @@
   },
   {
     "action": "agent.local_account.bind_phone",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.remove_phone",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.link_provider",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.unlink_provider",
     "category": "accounts",
     "kind": "self_service"
   },
@@ -300,6 +305,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.server.force_remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.allocation.import",
     "category": "servers",
     "kind": "change"
@@ -391,11 +401,6 @@
   },
   {
     "action": "agent.database.backup.download",
-    "category": "sensitive_access",
-    "kind": "access"
-  },
-  {
-    "action": "agent.run.event_content.read",
     "category": "sensitive_access",
     "kind": "access"
   }

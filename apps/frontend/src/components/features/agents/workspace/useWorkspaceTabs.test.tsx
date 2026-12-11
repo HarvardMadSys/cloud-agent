@@ -17,16 +17,20 @@ it('opens with no side chat and numbers the first one the + button creates', () 
   act(() => {
     result.current.add();
   });
-  // The original locator is reused so a receipt from the earlier UI reopens.
+  const [first] = result.current.chats;
   expect(result.current.chats).toEqual([
-    { id: 'side-chat', number: 1, anchor: { jobId: 'main-1', sandboxId: 'group' } },
+    {
+      id: expect.stringMatching(/^side-chat-/),
+      number: 1,
+      anchor: { jobId: 'main-1', sandboxId: 'group' },
+    },
   ]);
-  expect(result.current.selected).toBe('side-chat');
+  expect(result.current.selected).toBe(first.id);
   act(() => {
     result.current.add();
   });
   expect(result.current.chats.at(-1)?.number).toBe(2);
-  expect(result.current.chats.at(-1)?.id).not.toBe('side-chat');
+  expect(result.current.chats.at(-1)?.id).not.toBe(first.id);
 });
 
 it('pins each new tab to its creation boundary while later main turns advance', () => {
@@ -65,13 +69,12 @@ it('isolates open tabs and selection by account and main conversation, restoring
   expect(result.current.selected).toBe(created);
 });
 
-it('recovers a Context selection saved when Context was a workspace tab', () => {
-  // Context is a main view beside Chat and Trajectory now, not a workspace tab.
+it('falls back to Git from a selection that names no tab, keeping the open chats', () => {
   const key = 'agents.workspace.tabs.owner:main';
-  const chat = { id: 'side-chat', number: 1, anchor: { jobId: 'main-1', sandboxId: 'group' } };
+  const chat = { id: 'side-chat-1', number: 1, anchor: { jobId: 'main-1', sandboxId: 'group' } };
   sessionStorage.setItem(
     key,
-    JSON.stringify({ selected: 'context', chats: [chat], nextNumber: 2 }),
+    JSON.stringify({ selected: 'no-such-tab', chats: [chat], nextNumber: 2 }),
   );
   const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
   expect(result.current.selected).toBe('git');

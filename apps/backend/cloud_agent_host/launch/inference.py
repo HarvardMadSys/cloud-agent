@@ -39,10 +39,13 @@ class InferenceFacet(LaunchFacet):
     # (``cloud_agent_host.model_passthrough``). Not a fingerprint of its own:
     # it follows from the runtime and the Base URL, both already compared.
     metered: bool = False
+    # ``"1"`` on its owner's own vendor sign-in: no key, URL, meter or helper.
+    subscription: str = ""
 
     @override
     def fingerprint(self) -> Mapping[str, object]:
         return {
+            "inference_subscription": self.subscription,
             "inference_source": self.source,
             "inference_base_url": self.base_url,
             "inference_protocol": self.protocol,

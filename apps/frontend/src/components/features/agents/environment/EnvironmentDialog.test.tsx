@@ -64,7 +64,8 @@ it('requires explicit Plain classification before importing a short value', asyn
   fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
   fireEvent.change(screen.getByLabelText('environment.dotenv'), { target: { value: 'DEBUG=1' } });
   fireEvent.click(screen.getByRole('button', { name: 'environment.previewImport' }));
-  const confirm = await screen.findByRole('button', { name: 'environment.confirmImport' });
+  // One variable: the button says "Import 1 variable", not "1 variables".
+  const confirm = await screen.findByRole('button', { name: 'environment.confirmImportOne' });
   expect(confirm).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('environment.shortSecret');
   chooseOption(screen.getByLabelText('environment.type DEBUG'), 'environment.ordinary');

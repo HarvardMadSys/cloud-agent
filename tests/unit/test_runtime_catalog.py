@@ -61,6 +61,20 @@ def test_discovery_returns_independent_mutable_projections() -> None:
     ) == expected
 
 
+def test_only_acp_chats_cannot_be_forked() -> None:
+    """ACP has no fork; every other live protocol forks at a turn."""
+    assert [d.name for d in runtime_catalog.RUNTIME_CATALOG if not d.fork] == [
+        "grok",
+        "muse",
+        "antigravity",
+    ]
+    assert runtime_catalog.runtime_forks("codex")
+    assert not runtime_catalog.runtime_forks("grok")
+    assert not runtime_catalog.runtime_forks("muse")
+    # An id nobody registered forks nothing.
+    assert not runtime_catalog.runtime_forks("no-such-runtime")
+
+
 def test_catalog_import_does_not_load_host_implementation() -> None:
     """A fresh control-plane process can discover runtimes without host code."""
     result = subprocess.run(

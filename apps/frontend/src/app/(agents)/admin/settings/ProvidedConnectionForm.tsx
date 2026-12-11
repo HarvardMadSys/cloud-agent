@@ -21,6 +21,7 @@ import {
   providedChanges,
   providedFailure,
   providedFieldProblems,
+  providedKeyRequired,
   providedNeedsVerification,
   refusedFields,
   type ProvidedField,
@@ -37,6 +38,14 @@ const PROBLEM_KEYS: Record<ProvidedField, TranslationKey> = {
   base_url: 'connections.invalid.url',
   api_key: 'connections.invalid.key',
 };
+
+/**
+ * What the key field says under it. An edit that moves the connection to
+ * another Base URL needs the key entered again, and says why.
+ */
+function keyHint(connection: OperatorModelConnection | undefined, keyRequired: boolean) {
+  return connection && keyRequired ? 'adminModels.form.keyAgainHint' : 'adminModels.form.keyHint';
+}
 
 /** What a save answered: the connection as the server holds it now. */
 export interface SavedConnection {
@@ -146,7 +155,15 @@ export function ProvidedConnectionForm({
     key: fields.key.trim(),
   };
   const verify = providedNeedsVerification(connection, current);
-  const problem = (field: ProvidedField) => (problems[field] ? t(PROBLEM_KEYS[field]) : '');
+  const keyRequired = providedKeyRequired(connection, current);
+  // A blank key is refused on an edit only when the Base URL moved.
+  const keyAgain = Boolean(connection) && !current.key;
+  const problem = (field: ProvidedField) => {
+    if (!problems[field]) return '';
+    return t(
+      field === 'api_key' && keyAgain ? 'adminModels.invalid.keyAgain' : PROBLEM_KEYS[field],
+    );
+  };
 
   /** Any edit after a refusal: its results described the form as it was. */
   function edit(change: Partial<ProvidedFields>) {
@@ -166,7 +183,7 @@ export function ProvidedConnectionForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const found = providedFieldProblems(current, !connection);
+    const found = providedFieldProblems(current, keyRequired);
     const invalid = Object.keys(found).length > 0;
     setProblems(found);
     setResults([]);
@@ -183,7 +200,7 @@ export function ProvidedConnectionForm({
     }
   }
 
-  const incomplete = !current.name || !current.base_url || (!connection && !current.key);
+  const incomplete = !current.name || !current.base_url || (keyRequired && !current.key);
 
   return (
     <form
@@ -235,7 +252,7 @@ export function ProvidedConnectionForm({
         </div>
         <Field
           label={t('connections.key')}
-          hint={t('adminModels.form.keyHint')}
+          hint={t(keyHint(connection, keyRequired))}
           problem={problem('api_key')}
         >
           {(inputId, describedBy, invalid) => (
@@ -248,7 +265,8 @@ export function ProvidedConnectionForm({
               maxLength={4096}
               autoComplete="new-password"
               spellCheck={false}
-              placeholder={connection ? t('connections.keyKept') : undefined}
+              placeholder={keyRequired ? undefined : t('connections.keyKept')}
+              aria-required={keyRequired || undefined}
               aria-invalid={invalid}
               aria-describedby={describedBy}
             />

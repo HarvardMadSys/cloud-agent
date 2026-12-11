@@ -10,12 +10,15 @@ Harvard SEAS). What changed:
   never sends, so it stays out of every access log between the reader and the
   page. The page posts it to the API explicitly; opening the link changes
   nothing.
+- A verification mail also shows a six-digit code, which proves the mailbox
+  as its link does: the owner can read it on one device and type it where they
+  signed up.
 - The base address is the configured ``AGENT_WEB_BASE_URL`` only, never a
   request's ``Host``.
 - Settings are this service's own (``Admin → Settings → Accounts``, imported
   from ``AGENT_SMTP_*``); nothing reads Gateway configuration. Delivery runs
   on a worker thread, after the response.
-- Neither a recipient address nor a link is ever logged.
+- Neither a recipient address, a link nor a code is ever logged.
 
 The notices follow HybridInference's: approval and rejection of an
 application, a new application for administrators, and the security notices
@@ -77,16 +80,19 @@ CREDENTIAL_KINDS = frozenset({"verify_email", "reset_password", "account_exists"
 
 @dataclass(frozen=True)
 class AccountMail:
-    """One message to one recipient. ``link`` may hold a credential: never log it.
+    """One message to one recipient. ``link`` and ``code`` may be credentials: never log them.
 
     ``details`` carries the few values a notice shows (a rejection reason, the
-    new address, an applicant's name), already chosen by the caller.
+    new address, an applicant's name), already chosen by the caller. ``code``
+    is the six digits a verification mail shows beside its link, when the
+    transport can show them (:attr:`AccountMailer.carries_codes`).
     """
 
     kind: MailKind
     to: str = field(repr=False)
     link: str = field(default="", repr=False)
     details: Mapping[str, str] = field(default_factory=dict, repr=False)
+    code: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         """Freeze the details with the message."""
@@ -101,22 +107,41 @@ class AccountMailer(Protocol):
         """Whether this deployment can send mail at all."""
         ...
 
+    @property
+    def carries_codes(self) -> bool:
+        """Whether a verification mail it sends shows its code beside the link."""
+        ...
+
     async def send(self, mail: AccountMail) -> bool:
         """Deliver one message; ``False`` on failure, never raising."""
         ...
 
 
-def _lines(mail: AccountMail) -> tuple[str, list[str]]:
-    """The subject and the paragraphs of one message."""
-    link, details = mail.link, mail.details
-    if mail.kind == "verify_email":
-        return f"Verify your {SITE_NAME} account", [
+def _verification_lines(link: str, code: str) -> list[str]:
+    if not code:
+        return [
             f"Welcome to {SITE_NAME}!",
             "Please verify your email address by visiting:",
             link,
             "This link will expire in 24 hours.",
             "If you didn't create an account, you can safely ignore this email.",
         ]
+    return [
+        f"Welcome to {SITE_NAME}!",
+        "Your verification code is:",
+        code,
+        "Enter it in the browser you signed up with, or verify your email address by visiting:",
+        link,
+        "The code and the link expire in 24 hours. Never share the code with anyone.",
+        "If you didn't create an account, you can safely ignore this email.",
+    ]
+
+
+def _lines(mail: AccountMail) -> tuple[str, list[str]]:
+    """The subject and the paragraphs of one message."""
+    link, details = mail.link, mail.details
+    if mail.kind == "verify_email":
+        return f"Verify your {SITE_NAME} account", _verification_lines(link, mail.code)
     if mail.kind == "reset_password":
         return f"Reset your {SITE_NAME} password", [
             "Someone asked to reset the password for this email address.",
@@ -189,7 +214,8 @@ def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str
             f"Your new password is set. This address joined {SITE_NAME} while email "
             "verification was off, so anyone could have signed it up; what was entered at "
             "sign-up (the name, the Terms acceptance, the language and the application text) "
-            "has been cleared, and any session is signed out.",
+            "has been cleared, any phone number or linked sign-in service removed, any agent "
+            "sign-in kept for the account's chats forgotten, and any session signed out.",
             "If you were waiting for Agent access, apply again from the waiting list. Agent "
             "work already in the account stays; if it is not yours, contact the administrator.",
         ]
@@ -209,14 +235,8 @@ def render(mail: AccountMail) -> tuple[str, str, str]:
         details = mail.details
         return details.get("subject", ""), details.get("text", ""), details.get("html", "")
     subject, lines = _lines(mail)
-    link = mail.link
     text = "\n\n".join(lines) + "\n"
-    paragraphs = "".join(
-        f'<p><a href="{html.escape(line, quote=True)}">{html.escape(line)}</a></p>'
-        if link and line == link
-        else f"<p>{html.escape(line)}</p>"
-        for line in lines
-    )
+    paragraphs = "".join(_paragraph(line, mail) for line in lines)
     body = (
         '<html><body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">'
         f'<div style="max-width: 600px; margin: 0 auto; padding: 20px;">{paragraphs}</div>'
@@ -225,8 +245,23 @@ def render(mail: AccountMail) -> tuple[str, str, str]:
     return subject, text, body
 
 
+def _paragraph(line: str, mail: AccountMail) -> str:
+    """One line as HTML: the link as a link, the code large enough to read off a phone."""
+    if mail.link and line == mail.link:
+        return f'<p><a href="{html.escape(line, quote=True)}">{html.escape(line)}</a></p>'
+    if mail.code and line == mail.code:
+        return (
+            '<p style="font-size: 28px; font-weight: bold; letter-spacing: 6px;">'
+            f"{html.escape(line)}</p>"
+        )
+    return f"<p>{html.escape(line)}</p>"
+
+
 class SmtpAccountMailer:
     """SMTP delivery from ``AGENT_SMTP_*``, read when each message is sent."""
+
+    #: Its mail is rendered here, so a verification mail shows its code.
+    carries_codes = True
 
     @property
     def configured(self) -> bool:

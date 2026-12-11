@@ -93,6 +93,10 @@ class EnvironmentBindingRepository(Protocol):
         """Decrypt only a fixed authorized execution snapshot."""
         ...
 
+    async def require_binding_access(self, user_id: str, binding_id: str) -> None:
+        """Refuse a team binding whose owner left, or left and rejoined, that team."""
+        ...
+
     async def refresh_runtime_environment(
         self, user_id: str, binding_id: str, expected_revision: int
     ) -> dict[str, Any]:

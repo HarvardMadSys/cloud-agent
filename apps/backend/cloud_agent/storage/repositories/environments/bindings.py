@@ -48,6 +48,24 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 "This chat uses an environment of a team you are no longer a member of"
             )
 
+    async def require_binding_access(self, user_id: str, binding_id: str) -> None:
+        """Refuse a team binding whose owner is no longer the member who bound it.
+
+        What :meth:`get_environment_binding` checks before it hands values out,
+        for a path that hands none out itself but serves a process that holds
+        them: an open terminal's output and input.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT user_id, team_id, team_access_generation "
+                "FROM agent_environment_bindings WHERE id=$1 AND user_id=$2",
+                binding_id,
+                user_id,
+            )
+            if row is None:
+                raise EnvironmentNotFound("Binding not found")
+            await self._require_team_binding_access(conn, row)
+
     async def get_environment_binding(
         self,
         user_id: str,
@@ -100,9 +118,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                     await self._environment_stored_variables(conn, row["environment_version_id"]),
                     include_secrets=include_secrets,
                 ),
-                # Task-only variables are no longer accepted, but a workspace
-                # bound before their removal keeps the ones it was given.
-                self._environment_decode(_json(row["overrides"]), include_secrets=include_secrets),
             )
             document = _json(version["document"]) if version else EnvironmentScripts().model_dump()
             if row["has_setup_override"]:
@@ -181,8 +196,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 self._environment_decode(
                     await self._environment_stored_variables(conn, latest["id"] if latest else None)
                 ),
-                # Empty for every binding made since task-only variables were removed.
-                self._environment_decode(_json(binding["overrides"])),
             )
             runtime = [v for v in merged if v.phase in ("runtime", "both")]
             # Original installation secrets remain in the base snapshot. Retain prior

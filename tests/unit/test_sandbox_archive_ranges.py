@@ -79,11 +79,7 @@ def _uploader(client: _RangedS3) -> SandboxArchiveS3Uploader:
         expected_bucket_owner=_OWNER,
         revision=1,
     )
-    config = SandboxArchiveS3Config.from_policy(
-        policy,
-        aws_access_key_id=policy.aws_access_key_id,
-        aws_secret_access_key=policy.aws_secret_access_key,
-    )
+    config = SandboxArchiveS3Config.from_policy(policy)
     return SandboxArchiveS3Uploader(config, client=client)  # type: ignore[arg-type]
 
 

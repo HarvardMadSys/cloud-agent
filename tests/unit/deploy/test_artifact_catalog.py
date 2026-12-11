@@ -31,8 +31,53 @@ def test_catalog_pins_the_existing_five_release_cells() -> None:
         "sandbox": "linux/amd64",
         "tunnel": "linux/amd64",
     }
+    assert {entry.name: entry.publish_runner_labels for entry in entries} == {
+        "control": ("ubuntu-24.04-arm",),
+        "web-root": ("ubuntu-24.04-arm",),
+        "runner": ("ubuntu-24.04",),
+        "sandbox": ("ubuntu-24.04",),
+        "tunnel": ("ubuntu-24.04",),
+    }
     for entry in entries:
         assert (REPO_ROOT / entry.dockerfile).is_file(), entry.name
+
+
+@pytest.mark.parametrize(
+    ("name", "labels"),
+    [
+        ("sandbox", ["self-hosted", "Linux", "X64", "chameleon"]),
+        # A pool's own label routes to its runners without `self-hosted`.
+        ("sandbox", ["chameleon"]),
+        ("sandbox", ["ubuntu-24.04", "chameleon"]),
+        ("control", ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]),
+        # A hosted VM of the other architecture would build a foreign image.
+        ("sandbox", ["ubuntu-24.04-arm"]),
+        ("control", ["ubuntu-24.04"]),
+        ("sandbox", []),
+        ("sandbox", "ubuntu-24.04"),
+        ("sandbox", None),
+    ],
+)
+def test_a_cell_is_published_only_from_a_hosted_vm_of_its_architecture(
+    tmp_path: Path, name: str, labels: list[str] | str | None
+) -> None:
+    """The generator copies these labels into publish.yml's matrix.
+
+    A publishing cell holds the registry token and the OIDC token that signs
+    the sandbox's provenance. Routed to a self-hosted pool, it would run on a
+    machine other repositories' jobs share and that outlives every job.
+    """
+    document = catalog.read_document()
+    (cell,) = [item for item in document["artifacts"] if item["name"] == name]
+    if labels is None:
+        del cell["publish_runner_labels"]
+    else:
+        cell["publish_runner_labels"] = labels
+    changed = tmp_path / "artifact_catalog.json"
+    changed.write_text(json.dumps(document))
+
+    with pytest.raises(catalog.CatalogError, match="GitHub-hosted Ubuntu runner"):
+        catalog.load_catalog(changed)
 
 
 def test_manifest_visible_shape_requires_an_explicit_contract_decision(tmp_path: Path) -> None:

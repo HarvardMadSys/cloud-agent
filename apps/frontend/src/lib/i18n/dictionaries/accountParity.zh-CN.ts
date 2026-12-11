@@ -27,6 +27,10 @@ export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
   'login.identifier': '邮箱或用户名',
   'login.setupRequired': '本部署还没有管理员。',
   'login.chooseAccount': '本浏览器上的账号',
+  'login.refused.credentials': '邮箱、用户名或密码不正确。',
+  'login.refused.tooMany': '尝试次数过多，请稍后再试。',
+  'login.refused.unverified': '邮箱尚未验证。请打开验证邮件中的链接。',
+  'login.refused.deleted': '此账号已被删除。',
 
   'phone.number': '手机号',
   'phone.code': '验证码',
@@ -49,7 +53,7 @@ export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
   'terms.none': '本部署尚未在此发布条款，请联系运营方。',
 
   'account.resetReclaimed':
-    '该地址是在关闭邮箱验证期间注册的，任何人都可能用它注册过。注册时填写的内容（姓名、服务条款确认、语言和申请）已被清除。如需 Agent 使用权限，请在等候名单中重新申请；如果账号中有不属于你的工作，请联系管理员。',
+    '该地址是在关闭邮箱验证期间注册的，任何人都可能用它注册过。注册时填写的内容（姓名、服务条款确认、语言和申请）已被清除，账号上的手机号和关联的登录服务已移除，为该账号的对话保存的 agent 登录也已忘记。如需 Agent 使用权限，请在等候名单中重新申请；如果账号中有不属于你的工作，请联系管理员。',
   'setup.title': '创建第一个管理员',
   'setup.description': '使用控制平面启动日志中的一次性设置码。管理员使用用户名登录，无需邮箱。',
   'setup.code': '设置码',
@@ -104,6 +108,11 @@ export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
   'security.emailAlready': '这已经是你的邮箱。',
   'security.bindPhone': '添加手机号',
   'security.phoneBound': '手机号已添加。',
+  'security.remove': '移除',
+  'security.removePhoneName': '移除手机号',
+  'security.removePhoneExplain':
+    '此手机号将不能再登录此账号，账号的其他会话也会退出登录。之后可以重新添加手机号。',
+  'security.phoneRemoved': '手机号已移除，此账号的其他会话已退出登录。',
   'security.dangerZone': '删除账号',
   'security.deleteExplanation':
     '删除后将在所有设备上退出登录，并停止你的 Agent 工作。管理员可以恢复账号，但不会恢复 Agent 权限。',

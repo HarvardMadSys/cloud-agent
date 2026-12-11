@@ -51,7 +51,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from cloud_agent.ports import (
@@ -383,6 +385,16 @@ def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
     Raises:
         Refused: a conflict naming the first rule the anchor fails.
     """
+    if not runtime_forks(str(job.get("runtime") or "")):
+        raise Refused("conflict", "fork_unsupported", "This chat's agent cannot be forked.")
+    if is_subscription_source(job.get("model_connection_id")):
+        # A Fork child is a new chat, which needs its own sign-in before its
+        # CLI can start, and a Fork starts the child's at once.
+        raise Refused(
+            "conflict",
+            "fork_unsupported",
+            "A turn on your own subscription cannot be forked yet.",
+        )
     if job["state"] not in TERMINAL_STATES:
         raise Refused(
             "conflict",

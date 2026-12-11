@@ -346,7 +346,9 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     const line = await screen.findByText(/Not final/);
     // A cost no agent reports is not a gap in the numbers.
-    expect(line).toHaveTextContent('Not final: 1 turn still running · 2 turns not fully counted.');
+    expect(line).toHaveTextContent(
+      'Not final: 1 turn queued or running · 2 turns not fully counted.',
+    );
     expect(line.getAttribute('title')).toContain('1 turn without usage yet');
     expect(line.getAttribute('title')).toContain('1 turn partly counted');
   });

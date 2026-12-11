@@ -10,7 +10,7 @@ Two rules shape everything here:
 
 * **A malformed selection disables collection, never the call.** Every failure
   to parse or validate answers "not collecting" and leaves the file read or the
-  terminal keystroke to behave exactly as it did before this module existed.
+  terminal keystroke to behave exactly as an unmeasured call does.
 * **An answer is about collecting, not about how much was collected.** A call
   that legitimately has no stage to time -- a directory that was already warm, a
   terminal that only needed reattaching -- still answers, with no stages. Only
@@ -32,6 +32,7 @@ from cloud_agent_shared.operation_profiling import (
     PROFILING_ANSWER_RECORDED_HEADER,
     PROFILING_ANSWER_STAGES_HEADER,
     PROFILING_ANSWER_TRUNCATED_HEADER,
+    SANDBOX_MANAGER_PRODUCER,
     StageRecorder,
     answer_from_headers,
     context_call_id,
@@ -39,7 +40,6 @@ from cloud_agent_shared.operation_profiling import (
     start_stage_recording,
     substage,
 )
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
 
 logger = logging.getLogger(__name__)
 

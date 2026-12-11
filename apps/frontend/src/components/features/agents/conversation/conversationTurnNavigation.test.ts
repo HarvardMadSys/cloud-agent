@@ -379,8 +379,8 @@ describe('DOM identity', () => {
     const withoutId: AgentEvent = { kind: 'message', text: 'a' };
     expect(eventBlockKey('ajob_1', withId, 3)).toBe('ajob_1:e42');
     expect(eventBlockKey('ajob_1', withId, 4)).toBe('ajob_1:e42');
-    // Rows that predate the stored id fall back to the position, which is the
-    // only identity they have.
+    // A row without a stored id falls back to its position, which is the only
+    // identity it has.
     expect(eventBlockKey('ajob_1', withoutId, 3)).toBe('ajob_1:ei3');
   });
 

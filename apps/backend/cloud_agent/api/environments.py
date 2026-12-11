@@ -128,10 +128,9 @@ class SuggestInput(BaseModel):
 
 
 class ClaimTestInput(BaseModel):
-    """What the claiming host process can do, and its attestation."""
+    """The claiming host process's attestation."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    capabilities: list[str] = Field(default_factory=list, max_length=100)
     attestation: dict[str, Any] = Field(default_factory=dict)
 
 

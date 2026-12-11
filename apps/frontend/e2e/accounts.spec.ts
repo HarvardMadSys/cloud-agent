@@ -38,7 +38,7 @@ test('independent login reaches the waiting list without mounting protected Agen
   );
   await page.route('**/api/v1/auth/login', (route) => {
     expect(route.request().postDataJSON()).toEqual({
-      email: 'applicant@example.test',
+      identifier: 'applicant@example.test',
       password: 'Example123',
     });
     signedIn = true;

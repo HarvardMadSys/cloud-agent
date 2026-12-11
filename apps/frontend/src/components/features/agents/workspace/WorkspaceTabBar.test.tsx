@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -23,9 +23,9 @@ function WorkspaceTabs({ initialChats = [] }: { initialChats?: SideChatTab[] }) 
         diffCount={3}
         onSelect={setSelected}
         onAdd={() => {
-          setChats([{ id: 'side-chat', number: 1 }]);
-          setSelected('side-chat');
-          return 'side-chat';
+          setChats([{ id: 'side-chat-1', number: 1 }]);
+          setSelected('side-chat-1');
+          return 'side-chat-1';
         }}
         onClose={(id) => {
           setChats((current) => current.filter((chat) => chat.id !== id));
@@ -89,6 +89,37 @@ it('always offers the environment entry without a feature flag, and no Context t
   expect(screen.getAllByRole('tab')).toHaveLength(4);
 });
 
+function Bar(props: { fullScreen?: boolean; onToggleFullScreen?: () => void }) {
+  return (
+    <WorkspaceTabBar
+      selected="git"
+      chats={[]}
+      diffCount={0}
+      onSelect={() => {}}
+      onAdd={() => 'git'}
+      onClose={() => 'git'}
+      {...props}
+    />
+  );
+}
+
+it('offers full screen where the workspace can take it, and names the way out', () => {
+  const toggle = vi.fn();
+  const { rerender } = render(<Bar />);
+  expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument();
+
+  rerender(<Bar onToggleFullScreen={toggle} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+  expect(toggle).toHaveBeenCalledOnce();
+
+  rerender(<Bar fullScreen onToggleFullScreen={toggle} />);
+  expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Exit full screen' })).toHaveAttribute(
+    'title',
+    'Exit full screen · Esc',
+  );
+});
+
 describe('in Chinese', () => {
   beforeAll(async () => {
     await loadDictionary('zh-CN');
@@ -118,6 +149,26 @@ describe('in Chinese', () => {
     expect(screen.getByRole('button', { name: '关闭侧边栏' })).toHaveAttribute(
       'title',
       '关闭侧边栏',
+    );
+  });
+
+  it('names full screen and the way out of it', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const { rerender } = render(
+      <LocaleProvider>
+        <Bar onToggleFullScreen={() => {}} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('button', { name: '全屏' })).toHaveAttribute('title', '全屏');
+
+    rerender(
+      <LocaleProvider>
+        <Bar fullScreen onToggleFullScreen={() => {}} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('button', { name: '退出全屏' })).toHaveAttribute(
+      'title',
+      '退出全屏 · Esc',
     );
   });
 });

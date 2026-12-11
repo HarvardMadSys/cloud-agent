@@ -32,8 +32,9 @@ if TYPE_CHECKING:
 # Single-object S3 PUT maximum. A larger sandbox needs a separate multipart
 # workflow; it must remain retained instead of silently creating a partial backup.
 MAX_ARCHIVE_BYTES = 5 * 1024**3
-# Preserve existing deletion receipts across the Sandbox Manager service rename.
-DEFAULT_ARCHIVE_STATE_DIR = "/var/lib/hybridinference/broker-archives"
+# The Sandbox Manager's durable archive state: deletion receipts and exports,
+# checkpoint receipts and their spool. Host Compose mounts a host directory here.
+DEFAULT_ARCHIVE_STATE_DIR = "/var/lib/hybridinference/sandbox-archives"
 _HASH_CHUNK_BYTES = 1024 * 1024
 # Archives prepared and not yet deleted or aborted, with the exports still
 # running: they bound the disk the host's archives take.
@@ -51,16 +52,6 @@ _FOLLOW_POLL_S = 0.05
 _ROOTFS_MEMBER = "container-rootfs.tar"
 _ARCHIVE_HEAD = "archive.head"
 _ARCHIVE_FILES = ("rootfs.partial", _ROOTFS_MEMBER, _ARCHIVE_HEAD)
-
-
-def _recorded_spec(spec: dict[str, Any]) -> ChatSandboxSpec:
-    """The spec a prepare or discard receipt recorded.
-
-    A receipt written before the spec lost ``shared_live`` still names it, as
-    always true. Receipts are durable, so an archive or a discard the host was
-    in the middle of when it was upgraded finishes from one.
-    """
-    return ChatSandboxSpec(**{key: value for key, value in spec.items() if key != "shared_live"})
 
 
 @dataclass(frozen=True)
@@ -520,7 +511,7 @@ class SandboxDeletionBackupService:
                 raise SessionLeaseLost("sandbox archive has not been uploaded")
             self._append(directory / "commit.json", {"receipt": record["receipt"]})
             self._supervisor.commit_archive(
-                _recorded_spec(record["spec"]),
+                ChatSandboxSpec(**record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -553,7 +544,7 @@ class SandboxDeletionBackupService:
             if (directory / "commit.json").exists():
                 raise SessionLeaseLost("verified sandbox deletion cannot be aborted")
             self._supervisor.abort_archive(
-                _recorded_spec(record["spec"]),
+                ChatSandboxSpec(**record["spec"]),
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
@@ -684,7 +675,7 @@ class SandboxDeletionBackupService:
                 absent_sandbox_id = recorded_sandbox_id
             else:
                 self._supervisor.commit_archive(
-                    _recorded_spec(record["spec"]),
+                    ChatSandboxSpec(**record["spec"]),
                     request_id=identity.request_id,
                     container_id=identity.expected_container_id,
                 )

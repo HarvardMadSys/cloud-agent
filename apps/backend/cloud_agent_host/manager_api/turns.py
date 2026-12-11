@@ -243,7 +243,10 @@ def _turn_frames(
                 "usage": result.usage,
                 "raw": result.raw,
                 "native_turn_settled": result.native_turn_settled,
-                "stderr": turn.stderr_text()[-4000:],
+                # All the process kept (``STDERR_TAIL_BYTES``): the runner
+                # masks it before it keeps its own tail, so a value the cut
+                # would split is masked first.
+                "stderr": turn.stderr_text(),
                 "resources": resources,
             }
         )
@@ -252,7 +255,8 @@ def _turn_frames(
         yield _frame(
             {
                 "kind": "error",
-                "detail": str(exc)[:1000],
+                # Whole, for the same reason: the runner masks, then cuts.
+                "detail": str(exc),
                 "resources": close_resources(telemetry),
             }
         )
