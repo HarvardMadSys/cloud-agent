@@ -10,6 +10,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -318,7 +319,7 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={sent} />);
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Upgrade' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: '**Hi**' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
@@ -559,7 +560,7 @@ describe('mail to accounts', () => {
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     // Widen the audience and rewrite the body after the preview.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), {
       target: { value: 'unreviewed text' },
     });
@@ -596,12 +597,52 @@ describe('mail to accounts', () => {
   });
   it('offers no deleted accounts as an audience', () => {
     render(<MailComposer onSent={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Deleted' })).not.toBeInTheDocument();
+  });
+  it('labels a template’s fields in words', () => {
+    render(<MailComposer onSent={vi.fn()} />);
+    chooseOption(screen.getByLabelText('Message'), 'Scheduled maintenance');
+    expect(screen.getByLabelText('Date')).toHaveAttribute('placeholder', 'Date');
+    expect(screen.getByLabelText('Duration')).toHaveAttribute('placeholder', 'Duration');
+    chooseOption(screen.getByLabelText('Message'), 'Announcement');
+    expect(screen.getByLabelText('Feature name')).toHaveAttribute('placeholder', 'Feature name');
+    expect(screen.getByLabelText('Description')).toHaveAttribute('placeholder', 'Description');
   });
   describe('through a change of language', () => {
     // The language menu stores the choice, which the next test would open in.
     afterEach(() => localStorage.clear());
+    it('names the audience by the states the account list shows, in the new language too', async () => {
+      render(
+        <LocaleProvider>
+          <LanguageMenu />
+          <MailComposer onSent={vi.fn()} />
+        </LocaleProvider>,
+      );
+      const boxes = () =>
+        screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
+      expect(boxes()).toEqual([
+        'Active',
+        'Suspended',
+        'Approved',
+        'Waiting for review',
+        'Not applied',
+        'Declined',
+        'Access withdrawn',
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      await waitFor(() =>
+        expect(boxes()).toEqual([
+          '正常',
+          '已停用',
+          '已批准',
+          '等待审核',
+          '未申请',
+          '已拒绝',
+          '已撤销权限',
+        ]),
+      );
+    });
     it.each([
       [
         '9999-12-31T23:00',
