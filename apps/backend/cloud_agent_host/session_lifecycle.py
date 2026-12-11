@@ -18,6 +18,17 @@ class SessionBusy(SandboxError):
     container_action: str | None = None
 
 
+class SessionInTransition(SessionBusy):
+    """An operation in progress holds the group, and ends by itself: ask again.
+
+    A lifecycle check, a start, a stop or a workspace snapshot refused the
+    request without waiting. Any other :class:`SessionBusy` lasts until
+    someone acts: another owner's turn, a final archive or an orphan
+    finalization owed, an archive request, an older generation in use, or a
+    transition the request already waited out.
+    """
+
+
 class SessionLeaseLost(SandboxError):
     """A local operation carried a stale or unknown activation lease."""
 
@@ -47,13 +58,15 @@ class StaleStartFence(SessionLeaseLost):
 #: The header a sandbox manager's 409 carries to say which refusal it is.
 #: The detail is prose for people; this is what a caller branches on.
 CONFLICT_HEADER = "X-Sandbox-Conflict"
-#: :class:`SessionBusy`: another owner or operation holds the member or group now.
+#: :class:`SessionInTransition`: an operation in progress holds the group; ask again.
+CONFLICT_TRANSITION = "transition"
+#: Any other :class:`SessionBusy`: what holds the member or group lasts.
 CONFLICT_BUSY = "busy"
 #: :class:`SessionChanged`: the group moved on during the request; ask again.
 CONFLICT_CHANGED = "changed"
 #: Any other :class:`SessionLeaseLost`: the request's lease or fence is stale.
 CONFLICT_LEASE_LOST = "lease_lost"
-CONFLICTS = frozenset({CONFLICT_BUSY, CONFLICT_CHANGED, CONFLICT_LEASE_LOST})
+CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_BUSY, CONFLICT_CHANGED, CONFLICT_LEASE_LOST})
 
 #: The header a refused acquire's 409 carries to say what that request had
 #: already done to the group's container: ``create``, ``start`` or ``reuse``
@@ -80,6 +93,8 @@ def conflict_deadline(shared: float | None) -> float:
 
 def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
     """The :data:`CONFLICT_HEADER` value that names ``exc``."""
+    if isinstance(exc, SessionInTransition):
+        return CONFLICT_TRANSITION
     if isinstance(exc, SessionBusy):
         return CONFLICT_BUSY
     if isinstance(exc, SessionChanged):
@@ -93,6 +108,7 @@ __all__ = [
     "CONFLICT_CHANGED",
     "CONFLICT_HEADER",
     "CONFLICT_LEASE_LOST",
+    "CONFLICT_TRANSITION",
     "CONFLICT_WAIT_S",
     "CONTAINER_ACTIONS",
     "CONTAINER_ACTION_HEADER",
@@ -101,6 +117,7 @@ __all__ = [
     "DEFAULT_SWEEP_INTERVAL_S",
     "SessionBusy",
     "SessionChanged",
+    "SessionInTransition",
     "SessionLeaseLost",
     "StaleStartFence",
     "conflict_deadline",

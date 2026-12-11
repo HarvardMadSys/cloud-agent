@@ -83,7 +83,8 @@ class SandboxManagerError(RuntimeError):
     status_code: int
     message: str
     #: Which refusal a 409 is, as its :data:`CONFLICT_HEADER` names it.
-    #: ``None`` for any other status, and from a sandbox manager too old to say.
+    #: ``None`` for any other status, and for a 409 naming no conflict this
+    #: client knows.
     conflict: str | None = None
     #: What a refused acquire had done to the container by then, as its
     #: :data:`CONTAINER_ACTION_HEADER` says; ``None`` wherever that is unsaid.

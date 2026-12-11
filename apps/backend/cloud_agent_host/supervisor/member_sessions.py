@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import secrets
-import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -38,7 +37,6 @@ from cloud_agent_host.observe.guest_observer import (
 )
 from cloud_agent_host.resident_probe import probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
-    CONFLICT_WAIT_S,
     CONTAINER_ACTION_NONE,
     SessionBusy,
     SessionChanged,
@@ -153,14 +151,15 @@ class MemberSessions:
         start_seq: int | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
-        conflict_wait_s: float | None = None,
+        wait_until: float | None = None,
     ) -> SharedSessionLease:
         """Start one group if needed and lease only the addressed member.
 
-        ``conflict_wait_s`` bounds every conflict wait this request meets, all
-        counted from now; without it, each waits :data:`CONFLICT_WAIT_S`. A
-        conflict refused says what this request had done to the container by
-        then, so the caller asking again still knows what the acquire did.
+        ``wait_until`` is when every conflict wait this request meets gives
+        up, on this process's monotonic clock; without it, each waits
+        :data:`CONFLICT_WAIT_S`. A conflict refused says what this request had
+        done to the container by then, so the caller asking again still knows
+        what the acquire did.
         """
         # Container actions are always reported: they are a couple of string
         # assignments, and the runner needs them whenever it is profiling.
@@ -179,11 +178,7 @@ class MemberSessions:
                 start_seq=start_seq,
                 restore=restore,
                 environment_snapshot=environment_snapshot,
-                wait_until=(
-                    None
-                    if conflict_wait_s is None
-                    else time.monotonic() + min(conflict_wait_s, CONFLICT_WAIT_S)
-                ),
+                wait_until=wait_until,
             )
         except (SessionBusy, SessionLeaseLost) as exc:
             # A repeat finds a container this request created already there,
@@ -279,9 +274,9 @@ class MemberSessions:
             if current_group is not group or current_member is not member:
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")
             if group.life.generation != lifecycle_generation:
-                # The same group and member, moved on by an operation that
-                # began or ended meanwhile: the caller may simply ask again.
-                raise SessionChanged("shared sandbox lifecycle changed during activation")
+                self._refuse_moved_on_locked(
+                    group, member, activation_generation=activation_generation
+                )
             group.lifecycle.admit(Operation.MUTATION)
             existing = self._owner_lease_locked(
                 thread_id,
@@ -321,6 +316,27 @@ class MemberSessions:
                 call_id=call_id,
                 network_verified=True,
             )
+
+    @staticmethod
+    def _refuse_moved_on_locked(
+        group: _Group, member: _Member, *, activation_generation: int
+    ) -> NoReturn:
+        """Refuse an activation whose group moved on while it worked outside the lock.
+
+        A lost container moves the group's generation too, and so may what
+        gave the member a newer activation: asked again, the request would
+        only meet them again, so they are refused as they are. The caller
+        holds the lock.
+        """
+        if group.life.container_lost:
+            raise RetainedChatLost("shared sandbox container identity was lost")
+        if member.context_status == "lost":
+            raise RetainedChatLost("shared member context was lost")
+        if activation_generation < member.activation_generation:
+            raise SessionLeaseLost("member activation generation is stale")
+        # The same group and member, moved on by an operation that began or
+        # ended meanwhile: the caller may simply ask again.
+        raise SessionChanged("shared sandbox lifecycle changed during activation")
 
     def _owner_lease_locked(
         self,

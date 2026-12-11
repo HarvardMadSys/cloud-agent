@@ -87,7 +87,7 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
         )
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
         # Both are 409, and the detail is prose: the header is what tells a
-        # caller a momentary conflict from a stale lease.
+        # caller which conflict it is, and so whether asking again can help.
         headers = {CONFLICT_HEADER: conflict_kind(exc)}
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action

@@ -4,11 +4,14 @@ A new chat's first message on staging met a 409 a second or two into its
 sandbox request, and the turn went back to the queue: thirty seconds of retry
 delay, a stop of the container it had just created, and a fresh start, before
 "hello" was answered. The sandbox manager now names its conflicts, and the
-runner asks again, briefly, for the ones that are over in a moment.
+runner asks again, briefly, for the ones that are over in a moment: an
+operation in progress, and a group that moved on during the request. A
+conflict that lasts still goes back to the queue at once.
 
-A repeat carries what is left of the runner's budget, and every conflict wait
-inside it ends there. A refusal says what it had done to the container, so a
-cold start that was asked again is still recorded as one.
+A repeat carries what is left of the runner's budget, counted from the first
+conflict, and every conflict wait inside it ends there. A refusal says what it
+had done to the container, so a cold start that was asked again is still
+recorded as one.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.owners import residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
+from tests.support.supervisor_stand_ins import StandInManager
 from tests.unit.test_agent_runner import (
     _JOB,
     _configure_host,
@@ -32,9 +37,8 @@ from tests.unit.test_agent_runner import (
     _profiled_measurement,
     _run_shared_boundary_case,
 )
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
-from tests.support.supervisor_stand_ins import StandInManager
 from tests.unit.test_agent_sandbox_manager import _identity
+from tests.unit.test_runner_host_settings import _run_new_chat
 from tests.unit.test_shared_session_supervisor import (
     SharedChatSessionSupervisor,
     _members,
@@ -42,8 +46,11 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host import session_lifecycle
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import ProcessBackend
-from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.manager_api import calls, shared_sessions
+from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
+from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import (
@@ -51,15 +58,13 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     SessionBusy,
     SessionChanged,
+    SessionInTransition,
     SessionLeaseLost,
     StaleStartFence,
 )
-from cloud_agent_host.supervisor import (
-    group_registration,
-    member_sessions,
-    shared_session_state,
-)
-from cloud_agent_host.turn import shared_live_attempt
+from cloud_agent_host.supervisor import group_registration, shared_session_state
+from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operation
+from cloud_agent_host.turn import acquire_retry, shared_live_attempt
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
@@ -78,6 +83,7 @@ def _reset_profiling_cache():
 @pytest.mark.parametrize(
     ("error", "kind"),
     [
+        (SessionInTransition("shared sandbox lifecycle check is in progress"), "transition"),
         (SessionBusy("chat 'athr_a' already has an active turn"), "busy"),
         (SessionChanged("shared sandbox lifecycle changed during activation"), "changed"),
         (SessionLeaseLost("member activation generation is stale"), "lease_lost"),
@@ -93,9 +99,92 @@ def test_every_409_says_which_conflict_it_is(error, kind):
     assert refusal.headers == {CONFLICT_HEADER: kind}
 
 
+def _group_in(**life) -> SimpleNamespace:
+    """A running, idle group whose lifecycle state is ``life``, as the admission table reads it."""
+    return SimpleNamespace(
+        life=SimpleNamespace(
+            **{
+                "check": None,
+                "exclusive": None,
+                "start": None,
+                "stop": None,
+                "container_lost": False,
+                "initial_preservation": False,
+                "final_archive_pending": False,
+                "final_archive_blocked": False,
+                "orphan": None,
+                "start_completion_pending": False,
+                "archive_request_id": None,
+                **life,
+            }
+        ),
+        inspection=SimpleNamespace(running=True),
+        operation_tokens=set(),
+        terminal_tokens=set(),
+        members={},
+    )
+
+
+_HELD = object()
+
+
+@pytest.mark.parametrize(
+    ("operation", "life", "refusal"),
+    [
+        # What an acquire meets while an operation is in progress: over by itself.
+        (Operation.MANIFEST, {"check": _HELD}, SessionInTransition),
+        (Operation.START, {"check": _HELD}, SessionInTransition),
+        (Operation.START, {"stop": _HELD}, SessionInTransition),
+        (Operation.MUTATION, {"check": _HELD}, SessionInTransition),
+        (Operation.MUTATION, {"exclusive": _HELD}, SessionInTransition),
+        (Operation.MUTATION, {"start": _HELD}, SessionInTransition),
+        (Operation.MUTATION, {"stop": _HELD}, SessionInTransition),
+        # And what lasts until someone acts.
+        (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
+        (Operation.RUN, {"final_archive_pending": True}, SessionBusy),
+        (Operation.RUN, {"orphan": _HELD}, SessionBusy),
+        (Operation.START, {"final_archive_pending": True}, SessionBusy),
+        (Operation.START, {"final_archive_blocked": True}, SessionBusy),
+        (Operation.START, {"orphan": _HELD}, SessionBusy),
+        (Operation.MUTATION, {"final_archive_blocked": True}, SessionBusy),
+        (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
+    ],
+)
+def test_only_an_operation_in_progress_refuses_as_a_transition(operation, life, refusal):
+    refused = GroupLifecycle(_group_in(**life)).refusal(operation)
+
+    assert type(refused) is refusal
+
+
+def test_a_transition_is_still_a_busy_session_to_every_older_caller():
+    """Callers that catch a busy session keep catching this one."""
+    assert issubclass(SessionInTransition, SessionBusy)
+
+
+def test_another_owners_turn_is_a_conflict_that_lasts():
+    supervisor = SharedChatSessionSupervisor(StandInManager())
+    supervisor.register_manifest(_spec(), _members())
+    supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:other",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+
+    with pytest.raises(SessionBusy, match="already has an active turn") as refused:
+        _acquire(supervisor)
+
+    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+
+
 @pytest.mark.asyncio
-async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_log(caplog):
+async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_log(
+    monkeypatch, caplog
+):
     supervisor = SharedSupervisor()
+    monkeypatch.setattr(shared_sessions, "time", SimpleNamespace(monotonic=lambda: 100.0))
 
     asked: list[dict] = []
 
@@ -108,7 +197,8 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
     supervisor.acquire = refuse
     caplog.set_level(logging.WARNING, logger="cloud_agent_host.sandbox_manager")
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
+        transport=httpx.ASGITransport(app=manager_app(supervisor)),
+        base_url="http://sandbox_manager",
     ) as client:
         answer = await client.post(
             "/shared-sandboxes/athr_source/acquire",
@@ -125,7 +215,8 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
     assert answer.headers[CONFLICT_HEADER] == "busy"
     assert answer.headers[CONTAINER_ACTION_HEADER] == "create"
     assert answer.json() == {"detail": "chat 'athr_source' already has an active turn"}
-    assert asked[0]["conflict_wait_s"] == 2.5
+    # The wait ends 2.5 s after the request arrived, on the supervisor's clock.
+    assert asked[0]["wait_until"] == 102.5
     logged = [r.getMessage() for r in caplog.records if "shared_acquire_conflict" in r.msg]
     assert logged == [
         "shared_acquire_conflict thread_id=athr_source owner=attempt:1 conflict=busy "
@@ -183,11 +274,12 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
 @pytest.mark.parametrize(
     ("status", "headers", "conflict"),
     [
+        (409, {CONFLICT_HEADER: "transition"}, "transition"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
         (409, {CONFLICT_HEADER: "changed"}, "changed"),
         (409, {CONFLICT_HEADER: "lease_lost"}, "lease_lost"),
-        # An older sandbox manager says nothing, and a value this runner does
-        # not know is no more than that.
+        # A 409 naming nothing, or a value this runner does not know, names
+        # no conflict.
         (409, {}, None),
         (409, {CONFLICT_HEADER: "maybe-later"}, None),
         (503, {CONFLICT_HEADER: "busy"}, None),
@@ -308,6 +400,46 @@ def test_a_member_replaced_during_activation_is_still_a_lost_lease(monkeypatch):
     assert not isinstance(caught.value, SessionChanged)
 
 
+def test_a_container_lost_during_activation_is_lost_not_changed(monkeypatch):
+    """Losing the container moves the group on too; asked again, it would only be lost."""
+    manager = StandInManager()
+    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor.register_manifest(_spec(), _members())
+    state = supervisor.state
+    group = state.members["athr_source"]
+    start_and_prove = supervisor._lifecycle.start_and_prove
+
+    def started_then_lost(*args, **kwargs):
+        inspection = start_and_prove(*args, **kwargs)
+        with state.lock:
+            state.mark_container_lost_locked(group)
+        return inspection
+
+    monkeypatch.setattr(supervisor._lifecycle, "start_and_prove", started_then_lost)
+    with pytest.raises(RetainedChatLost, match="container identity was lost"):
+        _acquire(supervisor)
+
+
+def test_a_member_a_newer_activation_took_during_activation_is_a_stale_lease(monkeypatch):
+    """Whatever moved the member on moved the group too; asked again, the lease stays stale."""
+    manager = StandInManager()
+    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor.register_manifest(_spec(), _members())
+    group = supervisor.state.members["athr_source"]
+    inspect = manager.inspect
+
+    def superseded(container_name):
+        with supervisor.state.lock:
+            group.members["athr_source"].activation_generation = 7
+            group.life.generation += 1
+        return inspect(container_name)
+
+    monkeypatch.setattr(manager, "inspect", superseded)
+    with pytest.raises(SessionLeaseLost, match="activation generation is stale") as caught:
+        _acquire(supervisor)
+    assert not isinstance(caught.value, SessionChanged)
+
+
 # ── one deadline for every conflict wait of a repeat ───────────────────────
 
 
@@ -342,9 +474,10 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
     clock = _Clock()
     for module in (
         shared_live_attempt,
+        acquire_retry,
+        shared_sessions,
         session_lifecycle,
         group_registration,
-        member_sessions,
         shared_session_state,
     ):
         monkeypatch.setattr(module, "time", clock)
@@ -360,17 +493,15 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
 
 
 @pytest.mark.parametrize(
-    ("conflict_wait_s", "refused_at"),
+    ("wait_until", "refused_at"),
     [
         # A first request: each wait has its own thirty seconds, as before.
         (None, 1.5 + 30.0),
-        # A repeat's budget is one deadline for both waits it meets.
+        # A repeat's deadline ends both waits it meets.
         (2.0, 2.0),
-        # And no more than the thirty seconds a single wait ever had.
-        (45.0, 30.0),
     ],
 )
-def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, conflict_wait_s, refused_at):
+def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, refused_at):
     """A lifecycle check holds registration, then a start holds the activation."""
     manager = StandInManager()
     supervisor = SharedChatSessionSupervisor(manager)
@@ -395,14 +526,64 @@ def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, conflict_wait_
             activation_generation=1,
             has_settled_context=True,
             manifest=_members(),
-            **({} if conflict_wait_s is None else {"conflict_wait_s": conflict_wait_s}),
+            **({} if wait_until is None else {"wait_until": wait_until}),
         )
 
     assert clock.now == pytest.approx(refused_at)
+    # A transition waited out is a conflict that lasts: it is not asked again.
+    assert session_lifecycle.conflict_kind(refused.value) == "busy"
     # It got as far as the activation wait, and did nothing to the container.
     assert refused.value.container_action == "none"
     assert group.members["athr_source"].lease_token is None
     assert manager.starts == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("wait", "refused_at"),
+    [
+        # Its deadline passed while it was queued: refused as a worker takes it.
+        (2.5, 3.0),
+        # And no more than the thirty seconds a single wait ever had.
+        (45.0, 30.0),
+    ],
+)
+async def test_a_repeats_wait_is_counted_from_its_arrival(monkeypatch, wait, refused_at):
+    """Every worker thread was busy for three seconds when the repeat arrived."""
+    body = {**_identity(), "owner": "attempt:1", "activation_generation": 4}
+    request = SharedSandboxAcquireRequest(**body)
+    spec = shared_spec(request)
+    manager = StandInManager()
+    manager.items[spec.container_name] = manager._inspection(spec)
+    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor.register_manifest(
+        spec, shared_manifest(request.members), expected_container_id="container-shared"
+    )
+    state = supervisor.state
+    with state.lock:
+        state.begin_lifecycle_check_locked(state.groups[spec.sandbox_id])
+    clock = _clocked(monkeypatch, supervisor)
+    run_on = calls._EndpointLifecycleCalls.run_on
+
+    async def queued(self, *args, **kwargs):
+        clock.now += 3.0
+        return await run_on(self, *args, **kwargs)
+
+    monkeypatch.setattr(calls._EndpointLifecycleCalls, "run_on", queued)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=manager_app(supervisor)),
+        base_url="http://sandbox_manager",
+    ) as client:
+        answer = await client.post(
+            "/shared-sandboxes/athr_source/acquire",
+            headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
+            json={**body, "conflict_wait_s": wait},
+        )
+
+    assert answer.status_code == 409
+    assert answer.headers[CONFLICT_HEADER] == "busy"
+    assert answer.json() == {"detail": "shared sandbox lifecycle check is in progress"}
+    assert clock.now == pytest.approx(refused_at)
 
 
 # ── the runner asks again for a momentary conflict ─────────────────────────
@@ -418,11 +599,9 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
         if on_sleep is not None:
             on_sleep()
 
-    monkeypatch.setattr(
-        shared_live_attempt,
-        "time",
-        SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep),
-    )
+    fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+    monkeypatch.setattr(shared_live_attempt, "time", fake)
+    monkeypatch.setattr(acquire_retry, "time", fake)
     return clock
 
 
@@ -446,8 +625,26 @@ def _refuse_first(*errors: SandboxManagerError, calls: list[dict] | None = None)
     return configure
 
 
+def _refused(conflict: str | None, detail: str) -> SandboxManagerError:
+    return SandboxManagerError(409, detail, conflict=conflict)
+
+
+def _in_transition() -> SandboxManagerError:
+    """A lifecycle check holds the group for a moment."""
+    return _refused("transition", "shared sandbox lifecycle check is in progress")
+
+
+def _changed() -> SandboxManagerError:
+    return _refused("changed", "shared sandbox lifecycle changed during activation")
+
+
 def _busy(conflict: str | None = "busy") -> SandboxManagerError:
-    return SandboxManagerError(409, "chat 'athr_a' already has an active turn", conflict=conflict)
+    """Another owner's turn holds the member until it ends."""
+    return _refused(conflict, "chat 'athr_a' already has an active turn")
+
+
+def _conflict_records(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "supervisor_acquire_conflict" in r.msg]
 
 
 def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_queue(
@@ -461,12 +658,7 @@ def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_q
         0,
         None,
         "claude-code",
-        configure=_refuse_first(
-            _busy(),
-            SandboxManagerError(
-                409, "shared sandbox lifecycle changed during activation", conflict="changed"
-            ),
-        ),
+        configure=_refuse_first(_in_transition(), _changed()),
     )
 
     assert result == 0
@@ -477,19 +669,19 @@ def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_q
     control.abandon_chat_sandbox.assert_not_called()
     control.admit_chat_turn.assert_called_once()
     assert finish.call_args.args[0] == "succeeded"
-    logged = [r.getMessage() for r in caplog.records if "supervisor_acquire_conflict" in r.msg]
+    logged = _conflict_records(caplog)
     assert len(logged) == 2
-    assert "conflict=busy retrying=True elapsed_s=0.00" in logged[0]
-    assert "conflict=changed retrying=True elapsed_s=0.50" in logged[1]
+    assert "conflict=transition retrying=True stopped=False elapsed_s=0.00" in logged[0]
+    assert "conflict=changed retrying=True stopped=False elapsed_s=0.50" in logged[1]
     # The runner's failure records leave the sandbox manager's words out.
     assert not any("active turn" in line or "lifecycle" in line for line in logged)
 
 
-@pytest.mark.parametrize("conflict", ["lease_lost", None])
-def test_a_stale_lease_or_an_unnamed_conflict_still_goes_back_at_once(
+@pytest.mark.parametrize("conflict", ["busy", "lease_lost", None])
+def test_a_lasting_conflict_a_stale_lease_or_an_unnamed_one_goes_back_at_once(
     monkeypatch, caplog, conflict
 ):
-    """A newer activation owns the member, or an older sandbox manager did not say."""
+    """Another owner's turn, a newer activation, or a 409 that named nothing."""
     clock = _fake_clock(monkeypatch)
     caplog.set_level(logging.WARNING, logger="cloud_agent_host.runner")
 
@@ -503,9 +695,11 @@ def test_a_stale_lease_or_an_unnamed_conflict_still_goes_back_at_once(
     control.release_turn.assert_called_once_with("sandbox_busy")
     control.admit_chat_turn.assert_not_called()
     finish.assert_not_called()
-    logged = [r.getMessage() for r in caplog.records if "supervisor_acquire_conflict" in r.msg]
+    logged = _conflict_records(caplog)
     assert len(logged) == 1
-    assert logged[0].endswith(f"conflict={conflict or 'unknown'} retrying=False elapsed_s=0.00")
+    assert logged[0].endswith(
+        f"conflict={conflict or 'unknown'} retrying=False stopped=False elapsed_s=0.00"
+    )
 
 
 def test_a_conflict_that_outlasts_the_budget_goes_back_to_the_queue(monkeypatch):
@@ -517,28 +711,58 @@ def test_a_conflict_that_outlasts_the_budget_goes_back_to_the_queue(monkeypatch)
         0,
         None,
         "claude-code",
-        configure=_refuse_first(*[_busy()] * 20, calls=calls),
+        configure=_refuse_first(*[_in_transition()] * 20, calls=calls),
     )
 
     assert result == 0
     # 0.5 + 1 + 2 + 4 seconds of pauses; the next, 8, would pass the budget.
     assert supervisor.acquire_shared.call_count == 5
     assert sum(clock.sleeps) == pytest.approx(7.5)
-    assert sum(clock.sleeps) <= shared_live_attempt.ACQUIRE_RETRY_BUDGET_S
+    assert sum(clock.sleeps) <= acquire_retry.ACQUIRE_RETRY_BUDGET_S
     # The first request waits as it always did; each repeat only what is left.
     assert [call["conflict_wait_s"] for call in calls] == [None, 9.5, 8.5, 6.5, 2.5]
     control.release_turn.assert_called_once_with("sandbox_busy")
     control.admit_chat_turn.assert_not_called()
 
 
+def test_a_slow_first_request_still_has_the_whole_budget_to_ask_again(monkeypatch):
+    """A cold start's own work, before its conflict, is not what a repeat waits for."""
+    clock = _fake_clock(monkeypatch)
+    calls: list[dict] = []
+    refuse = _refuse_first(_changed(), calls=calls)
+
+    def configure(control, supervisor, finish):
+        refuse(control, supervisor, finish)
+        acquire = supervisor.acquire_shared.side_effect
+
+        def slow_first(*args, **kwargs):
+            if not calls:
+                # The image loaded, and the guest was created, booted and proved.
+                clock.now += 9.6
+            return acquire(*args, **kwargs)
+
+        supervisor.acquire_shared.side_effect = slow_first
+
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    assert result == 0
+    assert supervisor.acquire_shared.call_count == 2
+    # The repeat is given the budget less the pause, counted from the conflict.
+    assert calls[1]["conflict_wait_s"] == pytest.approx(9.5)
+    control.release_turn.assert_not_called()
+    assert finish.call_args.args[0] == "succeeded"
+
+
 def test_a_conflict_after_the_sandbox_managers_own_long_wait_is_not_asked_again(monkeypatch):
-    """A snapshot capture can outlast the manager's 30-second wait; the budget is spent already."""
+    """A snapshot capture can outlast the manager's 30-second wait, which names it lasting."""
     clock = _fake_clock(monkeypatch)
 
     def configure(control, supervisor, finish):
         def waited_then_refused(*_args, **_kwargs):
             clock.now += 30.0
-            raise _busy()
+            raise _refused("busy", "shared workspace snapshot is in progress")
 
         supervisor.acquire_shared.side_effect = waited_then_refused
 
@@ -552,24 +776,106 @@ def test_a_conflict_after_the_sandbox_managers_own_long_wait_is_not_asked_again(
     control.release_turn.assert_called_once_with("sandbox_busy")
 
 
-@pytest.mark.parametrize("flag", ["cancel_requested", "lease_lost"])
-def test_a_stop_or_a_lost_lease_ends_the_pause(monkeypatch, flag):
-    heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
-    clock = _fake_clock(monkeypatch, on_sleep=lambda: setattr(heart, flag, True))
+@pytest.mark.parametrize(
+    "failed",
+    [
+        SandboxManagerError(503, "sandbox manager is shutting down"),
+        # A transport error, as the client names it.
+        SandboxManagerError(503, "shared Session Supervisor is unavailable"),
+    ],
+)
+def test_a_repeat_that_fails_with_a_503_goes_back_to_the_queue(monkeypatch, caplog, failed):
+    """Nothing ran: the conflict alone would have sent the turn back, so it still does."""
+    _fake_clock(monkeypatch)
+    caplog.set_level(logging.WARNING, logger="cloud_agent_host.runner")
 
-    result, control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch, 0, None, "claude-code", configure=_refuse_first(_busy(), _busy()), heart=heart
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=_refuse_first(_in_transition(), failed),
+    )
+
+    assert result == 0
+    assert supervisor.acquire_shared.call_count == 2
+    control.release_turn.assert_called_once_with("sandbox_busy")
+    control.admit_chat_turn.assert_not_called()
+    finish.assert_not_called()
+    logged = [r.getMessage() for r in caplog.records if "supervisor_acquire_repeat_failed" in r.msg]
+    assert logged == [
+        f"supervisor_acquire_repeat_failed job_id={_JOB.job_id} status_code=503 elapsed_s=0.50"
+    ]
+
+
+def test_a_first_request_that_fails_with_a_503_still_fails_the_turn(monkeypatch):
+    """With no conflict before it, there is nothing to hand the turn back for."""
+    _fake_clock(monkeypatch)
+
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=_refuse_first(SandboxManagerError(503, "sandbox manager is shutting down")),
+    )
+
+    assert result == 2
+    supervisor.acquire_shared.assert_called_once()
+    control.release_turn.assert_not_called()
+    assert finish.call_args.args[0] == "failed"
+
+
+def test_a_stop_during_the_pause_cancels_the_turn(monkeypatch, caplog):
+    """Asked again or not, the turn would only be stopped: it ends cancelled, not busy."""
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
+    clock = _fake_clock(monkeypatch, on_sleep=lambda: setattr(heart, "cancel_requested", True))
+    caplog.set_level(logging.WARNING, logger="cloud_agent_host.runner")
+
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=_refuse_first(_in_transition(), _in_transition()),
+        heart=heart,
     )
 
     assert result == 0
     supervisor.acquire_shared.assert_called_once()
     assert clock.sleeps == [0.1]
-    control.release_turn.assert_called_once_with("sandbox_busy")
+    control.release_turn.assert_not_called()
     control.admit_chat_turn.assert_not_called()
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    # Logged once the pause was over, so it says no repeat was sent.
+    [logged] = _conflict_records(caplog)
+    assert logged.endswith("conflict=transition retrying=False stopped=True elapsed_s=0.00")
 
 
-def test_a_retried_acquire_still_completes_its_startup_measurement(monkeypatch, tmp_path):
-    """Only the answered request carries the stage's fragment, and it answers for the stage."""
+def test_a_lease_lost_during_the_pause_ends_the_attempt_as_lost(monkeypatch):
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
+    clock = _fake_clock(monkeypatch, on_sleep=lambda: setattr(heart, "lease_lost", True))
+
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=_refuse_first(_in_transition(), _in_transition()),
+        heart=heart,
+    )
+
+    assert result == 3
+    supervisor.acquire_shared.assert_called_once()
+    assert clock.sleeps == [0.1]
+    control.release_turn.assert_not_called()
+    control.admit_chat_turn.assert_not_called()
+    finish.assert_not_called()
+
+
+def test_a_retried_acquire_owes_the_refused_requests_fragment(monkeypatch, tmp_path):
+    """Only the granted request answers with its breakdown; the refused one did work too."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
@@ -578,7 +884,7 @@ def test_a_retried_acquire_still_completes_its_startup_measurement(monkeypatch, 
     assert measurement is not None
     _fake_clock(monkeypatch)
     calls: list[dict] = []
-    refuse = _refuse_first(_busy(), calls=calls)
+    refuse = _refuse_first(_in_transition(), calls=calls)
 
     def configure(control, supervisor, finish):
         refuse(control, supervisor, finish)
@@ -601,13 +907,34 @@ def test_a_retried_acquire_still_completes_its_startup_measurement(monkeypatch, 
     )
 
     assert result == 0
-    assert len(calls) == 2
-    assert calls[0]["profiling"]["call_id"] == calls[1]["profiling"]["call_id"]
+    refused_call, granted_call = (call["profiling"]["call_id"] for call in calls)
+    assert refused_call != granted_call
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["outcome"] == "dispatched"
-    assert record["collection_complete"] is True
+    assert record["collection_complete"] is False
+    assert record["missing_fragments"] == [f"sandbox_manager:{refused_call}:supervisor_acquire"]
     assert record["producers"] == ["runner", "sandbox_manager"]
+
+
+@pytest.mark.parametrize("granted", ["start", "reuse"])
+def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker_probe(
+    monkeypatch, granted
+):
+    """The acquire created the container, whichever of its requests was granted."""
+    _fake_clock(monkeypatch)
+    refused = SandboxManagerError(
+        409,
+        "shared sandbox lifecycle check is in progress",
+        conflict="transition",
+        container_action="create",
+    )
+
+    run = _run_new_chat(monkeypatch, None, container_action=granted, acquire_refusals=(refused,))
+
+    assert run.result == 0
+    assert run.supervisor.acquire_shared.call_count == 2
+    run.supervisor.initial_archive_status.assert_not_called()
 
 
 # ── through a real sandbox manager ─────────────────────────────────────────
@@ -652,7 +979,7 @@ def real_sandbox_manager(monkeypatch):
         requests: list[dict] = []
 
         def recorded_acquire(*args, **kwargs):
-            request = {"conflict_wait_s": kwargs.get("conflict_wait_s"), "began": clock.now}
+            request = {"wait_until": kwargs.get("wait_until"), "began": clock.now}
             requests.append(request)
             try:
                 lease = acquire(*args, **kwargs)
@@ -695,7 +1022,7 @@ def real_sandbox_manager(monkeypatch):
         client.close()
 
 
-def test_a_repeat_that_meets_a_lasting_conflict_stops_at_the_budget_and_leaves_nothing(
+def test_a_repeat_that_meets_a_check_that_does_not_end_stops_at_the_budget_and_leaves_nothing(
     monkeypatch, caplog, real_sandbox_manager
 ):
     """A fast refusal, then a lifecycle check that does not end: one hand-back at 10 s.
@@ -718,20 +1045,21 @@ def test_a_repeat_that_meets_a_lasting_conflict_stops_at_the_budget_and_leaves_n
     first, repeat = real.requests
     # The first request created the container and met the check at its start.
     assert first == {
-        "conflict_wait_s": None,
+        "wait_until": None,
         "began": 0.0,
-        "refused": "busy",
+        "refused": "transition",
         "ended": 0.0,
     }
     # The repeat, after a 0.5 s pause, was given what was left of the budget,
-    # and the sandbox manager stopped waiting for the check exactly there.
+    # and the sandbox manager stopped waiting for the check exactly there:
+    # a check it waited out is a conflict that lasts.
     assert repeat == {
-        "conflict_wait_s": 9.5,
+        "wait_until": acquire_retry.ACQUIRE_RETRY_BUDGET_S,
         "began": 0.5,
         "refused": "busy",
         "ended": 10.0,
     }
-    assert real.clock.now == shared_live_attempt.ACQUIRE_RETRY_BUDGET_S
+    assert real.clock.now == acquire_retry.ACQUIRE_RETRY_BUDGET_S
     # Nothing is left behind and nothing ran twice: one container, never
     # started again, no lease, no turn, one hand-back.
     assert len(real.created) == 1
@@ -743,10 +1071,39 @@ def test_a_repeat_that_meets_a_lasting_conflict_stops_at_the_budget_and_leaves_n
     control.admit_chat_turn.assert_not_called()
     control.release_turn.assert_called_once_with("sandbox_busy")
     finish.assert_not_called()
-    logged = [r.getMessage() for r in caplog.records if "supervisor_acquire_conflict" in r.msg]
-    assert [line.split("conflict=")[1] for line in logged] == [
-        "busy retrying=True elapsed_s=0.00",
-        "busy retrying=False elapsed_s=10.00",
+    assert [line.split("conflict=")[1] for line in _conflict_records(caplog)] == [
+        "transition retrying=True stopped=False elapsed_s=0.00",
+        "busy retrying=False stopped=False elapsed_s=10.00",
+    ]
+
+
+def test_a_conflict_that_lasts_goes_back_to_the_queue_without_asking_again(
+    monkeypatch, caplog, real_sandbox_manager
+):
+    """Another owner took the member while the request started the group."""
+
+    def another_owner_takes_the_member(_state, group):
+        member = group.members[_THREAD]
+        member.lease_token = "another-owners-lease"
+        member.lease_owner = "attempt:other"
+
+    real = real_sandbox_manager(during_activation=another_owner_takes_the_member)
+    caplog.set_level(logging.WARNING, logger="cloud_agent_host.runner")
+
+    result, control, _harness_supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=real.configure
+    )
+
+    assert result == 0
+    [only] = real.requests
+    assert only["refused"] == "busy"
+    assert real.clock.now == 0.0
+    assert real.clock.sleeps == []
+    control.admit_chat_turn.assert_not_called()
+    control.release_turn.assert_called_once_with("sandbox_busy")
+    finish.assert_not_called()
+    assert [line.split("conflict=")[1] for line in _conflict_records(caplog)] == [
+        "busy retrying=False stopped=False elapsed_s=0.00",
     ]
 
 
@@ -806,7 +1163,12 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     assert record["facts"]["container_action"] == "create"
     assert record["facts"]["startup_path"] == "new_group"
     assert record["outcome"] == "dispatched"
-    assert record["collection_complete"] is True
+    # The create's breakdown was in the refused request's answer, which was
+    # never given: a per-path sample would undercount it, so it is not one.
+    assert record["collection_complete"] is False
+    assert [fragment.split(":")[2] for fragment in record["missing_fragments"]] == [
+        "supervisor_acquire"
+    ]
     assert record["producers"] == ["runner", "sandbox_manager"]
 
 
@@ -820,51 +1182,10 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
         (["start"], "reuse", "start"),
         (["none"], "start", "start"),
         (["none", "reuse"], "reuse", "reuse"),
-        # A refusal that did not say may have created what the repeat reused.
-        ([None], "reuse", "unreported"),
-        ([None], "start", "unreported"),
+        # A refusal that names no action adds none.
+        ([None], "reuse", "reuse"),
         ([None, "create"], "reuse", "create"),
     ],
 )
 def test_the_acquire_is_reported_by_the_most_any_of_its_requests_did(refused, answered, expected):
-    assert shared_live_attempt._acquire_container_action(refused, answered) == expected
-
-
-def test_a_retry_that_cannot_say_what_was_created_is_unclassified_by_name(monkeypatch, tmp_path):
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    _fake_clock(monkeypatch)
-    refuse = _refuse_first(
-        SandboxManagerError(409, "shared sandbox lifecycle changed", conflict="changed")
-    )
-
-    def configure(control, supervisor, finish):
-        refuse(control, supervisor, finish)
-
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="new",
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["container_action"] == "unreported"
-    assert record["facts"]["startup_path"] == "unclassified_after_retry"
-    assert record["collection_complete"] is True
+    assert acquire_retry.acquire_container_action(refused, answered) == expected

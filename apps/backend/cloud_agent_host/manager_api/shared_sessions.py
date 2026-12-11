@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -27,7 +28,12 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost, conflict_kind
+from cloud_agent_host.session_lifecycle import (
+    CONFLICT_WAIT_S,
+    SessionBusy,
+    SessionLeaseLost,
+    conflict_kind,
+)
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 
@@ -53,6 +59,9 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSandboxAcquireRequest
     ) -> dict[str, Any]:
         """Lease one member while preserving sibling concurrency."""
+        # A caller's wait is counted from here, not from when a worker thread
+        # takes the call up: its own budget runs while the call is queued.
+        arrived = time.monotonic()
         owner = self._context.require_shared_supervisor()
         # A restore, or a new group started from an installation snapshot,
         # loads its image in the archive service's one capture slot.
@@ -77,7 +86,7 @@ class SharedSessionRoutes:
                     else {}
                 ),
                 **(
-                    {"conflict_wait_s": body.conflict_wait_s}
+                    {"wait_until": arrived + min(body.conflict_wait_s, CONFLICT_WAIT_S)}
                     if body.conflict_wait_s is not None
                     else {}
                 ),
