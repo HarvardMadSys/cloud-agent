@@ -1,4 +1,6 @@
 import { integrationsEn } from './integrations';
+import { notificationsEn } from './notifications';
+import { skillsEn } from './skills';
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
@@ -541,10 +543,7 @@ export const en = {
   'settings.notifications.error':
     'Could not enable notifications. Check your browser settings and try again.',
   ...usageEn,
-  'notifications.question': 'Agent needs your answer',
-  'notifications.succeeded': 'Agent turn finished',
-  'notifications.failed': 'Agent turn failed',
-  'notifications.cancelled': 'Agent turn cancelled',
+  ...notificationsEn,
 
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived sessions',
@@ -812,20 +811,7 @@ export const en = {
   'plugins.incompatible':
     'Selected plugins do not match {runtime}. Remove them or choose the agent they were added for.',
 
-  // ── Skills, for one conversation ────────────────────────────────────────
-  'skills.title': 'Skills',
-  'skills.forThisConversation': 'For this conversation',
-  'skills.dismiss': 'Dismiss skill dialog',
-  'skills.manage': 'Manage skills',
-  'skills.cancel': 'Cancel',
-  'skills.apply': 'Apply',
-  'skills.loading': 'Loading skills…',
-  'skills.tryAgain': 'Try again',
-  'skills.removed': 'Removed from library. Turn off to continue.',
-  'skills.empty': 'Add skills in Integrations to make them available here.',
-  'skills.atMost': 'Select at most {limit} skills.',
-  'skills.oversized': 'Unselect a skill to fit the combined instruction size limit.',
-  'skills.appliesNext': 'Applies to your next message.',
+  ...skillsEn,
   // ── Conversation goal ───────────────────────────────────────────────────
   // Everything here is the compact band above the message box and the `/goal`
   // command below it. There is no dialog, so there is no dialog copy.

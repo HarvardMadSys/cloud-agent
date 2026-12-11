@@ -281,6 +281,28 @@ describe('a failed request in Chinese', () => {
     expect(await screen.findByText('无法发送这条消息。')).toBeInTheDocument();
   });
 
+  it('says dropped files could not be read', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail job={SENDABLE} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+    const box = await screen.findByLabelText('添加后续消息');
+    // A drop the browser cannot list, failing in the browser's own English.
+    const unreadable = {
+      kind: 'file',
+      webkitGetAsEntry: () => {
+        throw new Error('The requested file could not be read');
+      },
+    };
+    fireEvent.drop(box.closest('form')!, {
+      dataTransfer: { files: [], items: [unreadable], types: ['Files'] },
+    });
+
+    expect(await screen.findByText('无法读取拖入的文件')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
   it('says watching the PR did not start', async () => {
     vi.mocked(submitThreadMessage).mockRejectedValueOnce(
       new APIError('conversation_busy', '  ', 409),

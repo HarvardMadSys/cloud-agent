@@ -1,4 +1,6 @@
 import { integrationsZhCN } from './integrations.zh-CN';
+import { notificationsZhCN } from './notifications.zh-CN';
+import { skillsZhCN } from './skills.zh-CN';
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
@@ -511,10 +513,7 @@ export const zhCN: Record<TranslationKey, string> = {
     '通知已被阻止。请在浏览器设置中允许此网站发送通知，然后返回此处。',
   'settings.notifications.error': '无法启用通知。请检查浏览器设置后重试。',
   ...usageZhCN,
-  'notifications.question': 'Agent 需要你的回答',
-  'notifications.succeeded': 'Agent 已完成本轮任务',
-  'notifications.failed': 'Agent 本轮任务失败',
-  'notifications.cancelled': 'Agent 本轮任务已取消',
+  ...notificationsZhCN,
 
   'sessionArchive.badge': '已归档',
   'sessionArchive.back': '已归档会话',
@@ -641,7 +640,7 @@ export const zhCN: Record<TranslationKey, string> = {
   // ── Composer ────────────────────────────────────────────────────────────
   'composer.avatarAlt': '你的宝可梦伙伴头像',
   'composer.avatarDescription': '宝可梦伙伴保持不变，栖息地与环绕徽章会随近期工作变化。',
-  'composer.heading': '让 Agent 做什么?',
+  'composer.heading': '让 Agent 做什么？',
   'composer.subheading': '在隔离沙箱里运行。',
   'composer.subheadingFirstVisit':
     '描述一个任务。Agent 在隔离沙箱里改你仓库的副本，你让它开 PR 时再开。',
@@ -764,20 +763,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'plugins.unsupported': '{runtime} 不支持插件。请移除所选插件或选择支持插件的 Agent，再启动任务。',
   'plugins.incompatible': '所选插件不适用于 {runtime}。请移除插件或选择添加插件时使用的 Agent。',
 
-  // ── 用于单次对话的 Skills ───────────────────────────────────────────────
-  'skills.title': 'Skills',
-  'skills.forThisConversation': '用于这次对话',
-  'skills.dismiss': '关闭 Skills 弹窗',
-  'skills.manage': '管理 Skills',
-  'skills.cancel': '取消',
-  'skills.apply': '应用',
-  'skills.loading': '正在加载 Skills…',
-  'skills.tryAgain': '重试',
-  'skills.removed': '已从库中移除。关掉它才能继续。',
-  'skills.empty': '在「集成」里添加 Skills，这里才会出现。',
-  'skills.atMost': '最多选 {limit} 个 Skill。',
-  'skills.oversized': '取消一个 Skill，才能放进合计指令大小的上限。',
-  'skills.appliesNext': '从你的下一条消息开始生效。',
+  ...skillsZhCN,
   // ── Conversation goal ───────────────────────────────────────────────────
   // 目标的一切都在这条消息框上方的小状态条里,以及下面的 `/goal` 命令里。
   // 没有弹窗,也就没有弹窗文案。
