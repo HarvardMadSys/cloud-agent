@@ -11,6 +11,7 @@ import {
   getCloudLabPreferredNodes,
   getComputeOperations,
   importComputeResource,
+  removeComputeConnection,
   removeComputeServer,
   rotateComputeAllocation,
   saveComputeConnection,
@@ -146,6 +147,16 @@ describe('compute API contracts', () => {
     expect(fetch.mock.calls[0][1]).toBe('/admin/agent/servers/resource%2Fone?force=true');
     expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
     expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
+  });
+
+  it('removes the encoded account or SSH key at the reviewed revision', async () => {
+    const fetch = stub(200, { removed: true });
+
+    await expect(removeComputeConnection('key/one', 2)).resolves.toEqual({ removed: true });
+
+    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/compute-connections/key%2Fone');
+    expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
+    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 2 });
   });
 
   it('checks automatic setup availability without caching deployment readiness', async () => {
