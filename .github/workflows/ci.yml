@@ -188,7 +188,8 @@ jobs:
           # with none of this changed, and 10 of those went red on that job
           # alone, from a full disk or a missing Kata shim on the machine it
           # landed on, so their commits were not released.
-          if matches '^(deploy/(host|sandbox)/|apps/backend/cloud_agent_(shared|host)/)' \
+          if matches '^(deploy/host/|deploy/sandbox/)' \
+             || matches '^(apps/backend/cloud_agent_shared/|apps/backend/cloud_agent_host/)' \
              || matches '^(pyproject\.toml|uv\.lock|README\.md|\.dockerignore)$'; then
             kata=true
           else

@@ -97,7 +97,10 @@ def test_each_copied_or_embedded_input_selects_the_image_that_ships_it(
     assert name in {cell["name"] for cell in image_matrix(selected["image_scope"])}
 
 
-KATA_DOCKERFILES = ("deploy/host/Dockerfile.agent-runner", "deploy/sandbox/Dockerfile.agent-sandbox")
+KATA_DOCKERFILES = (
+    "deploy/host/Dockerfile.agent-runner",
+    "deploy/sandbox/Dockerfile.agent-sandbox",
+)
 
 
 def _kata_inputs() -> list[str]:
