@@ -79,6 +79,9 @@ export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) 
     const next = [...new Set([...dismissed, ...shown.flatMap((offer) => offer.models)])];
     setDismissed(next);
     remember(next);
+    // Every model shown is set aside, so the notice goes with Not now: no Add
+    // is left to name, and the new-task box takes focus.
+    setRefocus([]);
   }
 
   return (

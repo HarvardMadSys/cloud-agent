@@ -17,6 +17,7 @@ import { KeptModelsNotice } from './KeptModelsNotice';
 
 // An added model's Add goes with it, and a browser gives focus to the page:
 // the next model's Add takes it, else one before it, else the new-task box.
+// Not now takes the whole notice away, so the new-task box takes it then.
 
 vi.mock('@/lib/api/modelConnections', () => ({
   listKeptModels: vi.fn(),
@@ -111,4 +112,13 @@ it('gives focus to the next connection’s first Add once one connection’s las
   await adds.answer();
   const second = screen.getByRole('group', { name: 'Second Inference' });
   expect(within(second).getByRole('button', { name: 'Add kept-b' })).toHaveFocus();
+});
+
+it('gives focus to the new-task box once Not now sets the models aside and the notice goes', async () => {
+  renderNotice();
+  const notNow = await screen.findByRole('button', { name: 'Not now' });
+  act(() => notNow.focus());
+  fireEvent.click(notNow);
+  expect(screen.queryByRole('region')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'New task' })).toHaveFocus();
 });
