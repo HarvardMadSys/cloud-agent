@@ -863,8 +863,8 @@ async def test_a_refused_bucket_change_is_a_typed_conflict_and_changes_nothing(a
     assert saved.status_code == 200
     bucket = store.archive_settings["s3_uri"]
     store.archive_bucket_refusal = (
-        "The archive bucket cannot be changed: 1 checkpoint of a live sandbox is stored in "
-        f"{bucket} and can be read back only from that bucket. "
+        "The archive bucket cannot be changed: 1 checkpoint of a sandbox that may still be "
+        f"restored is stored in {bucket} and can be read back or deleted only in that bucket. "
         "Moving a deployment to another bucket is not supported."
     )
 

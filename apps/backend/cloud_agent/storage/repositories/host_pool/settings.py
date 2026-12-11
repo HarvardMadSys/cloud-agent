@@ -6,13 +6,12 @@ import json
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.errors import Refused
-from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     archive_settings_payload,
     seal_archive_storage,
     stored_archive_policy,
 )
-from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import archive_settings, lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, _changed_settings
@@ -25,17 +24,22 @@ if TYPE_CHECKING:
 #: The ``error.type`` of a refused bucket change.
 ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
 
-#: What the current bucket holds that is read back from it: the checkpoints of
-#: groups that may still be restored, and the environment snapshots that are
-#: offered (``superseded`` ones during their grace period) or being built,
-#: whose upload goes to the bucket in force when the build started.
+#: What the current bucket holds that is read back or deleted through it.
+#: Checkpoints: those of every group that is not lost and whose deletion has
+#: not completed. A ``pending`` or ``archived`` deletion that fails returns the
+#: group to service, as a ``failed`` one already has, and it is restored from
+#: its checkpoint like any other; a lost group is never restored, and the
+#: checkpoints of a deleted one are retired. Environment snapshots: those being
+#: built, offered (``superseded`` ones during their grace period) or being
+#: deleted, whose delete is signed for the bucket the policy names then.
 _STORED_IN_BUCKET_SQL = f"""
 SELECT
     (SELECT count(*) FROM agent_sandbox_checkpoints c
      JOIN agent_sandboxes g ON g.id = c.sandbox_id
-     WHERE {UNDELETED_GROUP_SQL} AND g.state <> {GroupState.LOST.sql}) AS checkpoints,
+     WHERE g.deletion_state <> {DeletionState.DELETED.sql}
+       AND g.state <> {GroupState.LOST.sql}) AS checkpoints,
     (SELECT count(*) FROM agent_environment_snapshots
-     WHERE state IN ('building', 'ready', 'superseded')) AS snapshots
+     WHERE state IN ('building', 'ready', 'superseded', 'deleting')) AS snapshots
 """
 
 
@@ -53,8 +57,14 @@ async def _refuse_bucket_change(conn: Any, *, current: SandboxArchivePolicy) -> 
     until the first lands. Moving a deployment to another bucket is not
     supported. Hosts play no part: each is sent the policy as it is saved.
 
-    The caller holds the policy row. An object a host uploaded before the
-    change and reports after it is not seen here; see the operations guide.
+    The caller holds the runner policy lock exclusively, and every checkpoint
+    receipt is recorded under the shared lock (``lock_compute_entry``), so the
+    count sees every receipt recorded before the change, and none is recorded
+    until it commits. A snapshot build does not take that lock, but the
+    control plane signs each archive request only for the bucket the policy
+    names when it signs, so an upload signed after the change goes to the new
+    bucket or is refused. An object uploaded with a request signed before the
+    change and reported after it is not seen here; see the operations guide.
 
     Raises:
         Refused: ``conflict`` of type :data:`ARCHIVE_BUCKET_LOCKED`.
@@ -63,8 +73,8 @@ async def _refuse_bucket_change(conn: Any, *, current: SandboxArchivePolicy) -> 
     counts = (
         (
             int(stored["checkpoints"]),
-            "checkpoint of a live sandbox",
-            "checkpoints of live sandboxes",
+            "checkpoint of a sandbox that may still be restored",
+            "checkpoints of sandboxes that may still be restored",
         ),
         (int(stored["snapshots"]), "environment snapshot", "environment snapshots"),
     )
@@ -76,7 +86,7 @@ async def _refuse_bucket_change(conn: Any, *, current: SandboxArchivePolicy) -> 
             ARCHIVE_BUCKET_LOCKED,
             f"The archive bucket cannot be changed: {held} "
             f"{'is' if total == 1 else 'are'} stored in {current.s3_uri} "
-            "and can be read back only from that bucket. "
+            "and can be read back or deleted only in that bucket. "
             "Moving a deployment to another bucket is not supported.",
         )
 

@@ -538,8 +538,9 @@ class HostPoolRepository(Protocol):
         """Atomically replace the archive policy, or return ``None`` on a stale revision.
 
         The bucket is set once. A change raises ``Refused`` (``conflict``,
-        ``archive_bucket_locked``) while a live group's checkpoint or an
-        environment snapshot that is offered or being built exists.
+        ``archive_bucket_locked``) while the bucket holds a checkpoint of a
+        group that is not lost and whose deletion has not completed, or an
+        environment snapshot that is being built, offered or being deleted.
         """
         ...
 

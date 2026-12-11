@@ -71,6 +71,26 @@ async def _refused(hosts: PostgresHostPoolRepository, revision: int, **changes: 
     return refused.value.message
 
 
+async def _checkpointed(db, store, sandbox_id: str) -> None:
+    """A stopped group on runner-a with one checkpoint stored in the bucket."""
+    await seed(db, store, sandbox_id, state="stopped", host="runner-a")
+    async with db.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_sandbox_checkpoints
+               (id, sandbox_id, generation, host, container_id, base_image, runtime_id,
+                object_key, sha256, size_bytes, new_layer_bytes, layer_count,
+                format_version, captured_at, start_seq)
+               VALUES ($1, $2, 1, 'runner-a', $3, $4, 'claude-code',
+                       $5, $6, 4096, 2048, 3, 1, NOW(), 0)""",
+            "c" * 32,
+            sandbox_id,
+            f"container-{sandbox_id}",
+            _IMAGE,
+            f"cloud-agent/sandbox/v2/{sandbox_id}.oci.tar",
+            "e" * 64,
+        )
+
+
 async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
     host_pool_db, host_pool_store, hosts
 ):
@@ -80,22 +100,13 @@ async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
     edits still save, and a group that can no longer be restored holds nothing.
     """
     assert await _save(hosts, 0) is not None
-    await seed(host_pool_db, host_pool_store, "kept", state="stopped", host="runner-a")
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO agent_sandbox_checkpoints
-               (id, sandbox_id, generation, host, container_id, base_image, runtime_id,
-                object_key, sha256, size_bytes, new_layer_bytes, layer_count,
-                format_version, captured_at, start_seq)
-               VALUES ($1, 'kept', 1, 'runner-a', 'container-kept', $2, 'claude-code',
-                       'cloud-agent/sandbox/v2/kept.oci.tar', $3, 4096, 2048, 3, 1, NOW(), 0)""",
-            "c" * 32,
-            _IMAGE,
-            "e" * 64,
-        )
+    await _checkpointed(host_pool_db, host_pool_store, "kept")
 
     message = await _refused(hosts, 1, s3_uri=_OTHER)
-    assert f"1 checkpoint of a live sandbox is stored in {SANDBOX_ARCHIVE_S3_URI}" in message
+    assert (
+        "1 checkpoint of a sandbox that may still be restored is stored in "
+        f"{SANDBOX_ARCHIVE_S3_URI} and can be read back or deleted only in that bucket."
+    ) in message
     assert "Moving a deployment to another bucket is not supported." in message
     # Disabling archives does not make the change safe: restores read it later.
     await _refused(hosts, 1, s3_uri=_OTHER, enabled=False)
@@ -117,13 +128,17 @@ async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
         ("building", True),
         ("queued", False),
         ("failed", False),
-        ("deleting", False),
+        # Deleted through the bucket the policy names when the delete is signed.
+        ("deleting", True),
     ],
 )
 async def test_the_bucket_stays_while_an_environment_snapshot_is_stored(
     host_pool_db, hosts, state: str, held: bool
 ):
-    """A snapshot is loaded from the bucket in force now; one being built uploads to it."""
+    """A snapshot is loaded from, and deleted in, the bucket in force now.
+
+    One being built uploads to it.
+    """
     assert await _save(hosts, 0) is not None
     async with host_pool_db.acquire() as conn:
         await conn.execute(
@@ -160,3 +175,43 @@ async def test_no_host_holds_back_a_bucket_change(host_pool_db, hosts):
     moved = await _save(hosts, 1, s3_uri=_OTHER)
     assert moved is not None
     assert (moved["enabled"], moved["s3_uri"], moved["revision"]) == (True, _OTHER, 2)
+
+
+#: The receipt columns each deletion state requires of a group.
+_DELETION_RECEIPT = {
+    "pending": "",
+    "archived": ", deletion_archive_key = 'cloud-agent/sandbox/deleted/kept.tar.zst', "
+    "deletion_sha256 = repeat('e', 64), deletion_size_bytes = 4096",
+    "failed": "",
+    "deleted": ", deletion_discard = TRUE",
+}
+
+
+@pytest.mark.parametrize(
+    ("deletion", "held"),
+    [("pending", True), ("archived", True), ("failed", True), ("deleted", False)],
+)
+async def test_a_checkpoint_holds_the_bucket_until_its_groups_deletion_completes(
+    host_pool_db, host_pool_store, hosts, deletion: str, held: bool
+):
+    """A deletion that has not completed can still leave its group in service.
+
+    A ``pending`` or ``archived`` deletion that fails returns the group to
+    service, as a ``failed`` one has, and the group is restored from its
+    checkpoint like any other. Only a completed deletion lets the bucket go.
+    """
+    assert await _save(hosts, 0) is not None
+    await _checkpointed(host_pool_db, host_pool_store, "kept")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            f"UPDATE agent_sandboxes SET deletion_state = $1{_DELETION_RECEIPT[deletion]} "
+            "WHERE id = 'kept'",
+            deletion,
+        )
+
+    if held:
+        message = await _refused(hosts, 1, s3_uri=_OTHER)
+        assert "1 checkpoint of a sandbox that may still be restored is stored in" in message
+    else:
+        moved = await _save(hosts, 1, s3_uri=_OTHER)
+        assert moved is not None and moved["s3_uri"] == _OTHER
