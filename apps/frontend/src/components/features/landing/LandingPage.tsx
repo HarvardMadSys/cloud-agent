@@ -13,11 +13,12 @@ import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { LandingHero } from './LandingHero';
 import {
+  AgentabilitySection,
   AgentStrip,
   ClosingSection,
   ContinuitySection,
   FreeSection,
-  LearnSection,
+  MemorySection,
 } from './LandingSections';
 
 const PRIMARY =
@@ -118,8 +119,13 @@ export function LandingPage() {
           }
         />
         <AgentStrip />
-        {/* What the agents learn first, as the README leads with it; what is free last. */}
-        <LearnSection />
+        {/*
+          The two features the hero names come first, a section each, as the
+          README leads with them: what agents learn, then how their owner does.
+          What is free comes last.
+        */}
+        <MemorySection />
+        <AgentabilitySection />
         <ContinuitySection />
         <FreeSection />
         <ClosingSection

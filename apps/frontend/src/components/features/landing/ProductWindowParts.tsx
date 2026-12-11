@@ -2,11 +2,11 @@
 
 // The parts of the product window that show what the hero leads with: the
 // new-task screen with its owner's portrait and a suggestion for the next
-// request, and the composer's Rewrite prompt button. Like the rest of the
-// window, they are drawn for the likeness and hidden from assistive
-// technology; the page says the same.
+// request, Rewrite prompt in the composer, and a prompt that keeps the
+// rewrite's sections. Like the rest of the window, they are drawn for the
+// likeness and hidden from assistive technology; the page says the same.
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { DemoFrame } from './demoScript';
 import styles from './ProductDemo.module.css';
@@ -63,12 +63,13 @@ function Portrait() {
 /**
  * The app's new-task screen: the portrait over the question, and below it a
  * suggestion drawn from the owner's recent requests, which lights up while an
- * example follows it.
+ * example follows it. A rewritten prompt fills the composer, so the screen
+ * drops its repository line to keep the portrait and the suggestion in view.
  */
 export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
   const t = useT();
   return (
-    <div className={styles.empty} data-out={frame.sent}>
+    <div className={styles.empty} data-out={frame.sent} data-compact={frame.rewrite === 'done'}>
       <Portrait />
       <span className={styles.mono}>your-org/web · main</span>
       <strong>{t('landing.demo.emptyTitle')}</strong>
@@ -86,30 +87,69 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
   );
 }
 
-/** The composer's Rewrite prompt, under the text as in the app; it wakes once there is text. */
-export function RewriteButton({ ready }: { ready: boolean }) {
+/**
+ * The composer's Rewrite prompt, under the text as in the app: it wakes once
+ * there is text, and says what it did once done, in the app's words.
+ */
+export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; ready: boolean }) {
   const t = useT();
   return (
-    <div className={styles.rewrite}>
-      <span className={styles.rewriteButton} data-ready={ready}>
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
+    <div className={styles.rewrite} data-state={state} data-demo="rewrite">
+      <span className={styles.rewriteRow}>
+        <span
+          className={styles.rewriteButton}
+          data-ready={ready}
+          data-pressed={state === 'pressed'}
         >
-          <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
-        </svg>
-        {t('landing.learnPromptRewrite')}
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
+          </svg>
+          {t('landing.learnPromptRewrite')}
+        </span>
+        <span className={styles.rewriteBusy}>
+          <i className={styles.rewriteSpin} />
+          {t('landing.demo.rewriting')}
+        </span>
       </span>
+      <span className={styles.rewriteApplied}>{t('landing.demo.rewriteApplied')}</span>
     </div>
   );
 }
 
 /** A layout effect in the browser; on the server, where nothing is laid out, a plain one. */
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/** A section label a rewrite starts its lines with, such as "Objective:". */
+const SECTION = /^[^:：\n]{1,24}[:：]/;
+
+/**
+ * A prompt as written. A rewritten one keeps its lines, and its section labels
+ * are set in bold so the structure reads at a glance.
+ */
+export function PromptText({ text, sections }: { text: string; sections: boolean }) {
+  if (!sections) return <>{text}</>;
+  return (
+    <>
+      {text.split('\n').map((line, index) => {
+        const label = SECTION.exec(line)?.[0] ?? '';
+        return (
+          <Fragment key={index}>
+            {index ? '\n' : null}
+            {label ? <b>{label}</b> : null}
+            {line.slice(label.length)}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
 
 /**
  * How far the thread moves up so its latest shown line stays in view, as the

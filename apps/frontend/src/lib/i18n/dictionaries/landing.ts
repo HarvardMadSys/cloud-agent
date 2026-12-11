@@ -33,8 +33,9 @@ export const landingEn = {
   'landing.demoLabel':
     'The Cloud Agent workspace: a task list, a conversation with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
-  'landing.agentsTitle': 'Familiar agents. A new place to work.',
-  'landing.agentsDetail': 'Real CLIs, with their own tools and sessions.',
+  'landing.agentsTitle': 'Five agents. One memory.',
+  'landing.agentsDetail':
+    'Real CLIs, with their own tools and sessions. A rule one saves, all five follow.',
   'landing.continueEyebrow': 'Start from anywhere',
   'landing.continueTitleLead': 'Close the tab.',
   'landing.continueTitleTail': 'Keep the sandbox.',
@@ -60,14 +61,13 @@ export const landingEn = {
   'landing.sharedFiles': 'Shared files',
   'landing.sharedRepo': 'Shared Git repo',
   'landing.ownAgent': 'Its own agent',
-  'landing.learnEyebrow': 'Gets better with every task',
   'landing.learnTitleLead': 'Say it once.',
   'landing.learnTitleTail': 'It remembers.',
   'landing.learnLede':
-    'Agents carry your rules into every request. Drafts become full prompts, and your portrait shows how to prompt better.',
+    'Agents save your rules as memories and keep them current. Every later task starts with them, whichever of the five agents runs it.',
   'landing.learnMemory': 'Memory it manages itself',
   'landing.learnMemoryDetail':
-    'Claude Code, Codex, pi, OpenCode and Kilo Code save lasting rules as you work, and every later task follows them. You can edit, delete or restore any of them.',
+    'As you work, agents save lasting rules, update them instead of adding near-duplicates, and retire the least recently used when space runs out. You can edit, delete or restore any of them.',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnMemoryRule2': 'Reply in Chinese',
   'landing.learnMemoryRule3': 'Use pnpm, not npm',
@@ -85,9 +85,13 @@ export const landingEn = {
   'landing.learnPromptRewrite': 'Rewrite prompt',
   'landing.learnPromptObjective': 'Objective',
   'landing.learnPromptCriteria': 'Success criteria',
+  'landing.agentabilityTitleLead': 'Get better at',
+  'landing.agentabilityTitleTail': 'directing agents.',
+  'landing.agentabilityLede':
+    'Agents do their best work on complete requests. Drawing on lessons from Harvard CS2680, your portrait shows what yours leave out.',
   'landing.learnPortrait': 'A portrait to improve your agentability',
   'landing.learnPortraitDetail':
-    'Your homepage portrait shows the areas you work in. Automatic feedback on your recent requests says what to add next time, to help you get better at directing agents.',
+    'Your homepage portrait shows the areas you work in. Feedback on your recent requests says what to add next time, such as a success check or steps to reproduce a failure.',
   'landing.learnPortraitArea1': 'Testing',
   'landing.learnPortraitArea2': 'Backend and APIs',
   'landing.learnPortraitTip': 'Make success explicit',
@@ -133,6 +137,9 @@ export const landingEn = {
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
   'landing.demo.placeholder': 'Message or run a task, / commands, @ files or sessions',
+  // The app's own words for Rewrite prompt at work (`rewrite.generating`, `rewrite.applied`).
+  'landing.demo.rewriting': 'Rewriting…',
+  'landing.demo.rewriteApplied': 'Prompt rewritten. Review it before sending.',
   'landing.demo.review': 'Review',
   'landing.demo.changes': 'Changes',
   'landing.demo.files': 'Files',
@@ -165,13 +172,16 @@ export const landingEn = {
   'landing.demo.memory.caption3':
     'Review the diff and open a draft PR. Later tasks follow the rule too.',
   'landing.demo.agentability.title': 'Share one retry helper',
+  'landing.demo.agentability.draft': 'pull the duplicated retry logic into one helper',
   'landing.demo.agentability.prompt':
-    'Pull the duplicated retry logic into one helper. Same behavior; test that it gives up after 3 attempts.',
+    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
   'landing.demo.agentability.answer':
     'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
-    'Following your portrait’s tip, this request says how to check success.',
+    'Your portrait’s tip asks for a success check. Rewrite prompt adds it to the draft.',
+  // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
-    'It runs make check without being asked, because your memory says to.',
-  'landing.demo.agentability.caption3': 'The tests prove the success check you added.',
+    'OpenCode runs make check unasked: the rule Claude Code saved applies to every agent.',
+  'landing.demo.agentability.caption3':
+    'The tests prove the success check the rewritten prompt asked for.',
 } as const;

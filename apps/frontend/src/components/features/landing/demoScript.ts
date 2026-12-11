@@ -6,10 +6,12 @@
 // end of a stage is the same beats folded without waiting, so a jump and a
 // playback can never disagree about what the window shows.
 //
-// The examples show what the hero leads with, in one repository: the first
-// saves a rule as a memory (auto-memory), and the second follows the
-// suggestion the new-task screen gives beside the owner's portrait
-// (agentability), and the saved rule without being asked.
+// The examples show what the hero leads with, in one repository, as the page's
+// two feature sections do: the first saves a rule as a memory (auto-memory).
+// The second (agentability) starts from a short draft while the new-task
+// screen's suggestion beside the owner's portrait is lit, has Rewrite prompt
+// turn it into a full prompt with the success check that suggestion asks for,
+// and follows the saved rule without being asked, on another agent.
 
 export const AGENT_IDS = ['claude', 'codex', 'pi', 'opencode', 'kilo'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -70,9 +72,11 @@ export interface DemoExample {
   id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
-  /** What is typed and sent. */
+  /** What is sent: what was typed, or what Rewrite prompt made of `draft`. */
   prompt: string;
-  /** The prompt follows the new-task screen's suggestion, which lights up while it is typed. */
+  /** A short draft typed first, which Rewrite prompt turns into `prompt`. */
+  draft?: string;
+  /** The prompt follows the new-task screen's suggestion, which lights up while it is asked. */
   followsSuggestion?: boolean;
   /** How long the agent "worked", in seconds. */
   seconds: number;
@@ -170,8 +174,9 @@ export const EXAMPLES: DemoExample[] = [
     id: 'agentability',
     agent: 'opencode',
     title: 'Share one retry helper',
+    draft: 'pull the duplicated retry logic into one helper',
     prompt:
-      'Pull the duplicated retry logic into one helper. Same behavior; test that it gives up after 3 attempts.',
+      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
     followsSuggestion: true,
     seconds: 72,
     steps: [
@@ -256,6 +261,8 @@ export interface DemoFrame {
   status: 'none' | 'running' | 'ready' | 'pr';
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
+  /** Rewrite prompt: pressed, rewriting, then the draft replaced by the full prompt. */
+  rewrite: 'idle' | 'pressed' | 'busy' | 'done';
   /** The suggestion on the new-task screen is the one being followed. */
   suggestion: boolean;
 }
@@ -286,6 +293,7 @@ export function initialFrame(agent: AgentId): DemoFrame {
     status: 'none',
     checksPassed: false,
     dot: 'none',
+    rewrite: 'idle',
     suggestion: false,
   };
 }
@@ -305,6 +313,15 @@ function typing(text: string): Beat[] {
   }));
 }
 
+/** Rewrite prompt replaces the draft with the full prompt; nothing is sent yet. */
+function rewriteDraft(example: DemoExample): Beat[] {
+  return [
+    { wait: 520, patch: { rewrite: 'pressed' } },
+    { wait: 170, patch: { rewrite: 'busy' } },
+    { wait: 1300, patch: { rewrite: 'done', typed: example.prompt } },
+  ];
+}
+
 function giveTask(example: DemoExample): Beat[] {
   return [
     { wait: 320, patch: { picker: true } },
@@ -312,8 +329,10 @@ function giveTask(example: DemoExample): Beat[] {
     { wait: 420, patch: { agent: example.agent } },
     { wait: 520, patch: { picker: false } },
     { wait: 300, patch: { focus: true, suggestion: example.followsSuggestion === true } },
-    ...typing(example.prompt),
-    { wait: 440, patch: { sendPressed: true } },
+    ...typing(example.draft ?? example.prompt),
+    ...(example.draft ? rewriteDraft(example) : []),
+    // Long enough to read a rewritten prompt before it goes.
+    { wait: example.draft ? 2200 : 440, patch: { sendPressed: true } },
   ];
 }
 
@@ -327,6 +346,7 @@ function followWork(example: DemoExample): Beat[] {
         typed: '',
         sent: true,
         dot: 'running',
+        rewrite: 'idle',
         suggestion: false,
       },
     },

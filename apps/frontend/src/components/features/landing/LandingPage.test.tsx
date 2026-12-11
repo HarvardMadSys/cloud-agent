@@ -42,6 +42,7 @@ const row = () => demo().querySelector('[data-demo="pr-row"]');
 const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
+const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 /** A chosen example starts asking once the old one has faded out and the new one settled. */
 const CHOSEN_STARTS = 700;
 
@@ -98,20 +99,24 @@ describe('the signed-out home page', () => {
     const agents = screen.getByRole('region', { name: 'Supported agents' });
     for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
       expect(within(agents).getByText(name)).toBeInTheDocument();
+    // What sets the list apart: the agents share one memory.
+    expect(agents).toHaveTextContent('Five agents. One memory.');
   });
 
-  it('shows what agents learn, the sandbox you come back to, and what is free', async () => {
+  it('gives each feature the hero names a section, then the sandbox and what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const learn = screen.getByRole('region', { name: /Say it once/ });
-    for (const name of [
-      'Memory it manages itself',
-      'Your memories, in every request',
-      'A draft becomes a full prompt',
-      'A portrait to improve your agentability',
-    ])
-      expect(within(learn).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    const memory = screen.getByRole('region', { name: /Say it once/ });
+    expect(memory).toHaveTextContent('01 / Auto-memory');
+    for (const name of ['Memory it manages itself', 'Your memories, in every request'])
+      expect(within(memory).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    const agentability = screen.getByRole('region', { name: /directing agents/ });
+    expect(agentability).toHaveTextContent('02 / Agentability');
+    for (const name of ['A portrait to improve your agentability', 'A draft becomes a full prompt'])
+      expect(within(agentability).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    // The portrait's lessons come from the course the hero credits.
+    expect(agentability).toHaveTextContent('Drawing on lessons from Harvard CS2680');
     expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
       'from any device',
     );
@@ -122,11 +127,11 @@ describe('the signed-out home page', () => {
     expect(free).toHaveTextContent('Where the deployment provides models');
   });
 
-  it('leads with what agents learn, then the sandbox, then what is free', async () => {
+  it('leads with what agents learn and how you get better, then the sandbox, then what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const order = [/Say it once/, /Keep the sandbox/, /Free sandboxes/];
+    const order = [/Say it once/, /directing agents/, /Keep the sandbox/, /Free sandboxes/];
     const regions = screen.getAllByRole('region');
     const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
     expect(places.every((place) => place >= 0)).toBe(true);
@@ -166,7 +171,7 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
   });
 
-  it('lights the suggestion while the example that follows it is typed', async () => {
+  it('lights the suggestion while the example that follows it is asked', async () => {
     render(<LandingPage />);
     await advance(2000);
     fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
@@ -174,11 +179,54 @@ describe('the signed-out home page', () => {
 
     await advance(CHOSEN_STARTS + focused + 600);
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(composer()).toHaveTextContent('Pull');
+    expect(suggestion()).toHaveTextContent('Make success explicit');
+    expect(composer()).toHaveTextContent('pull the');
 
     await advance(stageDuration(EXAMPLES[1], 0) - focused);
-    expect(message()).toHaveTextContent('test that it gives up after 3 attempts');
+    expect(message()).toHaveTextContent('Success criteria: tests show the helper gives up');
     expect(suggestion()).toHaveAttribute('data-lit', 'false');
+  });
+
+  it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+    const second = EXAMPLES[1];
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
+    const done = beatTime(1, (patch) => patch.rewrite === 'done');
+
+    // The draft is typed in full, under the lit suggestion; Rewrite prompt is not pressed yet.
+    await advance(CHOSEN_STARTS + pressed - 150);
+    expect(composer()).toHaveTextContent(second.draft ?? '');
+    expect(composer()).not.toHaveTextContent('Success criteria');
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(rewrite()).toHaveAttribute('data-state', 'idle');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'false');
+
+    await advance(150 + 170 + 100);
+    expect(rewrite()).toHaveAttribute('data-state', 'busy');
+    expect(rewrite()).toHaveTextContent('Rewriting…');
+
+    await advance(done - pressed - 170);
+    expect(rewrite()).toHaveAttribute('data-state', 'done');
+    expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
+    expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
+    expect(composer()).toHaveTextContent(
+      'Success criteria: tests show the helper gives up after 3 attempts.',
+    );
+    // Nothing is sent until the rewrite has been read, with the suggestion it
+    // follows still in view: the new-task screen makes room for the longer prompt.
+    expect(message()).toHaveAttribute('data-in', 'false');
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'true');
+
+    await advance(stageDuration(second, 0) - done + 300);
+    expect(message()).toHaveAttribute('data-in', 'true');
+    // Sent as rewritten, a section to a line.
+    expect(message()).toHaveTextContent(second.prompt, { normalizeWhitespace: false });
+    expect(message()?.querySelector('b')).toHaveTextContent('Objective:');
+    expect(message()).not.toHaveTextContent(second.draft ?? '');
+    expect(rewrite()).toHaveAttribute('data-state', 'idle');
   });
 
   it('offers only sign-in when sign-up is closed', async () => {
@@ -222,6 +270,10 @@ describe('the signed-out home page', () => {
     );
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
+    expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
+    expect(screen.getByRole('region', { name: '支持的 Agent' })).toHaveTextContent(
+      '五个 Agent，共用一份记忆。',
+    );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
   });
 
@@ -428,10 +480,14 @@ describe('the signed-out home page', () => {
     await advance(1000);
     expect(agentability).toHaveAttribute('aria-pressed', 'true');
     expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*Following your portrait’s tip, this request says how to check success\./,
+      /Give it a task\s*Your portrait’s tip asks for a success check\. Rewrite prompt adds it to the draft\./,
+    );
+    // The memory Claude Code saved in the first example, followed on another agent.
+    expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
+      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
     );
     await advance(stageDuration(EXAMPLES[1], 0) + 500);
-    expect(message()).toHaveTextContent(EXAMPLES[1].prompt);
+    expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
   });
 
   it('names the organization that runs the deployment above the headline', async () => {
