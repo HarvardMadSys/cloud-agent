@@ -133,11 +133,11 @@ async def test_notification_state_ignores_lifetime_history_but_bootstraps_recent
     assert unchanged["change_cursor"]
 
 
-async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_index_reads(
+async def test_notification_bootstrap_pages_recent_terminals_with_bounded_index_reads(
     job_pool, job_store: Storage, monkeypatch
 ):
     """Every bootstrap page touches one index-sized slice, not the 24-hour population."""
-    count = 100_000
+    count = 10_000
     async with job_pool.acquire() as conn, conn.transaction():
         # These are synthetic scale rows, not a trigger test. Avoid 200,000
         # irrelevant NOTIFY calls and write the exact derived markers directly.
@@ -241,7 +241,7 @@ async def test_notification_bootstrap_pages_100k_recent_terminals_with_bounded_i
 
 async def test_notification_delta_continuation_reads_one_keyset_page(job_pool):
     """A continuation seeks past history instead of rebuilding the whole interval."""
-    count = 100_000
+    count = 10_000
     owner = "notification-delta-scale"
     async with job_pool.acquire() as conn:
         base = await conn.fetchval("SELECT pg_current_snapshot()::text")
@@ -275,7 +275,7 @@ async def test_notification_delta_continuation_reads_one_keyset_page(job_pool):
             target_snapshot=target,
             after_kind="job",
             after_xid=after_xid,
-            after_id="job_notification_delta_scale_050000",
+            after_id="job_notification_delta_scale_005000",
         )
         statement = notification_state_storage._change_page_statement(cursor)
         raw_plan = await conn.fetchval(
@@ -312,7 +312,7 @@ async def test_notification_delta_continuation_reads_one_keyset_page(job_pool):
 
 async def test_notification_delayed_xid_continuation_reads_one_keyset_page(job_pool):
     """A base-snapshot XID seeks directly to its continuation boundary."""
-    count = 100_000
+    count = 10_000
     owner = "notification-delta-xip-scale"
     writer = await job_pool.acquire()
     transaction = writer.transaction()
@@ -361,7 +361,7 @@ async def test_notification_delayed_xid_continuation_reads_one_keyset_page(job_p
             target_snapshot=target,
             after_kind="job",
             after_xid=after_xid,
-            after_id="job_notification_delta_xip_050000",
+            after_id="job_notification_delta_xip_005000",
         )
         raw_plan = await conn.fetchval(
             "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "

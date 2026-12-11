@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import time
 import tracemalloc
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -86,7 +85,7 @@ async def test_tokens_stay_owner_scoped_and_cover_same_count_replacements(
 
 
 async def test_tokens_use_one_grouped_query_for_twenty_long_projects(
-    conversation_store, conversation_db, capsys
+    conversation_store, conversation_db
 ):
     for n in range(20):
         await _create_job(conversation_store, repo=f"org/repo-{n}")
@@ -106,9 +105,7 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(
         reader = PostgresConversationQueries(SimpleNamespace(acquire=acquire))
         conn.add_query_logger(logs.append)
         tracemalloc.start()
-        started = time.perf_counter()
         result = await reader.list_projects(user_id="user-1")
-        elapsed = time.perf_counter() - started
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         await asyncio.sleep(0)
@@ -117,38 +114,13 @@ async def test_tokens_use_one_grouped_query_for_twenty_long_projects(
         assert [entry.query for entry in logs[:2]] == ["BEGIN READ ONLY;", CUSTOM_PLANS_SQL]
         assert logs[-1].query == "COMMIT;"
         (read,) = logs[2:-1]
-        measured = json.loads(
+        plan = json.loads(
             await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + read.query, *read.args)
-        )[0]
-        plan = measured["Plan"]
-        # Keep the pre-change aggregate as a comparison, not a flaky time gate.
-        baseline_sql = read.query.replace(
-            ",\n                       bit_xor(('x' || md5(ROW(j.id, j.revision, t.id, t.revision)::text))::bit(128))::text AS refresh_token,"
-            "\n                       bit_xor(('x' || md5(ROW(j.id, t.id)::text))::bit(128))::text AS membership_token",
-            "",
-        )
-        assert baseline_sql != read.query
-        baseline = json.loads(
-            await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + baseline_sql, *read.args)
-        )[0]
+        )[0]["Plan"]
     assert len(result) == 20
     assert all(len(row["refresh_token"]) == 128 for row in result)
     assert peak < 1024 * 1024
     assert plan["Actual Rows"] == 20
-    with capsys.disabled():
-        print(
-            json.dumps(
-                {
-                    "projects": 20,
-                    "jobs": 10020,
-                    "queries": len(logs),
-                    "python_peak_bytes": peak,
-                    "seconds": elapsed,
-                    "database_ms": measured["Execution Time"],
-                    "baseline_database_ms": baseline["Execution Time"],
-                }
-            )
-        )
 
 
 async def test_equal_count_repository_swap_changes_both_memberships(

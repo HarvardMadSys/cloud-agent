@@ -8,7 +8,7 @@ placeholder resolves only for the residency bound to it while its turn runs.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -68,6 +68,7 @@ async def _record(
     model: str = "m1",
     cost: int = 1_000,
     estimated: bool = False,
+    day: date | None = None,
 ) -> None:
     """One served request of 100 input tokens (60 of them cached) and 10 output tokens."""
     await models.record_operator_request(
@@ -80,6 +81,7 @@ async def _record(
         cache_write_tokens=0,
         output_tokens=10,
         estimated=estimated,
+        day=day,
     )
 
 
@@ -96,14 +98,6 @@ async def test_a_connection_is_created_disabled_with_its_facts_at_revision_one(m
     assert await models.list_operator_connections() == [row]
     with pytest.raises(ModelConnectionConflict):
         await _create(models, connection_id="oconn_" + "b" * 32, name="PROVIDER")
-
-
-async def test_a_connection_is_enabled_with_no_prices_and_nothing_else_set(models) -> None:
-    await _create(models)
-    enabled = await models.update_operator_connection(connection_id=_ID, changes={"enabled": True})
-    assert enabled is not None and enabled["enabled"]
-    assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {}
-    assert await models.enabled_operator_connections() == [enabled]
 
 
 async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_has_none(
@@ -257,43 +251,23 @@ async def test_requests_that_end_together_are_all_recorded(models) -> None:
     assert (row["requests"], row["cost_microusd"]) == (40, 280)
 
 
-async def test_use_belongs_to_its_utc_day(credential_db, models) -> None:
+async def test_use_belongs_to_its_utc_day(models) -> None:
     await _enabled(models)
-    await _record(models, cost=1_000)
-    async with credential_db.acquire() as conn:
-        await conn.execute("UPDATE agent_operator_model_usage SET day = day - 1")
-    await _record(models, cost=400)
     today = datetime.now(UTC).date()
+    yesterday = today - timedelta(days=1)
+    # A record written later lands on the day its answer ended.
+    await _record(models, cost=1_000, day=yesterday)
+    await _record(models, cost=400)
     rows = await models.operator_usage(
         connection_id=_ID, start=today - timedelta(days=7), end=today, limit=10
     )
     assert [(row["day"], row["cost_microusd"]) for row in rows] == [
         (today, 400),
-        (today - timedelta(days=1), 1_000),
+        (yesterday, 1_000),
     ]
     assert (
         await models.operator_usage(connection_id=_ID, start=today, end=today, limit=1) == rows[:1]
     )
-
-
-async def test_a_record_written_later_lands_on_the_day_its_answer_ended(models) -> None:
-    await _enabled(models)
-    today = datetime.now(UTC).date()
-    yesterday = today - timedelta(days=1)
-    await models.record_operator_request(
-        connection_id=_ID,
-        user_id="user-1",
-        model="m1",
-        cost_microusd=700,
-        input_tokens=100,
-        cache_read_tokens=0,
-        cache_write_tokens=0,
-        output_tokens=10,
-        estimated=False,
-        day=yesterday,
-    )
-    rows = await models.operator_usage(connection_id=_ID, start=yesterday, end=today, limit=10)
-    assert [(row["day"], row["cost_microusd"]) for row in rows] == [(yesterday, 700)]
 
 
 async def test_owners_are_offered_every_enabled_connection_oldest_first(models) -> None:
@@ -303,10 +277,15 @@ async def test_owners_are_offered_every_enabled_connection_oldest_first(models) 
     assert source["id"] == _ID and source["models"] == ["m1", "m2"]
     later = "oconn_" + "c" * 32
     await _create(models, connection_id=later, name="Later")
-    await models.update_operator_connection(connection_id=later, changes={"enabled": True})
+    # Enabled with no prices, and nothing else set.
+    enabled = await models.update_operator_connection(
+        connection_id=later, changes={"enabled": True}
+    )
+    assert enabled is not None and enabled["enabled"]
+    assert (await models.operator_prices(connection_ids=[later]))[later] == {}
     assert [row["id"] for row in await models.enabled_operator_connections()] == [_ID, later]
     await models.delete_operator_connection(connection_id=_ID)
-    assert [row["id"] for row in await models.enabled_operator_connections()] == [later]
+    assert await models.enabled_operator_connections() == [enabled]
 
 
 # -- residencies and the relay's fence ---------------------------------------------
