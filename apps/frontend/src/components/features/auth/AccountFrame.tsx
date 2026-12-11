@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 
@@ -22,6 +23,8 @@ export function AccountFrame({
   layout?: 'form' | 'content';
   children: ReactNode;
 }) {
+  // The heading names the page in the tab too.
+  useDocumentTitle(title);
   return (
     <PublicPageFrame>
       <main

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
 import {
   callbackAlreadyUsed,
@@ -117,6 +118,7 @@ function ConnectedInner() {
 }
 
 export default function ModelSignInCallbackPage() {
+  useDocumentTitle({ key: 'settings.models.title' });
   return (
     <Suspense fallback={<div className="flex h-full items-center justify-center" />}>
       <ConnectedInner />

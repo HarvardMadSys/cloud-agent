@@ -2,6 +2,7 @@
 // readers of Chinese download it (see `../translate.ts`).
 
 import { notFoundZh } from './notFound.zh-CN';
+import { pageTitlesZh } from './pageTitles.zh-CN';
 import { siteFooterZh } from './siteFooter.zh-CN';
 
 import type { landingEn } from './landing';
@@ -9,6 +10,7 @@ import type { landingEn } from './landing';
 export const landingZh: Record<keyof typeof landingEn, string> = {
   ...siteFooterZh,
   ...notFoundZh,
+  ...pageTitlesZh,
   'landing.nav': '账号',
   'landing.signIn': '登录',
   'landing.signUp': '注册',

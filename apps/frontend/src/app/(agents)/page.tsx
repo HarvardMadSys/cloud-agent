@@ -1,3 +1,4 @@
+import { DocumentTitle } from '@/components/DocumentTitle';
 import { TaskComposer } from '@/components/features/agents/composer/TaskComposer';
 
 interface AgentsPageProps {
@@ -8,5 +9,10 @@ interface AgentsPageProps {
 // default landing, running jobs live in the sidebar).
 export default async function AgentsPage({ searchParams }: AgentsPageProps) {
   const repo = (await searchParams)?.repo;
-  return <TaskComposer initialRepo={typeof repo === 'string' ? repo : undefined} />;
+  return (
+    <>
+      <DocumentTitle title={{ key: 'sidebar.newTask' }} />
+      <TaskComposer initialRepo={typeof repo === 'string' ? repo : undefined} />
+    </>
+  );
 }

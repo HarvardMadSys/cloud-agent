@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import {
@@ -48,6 +49,7 @@ type Notice =
 /** Grouped archive management. Bulk actions use a complete, explicit ID snapshot. */
 export function ArchivedTasksView() {
   const { t } = useLocale();
+  useDocumentTitle({ key: 'archive.title' });
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [repo, setRepo] = useState('');

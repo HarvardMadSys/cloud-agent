@@ -3,12 +3,14 @@
 // still waiting for approval (or no longer has Agent use) and cannot open
 // Settings: it can still change its password or email, or delete itself.
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
 import { LocalAccountGate } from '@/components/features/auth/LocalAccountGate';
 import { useAuth, useT } from '@/components/providers';
 
 export default function AccountPage() {
   const t = useT();
+  useDocumentTitle({ key: 'security.title' });
   const { state } = useAuth();
   return (
     <LocalAccountGate>
