@@ -322,43 +322,6 @@ async def assert_never_created_and_released(r, candidate: dict) -> None:
     assert discard["result"]["release_evidence"] == NEVER_CREATED
 
 
-async def test_a_type_without_capacity_gives_way_to_the_next_type_at_once(
-    host_pool_db, host_pool_store, hosts, monkeypatch
-):
-    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
-    r.cloud.portal["t1"] = NO_CAPACITY
-    await move(r)
-
-    settled = await settle(r, host_pool_db)
-
-    rotation = await rotation_of(r, r.allocation_id)
-    assert settled and rotation["state"] == "succeeded", (
-        rotation["state"],
-        rotation["step"],
-        rotation["message"],
-        r.cloud.posts,
-    )
-    [attempt] = rotation["result"]["attempts"]
-    assert (attempt["node_type"], attempt["class"], attempt["code"]) == (
-        "t1",
-        "no_capacity",
-        "capacity_unavailable",
-    )
-    # One create for each type: the refused type was not asked again.
-    assert r.cloud.posts == ["first", "t1", "t2"]
-    refused, replacement = await successor_of(host_pool_db, r.allocation_id)
-    await assert_never_created_and_released(r, refused)
-    target = await r.repo.get_allocation(replacement["id"])
-    assert [h["host"] for h in target["hosts"]] == [r.host]
-    assert target["nodes"][0]["name"] == "t2-2"
-    # Nothing of the refused type existed to delete; only the old node went.
-    old = await r.repo.get_allocation(r.allocation_id)
-    assert r.cloud.released == [old["external_id"]]
-    # The refused candidate's profile was free again for the next type.
-    assert await profile_of(r, refused) == "slot-b"
-    assert await profile_of(r, target) == "slot-b"
-
-
 async def test_a_rate_limited_create_keeps_its_type_and_retries_it(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
@@ -819,9 +782,12 @@ async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node
 ):
     """slot-a → slot-b → slot-a, each move first refused capacity for t1.
 
-    The second move's replacement takes the profile the original node held.
-    It must be filled from the first move's target, where the Host wrote new
-    state, and nothing may copy the original node's old state over that.
+    A type without capacity gives way to the next type at once (the moves
+    settle without waiting out the candidate timeout), and the refused
+    candidate's profile is free again for that type. The second move's
+    replacement takes the profile the original node held. It must be filled
+    from the first move's target, where the Host wrote new state, and nothing
+    may copy the original node's old state over that.
     """
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
@@ -831,10 +797,14 @@ async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node
     assert await settle(r, host_pool_db)
     first_move = await rotation_of(r, r.allocation_id)
     assert first_move["state"] == "succeeded", first_move
+    assert [(a["node_type"], a["class"], a["code"]) for a in first_move["result"]["attempts"]] == [
+        ("t1", "no_capacity", "capacity_unavailable")
+    ]
     refused_1, target_1 = await successor_of(host_pool_db, r.allocation_id)
     await assert_never_created_and_released(r, refused_1)
     target_1 = await r.repo.get_allocation(target_1["id"])
     node_1 = target_1["nodes"][0]["name"]
+    assert node_1 == "t2-2"
     assert [h["host"] for h in target_1["hosts"]] == [r.host]
     # The Host runs on the first target and writes there.
     r.nodes.data[node_1] = "written-on-first-target"

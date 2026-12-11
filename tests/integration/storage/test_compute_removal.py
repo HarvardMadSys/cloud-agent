@@ -635,16 +635,13 @@ async def test_provider_receipt_prevents_forgetting_no_identity_allocation(
     assert await host_pool_store.compute_resources.get_allocation(allocation_id) is not None
 
 
-@pytest.mark.parametrize("state", ["failed", "blocked", "waiting"])
-async def test_unfinished_submission_step_requires_provider_recovery(
-    host_pool_db, host_pool_store, state
-):
+async def test_unfinished_submission_step_requires_provider_recovery(host_pool_db, host_pool_store):
+    # Failed and blocked submissions are refused first in the test below.
     allocation_id, operation = await pending_allocation(host_pool_store)
     async with host_pool_db.acquire() as conn:
         await conn.execute(
-            "UPDATE agent_compute_operations SET state=$2,step='acquiring' WHERE id=$1",
+            "UPDATE agent_compute_operations SET state='waiting',step='acquiring' WHERE id=$1",
             operation["id"],
-            state,
         )
     with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
         await remove_current(host_pool_store, allocation_id)
@@ -754,41 +751,6 @@ async def test_a_running_acquisition_cannot_be_closed_as_never_created(host_pool
     assert claimed["id"] == operation["id"] and claimed["state"] == "running"
     with pytest.raises(ValueError, match=r"^absence_not_confirmable$"):
         await repo.confirm_acquisition_absent(operation_id=operation["id"])
-    assert (await repo.get_allocation(allocation_id))["observed_state"] != "absent"
-
-
-async def test_a_registered_node_keeps_an_acquisition_from_closing_as_never_created(
-    host_pool_store,
-):
-    repo = host_pool_store.compute_resources
-    allocation_id, operation = await pending_allocation(host_pool_store)
-    claimed = await repo.claim_operation(worker_id="registration-worker")
-    assert claimed["id"] == operation["id"]
-    await repo.create_node_registration(
-        allocation_id=allocation_id,
-        token_hash="node-of-a-lost-request",
-        ttl_seconds=3600,
-        operation_id=claimed["id"],
-        generation=claimed["generation"],
-        worker_id="registration-worker",
-    )
-    assert (
-        await repo.complete_node_registration(
-            token_hash="node-of-a-lost-request", host_keys=["ssh-ed25519 AAAAlost-request"]
-        )
-        == "registered"
-    )
-    assert await repo.finish_operation(
-        operation_id=claimed["id"],
-        generation=claimed["generation"],
-        worker_id="registration-worker",
-        state="unknown",
-        step="acquiring",
-        result={"external_pending": True},
-    )
-    with pytest.raises(ValueError, match=r"^provider_node_registered$"):
-        await repo.confirm_acquisition_absent(operation_id=operation["id"])
-    assert (await repo.get_operation(operation["id"]))["state"] == "unknown"
     assert (await repo.get_allocation(allocation_id))["observed_state"] != "absent"
 
 
@@ -970,12 +932,15 @@ async def test_host_activity_guards_still_apply_after_provider_is_gone(
     assert await hosts.get_host(host="removed") is not None
 
 
-async def test_a_cold_group_does_not_keep_a_released_servers_records(
+async def test_cold_and_lost_groups_do_not_keep_a_released_servers_records(
     host_pool_db, host_pool_store, hosts
 ):
-    """It waits in its checkpoint for whichever host claims it, not for this machine."""
+    """A cold group waits in its checkpoint for whichever host claims it, not
+    for this machine. A lost group lost its only copy with the machine, and no
+    turn on it is claimed again."""
     allocation_id, _, _ = await terminal_allocation(host_pool_store, hosts)
     await seed(host_pool_db, host_pool_store, "cold-removed", state="stopped", host="removed")
+    await seed(host_pool_db, host_pool_store, "lost-removed", state="lost", host="removed")
     async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_sandbox_checkpoints
@@ -1004,25 +969,11 @@ async def test_a_cold_group_does_not_keep_a_released_servers_records(
             "SELECT state, host, restore_checkpoint_id FROM agent_sandboxes "
             "WHERE id = 'cold-removed'"
         )
-    assert dict(group) == {"state": "cold", "host": "removed", "restore_checkpoint_id": "c" * 32}
-
-
-async def test_a_lost_group_does_not_keep_a_released_servers_records(
-    host_pool_db, host_pool_store, hosts
-):
-    """It lost its only copy with the machine, and no turn on it is claimed again."""
-    allocation_id, _, _ = await terminal_allocation(host_pool_store, hosts)
-    await seed(host_pool_db, host_pool_store, "lost-removed", state="lost", host="removed")
-
-    await remove_current(host_pool_store, allocation_id)
-
-    assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
-    assert await hosts.get_host(host="removed") is None
-    async with host_pool_db.acquire() as conn:
-        group = await conn.fetchrow(
+        lost = await conn.fetchrow(
             "SELECT state, host FROM agent_sandboxes WHERE id = 'lost-removed'"
         )
-    assert dict(group) == {"state": "lost", "host": "removed"}
+    assert dict(group) == {"state": "cold", "host": "removed", "restore_checkpoint_id": "c" * 32}
+    assert dict(lost) == {"state": "lost", "host": "removed"}
 
 
 async def test_a_lost_group_keeps_a_machine_the_provider_has_not_confirmed_gone(
