@@ -43,7 +43,7 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
-from cloud_agent_host.session_lifecycle import StaleStartFence
+from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence
 
 
 def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(monkeypatch):
@@ -1815,7 +1815,8 @@ def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
         with pytest.raises(SandboxError, match=r"^1 shared sandbox shutdown") as raised:
             supervisor.stop_all_for_shutdown(include_running=False)
         refused = raised.value.__cause__
-        assert type(refused) is SessionBusy
+        # A start in progress ends by itself: the refusal is a transition.
+        assert type(refused) is SessionInTransition
         assert str(refused) == "shared sandbox group start is in progress"
         with supervisor.state.lock:
             assert group.life.start is not None

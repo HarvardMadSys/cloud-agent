@@ -219,8 +219,13 @@ def _run_new_chat(
     container_action: str | None = None,
     initial_archive: dict[str, object] | None = None,
     fails_after_acquire: bool = False,
+    acquire_refusals: tuple[Exception, ...] = (),
 ) -> SimpleNamespace:
-    """Drive a first turn of a new chat to its settlement, with collaborators mocked."""
+    """Drive a first turn of a new chat to its settlement, with collaborators mocked.
+
+    The sandbox manager refuses the acquire with ``acquire_refusals`` in turn
+    before it grants it.
+    """
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
     retained = Mock()
@@ -281,6 +286,11 @@ def _run_new_chat(
         "resident_state": "live",
         **({} if container_action is None else {"container_action": container_action}),
     }
+    if acquire_refusals:
+        supervisor.acquire_shared.side_effect = [
+            *acquire_refusals,
+            supervisor.acquire_shared.return_value,
+        ]
     supervisor.initial_archive_status.return_value = (
         {
             "enabled": False,

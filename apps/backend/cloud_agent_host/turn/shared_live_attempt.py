@@ -51,6 +51,11 @@ from cloud_agent_host.service.attempt_lease import (
 from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
 from cloud_agent_host.service.measurement_sender import _enqueue_delivery
 from cloud_agent_host.setup import run_setup
+from cloud_agent_host.turn.acquire_retry import (
+    AcquireStopped,
+    acquire_container_action,
+    acquire_retrying_conflicts,
+)
 from cloud_agent_host.turn.group_reservation import (
     GroupPlan,
     GroupRefused,
@@ -310,7 +315,10 @@ class _SharedLiveAttempt:
     lease: dict[str, Any]
     acquire_started: float
     from_snapshot: bool
+    # What the request that was granted did to the container; what the whole
+    # stage did, any refused request included, is ``startup_container_action``.
     container_action: str
+    startup_container_action: str
     running: dict[str, Any]
     retained: RetainedChatBackend
     base_sha: str
@@ -449,7 +457,7 @@ class _SharedLiveAttempt:
 
     # ── stages, in order ───────────────────────────────────────────────
 
-    def _acquire_group(self) -> None:
+    def _acquire_group(self) -> int | None:
         """Start preparing a new chat's source, then acquire the group from the sandbox manager."""
         job, spec = self.job, self.spec
         if not self.has_context:
@@ -474,14 +482,20 @@ class _SharedLiveAttempt:
             and not self.reservation.get("container_id"),
         )
         self.supervisor = supervisor = sandbox_manager_from_env()
-        try:
+        # One fragment per request. Only a granted request answers with its
+        # breakdown; a refused one did work of its own, a container created
+        # included, so the record owes its fragment and says it is missing.
+        acquire_calls: list[str | None] = []
+
+        def acquire(conflict_wait_s: float | None) -> dict[str, Any]:
             acquire_call = operation_profiling.expect_fragment(
                 self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
             )
-            # Before the call, so a proof the sandbox manager makes during it is never
-            # taken for younger than it is.
+            acquire_calls.append(acquire_call)
+            # Before each request, so a proof the sandbox manager makes during it
+            # is never taken for younger than it is.
             self.acquire_started = time.monotonic()
-            lease = supervisor.acquire_shared(
+            return supervisor.acquire_shared(
                 spec,
                 thread_id=job.thread_id,
                 activation_generation=self.activation_generation,
@@ -495,22 +509,43 @@ class _SharedLiveAttempt:
                 environment_snapshot=(
                     self.snapshot.model_dump(mode="json") if self.snapshot is not None else None
                 ),
+                conflict_wait_s=conflict_wait_s,
             )
+
+        refusals: list[SandboxManagerError] = []
+        try:
+            lease = acquire_retrying_conflicts(
+                acquire,
+                job_id=job.job_id,
+                stopped=lambda: self.heart.cancel_requested or self.heart.lease_lost,
+                refusals=refusals,
+            )
+        except AcquireStopped as stopped:
+            # The Stop, or the lost lease, ends the turn, not the conflict:
+            # nothing was granted, so it ends as either does before admission.
+            if self._stopped_before_admission(None):
+                return 0
+            raise _HandBack("sandbox_busy", f"sandbox busy: {stopped.refusal}") from stopped
         except SandboxManagerError as exc:
             if self.restore is not None and exc.status_code == 424:
                 raise _HandBack(
                     RESTORE_FAILED_RELEASE_REASON, f"sandbox restore failed: {exc}"
                 ) from exc
             if exc.status_code == 409:
-                # The group stayed busy past the sandbox manager's wait: a
-                # snapshot capture can take longer, and the control plane
-                # claims a follow-up whatever the group is doing.
+                # A conflict that lasts, a stale lease, or a momentary one that
+                # outlasted the retries above: a snapshot capture can take
+                # longer, and the control plane claims a follow-up whatever
+                # the group is doing.
                 raise _HandBack("sandbox_busy", f"sandbox busy: {exc}") from exc
             self.context_invalid = self.has_context and exc.status_code == 410
             raise
         self.lease = lease
         self.lease_token = str(lease["token"])
-        self._accept_lease(lease, acquire_call)
+        self._accept_lease(lease, acquire_calls[-1])
+        self.startup_container_action = acquire_container_action(
+            [refusal.container_action for refusal in refusals], self.container_action
+        )
+        return None
 
     def _accept_lease(self, lease: dict[str, Any], acquire_call: str | None) -> None:
         # The container holds a snapshot's installation, whether this attempt
@@ -588,7 +623,9 @@ class _SharedLiveAttempt:
 
     def _prepare_workspace(self) -> int | None:
         """Check out a new chat's source, or bring a follow-up's workspace to its base."""
-        if not self.has_context and self.container_action != "create":
+        # By what the whole acquire did: a repeat finds the container its
+        # refused request created, and starts or reuses it.
+        if not self.has_context and self.startup_container_action != "create":
             self._resolve_initial_archive()
         if self.has_context:
             self._resume_workspace()
@@ -1057,9 +1094,9 @@ class _SharedLiveAttempt:
             operation_profiling.set_attributes(
                 self.measurement,
                 context_status=self.context_status,
-                container_action=self.container_action,
+                container_action=self.startup_container_action,
                 resident_action=resident_action,
-                startup_path=_classify_startup_path(self.container_action, resident_action),
+                startup_path=_classify_startup_path(self.startup_container_action, resident_action),
                 process_generation=process_generation,
                 container_id=str(self.lease["container_id"]),
                 workspace_action=(
@@ -1397,8 +1434,9 @@ class _SharedLiveAttempt:
         # finished cancelled. Admitting anyway would spend the prompt only to
         # interrupt it, and an interrupted turn leaves its native context
         # lost. The heartbeat may carry the Stop, or a lost lease, at any time
-        # while the turn starts, so this is asked after the container starts,
-        # around the setup script, and once more right before admission.
+        # while the turn starts, so this is asked when it ends the acquire's
+        # retries, after the container starts, around the setup script, and
+        # once more right before admission.
         if self.heart.lease_lost:
             raise LeaseLost("lease lost before prompt admission")
         if not self.heart.cancel_requested:
