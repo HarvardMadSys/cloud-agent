@@ -52,9 +52,15 @@ describe('OfferedModels', () => {
 
     expect(add).toHaveBeenCalledWith('kept-b');
     expect(screen.getByRole('status')).toHaveTextContent('Checking kept-b with your key.');
-    expect(screen.getByRole('button', { name: 'Adding kept-b…' })).toBeDisabled();
+    // Waiting, not disabled: a disabled button would lose focus.
+    const busy = screen.getByRole('button', { name: 'Adding kept-b…' });
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(busy);
     // Another click waits for this one.
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeDisabled();
+    const other = screen.getByRole('button', { name: 'Add kept-c' });
+    expect(other).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(other);
+    expect(add).toHaveBeenCalledTimes(1);
 
     await act(async () => pending.resolve(saved));
 

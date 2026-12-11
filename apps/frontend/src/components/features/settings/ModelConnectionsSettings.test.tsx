@@ -634,7 +634,11 @@ describe('reasoning levels', () => {
     fireEvent.click(
       await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
     );
-    expect(within(region()).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    // Waiting, not disabled: a disabled button would lose focus. A second press reads nothing.
+    const refreshing = within(region()).getByRole('button', { name: 'Refreshing…' });
+    expect(refreshing).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(refreshing);
+    expect(api.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
     // Only when the levels were read differs: nothing on the card changes.
     await act(async () =>
       answer({

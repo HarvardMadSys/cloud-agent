@@ -1,0 +1,193 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import * as api from '@/lib/api/modelConnections';
+import { connectionList } from '@/test/modelConnections';
+import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+
+// A connection card's actions keep focus while they work. Their answer draws
+// the card anew, and a confirmation that closes goes with its buttons: focus
+// is then on the same action of the card as drawn. Once a card is deleted,
+// focus is on the next card's first action, else the one before's, else Add
+// connection. A browser takes focus from a disabled button, and from one
+// removed.
+
+vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
+  listModelConnections: vi.fn(),
+  listKeptModels: vi.fn(),
+  addConnectionModel: vi.fn(),
+  updateModelConnection: vi.fn(),
+  deleteModelConnection: vi.fn(),
+  refreshModelConnectionEfforts: vi.fn(),
+}));
+
+function connection(key: string, name: string, enabled = true): api.ModelConnection {
+  return {
+    id: `mconn_${key.repeat(32)}`,
+    name,
+    base_url: 'https://provider.example/v1',
+    models: [`${key}-model`],
+    enabled,
+    has_api_key: true,
+    runtimes: ['codex'],
+    model_status: [],
+    created_at: '2026-10-28T00:00:00Z',
+    updated_at: '2026-10-28T00:00:00Z',
+    relayed: true,
+  };
+}
+
+/** A request held open until the test answers it. */
+function held<T>() {
+  let answer!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    answer = resolve;
+  });
+  return { promise, answer: (value: T) => act(async () => answer(value)) };
+}
+
+function show(...connections: api.ModelConnection[]) {
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList(connections));
+  render(
+    <LocaleProvider>
+      <ModelConnectionsSettings />
+    </LocaleProvider>,
+  );
+}
+
+const card = (name: string) => screen.getByRole('article', { name });
+
+/** Press as a keyboard user would: it has focus, and it is clicked. */
+function press(control: HTMLElement) {
+  control.focus();
+  fireEvent.click(control);
+}
+
+/** While its request runs, the control pressed keeps focus and a second press sends nothing. */
+function staysWhileItWorks(control: HTMLElement, request: unknown) {
+  expect(control).toHaveAttribute('aria-disabled', 'true');
+  expect(control).toBeEnabled();
+  expect(control).toHaveFocus();
+  fireEvent.click(control);
+  expect(request).toHaveBeenCalledTimes(1);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  localStorage.clear();
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+  vi.mocked(api.deleteModelConnection).mockResolvedValue();
+  vi.mocked(api.listKeptModels).mockResolvedValue([]);
+});
+afterEach(cleanup);
+
+it('keeps focus on Enable while it works, then on Disable of the card drawn for the answer', async () => {
+  const first = connection('a', 'First provider', false);
+  const saving = held<api.ModelConnection>();
+  vi.mocked(api.updateModelConnection).mockReturnValueOnce(saving.promise);
+  show(first);
+  const enable = await screen.findByRole('button', { name: 'Enable' });
+  press(enable);
+  staysWhileItWorks(enable, api.updateModelConnection);
+  await saving.answer({ ...first, enabled: true, updated_at: 'enabled' });
+  expect(await screen.findByRole('button', { name: 'Disable' })).toHaveFocus();
+});
+
+it('keeps focus through Disable: back on it after Cancel, on Confirm while it works, then on Enable', async () => {
+  const first = connection('a', 'First provider');
+  const saving = held<api.ModelConnection>();
+  vi.mocked(api.updateModelConnection).mockReturnValueOnce(saving.promise);
+  show(first);
+  const disable = await screen.findByRole('button', { name: 'Disable' });
+  press(disable);
+  press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(disable).toHaveFocus();
+
+  press(disable);
+  const confirm = screen.getByRole('button', { name: 'Confirm' });
+  press(confirm);
+  staysWhileItWorks(confirm, api.updateModelConnection);
+  await saving.answer({ ...first, enabled: false, updated_at: 'disabled' });
+  expect(await screen.findByRole('button', { name: 'Enable' })).toHaveFocus();
+});
+
+it('keeps focus on Refresh reasoning levels while it works, and on the card drawn for the answer', async () => {
+  const first = connection('a', 'First provider');
+  const refreshing = held<api.RefreshedConnection>();
+  vi.mocked(api.refreshModelConnectionEfforts).mockReturnValueOnce(refreshing.promise);
+  show(first);
+  const refresh = await screen.findByRole('button', { name: 'Refresh reasoning levels' });
+  press(refresh);
+  expect(refresh).toHaveTextContent('Refreshing…');
+  staysWhileItWorks(refresh, api.refreshModelConnectionEfforts);
+  await refreshing.answer({ ...first, updated_at: 'refreshed' });
+  expect(await screen.findByRole('status')).toHaveTextContent(/same reasoning levels/);
+  expect(screen.getByRole('button', { name: 'Refresh reasoning levels' })).toHaveFocus();
+});
+
+it('moves focus once a card is deleted: to the next card’s first action, else the one before’s, else Add connection', async () => {
+  show(connection('a', 'Provider A'), connection('b', 'Provider B'), connection('c', 'Provider C'));
+  await screen.findByRole('article', { name: 'Provider B' });
+  const remove = within(card('Provider B')).getByRole('button', { name: 'Delete' });
+  press(remove);
+  press(within(card('Provider B')).getByRole('button', { name: 'Cancel' }));
+  expect(remove).toHaveFocus();
+
+  const deleting = held<void>();
+  vi.mocked(api.deleteModelConnection).mockReturnValueOnce(deleting.promise);
+  press(remove);
+  const confirm = within(card('Provider B')).getByRole('button', { name: 'Confirm' });
+  press(confirm);
+  staysWhileItWorks(confirm, api.deleteModelConnection);
+  await deleting.answer();
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Provider B' })).toBeNull());
+  expect(within(card('Provider C')).getByRole('button', { name: 'Edit' })).toHaveFocus();
+
+  const deleted = async (name: string) => {
+    press(within(card(name)).getByRole('button', { name: 'Delete' }));
+    press(within(card(name)).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.queryByRole('article', { name })).toBeNull());
+  };
+  await deleted('Provider C');
+  expect(within(card('Provider A')).getByRole('button', { name: 'Edit' })).toHaveFocus();
+  await deleted('Provider A');
+  expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus();
+});
+
+it('keeps focus on an offered model’s Add while it is checked, then moves it to the next one offered', async () => {
+  const first = connection('a', 'First provider');
+  vi.mocked(api.listKeptModels).mockResolvedValue([
+    {
+      connection_id: first.id,
+      connection_name: first.name,
+      models: ['kept-b', 'kept-c'],
+      room: 15,
+    },
+  ]);
+  const adding = held<api.ModelConnection>();
+  vi.mocked(api.addConnectionModel).mockReturnValueOnce(adding.promise);
+  vi.mocked(api.addConnectionModel).mockResolvedValueOnce({
+    ...first,
+    models: ['a-model', 'kept-b', 'kept-c'],
+    updated_at: 'added both',
+  });
+  show(first);
+  const add = await screen.findByRole('button', { name: 'Add kept-b' });
+  press(add);
+  const busy = screen.getByRole('button', { name: 'Adding kept-b…' });
+  staysWhileItWorks(busy, api.addConnectionModel);
+  fireEvent.click(screen.getByRole('button', { name: 'Add kept-c' }));
+  expect(api.addConnectionModel).toHaveBeenCalledTimes(1);
+  await adding.answer({ ...first, models: ['a-model', 'kept-b'], updated_at: 'added' });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /kept-b/ })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Add kept-c' })).toHaveFocus();
+
+  // The last one offered: the card's first action.
+  press(screen.getByRole('button', { name: 'Add kept-c' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /kept-c/ })).toBeNull());
+  expect(within(card('First provider')).getByRole('button', { name: 'Edit' })).toHaveFocus();
+});
