@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -614,7 +615,9 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
             writer.write('{"kind":"prompt","id":"B"}', activation=object(), activate=True)
         answer_thread.join(timeout=3)
         assert not answer_thread.is_alive()
-        assert child.poll() is not None
+        # The answer's write fails once the killed child has closed its
+        # stdin, which can be a moment before the child can be reaped.
+        assert child.wait(timeout=3) == -signal.SIGKILL
         assert writer.retired
         assert outcomes == [InputOutcome(False, INPUT_PROCESS_GONE)]
 
