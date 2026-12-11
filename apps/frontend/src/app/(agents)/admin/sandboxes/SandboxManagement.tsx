@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, dateTime, ErrorNotice } from '../runs/shared';
+import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../runs/shared';
 
 import {
   applySandboxAction,
@@ -317,7 +317,7 @@ export function SandboxManagement({
                 </p>
               )}
               {sandbox.deletion_size_bytes != null && (
-                <p>Archive size: {sandbox.deletion_size_bytes.toLocaleString()} bytes</p>
+                <p>Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
               )}
             </div>
           )}

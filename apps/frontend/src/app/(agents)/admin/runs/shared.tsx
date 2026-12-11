@@ -134,10 +134,15 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   });
 }
 
+/**
+ * A count as the English admin pages say it, `1,234`, whatever the browser's
+ * language: like {@link dateTime}, never in the host locale's default, which
+ * would read `1.234` on a German browser beside English words.
+ */
 export function number(value: number | null | undefined): string {
   // Any finite number is shown, including a negative one. Hiding a value the
   // code produced behind "Unavailable" is how a wrong count goes unnoticed.
   return typeof value === 'number' && Number.isFinite(value)
-    ? value.toLocaleString()
+    ? value.toLocaleString('en-US')
     : 'Unavailable';
 }

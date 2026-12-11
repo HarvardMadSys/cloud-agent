@@ -25,6 +25,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 const auth = vi.hoisted(() => ({
   id: 'admin-one',
@@ -263,6 +264,8 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('renders a deleted tombstone and its final lifecycle event on direct access', async () => {
+    // The receipt's numbers are English, as the page is, whatever the browser's language.
+    setBrowserNumberLocale('de-DE');
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
       trajectory({
         sandbox: sandbox({
