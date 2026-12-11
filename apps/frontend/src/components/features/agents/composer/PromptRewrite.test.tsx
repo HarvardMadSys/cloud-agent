@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
+import { APIError } from '@/lib/utils/errors';
 import { PromptRewrite } from './PromptRewrite';
 
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -191,7 +192,8 @@ it('clears clarification answers when the source draft changes', async () => {
 it('keeps the draft unchanged after an error and allows retrying', async () => {
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
-  rewrite.mockRejectedValueOnce(new Error('Network unavailable'));
+  // A proxy's error page: no words of its own, so the page says its own.
+  rewrite.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502));
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
   await act(async () => start());
   expect(screen.getByRole('alert')).toHaveTextContent('Could not rewrite your prompt.');
@@ -201,6 +203,36 @@ it('keeps the draft unchanged after an error and allows retrying', async () => {
   await act(async () => start());
   expect(onApply).toHaveBeenCalledWith('Retried prompt');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it.each([
+  [
+    'the service’s refusal, which says what to do',
+    new APIError('rewrite_limit', 'Too many rewrites in the last hour. Try again later.', 429),
+    'Too many rewrites in the last hour. Try again later.',
+  ],
+  [
+    'that the request got no answer',
+    new APIError('NETWORK_ERROR', 'Failed to fetch', 0),
+    'Network error. Please check your connection.',
+  ],
+])('says why a rewrite failed: %s', async (_, cause, said) => {
+  rewrite.mockRejectedValueOnce(cause);
+  render(<PromptRewrite {...initial} onApply={vi.fn()} />);
+  await act(async () => start());
+  expect(screen.getByRole('alert')).toHaveTextContent(said);
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Could not rewrite your prompt.');
+});
+
+it('says an answer with nothing to apply was incomplete', async () => {
+  const onApply = vi.fn();
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: '  ' });
+  render(<PromptRewrite {...initial} onApply={onApply} />);
+  await act(async () => start());
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The rewrite response was incomplete. Please try again.',
+  );
+  expect(onApply).not.toHaveBeenCalled();
 });
 
 it('preserves clarification answers after generation fails', async () => {
