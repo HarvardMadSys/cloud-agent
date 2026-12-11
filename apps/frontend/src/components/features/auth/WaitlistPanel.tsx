@@ -71,7 +71,10 @@ export function WaitlistPanel() {
   return (
     <div className="mx-auto w-full max-w-lg space-y-5 p-6">
       <div>
-        <p className="break-all text-sm text-muted">{state.user?.email}</p>
+        {/* Its email, else the name it signs in with: a login name or a phone. */}
+        <p className="break-all text-sm text-muted">
+          {state.user?.email || state.user?.identity?.label}
+        </p>
         <h1 className="mt-2 text-2xl font-semibold">{t('waitlist.title')}</h1>
         <p className="mt-2 text-sm leading-6 text-muted">{t('waitlist.description')}</p>
       </div>
