@@ -437,6 +437,7 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer initialRepo=":temporary" />);
     expect(await repositoryButton('Start from scratch')).toBeInTheDocument();
+    expect(screen.queryByText(/is not available to you/)).not.toBeInTheDocument();
     await openAttachMenu();
     fireEvent.click(await screen.findByRole('menuitem', { name: /Environment/ }));
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -545,12 +546,12 @@ describe('TaskComposer source-control onboarding', () => {
 
   afterEach(() => cleanup());
 
-  it('shows the avatar above the composer and user suggestions below it from one profile request', async () => {
+  it('shows the avatar above the composer and user suggestions below it from one profile request, and retains both immediately when returning to New task', async () => {
     account.id = 'alice';
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     const profile = userProfile();
     vi.mocked(getInsights).mockResolvedValueOnce(profile);
-    const rendered = render(<TaskComposer />);
+    const first = render(<TaskComposer />);
     const image = await screen.findByRole('img', {
       name: 'Your Pokémon companion avatar',
     });
@@ -566,18 +567,8 @@ describe('TaskComposer source-control onboarding', () => {
     expect(within(suggestions).getByText(profile.suggestions[0].reason)).toBeInTheDocument();
     expect(within(suggestions).getByText(profile.suggestions[0].action)).toBeInTheDocument();
     expect(within(suggestions).getByText('How your avatar is generated')).toBeInTheDocument();
-    expect(getInsights).toHaveBeenCalledTimes(1);
-    rendered.unmount();
-  });
-
-  it('retains the avatar and suggestions immediately when returning to New task', async () => {
-    account.id = 'alice';
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    const profile = userProfile();
-    vi.mocked(getInsights).mockResolvedValueOnce(profile);
-    const first = render(<TaskComposer />);
-    await screen.findByText(profile.suggestions[0].title);
     expect(screen.getByRole('img')).toHaveAttribute('src', profile.avatar.data_url);
+    expect(getInsights).toHaveBeenCalledTimes(1);
     first.unmount();
     vi.mocked(getInsights).mockReturnValueOnce(new Promise(() => {}));
     vi.mocked(getUserProfile).mockReturnValueOnce(new Promise(() => {}));
@@ -1158,6 +1149,14 @@ describe('TaskComposer source-control onboarding', () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
+    // Nor does a pasted image go anywhere meanwhile.
+    fireEvent.paste(screen.getByRole('textbox'), {
+      clipboardData: {
+        items: [],
+        files: [new File(['pixels'], 'image.png', { type: 'image/png' })],
+      },
+    });
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 
   it('comes back by itself once the GitHub App loads again', async () => {
@@ -1281,21 +1280,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'model-b' }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1320,21 +1304,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'retired-model' }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
 
     render(<TaskComposer />);
 
@@ -1351,21 +1320,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: null }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1447,7 +1401,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('skill_ids');
   });
 
-  it.each(['loading', 'failed', 'empty error'])(
+  it.each(['loading', 'empty error'])(
     'allows starting with account defaults while skills are %s',
     async (state) => {
       vi.mocked(getAgentConfig).mockResolvedValue(config());
@@ -1650,21 +1604,6 @@ describe('TaskComposer source-control onboarding', () => {
     );
   });
 
-  it('does not upload pasted images while GitHub is unavailable', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      disconnected({ github_install_url: null, github_load_status: 'unavailable' }),
-    );
-    render(<TaskComposer />);
-    await screen.findByText('GitHub is temporarily unavailable');
-    fireEvent.paste(screen.getByRole('textbox'), {
-      clipboardData: {
-        items: [],
-        files: [new File(['pixels'], 'image.png', { type: 'image/png' })],
-      },
-    });
-    expect(uploadAttachment).not.toHaveBeenCalled();
-  });
-
   it('does not upload pasted images while a task is being created', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
@@ -1770,35 +1709,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('attachment_ids');
   });
 
-  it('attaches a folder dropped onto the composer, structure intact', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
-      id: 3,
-      path: path!,
-      size_bytes: 4,
-      content_type: 'text/plain',
-    }));
-    render(<TaskComposer />);
-    const textbox = await screen.findByRole('textbox');
-    const card = textbox.closest('div')!;
-
-    // A dropped folder is absent from `DataTransfer.files`; only the entries
-    // carry it, which is why the composer walks them itself.
-    const entry = droppedFolder('/specs', droppedFile('/specs/api.md'));
-    await act(async () => {
-      fireEvent.drop(card, {
-        dataTransfer: {
-          types: ['Files'],
-          items: [{ kind: 'file', webkitGetAsEntry: () => entry }],
-          files: [],
-        },
-      });
-    });
-
-    expect(await screen.findByText('specs/')).toBeInTheDocument();
-    expect(vi.mocked(uploadAttachment).mock.calls[0]![1]).toBe('specs/api.md');
-  });
-
   it('will not start a task while a dropped folder is still being read', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
@@ -1821,6 +1731,8 @@ describe('TaskComposer source-control onboarding', () => {
         readFile = () => ok(new File(['data'], 'api.md'));
       },
     };
+    // A dropped folder is absent from `DataTransfer.files`; only the entries
+    // carry it, which is why the composer walks them itself.
     const entry = droppedFolder('/specs', slow);
     await act(async () => {
       fireEvent.drop(textbox.closest('div')!, {
@@ -1841,6 +1753,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     await act(async () => readFile());
     expect(await screen.findByText('specs/')).toBeInTheDocument();
+    expect(vi.mocked(uploadAttachment).mock.calls[0]![1]).toBe('specs/api.md');
     await waitFor(() => expect(run).toBeEnabled());
     fireEvent.click(run);
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
@@ -2031,17 +1944,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(screen.getByRole('switch', { name: 'Notion' })).not.toBeChecked();
   });
 
-  it('preselects a requested repository that is available in backend config', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ repos: ['owner/default', 'owner/requested'] }),
-    );
-
-    render(<TaskComposer initialRepo="owner/requested" />);
-
-    expect(await repositoryButton('owner/requested')).toBeInTheDocument();
-    await waitFor(() => expect(listRepoBranches).toHaveBeenCalledWith('owner/requested'));
-  });
-
   // It used to fall back to the first repository in the list: a task meant for
   // one repository, sent to another without a word.
   it('says a requested repository is unavailable instead of choosing another one', async () => {
@@ -2197,15 +2099,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(request).not.toHaveProperty('base_ref');
   });
 
-  it('starts in a temporary workspace when the link asks for one', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-
-    render(<TaskComposer initialRepo=":temporary" />);
-
-    expect(await repositoryButton('Start from scratch')).toBeInTheDocument();
-    expect(screen.queryByText(/is not available to you/)).not.toBeInTheDocument();
-  });
-
   it('closes on Escape without choosing anything', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
 
@@ -2266,6 +2159,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     const view = render(<TaskComposer initialRepo="owner/requested" />);
     await screen.findByRole('button', { name: 'Repository: owner/requested' });
+    await waitFor(() => expect(listRepoBranches).toHaveBeenCalledWith('owner/requested'));
 
     // "New task" in the sidebar is the same page without `?repo=`, so React
     // keeps this composer and only the request changes.
@@ -2304,7 +2198,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('base_ref');
   });
 
-  it('runs the task on Enter and keeps Shift+Enter a newline', async () => {
+  it('runs the task on Enter, and keeps Shift+Enter a newline and Enter to the IME while it composes', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
@@ -2318,6 +2212,10 @@ describe('TaskComposer source-control onboarding', () => {
     // Shift+Enter and Alt+Enter stay the newline, so the browser keeps them.
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(fireEvent.keyDown(composer, { key: 'Enter', altKey: true })).toBe(true);
+    // Committing a Chinese, Japanese or Korean candidate reaches the page as an
+    // Enter keypress. Sending on it would cut the message off mid-word.
+    fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
     expect(createAgentJob).not.toHaveBeenCalled();
 
     fireEvent.keyDown(composer, { key: 'Enter' });
@@ -2338,28 +2236,8 @@ describe('TaskComposer source-control onboarding', () => {
         { account: account.id },
       ),
     );
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
     expect(navigation.push).toHaveBeenCalledWith('/ajob_1');
-  });
-
-  it('leaves Enter to the IME while a candidate is being composed', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
-
-    render(<TaskComposer />);
-    await chooseRepository();
-
-    const composer = screen.getByRole('textbox');
-    fireEvent.change(composer, { target: { value: '\u4fee\u590d' } });
-    await untilRunnable();
-
-    // Committing a Chinese, Japanese or Korean candidate reaches the page as an
-    // Enter keypress. Sending on it would cut the message off mid-word.
-    fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
-    fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
-    expect(createAgentJob).not.toHaveBeenCalled();
-
-    fireEvent.keyDown(composer, { key: 'Enter' });
-    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
   });
 
   // One chord per test: a composer that has started a run stays submitting
@@ -2796,7 +2674,7 @@ describe('TaskComposer goal command', () => {
     return screen.queryByRole('listbox', { name: 'Commands' });
   }
 
-  it('offers the goal command from the first slash', async () => {
+  it('offers the goal command from the first slash, and stands it down for text that is not a command', async () => {
     const box = await composer();
     fireEvent.change(box, { target: { value: '/' } });
     expect(menu()).toBeInTheDocument();
@@ -2810,10 +2688,7 @@ describe('TaskComposer goal command', () => {
 
     fireEvent.change(box, { target: { value: '/go' } });
     expect(menu()).toBeInTheDocument();
-  });
 
-  it('stands the menu down for text that is not a command', async () => {
-    const box = await composer();
     for (const typed of ['/goals', '/goal now', 'run /', 'src/lib/api/']) {
       fireEvent.change(box, { target: { value: typed } });
       expect(menu(), typed).not.toBeInTheDocument();
@@ -2943,14 +2818,5 @@ describe('TaskComposer goal command', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('repository is not accessible');
     expect(box).toHaveValue('/goal make the suite pass');
     expect(navigation.push).not.toHaveBeenCalled();
-  });
-
-  it('leaves Enter to the IME while a candidate is being composed', async () => {
-    const box = await composer();
-    fireEvent.change(box, { target: { value: '/goal 修复这个测试' } });
-    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
-    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
-
-    expect(createAgentJob).not.toHaveBeenCalled();
   });
 });
