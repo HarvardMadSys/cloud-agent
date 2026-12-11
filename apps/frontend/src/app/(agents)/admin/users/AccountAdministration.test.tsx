@@ -11,7 +11,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import { ActionEditor, actionsFor } from './AccountActions';
-import { AccountNotes } from './AccountDetails';
+import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
 import { MailComposer } from './mail/MailComposer';
 
@@ -221,6 +221,52 @@ describe('account decisions', () => {
       }),
     );
     expect(saved).toHaveBeenCalled();
+  });
+});
+
+describe('sign-in history', () => {
+  const attempt = (method: string, failure_reason: string | null, ip: string) => ({
+    method,
+    outcome: failure_reason ? ('failure' as const) : ('success' as const),
+    failure_reason,
+    ip,
+    user_agent: null,
+    created_at: '2026-10-29T00:00:00Z',
+  });
+  const events = [
+    attempt('password', 'invalid_password', '192.0.2.1'),
+    attempt('phone', null, '192.0.2.2'),
+    attempt('passkey', 'device_lost', '192.0.2.3'),
+  ];
+
+  it('names each attempt in words, and a code it does not know as recorded', async () => {
+    vi.mocked(admin.listLoginEvents).mockResolvedValue({ events });
+    render(<SignInHistory accountId={base.id} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
+    expect(
+      await screen.findByText(/ · Password · Refused \(wrong password\) · 192\.0\.2\.1$/),
+    ).toBeVisible();
+    expect(screen.getByText(/ · Phone code · Signed in · 192\.0\.2\.2$/)).toBeVisible();
+    expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
+  });
+
+  it('follows the administrator’s language', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    try {
+      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: events.slice(0, 2) });
+      render(
+        <LocaleProvider>
+          <SignInHistory accountId={base.id} />
+        </LocaleProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: '显示登录记录' }));
+      expect(
+        await screen.findByText(/ · 密码 · 登录被拒（密码错误） · 192\.0\.2\.1$/),
+      ).toBeVisible();
+      expect(screen.getByText(/ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/)).toBeVisible();
+    } finally {
+      window.localStorage.clear();
+    }
   });
 });
 
