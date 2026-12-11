@@ -1,6 +1,7 @@
 import { accountAdminEn } from './accountAdmin';
 import { accountParityEn } from './accountParity';
 import { providerSignInEn } from './providerSignIn';
+import { sessionGateEn } from './sessionGate';
 import { termsReaderEn } from './termsReader';
 
 export const accountsEn = {
@@ -8,6 +9,7 @@ export const accountsEn = {
   ...termsReaderEn,
   ...accountAdminEn,
   ...providerSignInEn,
+  ...sessionGateEn,
   'common.loading': 'Loading…',
   'common.retry': 'Retry',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
