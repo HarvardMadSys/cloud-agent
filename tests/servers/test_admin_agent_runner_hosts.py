@@ -213,21 +213,7 @@ async def admin_client(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pool_is_empty_and_unpinned_before_any_runner_polls(admin_client):
-    client, _ = admin_client
-
-    response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["hosts"] == []
-    # Unpinned, not "pinned to nothing": a deployment that never touches this
-    # page must keep claiming exactly as it did before the feature existed.
-    assert body["active_host"] is None
-
-
-@pytest.mark.asyncio
-async def test_listing_reports_poll_age_rather_than_liveness(admin_client):
+async def test_listing_reports_poll_age_and_the_versions_offered_and_chosen(admin_client):
     client, store = admin_client
     store.seed("runner-a", active=True)
     store.seed("runner-b", seen_minutes_ago=45)
@@ -240,10 +226,18 @@ async def test_listing_reports_poll_age_rather_than_liveness(admin_client):
     assert by_host["runner-a"]["seconds_since_seen"] < 60
     assert 2600 < by_host["runner-b"]["seconds_since_seen"] < 2800
     assert by_host["runner-b"]["active"] is False
+    # Both halves in one response: the menu per host, the choice pool-wide.
+    assert by_host["runner-a"]["runtime_versions_available"] == {
+        "claude-code": ["2.1.220", "2.1.235"]
+    }
+    assert by_host["runner-a"]["runtime_versions"] == {"claude-code": "2.1.220"}
+    # Nothing selected is the state every deployment starts in, and it must be
+    # distinguishable from "selected the default".
+    assert body["runtime_versions"] == {}
 
 
 @pytest.mark.asyncio
-async def test_switching_host_returns_the_new_pool_state(admin_client):
+async def test_switching_and_unpinning_return_the_new_pool_state(admin_client):
     client, store = admin_client
     store.seed("runner-a", active=True)
     store.seed("runner-b")
@@ -256,12 +250,7 @@ async def test_switching_host_returns_the_new_pool_state(admin_client):
     assert response.json()["active_host"] == "runner-b"
     assert store.active_host == "runner-b"
 
-
-@pytest.mark.asyncio
-async def test_unpinning_lets_any_runner_claim_again(admin_client):
-    client, store = admin_client
-    store.seed("runner-b", active=True)
-
+    # Unpinning lets any runner claim again.
     response = await client.put(
         "/admin/agent/runner-hosts/active", json={"host": None}, headers=ADMIN
     )
@@ -305,7 +294,8 @@ async def test_forgetting_the_active_host_is_refused(admin_client):
 
 
 @pytest.mark.asyncio
-async def test_forgetting_a_stale_host_drops_it(admin_client):
+async def test_forgetting_a_stale_host_drops_it_and_records_the_administrator(admin_client):
+    """The trail says who forgot the host, not only from which address."""
     client, store = admin_client
     store.seed("runner-a", active=True)
     store.seed("old-box", seen_minutes_ago=6000)
@@ -314,6 +304,11 @@ async def test_forgetting_a_stale_host_drops_it(admin_client):
 
     assert response.status_code == 200
     assert [row["host"] for row in response.json()["hosts"]] == ["runner-a"]
+    assert len(store.audit) == 1
+    entry = store.audit[0]
+    assert entry["action"] == "agent.runner_host.forget"
+    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
+    assert entry["details"] == {"host": "old-box"}
 
 
 @pytest.mark.asyncio
@@ -354,22 +349,7 @@ async def test_endpoints_report_unconfigured_deployments_as_503(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_the_pool_reports_which_versions_it_offers_and_which_is_chosen(admin_client):
-    """Both halves in one response: the menu per host, the choice pool-wide."""
-    client, store = admin_client
-    store.seed("runner-a")
-
-    body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-
-    assert body["hosts"][0]["runtime_versions_available"] == {"claude-code": ["2.1.220", "2.1.235"]}
-    assert body["hosts"][0]["runtime_versions"] == {"claude-code": "2.1.220"}
-    # Nothing selected is the state every deployment starts in, and it must be
-    # distinguishable from "selected the default".
-    assert body["runtime_versions"] == {}
-
-
-@pytest.mark.asyncio
-async def test_selecting_a_version_the_pool_offers_returns_the_new_state(admin_client):
+async def test_selecting_an_offered_version_and_clearing_it_return_the_new_state(admin_client):
     client, store = admin_client
     store.seed("runner-a")
 
@@ -382,6 +362,16 @@ async def test_selecting_a_version_the_pool_offers_returns_the_new_state(admin_c
     assert response.status_code == 200
     assert response.json()["runtime_versions"] == {"claude-code": "2.1.235"}
     assert store.runtime_versions == {"claude-code": "2.1.235"}
+
+    # Clearing the selection returns the runtime to the image default.
+    response = await client.put(
+        "/admin/agent/runtime-versions",
+        json={"runtime": "claude-code", "version": None},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["runtime_versions"] == {}
 
 
 @pytest.mark.asyncio
@@ -422,22 +412,6 @@ async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_clie
 
 
 @pytest.mark.asyncio
-async def test_clearing_a_selection_returns_the_runtime_to_the_image_default(admin_client):
-    client, store = admin_client
-    store.seed("runner-a")
-    store.runtime_versions = {"claude-code": "2.1.235"}
-
-    response = await client.put(
-        "/admin/agent/runtime-versions",
-        json={"runtime": "claude-code", "version": None},
-        headers=ADMIN,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["runtime_versions"] == {}
-
-
-@pytest.mark.asyncio
 async def test_inventory_reports_the_server_owned_new_chat_policy(admin_client, monkeypatch):
     client, _ = admin_client
     for profile in ("untrusted-kata-v1", "trusted-v1"):
@@ -447,31 +421,14 @@ async def test_inventory_reports_the_server_owned_new_chat_policy(admin_client, 
         assert response.json()["execution_profile"] == profile
 
 
-@pytest.mark.asyncio
-async def test_an_admin_action_is_recorded_against_the_administrator(admin_client):
-    """The trail says who forgot the host, not only from which address."""
-    client, store = admin_client
-    store.seed("runner-a", active=True)
-    store.seed("old-box", seen_minutes_ago=6000)
-
-    response = await client.delete("/admin/agent/runner-hosts/old-box", headers=ADMIN)
-
-    assert response.status_code == 200
-    assert len(store.audit) == 1
-    entry = store.audit[0]
-    assert entry["action"] == "agent.runner_host.forget"
-    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
-    assert entry["details"] == {"host": "old-box"}
-
-
 # ── Requested executor count ────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_client):
+async def test_sizing_a_host_is_audited_and_clearing_returns_it_to_its_default(admin_client):
     client, store = admin_client
     store.seed("runner-a")
-    store.rows["runner-a"].update(slots_total=3, slots_used=1)
+    store.rows["runner-a"].update(slots_total=4, slots_used=1, slots_desired=3)
 
     response = await client.put(
         "/admin/agent/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
@@ -482,15 +439,18 @@ async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_cli
     assert row["slots_desired"] == 8
     # The reported count is untouched: the heartbeat owns it, and the page
     # shows the two side by side while the host grows into the request.
-    assert row["slots_total"] == 3
+    assert row["slots_total"] == 4
     assert store.rows["runner-a"]["slots_desired"] == 8
-
-
-@pytest.mark.asyncio
-async def test_clearing_the_request_returns_the_host_to_its_default(admin_client):
-    client, store = admin_client
-    store.seed("runner-a")
-    store.rows["runner-a"].update(slots_total=4, slots_desired=2)
+    # The trail answers 'who resized this host, from what' without a diff.
+    entry = store.audit[-1]
+    assert entry["action"] == "agent.runner_host.set_slots"
+    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
+    assert entry["details"] == {
+        "host": "runner-a",
+        "old_slots": 3,
+        "new_slots": 8,
+        "reported": 4,
+    }
 
     response = await client.put(
         "/admin/agent/runner-hosts/runner-a/slots", json={"slots": None}, headers=ADMIN
@@ -548,32 +508,18 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
 
 
 @pytest.mark.asyncio
-async def test_a_size_change_is_audited_with_both_values(admin_client):
-    """The trail answers 'who resized this host, from what' without a diff."""
-    client, store = admin_client
-    store.seed("runner-a")
-    store.rows["runner-a"].update(slots_total=4, slots_desired=3)
-
-    await client.put("/admin/agent/runner-hosts/runner-a/slots", json={"slots": 6}, headers=ADMIN)
-
-    entry = store.audit[-1]
-    assert entry["action"] == "agent.runner_host.set_slots"
-    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
-    assert entry["details"] == {
-        "host": "runner-a",
-        "old_slots": 3,
-        "new_slots": 6,
-        "reported": 4,
-    }
-
-
-@pytest.mark.asyncio
-async def test_the_pool_lists_every_setting_an_admin_may_set_with_its_bounds(admin_client):
+async def test_an_empty_pool_is_unpinned_and_lists_every_setting_with_its_bounds(admin_client):
     """The page renders the settings from this list, so it cannot drift from the server's."""
     client, _ = admin_client
 
-    body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
 
+    assert response.status_code == 200
+    body = response.json()
+    assert body["hosts"] == []
+    # Unpinned, not "pinned to nothing": a deployment that never touches this
+    # page must keep claiming exactly as it did before the feature existed.
+    assert body["active_host"] is None
     assert body["host_settings"] == {}
     definitions = {item["key"]: item for item in body["host_setting_definitions"]}
     assert set(definitions) == {
@@ -664,30 +610,6 @@ async def test_container_sizes_can_be_set_globally_overridden_and_reset(admin_cl
     assert response.status_code == 200
     assert response.json()["hosts"][0]["settings_desired"] == {}
     assert response.json()["host_settings"] == sizes
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"sandbox_cpu_millicores": 99},
-        {"sandbox_cpu_millicores": 256001},
-        {"sandbox_cpu_millicores": 1250.5},
-        {"sandbox_memory_mib": 127},
-        {"sandbox_memory_mib": 1048577},
-        {"sandbox_disk_mib": -1},
-        {"sandbox_disk_mib": 16777217},
-        {"sandbox_disk_mib": True},
-    ],
-)
-async def test_invalid_container_sizes_are_refused_without_saving(admin_client, change):
-    client, store = admin_client
-    response = await client.put(
-        "/admin/agent/host-settings", json={"settings": change}, headers=ADMIN
-    )
-    assert response.status_code == 422
-    assert store.global_settings == {}
-    assert len(store.audit) == 0
 
 
 @pytest.mark.asyncio
@@ -987,6 +909,14 @@ async def test_archive_policy_routes_require_admin_access(admin_client):
         {"terminal_max_sessions": True},
         {"terminal_max_sessions": "32"},
         {},
+        {"sandbox_cpu_millicores": 99},
+        {"sandbox_cpu_millicores": 256001},
+        {"sandbox_cpu_millicores": 1250.5},
+        {"sandbox_memory_mib": 127},
+        {"sandbox_memory_mib": 1048577},
+        {"sandbox_disk_mib": -1},
+        {"sandbox_disk_mib": 16777217},
+        {"sandbox_disk_mib": True},
     ],
 )
 async def test_a_setting_outside_its_bounds_is_refused_and_nothing_is_stored(

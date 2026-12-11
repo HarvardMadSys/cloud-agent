@@ -75,7 +75,7 @@ def _at(when: str | timedelta | None) -> str | None:
     "when",
     [
         "2020-01-01T10:00:00Z",
-        "2020-01-01T10:00:00",
+        # A past time without an offset: see the New York test below.
         timedelta(minutes=-2),
         # The first instant a datetime holds: without an offset, read as UTC.
         "0001-01-01T00:00:00",
