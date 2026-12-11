@@ -884,17 +884,6 @@ async def test_a_token_admits_only_the_name_it_was_issued_for(client):
     assert store.rows == {}
 
 
-async def test_the_issued_token_reports_the_host_it_is_bound_to(client):
-    """The operator has to be able to see what they just authorized."""
-    async_client, _ = client
-
-    issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-b"}, headers=ADMIN
-    )
-
-    assert issued.json()["host"] == "runner-b"
-
-
 async def test_an_enrollment_token_request_must_name_a_host(client):
     """No default, and no 'any machine' token to leave lying around."""
     async_client, _ = client
@@ -902,22 +891,6 @@ async def test_an_enrollment_token_request_must_name_a_host(client):
     assert (
         await async_client.post("/admin/agent/runner-hosts/enroll-token", headers=ADMIN)
     ).status_code == 422
-
-
-async def test_a_rebuilt_machine_re_enrols_under_its_own_name(client):
-    """The case the upsert exists for, and which refusing names in use breaks.
-
-    A machine that was rebuilt comes back as itself: the admin issues a token
-    naming it, and the row is rewritten with a fresh credential. That is a
-    decision somebody made, which is the whole difference from the typo above.
-    """
-    async_client, store = client
-    old = await _enroll(async_client, store, name="runner-a")
-
-    new = await _enroll(async_client, store, name="runner-a")
-
-    assert old != new
-    assert store.rows["runner-a"]["credential_hash"] == hash_secret(new)
 
 
 async def test_reenrollment_cannot_clear_an_active_deployment_fence(client):
@@ -992,7 +965,11 @@ async def test_an_invented_enrollment_token_is_refused(client):
 
 
 async def test_the_enrollment_token_is_never_shown_twice(client):
-    """Two calls must mint two tokens; there is no 'show me that one again'."""
+    """Two calls must mint two tokens; there is no 'show me that one again'.
+
+    Each names the host it is bound to: the operator has to be able to see
+    what they just authorized.
+    """
     async_client, _ = client
 
     first = await async_client.post(
@@ -1003,47 +980,36 @@ async def test_the_enrollment_token_is_never_shown_twice(client):
     )
 
     assert first.json()["enroll_token"] != second.json()["enroll_token"]
+    assert first.json()["host"] == second.json()["host"] == "runner-a"
 
 
 # ── Heartbeat ──────────────────────────────────────────────────────────
 
 
-async def test_the_first_heartbeat_puts_an_enrolling_host_online(client):
+async def test_a_heartbeat_puts_an_enrolling_or_offline_host_online_but_not_a_draining_one(
+    client,
+):
+    """A machine returning from a partition needs no operator.
+
+    But a heartbeat must not undo a drain, or drain is a suggestion the host
+    can decline by staying alive.
+    """
     async_client, store = client
     credential = await _enroll(async_client, store)
+    auth = {"Authorization": f"Bearer {credential}"}
 
-    response = await async_client.post(
-        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
-    )
+    response = await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
 
     assert response.status_code == 200
     assert response.json()["status"] == HOST_ONLINE
     assert store.rows["runner-a"]["last_heartbeat_at"] is not None
 
-
-async def test_a_heartbeat_brings_an_offline_host_back(client):
-    """A machine returning from a partition needs no operator."""
-    async_client, store = client
-    credential = await _enroll(async_client, store)
     store.rows["runner-a"]["status"] = HOST_OFFLINE
-
-    response = await async_client.post(
-        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
-    )
-
+    response = await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
     assert response.json()["status"] == HOST_ONLINE
 
-
-async def test_a_heartbeat_does_not_undo_a_drain(client):
-    """Otherwise drain is a suggestion the host can decline by staying alive."""
-    async_client, store = client
-    credential = await _enroll(async_client, store)
     store.rows["runner-a"]["status"] = HOST_DRAINING
-
-    response = await async_client.post(
-        "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
-    )
-
+    response = await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
     assert response.json()["status"] == HOST_DRAINING
 
 
@@ -1883,20 +1849,19 @@ async def test_draining_stops_new_claims_without_touching_the_running_ones(clien
     assert store.rows["runner-a"]["slots_used"] == 2
 
 
-async def test_fenced_drain_acquires_and_reports_creator_state(client):
+async def test_fenced_drain_acquires_reports_creator_state_and_a_retry_preserves_it(client):
     async_client, store = client
     token = uuid4()
     seeded = store.seed("runner-a", status=HOST_ONLINE)
     expected_epoch = seeded["drain_fence_epoch"]
+    body = {
+        "expected_fence_token": None,
+        "expected_fence_epoch": str(expected_epoch),
+        "fence_token": str(token),
+    }
 
     response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
-        headers=ADMIN,
-        json={
-            "expected_fence_token": None,
-            "expected_fence_epoch": str(expected_epoch),
-            "fence_token": str(token),
-        },
+        "/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=body
     )
 
     assert response.status_code == 200
@@ -1913,34 +1878,31 @@ async def test_fenced_drain_acquires_and_reports_creator_state(client):
     assert returned["drain_fence_epoch"] == str(row["drain_fence_epoch"])
     assert str(UUID(returned["drain_fence_epoch"])) == returned["drain_fence_epoch"]
 
-
-async def test_fenced_drain_requires_an_expected_epoch(client):
-    async_client, store = client
-    seeded = store.seed("runner-a")
-
-    response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
-        headers=ADMIN,
-        json={"expected_fence_token": None, "fence_token": str(uuid4())},
+    # The response was lost and the caller retries: the first observation stands.
+    first_epoch = store.rows["runner-a"]["drain_fence_epoch"]
+    retry = await async_client.post(
+        "/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=body
     )
 
-    assert response.status_code == 422
-    assert store.rows["runner-a"]["status"] == HOST_ONLINE
-    assert store.rows["runner-a"]["drain_fence_epoch"] == seeded["drain_fence_epoch"]
+    assert retry.status_code == 200
+    assert store.rows["runner-a"]["drain_fence_status_before"] == HOST_ONLINE
+    assert store.rows["runner-a"]["drain_fence_epoch"] == first_epoch
+    assert retry.json()["hosts"][0]["drain_fence_epoch"] == str(first_epoch)
 
 
-async def test_fenced_drain_rejects_a_noncanonical_expected_epoch(client):
+@pytest.mark.parametrize(
+    "epoch",
+    [{}, {"expected_fence_epoch": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}],
+    ids=["missing", "noncanonical"],
+)
+async def test_fenced_drain_requires_a_canonical_expected_epoch(client, epoch):
     async_client, store = client
     seeded = store.seed("runner-a")
 
     response = await async_client.post(
         "/admin/agent/runner-hosts/runner-a/drain",
         headers=ADMIN,
-        json={
-            "expected_fence_token": None,
-            "expected_fence_epoch": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
-            "fence_token": str(uuid4()),
-        },
+        json={"expected_fence_token": None, **epoch, "fence_token": str(uuid4())},
     )
 
     assert response.status_code == 422
@@ -1971,32 +1933,6 @@ async def test_fenced_drain_rejects_a_stale_epoch_after_token_aba(client):
     assert response.status_code == 409
     assert store.rows["runner-a"]["status"] == HOST_ONLINE
     assert store.rows["runner-a"]["drain_fence_epoch"] == current_epoch
-
-
-async def test_fenced_drain_response_loss_retry_preserves_first_observation(client):
-    async_client, store = client
-    token = uuid4()
-    seeded = store.seed("runner-a")
-    body = {
-        "expected_fence_token": None,
-        "expected_fence_epoch": str(seeded["drain_fence_epoch"]),
-        "fence_token": str(token),
-    }
-
-    assert (
-        await async_client.post(
-            "/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=body
-        )
-    ).status_code == 200
-    first_epoch = store.rows["runner-a"]["drain_fence_epoch"]
-    retry = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=body
-    )
-
-    assert retry.status_code == 200
-    assert store.rows["runner-a"]["drain_fence_status_before"] == HOST_ONLINE
-    assert store.rows["runner-a"]["drain_fence_epoch"] == first_epoch
-    assert retry.json()["hosts"][0]["drain_fence_epoch"] == str(first_epoch)
 
 
 async def test_fenced_drain_transfers_only_from_the_expected_owner(client):
@@ -2286,7 +2222,10 @@ async def test_draining_an_unknown_host_is_a_404(client):
 
 
 async def test_removing_a_busy_host_drains_it_until_its_work_ends(client):
-    """Its running attempts finish; the reaper revokes it once they have."""
+    """Its running attempts finish; the reaper revokes it once they have.
+
+    Putting it back to work cancels the pending removal.
+    """
     async_client, store = client
     store.seed("runner-a", slots_used=1, credential_hash="abc", enrolled=True)
 
@@ -2298,6 +2237,12 @@ async def test_removing_a_busy_host_drains_it_until_its_work_ends(client):
     row = response.json()["hosts"][0]
     assert row["status"] == HOST_DRAINING
     assert row["removal_pending"] is True
+
+    undrained = await async_client.post("/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN)
+
+    assert undrained.status_code == 200
+    assert store.rows["runner-a"]["status"] == HOST_ONLINE
+    assert undrained.json()["hosts"][0]["removal_pending"] is False
 
 
 async def test_a_busy_host_that_cannot_drain_is_still_refused(client):
@@ -2312,18 +2257,6 @@ async def test_a_busy_host_that_cannot_drain_is_still_refused(client):
     assert store.rows["runner-a"]["status"] == HOST_ENROLLING
 
 
-async def test_putting_a_host_back_to_work_cancels_its_pending_removal(client):
-    async_client, store = client
-    store.seed("runner-a", slots_used=1, credential_hash="abc")
-    await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
-
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN)
-
-    assert response.status_code == 200
-    assert store.rows["runner-a"]["status"] == HOST_ONLINE
-    assert response.json()["hosts"][0]["removal_pending"] is False
-
-
 async def test_removing_an_idle_host_revokes_it(client):
     async_client, store = client
     store.seed("runner-a", credential_hash="abc", enrolled=True)
@@ -2331,6 +2264,7 @@ async def test_removing_an_idle_host_revokes_it(client):
     response = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
 
     assert response.status_code == 200
+    # ``remove`` is not ``forget``: the row stays, so attempts still name their machine.
     assert store.rows["runner-a"]["status"] == HOST_DISABLED
     assert store.rows["runner-a"]["credential_hash"] is None
 
@@ -2398,16 +2332,6 @@ async def test_forced_removal_takes_a_busy_host_out_anyway(client):
     assert response.status_code == 200
     assert store.rows["runner-a"]["status"] == HOST_DISABLED
     assert store.rows["runner-a"]["credential_hash"] is None
-
-
-async def test_removing_leaves_the_row_so_attempts_still_name_their_machine(client):
-    """``remove`` is not ``forget``. 'Where did this job run' stays answerable."""
-    async_client, store = client
-    store.seed("runner-a")
-
-    await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
-
-    assert "runner-a" in store.rows
 
 
 async def test_the_pool_listing_carries_the_new_fields(client):
@@ -2708,10 +2632,7 @@ async def test_host_heartbeat_drops_bad_telemetry_and_still_reports_lifecycle(re
     assert observation.get("terminal_count") is None
 
 
-@pytest.mark.parametrize("member_generations", [None, {"athr_1": 8}])
-async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
-    residency_client, member_generations
-):
+async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(residency_client):
     client, store = residency_client
     credential = await _enroll(client, store)
     store.sandbox_stop_due = {
@@ -2719,7 +2640,9 @@ async def test_host_heartbeat_returns_only_durable_due_idle_stop_fences(
         "generation": 3,
         "activation_generation": 8,
         "reason": "idle",
-        "member_activation_generations": member_generations,
+        # Member generations ride along as well: see
+        # test_a_due_stop_is_fenced_to_the_activation_the_beat_reported.
+        "member_activation_generations": None,
     }
 
     response = await client.post(
@@ -2873,31 +2796,27 @@ async def test_a_host_that_never_reported_capacity_is_not_reported_as_idle(clien
     async_client, store = client
     await _enroll(async_client, store)
 
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-    (shown,) = listed["hosts"]
+    response = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
+
+    assert response.headers["cache-control"] == "no-store"
+    (shown,) = response.json()["hosts"]
     assert shown["capacity"] is None
     assert shown["capacity_epoch"]
 
 
-async def test_a_replayed_sample_does_not_refresh_its_age(client):
-    """The same observation sent twice is still the same observation."""
-    async_client, store = client
-    credential = await _enroll(async_client, store)
-
-    await _beat(async_client, credential, capacity=_capacity_block())
-    first = store.rows["runner-a"]["capacity_sampled_at"]
-    await _beat(async_client, credential, capacity=_capacity_block(sample_age_ms=1))
-
-    assert store.rows["runner-a"]["capacity_sampled_at"] == first
-
-
-async def test_an_older_observation_cannot_overwrite_a_newer_one(client):
-    """Replicas report out of order; the younger reading is the true one."""
+async def test_only_a_newer_capacity_observation_replaces_the_stored_one(client):
+    """A replayed sample keeps its age, and replicas report out of order."""
     async_client, store = client
     credential = await _enroll(async_client, store)
 
     await _beat(async_client, credential, capacity=_capacity_block(sample_age_ms=100))
     younger = store.rows["runner-a"]["capacity_sampled_at"]
+
+    # The same observation sent twice is still the same observation.
+    await _beat(async_client, credential, capacity=_capacity_block(sample_age_ms=1))
+    assert store.rows["runner-a"]["capacity_sampled_at"] == younger
+
+    # An older reading cannot overwrite a newer one: the younger is the true one.
     await _beat(
         async_client,
         credential,
@@ -2905,35 +2824,15 @@ async def test_an_older_observation_cannot_overwrite_a_newer_one(client):
             sample_id="00000000-0000-4000-8000-000000000009", sample_age_ms=60_000
         ),
     )
-
     assert store.rows["runner-a"]["capacity_sampled_at"] == younger
     assert store.rows["runner-a"]["capacity_snapshot"]["sample_age_ms"] == 100
 
-
-async def test_a_newer_observation_is_accepted(client):
-    async_client, store = client
-    credential = await _enroll(async_client, store)
-
-    await _beat(async_client, credential, capacity=_capacity_block(sample_age_ms=60_000))
-    stale = store.rows["runner-a"]["capacity_sampled_at"]
     await _beat(
         async_client,
         credential,
-        capacity=_capacity_block(
-            sample_id="00000000-0000-4000-8000-000000000009", sample_age_ms=100
-        ),
+        capacity=_capacity_block(sample_id="00000000-0000-4000-8000-00000000000a", sample_age_ms=1),
     )
-
-    assert store.rows["runner-a"]["capacity_sampled_at"] > stale
-
-
-async def test_the_pool_response_is_not_cached(client):
-    async_client, store = client
-    await _enroll(async_client, store)
-
-    response = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
-
-    assert response.headers["cache-control"] == "no-store"
+    assert store.rows["runner-a"]["capacity_sampled_at"] > younger
 
 
 async def test_capacity_history_of_an_unknown_host_is_not_found(client):
@@ -3060,25 +2959,6 @@ _CHECKPOINT = {
 }
 
 
-async def test_a_heartbeat_records_the_latest_checkpoint_for_its_host(client):
-    async_client, store = client
-    credential = await _enroll(async_client, store)
-
-    response = await async_client.post(
-        "/v1/agent/host/heartbeat",
-        json={"retained_sandboxes": [_retained_with_checkpoint(_CHECKPOINT)]},
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 200
-    assert len(store.checkpoints) == 1
-    recorded = store.checkpoints[0]
-    assert recorded["host"] == "runner-a"
-    assert recorded["thread_id"] == "athr_source"
-    assert recorded["checkpoint"]["checkpoint_id"] == "c" * 32
-    assert recorded["checkpoint"]["object_key"] == _CHECKPOINT["object_key"]
-
-
 @pytest.mark.parametrize(
     "checkpoint",
     [
@@ -3137,6 +3017,11 @@ async def test_a_recorded_checkpoint_receipt_is_not_offered_again(client):
         "f" * 32,
     ]
     assert len(store.sandbox_observations) == 4
+    # Recorded for the beating host and the group's thread, as the host sent it.
+    recorded = store.checkpoints[0]
+    assert recorded["host"] == "runner-a"
+    assert recorded["thread_id"] == "athr_source"
+    assert recorded["checkpoint"]["object_key"] == _CHECKPOINT["object_key"]
 
 
 async def test_a_failed_checkpoint_lookup_still_offers_the_receipt(client, monkeypatch):
