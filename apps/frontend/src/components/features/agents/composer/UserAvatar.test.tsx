@@ -52,7 +52,12 @@ afterEach(cleanup);
 describe('homepage avatar', () => {
   it('shows the cached avatar immediately on return while both reads refresh', async () => {
     const first = render(avatar());
-    expect(await screen.findByRole('img')).toHaveAttribute('src', view.avatar.data_url);
+    const companion = await screen.findByRole('img', { name: 'Your Pokémon companion avatar' });
+    expect(companion).toHaveAttribute('src', view.avatar.data_url);
+    expect(companion).toHaveAttribute(
+      'title',
+      'Your Pokémon stays the same while its habitat and orbiting badges reflect your recent work.',
+    );
     first.unmount();
     let resolveInsights!: (next: WorkInsights) => void;
     let resolveProfile!: (next: UserProfile) => void;
@@ -214,26 +219,6 @@ describe('homepage avatar', () => {
     expect(await screen.findByRole('img')).toHaveAttribute('src', view.avatar.data_url);
     await act(async () => resolveBob({ ...profile, image_data_url: photo }));
     expect(screen.getByRole('img')).toHaveAttribute('src', view.avatar.data_url);
-  });
-  it('loads the latest work theme each time the homepage opens', async () => {
-    for (const index of [0, 1, 2]) {
-      const dataUrl = `data:image/svg+xml,<svg id="theme-${index}"></svg>`;
-      vi.mocked(getInsights).mockResolvedValueOnce({
-        ...view,
-        avatar: { ...view.avatar, data_url: dataUrl },
-      });
-      const rendered = render(avatar());
-      const image = await screen.findByRole('img', {
-        name: 'Your Pokémon companion avatar',
-      });
-      expect(image).toHaveAttribute('src', dataUrl);
-      expect(image).toHaveAttribute(
-        'title',
-        'Your Pokémon stays the same while its habitat and orbiting badges reflect your recent work.',
-      );
-      rendered.unmount();
-    }
-    expect(getInsights).toHaveBeenCalledTimes(3);
   });
 
   it('removes the previous avatar immediately on an account switch and ignores stale responses', async () => {

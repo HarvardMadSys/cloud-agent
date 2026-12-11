@@ -48,7 +48,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('homepage user insights', () => {
-  it('presents each suggestion with its reason and a concrete next action', () => {
+  it('presents each suggestion with its reason and a concrete next action beside a native avatar guide to all seven work areas', () => {
     render(panel());
 
     const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
@@ -63,43 +63,6 @@ describe('homepage user insights', () => {
     // Suggestions are not memory: nothing here links to or depends on memory settings.
     expect(within(region).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
-  });
-
-  it('explains when suggestions become available when there are none', () => {
-    render(panel({ view: { ...view, suggestions: [] } }));
-
-    expect(
-      screen.getByText('Suggestions will appear when your activity provides enough context.'),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole('heading', { name: view.suggestions[0].title }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText('How your avatar is generated')).toBeVisible();
-  });
-
-  it('announces loading and offers a retry after failure before displaying recovered suggestions', () => {
-    const onRetry = vi.fn();
-    const rendered = render(panel({ view: null, loading: true, onRetry }));
-
-    expect(screen.getByRole('status')).toHaveTextContent('Loading your suggestions…');
-    expect(screen.queryByText(/Suggestions will appear/)).not.toBeInTheDocument();
-    expect(screen.getByText('How your avatar is generated')).toBeVisible();
-
-    rendered.rerender(panel({ view: null, error: true, onRetry }));
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Could not load your suggestions. You can still start a task.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Retry suggestions' }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-
-    rendered.rerender(panel({ onRetry }));
-    expect(screen.getByText(view.suggestions[0].action)).toBeVisible();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
-  });
-
-  it('opens and closes the avatar guide with its native disclosure and explains all seven work areas', () => {
-    render(panel());
 
     const summary = screen.getByText('How your avatar is generated');
     const guide = summary.closest('details')!;
@@ -161,6 +124,36 @@ describe('homepage user insights', () => {
     fireEvent.click(summary);
     expect(guide).not.toHaveAttribute('open');
     expect(generation).not.toBeVisible();
+  });
+
+  it('announces loading, offers a retry after failure, then displays recovered suggestions or explains when there are none', () => {
+    const onRetry = vi.fn();
+    const rendered = render(panel({ view: null, loading: true, onRetry }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your suggestions…');
+    expect(screen.queryByText(/Suggestions will appear/)).not.toBeInTheDocument();
+    expect(screen.getByText('How your avatar is generated')).toBeVisible();
+
+    rendered.rerender(panel({ view: null, error: true, onRetry }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Could not load your suggestions. You can still start a task.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry suggestions' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rendered.rerender(panel({ onRetry }));
+    expect(screen.getByText(view.suggestions[0].action)).toBeVisible();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
+
+    rendered.rerender(panel({ view: { ...view, suggestions: [] }, onRetry }));
+    expect(
+      screen.getByText('Suggestions will appear when your activity provides enough context.'),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: view.suggestions[0].title }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('How your avatar is generated')).toBeVisible();
   });
 
   it('translates the suggestion context and avatar guide into Chinese', () => {
