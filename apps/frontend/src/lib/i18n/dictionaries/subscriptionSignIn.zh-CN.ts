@@ -41,4 +41,5 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.keptForget': '忘记',
   'subscription.keptForgetLabel': '忘记你在 {agent} 上的 {account} 登录',
   'subscription.keptForgetFailed': '无法忘记该登录，请重试。',
+  'subscription.keptNone': '现在没有为你的对话保存的登录。',
 };
