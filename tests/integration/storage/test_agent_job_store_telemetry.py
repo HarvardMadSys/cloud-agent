@@ -64,7 +64,8 @@ async def test_a_resource_rollup_upserts_rather_than_accumulating(job_store: Sto
     Idempotence here is a statement about ``ON CONFLICT``, which is exactly
     what a fake keyed by attempt cannot test: any dict-backed stand-in is
     idempotent by construction, so the assertion passes without the SQL being
-    right.
+    right. The call list is one statement about the attempt too, not a set to
+    union with: a retry reporting fewer calls replaces the earlier rows.
     """
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
@@ -79,10 +80,14 @@ async def test_a_resource_rollup_upserts_rather_than_accumulating(job_store: Sto
     }
 
     assert await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"], lease_generation=claim["lease_generation"], rollup=rollup
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        rollup={**rollup, "tool_calls": [_tool_call(1, "Bash"), _tool_call(2, "Read")]},
     )
     assert await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"], lease_generation=claim["lease_generation"], rollup=rollup
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        rollup={**rollup, "tool_calls": [_tool_call(1, "Bash")]},
     )
 
     telemetry = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
@@ -90,6 +95,7 @@ async def test_a_resource_rollup_upserts_rather_than_accumulating(job_store: Sto
     assert telemetry["attempt_id"] == claim["attempt_id"]
     assert telemetry["cpu_usec"] == 1_000, "a retried post accumulated instead of replacing"
     assert telemetry["net_rx_bytes"] == 4_096
+    assert len(telemetry["tool_calls"]) == 1, "a retried post left a row from the first"
 
 
 async def test_retry_telemetry_is_read_back_per_attempt(job_pool, job_store: Storage):
@@ -170,31 +176,6 @@ def _retry_process(comm: str) -> dict[str, object]:
         "observed_exit": True,
         "tool_call_seqs": [1],
     }
-
-
-async def test_a_superseded_attempt_cannot_overwrite_the_live_one_s_numbers(
-    job_store: Storage,
-):
-    """Fenced by the same predicate as every other worker write."""
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        rollup={"cpu_usec": 1_000, "sample_count": 5, "coverage": 1.0, "sampler_version": "1"},
-    )
-
-    stale = await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"] + 1,
-        rollup={"cpu_usec": 999_999, "sample_count": 1, "coverage": 1.0, "sampler_version": "1"},
-    )
-
-    assert stale is False
-    telemetry = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
-    assert telemetry is not None
-    assert telemetry["cpu_usec"] == 1_000
 
 
 async def test_an_unmeasured_window_is_stored_as_such_not_as_zero(job_store: Storage):
@@ -309,6 +290,11 @@ async def test_a_turn_summary_is_stored_and_its_retry_is_not_a_second_write(
     This is the property a fake keyed by attempt cannot check: ``duplicate``
     has to come from the stored sequence and the stored payload matching, and
     the row must still hold the first value afterwards.
+
+    A turn summary alone creates a legacy-compatible base row: the honest "no
+    container totals were attributed", not a zero. ``sampler_version`` is NOT
+    NULL with no default, so the snapshot writer names the shared-member
+    convention itself, and a reader sees coverage 0 and NULL counters.
     """
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
@@ -325,6 +311,14 @@ async def test_a_turn_summary_is_stored_and_its_retry_is_not_a_second_write(
     assert telemetry["turn_summary"]["cpu"]["usec"] == 80_000_000
     assert telemetry["turn_summary"]["state"] == "final"
     assert telemetry["turn_summary_received_at"] is not None
+    assert telemetry["sampler_version"] == "shared-member-v1"
+    assert telemetry["sample_count"] == 0
+    assert telemetry["coverage"] == 0.0
+    assert telemetry["cpu_usec"] is None
+    assert telemetry["mem_peak_bytes"] is None
+    assert telemetry["net_rx_bytes"] is None
+    assert telemetry["tool_calls"] == []
+    assert telemetry["processes"] == []
 
 
 async def test_an_older_checkpoint_cannot_roll_a_stored_window_backwards(
@@ -524,37 +518,6 @@ async def test_the_turn_writer_keeps_the_legacy_row_and_its_child_rows(
     assert telemetry["turn_summary"]["measurement_id"] == MEASUREMENT_ID
 
 
-async def test_a_turn_summary_alone_creates_a_legacy_compatible_base_row(
-    job_store: Storage,
-):
-    """The base is the honest "no container totals were attributed", not a zero.
-
-    ``sampler_version`` is NOT NULL with no default, so the row the snapshot
-    writer inserts has to name the shared-member convention itself. A reader
-    must see coverage 0 and NULL counters rather than a fabricated measurement.
-    """
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-
-    assert (
-        await _record_turn_summary(job_store, claim, report_seq=1, summary=_turn_snapshot())
-        == "stored"
-    )
-
-    telemetry = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
-    assert telemetry is not None
-    assert telemetry["sampler_version"] == "shared-member-v1"
-    assert telemetry["sample_count"] == 0
-    assert telemetry["coverage"] == 0.0
-    assert telemetry["cpu_usec"] is None
-    assert telemetry["mem_peak_bytes"] is None
-    assert telemetry["net_rx_bytes"] is None
-    assert telemetry["tool_calls"] == []
-    assert telemetry["processes"] == []
-    assert telemetry["turn_summary"]["cpu"]["usec"] == 80_000_000
-
-
 def _tool_call(seq: int, name: str, **overrides: object) -> dict[str, object]:
     """One per-call row in the shape the runner's attribution produces."""
     return {
@@ -677,33 +640,14 @@ async def test_per_call_rows_are_stored_and_read_back_in_order(job_store: Storag
     assert second["sample_count"] == 0
 
 
-async def test_a_retried_post_replaces_the_call_list_rather_than_appending(
+async def test_a_superseded_attempt_cannot_overwrite_the_live_one_s_numbers(
     job_store: Storage,
 ):
-    """The list is one statement about the attempt, not a set to union with."""
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    base = {"sample_count": 5, "coverage": 1.0, "sampler_version": "2"}
+    """Fenced by the same predicate as every other worker write.
 
-    await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        rollup={**base, "tool_calls": [_tool_call(1, "Bash"), _tool_call(2, "Read")]},
-    )
-    await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        rollup={**base, "tool_calls": [_tool_call(1, "Bash")]},
-    )
-
-    telemetry = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
-    assert telemetry is not None
-    assert len(telemetry["tool_calls"]) == 1, "a retried post left a row from the first"
-
-
-async def test_a_superseded_attempt_cannot_write_per_call_rows_either(job_store: Storage):
-    """The rows describe spans inside a window this attempt no longer owns."""
+    The per-call rows ride the same fence: they describe spans inside a window
+    this attempt no longer owns.
+    """
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -711,6 +655,7 @@ async def test_a_superseded_attempt_cannot_write_per_call_rows_either(job_store:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         rollup={
+            "cpu_usec": 1_000,
             "sample_count": 5,
             "coverage": 1.0,
             "sampler_version": "2",
@@ -722,6 +667,7 @@ async def test_a_superseded_attempt_cannot_write_per_call_rows_either(job_store:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"] + 1,
         rollup={
+            "cpu_usec": 999_999,
             "sample_count": 1,
             "coverage": 1.0,
             "sampler_version": "2",
@@ -732,6 +678,7 @@ async def test_a_superseded_attempt_cannot_write_per_call_rows_either(job_store:
     assert stale is False
     telemetry = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
     assert telemetry is not None
+    assert telemetry["cpu_usec"] == 1_000
     (row,) = telemetry["tool_calls"]
     assert row["cpu_usec_exclusive"] is None, "a fenced write reached the per-call rows"
 
@@ -742,7 +689,7 @@ async def test_a_row_cannot_claim_a_number_is_both_exclusive_and_shared(
     """The whole point of two columns is that a reader can tell them apart."""
     import asyncpg
 
-    job = await _create_job(job_store)
+    await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
 
@@ -757,4 +704,3 @@ async def test_a_row_cannot_claim_a_number_is_both_exclusive_and_shared(
                 "tool_calls": [_tool_call(1, "Bash", cpu_usec_exclusive=10, cpu_usec_shared=10)],
             },
         )
-    assert job["id"]

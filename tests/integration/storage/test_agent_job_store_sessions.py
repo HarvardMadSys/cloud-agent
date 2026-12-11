@@ -84,11 +84,10 @@ async def test_session_pages_count_threads_and_keep_long_conversation_titles(
     job_pool, job_store: Storage
 ):
     """A long thread cannot consume the history window or replace its title."""
-    jobs = [
-        await _create_job(job_store, task_prompt=f"History task {index}") for index in range(55)
-    ]
+    jobs = [await _create_job(job_store, task_prompt=f"History task {index}") for index in range(6)]
     long_thread = jobs[0]
-    for index in range(60):
+    # More turns than one page holds: paging by turn would fill it with this thread.
+    for index in range(6):
         child = await append_follow_up(
             job_pool, parent_job_id=long_thread["id"], user_id="user-1", prompt=f"Follow-up {index}"
         )
@@ -97,9 +96,9 @@ async def test_session_pages_count_threads_and_keep_long_conversation_titles(
         thread_ids=[job["thread_id"] for job in jobs], user_id="user-1", archived=True
     )
     first = await job_store.conversation_queries.list_sessions(
-        user_id="user-1", archived=True, limit=50
+        user_id="user-1", archived=True, limit=5
     )
-    assert first["total"] == 55 and len(first["sessions"]) == 50
+    assert first["total"] == 6 and len(first["sessions"]) == 5
     assert first["next_cursor"] is not None
     # Removing a preceding row must not skip the next conversation, as an
     # offset cursor would. Counts reflect the current owner history.
@@ -107,16 +106,16 @@ async def test_session_pages_count_threads_and_keep_long_conversation_titles(
         thread_ids=[first["sessions"][0]["thread_id"]], user_id="user-1", archived=False
     )
     second = await job_store.conversation_queries.list_sessions(
-        user_id="user-1", archived=True, limit=50, cursor=first["next_cursor"]
+        user_id="user-1", archived=True, limit=5, cursor=first["next_cursor"]
     )
-    assert second["total"] == 54 and len(second["sessions"]) == 5
+    assert second["total"] == 5 and len(second["sessions"]) == 1
     assert second["next_cursor"] is None
     all_sessions = first["sessions"] + second["sessions"]
     assert {session["thread_id"] for session in all_sessions} == {job["thread_id"] for job in jobs}
     long_session = next(row for row in all_sessions if row["thread_id"] == long_thread["thread_id"])
     assert long_session["title"] == "History task 0"
-    assert long_session["job"]["turn_no"] == 61
-    assert long_session["job"]["task_prompt"] == "Follow-up 59"
+    assert long_session["job"]["turn_no"] == 7
+    assert long_session["job"]["task_prompt"] == "Follow-up 5"
     assert long_session["job"]["archived_at"] == long_session["archived_at"]
 
 

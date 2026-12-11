@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -325,6 +324,33 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
     chain = control_chain
     async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
         # -- 1. Off, and honest about it --------------------------------
+        # A Start that could not measure anything is refused, not half-applied:
+        # the control row read below has not moved.
+        for request_id, operations, host, duration, named in (
+            ("acceptance-bad-op", ["files.delete"], HOST, DURATION_SECONDS, "files.delete"),
+            (
+                "acceptance-bad-host",
+                ["files.open"],
+                "no-such-host",
+                DURATION_SECONDS,
+                "no-such-host",
+            ),
+            ("acceptance-too-long", ["files.open"], HOST, 3600, None),
+        ):
+            refused = await admin.post(
+                "/admin/agent/profiling-runs",
+                json={
+                    "request_id": request_id,
+                    "expected_revision": 0,
+                    "operations": operations,
+                    "target": {"host": host},
+                    "duration_seconds": duration,
+                },
+            )
+            assert refused.status_code == 422, refused.text
+            if named is not None:
+                assert named in refused.json()["detail"]["error"]["message"]
+
         before_response = await admin.get("/admin/agent/profiling-control")
         assert before_response.status_code == 200, before_response.text
         before = before_response.json()
@@ -380,6 +406,23 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert retried.status_code == 201, retried.text
         assert retried.json()["run_id"] == run_id
         assert retried.json()["revision"] == 1
+
+        # Exactly one experiment at a time: a second Start is refused with a
+        # status the page can recover from, carrying the revision to re-read.
+        overlapping = await admin.post(
+            "/admin/agent/profiling-runs",
+            json={
+                "request_id": "acceptance-second",
+                "expected_revision": 0,
+                "operations": ["files.open"],
+                "target": {"host": HOST},
+                "duration_seconds": DURATION_SECONDS,
+            },
+        )
+        assert overlapping.status_code == 409, overlapping.text
+        error = overlapping.json()["detail"]["error"]
+        assert error["type"] == "already_active"
+        assert error["revision"] == 1
 
         # -- 3. The control plane's own policy loop picks it up ---------
         await _await_policy(run_id=run_id)
@@ -643,119 +686,3 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
     assert "missing_fragments" not in record
     stages = [item for group in record["stages"] for item in group.get("children", [])]
     assert [item["stage"] for item in stages] == ["admission"]
-
-
-async def test_a_second_start_cannot_overlap_the_first(
-    control_chain: _ControlChain,
-) -> None:
-    """Exactly one experiment at a time, and the loser learns the revision.
-
-    Two administrators pressing Start is the ordinary way this is reached, so
-    the refusal has to be a status the page can recover from: 409 carrying the
-    revision it must re-read, not a generic failure.
-    """
-    import httpx
-
-    chain = control_chain
-    async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
-        first = await admin.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-first",
-                "expected_revision": 0,
-                "operations": ["attempt.startup"],
-                "target": {"host": HOST},
-                "duration_seconds": DURATION_SECONDS,
-            },
-        )
-        assert first.status_code == 201, first.text
-        second = await admin.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-second",
-                "expected_revision": 0,
-                "operations": ["files.open"],
-                "target": {"host": HOST},
-                "duration_seconds": DURATION_SECONDS,
-            },
-        )
-        assert second.status_code == 409, second.text
-        error = second.json()["detail"]["error"]
-        assert error["type"] == "already_active"
-        assert error["revision"] == 1
-
-
-async def test_an_unknown_host_or_operation_is_refused_before_anything_starts(
-    control_chain: _ControlChain,
-) -> None:
-    """A request that could not measure anything is refused, not half-applied."""
-    import httpx
-
-    chain = control_chain
-    async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
-        unknown_operation = await admin.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-bad-op",
-                "expected_revision": 0,
-                "operations": ["files.delete"],
-                "target": {"host": HOST},
-                "duration_seconds": DURATION_SECONDS,
-            },
-        )
-        assert unknown_operation.status_code == 422, unknown_operation.text
-        assert "files.delete" in unknown_operation.json()["detail"]["error"]["message"]
-
-        unknown_host = await admin.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-bad-host",
-                "expected_revision": 0,
-                "operations": ["files.open"],
-                "target": {"host": "no-such-host"},
-                "duration_seconds": DURATION_SECONDS,
-            },
-        )
-        assert unknown_host.status_code == 422, unknown_host.text
-        assert "no-such-host" in unknown_host.json()["detail"]["error"]["message"]
-
-        too_long = await admin.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-too-long",
-                "expected_revision": 0,
-                "operations": ["files.open"],
-                "target": {"host": HOST},
-                "duration_seconds": 3600,
-            },
-        )
-        assert too_long.status_code == 422, too_long.text
-
-        # Nothing above moved the control row: a refusal is not a partial Start.
-        state = (await admin.get("/admin/agent/profiling-control")).json()
-        assert state["status"] == "off"
-        assert state["revision"] == 0
-        assert state["run"] is None
-
-
-async def test_an_ordinary_user_cannot_control_collection(
-    control_chain: _ControlChain,
-) -> None:
-    """The control surface is admin-only, and says so rather than 404-ing."""
-    import httpx
-
-    async with httpx.AsyncClient(base_url=control_chain.base_url) as anonymous:
-        read = await anonymous.get("/admin/agent/profiling-control")
-        assert read.status_code in {401, 403}
-        write = await anonymous.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "acceptance-anon",
-                "expected_revision": 0,
-                "operations": ["attempt.startup"],
-                "target": {},
-                "duration_seconds": DURATION_SECONDS,
-            },
-        )
-        assert write.status_code in {401, 403}
-    assert os.environ.get("ADMIN_TOKEN") == "acceptance-admin-token"

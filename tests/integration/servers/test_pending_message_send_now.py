@@ -227,41 +227,19 @@ async def test_a_turn_that_answers_without_taking_it_sends_it_as_the_next_turn(a
     )
 
 
-@pytest.mark.parametrize(
-    ("sandbox_manager", "state", "reason", "revision_delta"),
-    [
-        (None, "queued", "unreachable", 3),
-        (
-            _SandboxManager(SandboxManagerError(503, "The shared chat supervisor is unavailable.")),
-            "sending",
-            None,
-            2,
-        ),
-    ],
-    ids=["no-sandbox-manager", "sandbox-manager-down"],
-)
-async def test_a_host_out_of_reach_leaves_it_waiting(
-    api, monkeypatch, sandbox_manager, state, reason, revision_delta
-):
+async def test_a_host_out_of_reach_leaves_it_waiting(api, monkeypatch):
     await _steerable(api)
-    _route_input_to(monkeypatch, sandbox_manager)
+    _route_input_to(monkeypatch, None)
     _job, thread_id, _running, waiting = await _waiting_behind_a_running_turn(api)
 
     sent = await _send_now(api, thread_id, waiting)
 
     assert sent.status_code == 200, sent.text
-    assert sent.json()["not_delivered_reason"] == reason
-    # No route means no side effect and can requeue. A lost sandbox manager response is
-    # uncertain and stays leased until recovery can replay its message ID.
+    assert sent.json()["not_delivered_reason"] == "unreachable"
+    # No route means no side effect and can requeue.
     (message,) = (await api.queue(thread_id))["messages"]
-    assert (message["state"], message["revision"]) == (
-        state,
-        waiting["revision"] + revision_delta,
-    )
-    if state == "queued":
-        assert "host was unreachable" in message["last_error"]
-    else:
-        assert message["last_error"] is None
+    assert (message["state"], message["revision"]) == ("queued", waiting["revision"] + 3)
+    assert "host was unreachable" in message["last_error"]
 
 
 async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatch):
@@ -434,6 +412,11 @@ async def test_response_loss_replays_the_host_receipt_without_a_second_native_st
     assert sent.json()["not_delivered_reason"] is None
     assert sent.json()["pending"]["state"] == "sending"
     assert len(sandbox_manager.native_steers) == 1
+    # A lost sandbox manager response is uncertain: the message stays leased,
+    # with no error, until recovery can replay its message ID.
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert (message["state"], message["revision"]) == ("sending", waiting["revision"] + 2)
+    assert message["last_error"] is None
     async with api.pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_pending_messages "
