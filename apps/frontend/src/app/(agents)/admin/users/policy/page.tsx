@@ -136,6 +136,7 @@ function SignInRetention() {
           id="purge-days"
           className="ui-input w-24"
           type="number"
+          required
           min={1}
           max={36500}
           value={days}
