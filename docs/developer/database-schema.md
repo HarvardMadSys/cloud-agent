@@ -198,7 +198,7 @@ passwords as Argon2id hashes.
 | `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. | `baseline/accounts.py` |
 | `agent_local_password_credentials` | An account's password hash, if it has a password. | `baseline/accounts.py` |
 | `agent_local_admissions` | An account's waiting-list application and the latest decision on it. An account without one has no access. | `baseline/accounts.py` |
-| `agent_local_auth_tokens` | One emailed single-use link: verify an email, reset a password or bind a new email. | `baseline/accounts.py` |
+| `agent_local_auth_tokens` | One emailed single-use link: verify an email, reset a password or bind a new email. A verification link also keeps the keyed hash of the six-digit code its mail shows, which is spent with it, and how many times the code was checked. | `baseline/accounts.py` |
 | `agent_local_phone_codes` | The one open SMS code for a phone number, a purpose and an account. | `baseline/accounts.py` |
 | `agent_local_sessions` | One signed-in session of one account. A session is never extended; signing out, changing the password, suspension and deletion revoke it. | `baseline/accounts.py` |
 | `agent_local_browser_sessions` | One browser cookie: the browser that holds up to five signed-in accounts, and which of them is active. | `baseline/accounts.py` |

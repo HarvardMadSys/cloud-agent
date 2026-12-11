@@ -95,6 +95,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.tencent_ses_from_email',
       'accounts.tencent_ses_from_name',
       'accounts.tencent_ses_template_verification',
+      'accounts.tencent_ses_template_verification_code',
       'accounts.tencent_ses_template_password_reset',
       'accounts.tencent_ses_template_approval',
       'accounts.tencent_ses_template_rejection',

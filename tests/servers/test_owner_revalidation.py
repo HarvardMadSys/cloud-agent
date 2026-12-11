@@ -233,6 +233,10 @@ PUBLIC_ROUTES = {
         "redeems a single-use emailed token, for the browser that signed the account up, "
         "a session of the account or the account's password"
     ),
+    ("POST", "/v1/auth/verify-email/code"): (
+        "redeems a verification link's emailed code, for the browser that signed the account "
+        "up, a session of the account or the account's password"
+    ),
     ("POST", "/v1/auth/resend-verification"): "mails a link; answers the same for any address",
     ("POST", "/v1/auth/forgot-password"): "mails a link; answers the same for any address",
     ("POST", "/v1/auth/reset-password"): "redeems a single-use emailed token",

@@ -46,6 +46,7 @@ _COOKIE = "__Host-cloud_agent_local_session"
 class _Mailer:
     def __init__(self) -> None:
         self.configured = True
+        self.carries_codes = True
         self.sent: list[Any] = []
 
     async def send(self, mail: Any) -> bool:

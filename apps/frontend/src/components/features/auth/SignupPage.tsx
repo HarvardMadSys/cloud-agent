@@ -18,6 +18,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
+import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInChoice } from './ProviderSignIn';
@@ -125,24 +126,39 @@ function SignupSteps({
   method,
   done,
   verifyEmail,
+  verified,
 }: {
   method: SignupMethod;
   done: SignupMethod | null;
   verifyEmail: boolean;
+  verified: boolean;
 }) {
   const t = useT();
   const steps = [t('signup.stepAccount'), t('signup.stepAccess')];
   if ((done ?? method) === 'email' && verifyEmail) steps.splice(1, 0, t('signup.stepVerify'));
-  return <AccountSteps steps={steps} current={done ? 1 : 0} />;
+  return <AccountSteps steps={steps} current={verified ? steps.length - 1 : done ? 1 : 0} />;
 }
 
+/**
+ * What a finished sign-up shows. An email sign-up that must be verified says
+ * the mail is on its way and, where the mail shows a code, takes the code here:
+ * this browser signed the account up, so the code is normally all it needs.
+ */
 function SignupCompleted({
   done,
   verifyEmail,
+  emailCode,
+  email,
+  verified,
+  onVerified,
   phoneRequiresApproval,
 }: {
   done: SignupMethod;
   verifyEmail: boolean;
+  emailCode: boolean;
+  email: string;
+  verified: boolean;
+  onVerified: () => void;
   phoneRequiresApproval: boolean;
 }) {
   const t = useT();
@@ -153,12 +169,17 @@ function SignupCompleted({
       </AccountNotice>
     );
   }
+  if (!verifyEmail) return <AccountNotice>{t('signup.createdVerified')}</AccountNotice>;
+  const withCode = emailCode && Boolean(email);
   return (
     <>
-      <AccountNotice>
-        {verifyEmail ? t('account.signupSent') : t('signup.createdVerified')}
-      </AccountNotice>
-      {verifyEmail && (
+      {!verified && (
+        <AccountNotice>
+          {withCode ? t('account.signupSentCode') : t('account.signupSent')}
+        </AccountNotice>
+      )}
+      {withCode && <EmailCodeForm email={email} onVerified={onVerified} />}
+      {!verified && (
         <Link href="/resend-verification" className="block text-sm text-accent underline">
           {t('account.resend')}
         </Link>
@@ -273,7 +294,8 @@ function ActiveSignupForm({
   options: AuthOptions;
   chosen: SignupMethod;
   onMethod: (value: SignupMethod) => void;
-  onDone: (method: SignupMethod, requiresApproval?: boolean) => void;
+  /** `email` is the address an email sign-up was made with. */
+  onDone: (method: SignupMethod, requiresApproval?: boolean, email?: string) => void;
 }) {
   const { locale, t } = useLocale();
   const terms = useMemo(() => shownTerms(options, locale), [options, locale]);
@@ -315,7 +337,7 @@ function ActiveSignupForm({
       await signupAccount(email.trim(), password, details);
       setPassword('');
       setConfirm('');
-      onDone('email');
+      onDone('email', false, email.trim());
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
@@ -442,6 +464,8 @@ export function SignupPage() {
   const [method, setMethod] = useState<SignupMethod>('email');
   const [done, setDone] = useState<SignupMethod | null>(null);
   const [phoneRequiresApproval, setPhoneRequiresApproval] = useState(false);
+  const [signedUpEmail, setSignedUpEmail] = useState('');
+  const [verified, setVerified] = useState(false);
 
   if (!options && !loading) return <SignupUnavailable />;
   if (!options)
@@ -456,7 +480,7 @@ export function SignupPage() {
     return provider ? <ProviderOnlySignup provider={provider} /> : <SignupClosed />;
   const chosen = chooseMethod(method, options.signup_enabled, options.phone_signup_enabled);
   const titleKey =
-    done === 'email' && options.require_email_verification
+    done === 'email' && options.require_email_verification && !verified
       ? 'account.checkEmail'
       : 'account.signup';
 
@@ -466,13 +490,22 @@ export function SignupPage() {
       description={done ? undefined : t('signup.description')}
       longForm={!done}
       steps={
-        <SignupSteps method={chosen} done={done} verifyEmail={options.require_email_verification} />
+        <SignupSteps
+          method={chosen}
+          done={done}
+          verifyEmail={options.require_email_verification}
+          verified={verified}
+        />
       }
     >
       {done ? (
         <SignupCompleted
           done={done}
           verifyEmail={options.require_email_verification}
+          emailCode={options.email_code === true}
+          email={signedUpEmail}
+          verified={verified}
+          onVerified={() => setVerified(true)}
           phoneRequiresApproval={phoneRequiresApproval}
         />
       ) : (
@@ -481,8 +514,9 @@ export function SignupPage() {
             options={options}
             chosen={chosen}
             onMethod={setMethod}
-            onDone={(completedMethod, requiresApproval = false) => {
+            onDone={(completedMethod, requiresApproval = false, email = '') => {
               setPhoneRequiresApproval(requiresApproval);
+              setSignedUpEmail(email);
               setDone(completedMethod);
             }}
           />

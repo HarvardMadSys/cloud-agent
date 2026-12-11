@@ -91,6 +91,11 @@ async def test_auth_posts_accept_only_json(client):
         ("/v1/auth/verify-email", {"token": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": "t", "password": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": 12345678901234567890}),
+        ("/v1/auth/verify-email/code", {"email": "a@example.org", "code": _SENTINEL}),
+        (
+            "/v1/auth/verify-email/code",
+            {"email": "a@example.org", "code": "12345", "password": _SENTINEL},
+        ),
     ],
 )
 async def test_a_refused_body_never_repeats_a_password_or_token(client, caplog, path, body):

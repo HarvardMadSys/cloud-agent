@@ -54,6 +54,11 @@ _BODIES: list[tuple[str, str, dict[str, Any]]] = [
     ),
     ("POST", "/v1/auth/login", {"identifier": _EMAIL, "password": _PASSWORD}),
     ("POST", "/v1/auth/verify-email", {"token": "T" * 43, "password": _PASSWORD}),
+    (
+        "POST",
+        "/v1/auth/verify-email/code",
+        {"email": _EMAIL, "code": "012345", "password": _PASSWORD},
+    ),
     ("POST", "/v1/auth/resend-verification", {"email": _EMAIL}),
     ("POST", "/v1/auth/forgot-password", {"email": _EMAIL}),
     ("POST", "/v1/auth/reset-password", {"token": "T" * 43, "password": _PASSWORD}),

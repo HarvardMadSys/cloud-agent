@@ -65,6 +65,9 @@ class AuthOptionsResponse(BaseModel):
     phone_signup_enabled: bool = False
     #: Whether account mail can be sent: password reset and email binding need it.
     email_delivery: bool = False
+    #: Whether verification mail shows a six-digit code, which
+    #: ``/v1/auth/verify-email/code`` takes in place of the link.
+    email_code: bool = False
     require_email_verification: bool = True
     phone: PhoneAuthConfig = Field(default_factory=lambda: PhoneAuthConfig(enabled=False))
     turnstile_site_key: str = ""
@@ -117,6 +120,19 @@ class TokenRequest(_Request):
     """
 
     token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+
+
+class EmailCodeRequest(_Request):
+    """Verify an address with the code its verification mail showed.
+
+    ``password`` is asked for as with a link (:class:`TokenRequest`): the code
+    proves the mailbox, the password that whoever typed it is the account's
+    own.
+    """
+
+    email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
+    code: str = Field(pattern=_CODE_PATTERN)
     password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
@@ -611,6 +627,7 @@ __all__ = [
     "ChangePasswordRequest",
     "CreateBroadcastRequest",
     "DeleteAccountRequest",
+    "EmailCodeRequest",
     "EmailRequest",
     "EraseAccountRequest",
     "EraseAccountResponse",

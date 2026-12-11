@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-10 02:18+0000\n"
+"POT-Creation-Date: 2026-12-11 01:32+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -218,10 +218,47 @@ msgstr ""
 " `broker`，管理页面会原样显示这个 ID。降级不改动任何记录。"
 
 #: ../developer/upgrade-notes.md:108
+msgid "Verification mail shows a code"
+msgstr "验证邮件显示验证码"
+
+#: ../developer/upgrade-notes.md:110
+msgid ""
+"`0149_email_verification_codes` adds two columns to "
+"`agent_local_auth_tokens`: `code_hash`, the keyed hash of the six-digit "
+"code a verification mail now shows beside its link, and `code_attempts`, "
+"how many times it was checked. It changes no row, and a link mailed "
+"before the upgrade has no code and keeps working. Validating the two new "
+"`CHECK` constraints reads the table, which holds only the links of the "
+"last day or two, once while holding its lock. The revision waits at most "
+"five seconds for that lock, which every sign-up and followed link "
+"contends for, and fails without a change when it cannot get it; apply it "
+"again. The control plane being replaced neither writes nor reads either "
+"column, so it serves on this revision until its replacement does. The "
+"downgrade drops both columns: a code already mailed stops working, and "
+"its link keeps working."
+msgstr ""
+"`0149_email_verification_codes` 给 `agent_local_auth_tokens` "
+"新增两列：`code_hash` 是验证邮件现在在链接旁显示的六位验证码的带密钥哈希，`code_attempts` "
+"是该验证码被校验过的次数。它不修改任何行；升级前发出的链接没有验证码，仍可照常使用。校验两个新的 `CHECK` "
+"约束时，会在持有表锁期间读取整张表一次，而这张表只保存最近一两天发出的链接。这个修订版最多等待五秒来获取这把锁（每次注册和打开链接都会争用它），拿不到时不做任何修改就失败；再执行一次即可。被替换的控制平面既不写也不读这两列，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务。降级会删除这两列：已经发出的验证码失效，它的链接仍可使用。"
+
+#: ../developer/upgrade-notes.md:123
+msgid ""
+"Mail sent through SMTP shows the code from this release on. Mail sent "
+"through Tencent SES shows it once **Admin → Settings → Accounts** names a"
+" verification template with the code, approved with `{{code}}` beside "
+"`{{link}}` and `{{site_name}}`; until then it carries its link alone, and"
+" the account pages ask for no code."
+msgstr ""
+"通过 SMTP 发送的邮件从这个版本起显示验证码。通过 Tencent SES 发送的邮件，要等 **Admin → Settings → "
+"Accounts** 指定一个带验证码的验证模板后才显示；该模板须经审核，除 `{{link}}` 和 `{{site_name}}` 外还含 "
+"`{{code}}`。在此之前，邮件只带链接，账号页面也不要求输入验证码。"
+
+#: ../developer/upgrade-notes.md:129
 msgid "Saved settings are read only under their own names"
 msgstr "已保存的设置只按自己的名称读取"
 
-#: ../developer/upgrade-notes.md:110
+#: ../developer/upgrade-notes.md:131
 msgid ""
 "An existing deployment's saved settings are no longer completed from its "
 "environment when the control plane starts: a setting they lack takes its "
@@ -231,7 +268,7 @@ msgstr ""
 "控制平面启动时，不再用环境变量补全现有部署已保存的设置：已保存的设置中缺少的项取默认值，直到在 Admin → Settings "
 "中保存它为止。升级之后，请检查一遍设置页面。"
 
-#: ../developer/upgrade-notes.md:115
+#: ../developer/upgrade-notes.md:136
 msgid ""
 "The Sandbox Manager credential and its allowed hosts, which earlier "
 "releases saved as `workspace_broker_token` and "
@@ -256,11 +293,11 @@ msgstr ""
 "`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` "
 "设为已保存的允许列表，留空则接受任何主机名。被替换的控制平面会忽略这两个新条目。"
 
-#: ../developer/upgrade-notes.md:157
+#: ../developer/upgrade-notes.md:178
 msgid "CloudLab servers without SSH host-key checking"
 msgstr "未检查 SSH 主机密钥的 CloudLab 服务器"
 
-#: ../developer/upgrade-notes.md:159
+#: ../developer/upgrade-notes.md:180
 msgid ""
 "The control plane now opens SSH to a server only with its host key "
 "checked. A CloudLab server that an earlier build added without host-key "
@@ -276,7 +313,7 @@ msgstr ""
 "server**。这样的服务器保存着一个本版本不再解析的引用：凡是要通过 SSH 访问它的节点的步骤，都会在连接之前以 "
 "`credential_unavailable` 失败。于是它上面的 Host 既不能安装也不能更新，会停留在当前运行的提交上，不再接收新对话。"
 
-#: ../developer/upgrade-notes.md:167
+#: ../developer/upgrade-notes.md:188
 msgid ""
 "Before deploying, add a replacement for each such server with **SSH host-"
 "key checking → Registered by the node at first boot** ([CloudLab nodes "
@@ -290,7 +327,7 @@ msgstr ""
 "#cloudlab-nodes-that-register-their-own-host-"
 "keys)），并趁早期构建还在运行时释放旧服务器。下面的查询列出实验仍然存在的服务器："
 
-#: ../developer/upgrade-notes.md:181
+#: ../developer/upgrade-notes.md:202
 msgid ""
 "A release begun after the upgrade still checks first that nothing depends"
 " on the server. It then stops at the scan of the server's node with "
@@ -301,18 +338,18 @@ msgstr ""
 "升级之后才开始的释放仍会先确认没有任何东西依赖这台服务器，然后在扫描服务器节点时以 `credential_unavailable` "
 "停下；只要实验还在，它就什么也不删除。请在 CloudLab 门户中删除这个实验，或者等它过期，然后重试释放：释放会发现实验已经不在，随即完成。"
 
-#: ../developer/upgrade-notes.md:187
+#: ../developer/upgrade-notes.md:208
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 
-#: ../developer/upgrade-notes.md:189
+#: ../developer/upgrade-notes.md:210
 msgid ""
 "The control plane no longer reads the forms of these requests that "
 "earlier releases sent or issued, so each is refused once around the "
 "upgrade. None of them changes stored data."
 msgstr "早期版本发出或签发的以下几种请求形式，控制平面不再读取，所以升级前后，每种请求都会被拒绝一次。它们都不会改动已存储的数据。"
 
-#: ../developer/upgrade-notes.md:193
+#: ../developer/upgrade-notes.md:214
 msgid ""
 "**Sign-in.** A browser tab that loaded the web app before the upgrade "
 "names the account in a field the control plane no longer reads, so its "
@@ -321,7 +358,7 @@ msgstr ""
 "**登录**。在升级之前加载了 Web 应用的浏览器标签页，会把账号填在控制平面不再读取的字段里，所以在重新加载页面之前，它的登录请求会以 422"
 " 被拒绝。"
 
-#: ../developer/upgrade-notes.md:196
+#: ../developer/upgrade-notes.md:217
 msgid ""
 "**Retries.** A new conversation or message retried with the same "
 "`Idempotency-Key` across the upgrade is refused with 409, the answer to a"
@@ -331,14 +368,14 @@ msgstr ""
 "**重试**。在升级前后用同一个 `Idempotency-Key` 重试的新对话或消息会以 409 "
 "被拒绝，这是同一个键被用于不同内容时的响应。第一次发送已被接受，仍然有效。"
 
-#: ../developer/upgrade-notes.md:199
+#: ../developer/upgrade-notes.md:220
 msgid ""
 "**Next pages.** A next-page cursor of the conversation list or of a "
 "conversation search issued before the upgrade is refused. Loading the "
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:202
+#: ../developer/upgrade-notes.md:223
 msgid ""
 "**Profiling samples.** While operation profiling collects, each record a "
 "host of the previous release delivers is refused with 422, and the host "
@@ -348,11 +385,11 @@ msgstr ""
 "**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
 "被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
 
-#: ../developer/upgrade-notes.md:206
+#: ../developer/upgrade-notes.md:227
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
 
-#: ../developer/upgrade-notes.md:208
+#: ../developer/upgrade-notes.md:229
 msgid ""
 "Server setup installs the `ip cloud_agent_tunnels` firewall table on the "
 "control-plane machine before it authorizes any tunnel key ([Automatic "
@@ -366,24 +403,24 @@ msgstr ""
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
 
-#: ../developer/upgrade-notes.md:215
+#: ../developer/upgrade-notes.md:236
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
-#: ../developer/upgrade-notes.md:217
+#: ../developer/upgrade-notes.md:238
 msgid ""
 "The web app reads only the forms of records that current builds store. "
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:220
+#: ../developer/upgrade-notes.md:241
 msgid ""
 "**Trajectories.** A Codex event stored without the mark that names its "
 "protocol shows as a raw step, and a Claude progress counter that a run "
 "kept as a diagnostic shows as a step of its own."
 msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
 
-#: ../developer/upgrade-notes.md:223
+#: ../developer/upgrade-notes.md:244
 msgid ""
 "**Audit log.** A sandbox archive settings change recorded without the "
 "settings before and after it reads *Changed sandbox archive settings*."
@@ -391,32 +428,32 @@ msgstr ""
 "**审计日志**。记录沙箱归档设置的变更时，如果没有记下变更前后的设置，这条记录会显示为 *Changed sandbox archive "
 "settings*。"
 
-#: ../developer/upgrade-notes.md:226
+#: ../developer/upgrade-notes.md:247
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:228
+#: ../developer/upgrade-notes.md:249
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:230
+#: ../developer/upgrade-notes.md:251
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:233
+#: ../developer/upgrade-notes.md:254
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:234
+#: ../developer/upgrade-notes.md:255
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:237
+#: ../developer/upgrade-notes.md:258
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

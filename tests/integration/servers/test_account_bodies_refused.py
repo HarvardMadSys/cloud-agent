@@ -62,6 +62,7 @@ _SPOILERS: dict[str, tuple[str, dict[str, str]]] = {
 
 class _Mailer:
     configured = True
+    carries_codes = True
 
     def __init__(self) -> None:
         self.sent: list[Any] = []
@@ -160,11 +161,13 @@ async def _unverified(app: FastAPI, _pool: asyncpg.Pool, _http: AsyncClient, mad
     accounts = app.state.storage.local_accounts
     made["account"] = await make_account(app.state.storage, _EMAIL, verified=False)
     made["verify"] = tokens.new_email_token()
+    made["email_code"] = tokens.new_email_code()
     await accounts.issue_email_token(
         account_id=made["account"],
         purpose="verify_email",
         token_hash=tokens.email_token_hash(made["verify"]),
         ttl_s=600,
+        code_hash=tokens.email_code_hash(made["account"], made["email_code"]),
     )
 
 
@@ -257,6 +260,14 @@ _ROUTES = [
         {"token": "{verify}", "password": PASSWORD},
         200,
         id="verify",
+    ),
+    pytest.param(
+        ("unverified",),
+        "POST",
+        "/v1/auth/verify-email/code",
+        {"email": _EMAIL, "code": "{email_code}", "password": PASSWORD},
+        200,
+        id="verify-code",
     ),
     pytest.param(
         ("unverified",),
