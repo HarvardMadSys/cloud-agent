@@ -117,6 +117,7 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   // As in English: with break-keep on the line, non-breaking spaces keep each step whole.
   'landing.closingSteps': '注册账号\u00a0→ 通过审核\u00a0→ 交给它一个任务',
   'landing.closingStepsSignIn': '登录\u00a0→ 选择\u00a0Agent\u00a0→ 交给它一个任务',
+  'landing.acknowledgementsTitle': '感谢以下机构的支持',
 
   'landing.demo.newTask': '新建任务',
   'landing.demo.searchTasks': '搜索任务',

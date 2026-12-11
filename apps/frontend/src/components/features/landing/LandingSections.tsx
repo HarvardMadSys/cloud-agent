@@ -488,3 +488,45 @@ export function ClosingSection({
     </section>
   );
 }
+
+// Who supports the project. Organization names are proper nouns and stay as
+// written in every language.
+const SUPPORTERS = [
+  { name: 'Harvard SEAS', href: 'https://seas.harvard.edu/' },
+  { name: 'NVIDIA', href: 'https://www.nvidia.com/' },
+  { name: 'Google', href: 'https://about.google/' },
+  { name: 'Lambda', href: 'https://lambda.ai/' },
+] as const;
+
+export function AcknowledgementsSection() {
+  const t = useT();
+  return (
+    <section
+      aria-labelledby="landing-acknowledgements"
+      className="mx-auto max-w-[1200px] px-[18px] pb-14 sm:px-7 lg:pb-20"
+    >
+      <div className="flex flex-col items-center gap-3 border-t border-border pt-8 text-center">
+        <h2
+          id="landing-acknowledgements"
+          className="font-mono text-xs tracking-[0.02em] text-muted"
+        >
+          {t('landing.acknowledgementsTitle')}
+        </h2>
+        <ul className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+          {SUPPORTERS.map(({ name, href }) => (
+            <li key={name}>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ui-focus-ring rounded-md text-base font-semibold tracking-[-0.02em] text-foreground/70 transition-colors hover:text-foreground sm:text-lg"
+              >
+                {name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

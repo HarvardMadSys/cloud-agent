@@ -13,6 +13,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { LandingHero } from './LandingHero';
 import {
+  AcknowledgementsSection,
   AgentabilitySection,
   AgentStrip,
   ClosingSection,
@@ -132,6 +133,7 @@ export function LandingPage() {
           signupOpen={signupOpen}
           actions={<AccountActions signupOpen={signupOpen} loading={loading} onDark />}
         />
+        <AcknowledgementsSection />
       </main>
       <DeploymentFooter />
     </div>
