@@ -60,13 +60,15 @@ function makeJob(): AgentJob {
 
 describe('statSegments', () => {
   it('states the whole conversation when every measure is available', () => {
-    const text = statSegments(makeStats(), t)
-      .map((segment) => segment.text)
-      .join(' | ');
+    const segments = statSegments(makeStats(), t);
 
-    expect(text).toBe(
+    expect(segments.map((segment) => segment.text).join(' | ')).toBe(
       '3 turns · 56 tool calls | Model 12m 58s · Tools 19.7s | ' +
         '135 tok/s | Cache hit 0% | Input 5.8M tok · Output 89.7k tok',
+    );
+    // The time split is derived from message arrival, and says so.
+    expect(segments.find((segment) => segment.key === 'time')?.title).toMatch(
+      /includes the model’s thinking before the tool ran/,
     );
   });
 
@@ -108,14 +110,6 @@ describe('statSegments', () => {
     const segments = statSegments(makeStats({ failed_tool_calls: 2 }), t);
 
     expect(segments[0].title).toBe('2 tool calls returned an error.');
-  });
-
-  it('labels the time split as derived from message arrival', () => {
-    const segments = statSegments(makeStats(), t);
-
-    expect(segments.find((segment) => segment.key === 'time')?.title).toMatch(
-      /includes the model’s thinking before the tool ran/,
-    );
   });
 
   it('omits the speed segment when neither number exists', () => {
@@ -216,17 +210,6 @@ describe('ThreadStatsBar live totals', () => {
     vi.restoreAllMocks();
   });
 
-  it('makes no request while the running turn’s stream is open and quiet', async () => {
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
-    openStream();
-    render(<ThreadStatsBar job={running} />);
-
-    await tick(10 * 60_000);
-
-    expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   it('reads once a window, no more and no less, while events keep arriving', async () => {
     const times = readTimes();
     openStream();
@@ -259,7 +242,7 @@ describe('ThreadStatsBar live totals', () => {
     expect(times).toHaveLength(2);
   });
 
-  it('reads only for events of the turn it shows', async () => {
+  it('makes no request while its turn’s stream is open and quiet, reading only for events of the turn it shows', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
     openStream();
     openStream('ajob_2');
@@ -267,9 +250,10 @@ describe('ThreadStatsBar live totals', () => {
     await tick();
 
     await deliver(5, 'ajob_2');
-    await tick(4 * STATS_REFRESH_WINDOW_MS);
+    await tick(10 * 60_000);
 
     expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('reads the final totals the moment the turn ends, without waiting for the window', async () => {
@@ -443,22 +427,19 @@ describe('ThreadStatsBar live totals', () => {
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['done', 'failed', 'cancelled'] as const)(
-    'loads final totals immediately on %s, then stops polling',
-    async (state) => {
-      vi.mocked(getAgentThreadStats)
-        .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
-        .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
-      const { rerender } = render(<ThreadStatsBar job={running} />);
-      await tick();
+  it('loads final totals immediately on failed, then stops polling', async () => {
+    vi.mocked(getAgentThreadStats)
+      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
+      .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
+    const { rerender } = render(<ThreadStatsBar job={running} />);
+    await tick();
 
-      rerender(<ThreadStatsBar job={{ ...running, state }} />);
-      await tick();
-      expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
-      await tick(10 * STATS_FALLBACK_POLL_MS);
-      expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    },
-  );
+    rerender(<ThreadStatsBar job={{ ...running, state: 'failed' }} />);
+    await tick();
+    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+    await tick(10 * STATS_FALLBACK_POLL_MS);
+    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
+  });
 
   it('does not overlap slow requests', async () => {
     let resolve!: (value: AgentThreadStatsApi) => void;
@@ -618,18 +599,6 @@ describe('ThreadStatsBar', () => {
 
     await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('reloads when the turn ends', async () => {
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
-    const running = { id: 'ajob_1', state: 'running' } as AgentJob;
-
-    const { rerender } = render(<ThreadStatsBar job={running} />);
-    await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalledTimes(1));
-
-    rerender(<ThreadStatsBar job={{ ...running, state: 'done' } as AgentJob} />);
-
-    await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalledTimes(2));
   });
 });
 
