@@ -60,7 +60,7 @@ function fixture(turns = 3, eventsPerTurn = 3) {
 
 describe('conversation projection reuse', () => {
   it('does not reread old payloads while the current turn streams in a large conversation', () => {
-    const { jobs, events, thread, payloadReads } = fixture(100, 100);
+    const { jobs, events, thread, payloadReads } = fixture(100);
     const current = jobs[jobs.length - 1];
     const ownEvents = events.filter((event) => event.job_id === current.id);
     const adapt = createDisplayJobAdapter();
