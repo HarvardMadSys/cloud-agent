@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getSandboxArchiveSettings, updateSandboxArchiveSettings } from './adminArchiveSettings';
+import { APIError } from '@/lib/utils/errors';
+
+import {
+  archiveBucketRefusal,
+  getSandboxArchiveSettings,
+  updateSandboxArchiveSettings,
+} from './adminArchiveSettings';
 import * as client from './client';
 
 afterEach(() => vi.restoreAllMocks());
@@ -72,5 +78,49 @@ describe('admin sandbox archive settings client', () => {
       },
     );
     expect(JSON.parse(fetch.mock.calls[0][2]?.body as string)).not.toHaveProperty('s3_uri');
+  });
+});
+
+describe('a refused bucket change', () => {
+  const update = {
+    enabled: true,
+    s3_uri: 's3://example-archives/cloud-agent/sandbox',
+    region: settings.region,
+    kms_key_arn: settings.kms_key_arn,
+    expected_bucket_owner: settings.expected_bucket_owner,
+    aws_access_key_id: '',
+    aws_secret_access_key: '',
+    max_archive_bytes: settings.max_archive_bytes,
+    multipart_threshold_bytes: settings.multipart_threshold_bytes,
+    multipart_part_bytes: settings.multipart_part_bytes,
+    revision: settings.revision,
+    checkpoints_enabled: true,
+  };
+  const locked = new APIError(
+    'archive_bucket_locked',
+    'The archive bucket cannot be changed.',
+    409,
+  );
+
+  it('names the bucket the update asked for and the revision it was made against', () => {
+    expect(archiveBucketRefusal(locked, update)).toEqual({
+      bucket: 'example-archives',
+      message: 'The archive bucket cannot be changed.',
+      revision: 3,
+    });
+    // The bucket, however the rest of the destination is spelled.
+    expect(
+      archiveBucketRefusal(locked, {
+        ...update,
+        s3_uri: 's3://example-archives/cloud-agent/sandbox/',
+      })?.bucket,
+    ).toBe('example-archives');
+  });
+
+  it('is not any other failure, or an update that keeps the bucket', () => {
+    const stale = new APIError('UNKNOWN_ERROR', 'Sandbox archive settings changed.', 409);
+    expect(archiveBucketRefusal(stale, update)).toBeNull();
+    expect(archiveBucketRefusal(new Error('offline'), update)).toBeNull();
+    expect(archiveBucketRefusal(locked, { ...update, s3_uri: undefined })).toBeNull();
   });
 });

@@ -8,9 +8,10 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
-import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
+import type { ArchiveBucketRefusal, SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import {
+  archiveBucketRefusal,
   getSandboxArchiveSettings,
   updateSandboxArchiveSettings,
 } from '@/lib/api/adminArchiveSettings';
@@ -58,6 +59,13 @@ type SaveTab = 'versions' | 'sandbox';
 type TabMessage = { tab: SaveTab; message: string };
 
 /**
+ * A refused save. One with `bucket` refused a change of the archive bucket,
+ * which is set once: the archive card says it beside the bucket, and the tab
+ * does not say it again.
+ */
+type Refusal = TabMessage & { bucket?: ArchiveBucketRefusal };
+
+/**
  * What a save is about, on its tab: a sandbox setting, the archive card or an
  * agent's version. Each keeps the last refusal of its own save.
  */
@@ -65,11 +73,49 @@ function saveSubject(tab: SaveTab, item: string): string {
   return `${tab}:${item}`;
 }
 
-/** Why the server refused the last save of each setting, card or agent on `tab`. */
-function refusalsOn(tab: string, refusals: Record<string, TabMessage>): [string, string][] {
+/** The archive card's save, which a refused bucket change answers. */
+const ARCHIVE_SAVE = saveSubject('sandbox', 'archive');
+
+/**
+ * Why the server refused the last save of each setting, card or agent on
+ * `tab`, but for a refused bucket change, which the archive card says.
+ */
+function refusalsOn(tab: string, refusals: Record<string, Refusal>): [string, string][] {
   return Object.entries(refusals).flatMap(([subject, refusal]) =>
-    refusal.tab === tab ? [[subject, refusal.message]] : [],
+    refusal.tab === tab && !refusal.bucket ? [[subject, refusal.message]] : [],
   );
+}
+
+/** The refusal a failed save on `tab` leaves; `bucketRefused` finds a refused bucket change. */
+function refusalOf(
+  tab: SaveTab,
+  cause: unknown,
+  bucketRefused?: (cause: unknown) => ArchiveBucketRefusal | null,
+): Refusal {
+  const bucket = bucketRefused?.(cause);
+  return bucket
+    ? { tab, message: bucket.message, bucket }
+    : { tab, message: getErrorMessage(cause) };
+}
+
+/** The refused bucket change the archive card says beside the bucket, if any. */
+function bucketRefusalIn(refusals: Record<string, Refusal>): ArchiveBucketRefusal | null {
+  return refusals[ARCHIVE_SAVE]?.bucket ?? null;
+}
+
+/**
+ * `refusals` once the archive settings read are `settings`: a refused bucket
+ * change made at another revision goes, since the card's draft is then stale
+ * or reloaded.
+ */
+function withArchiveSettings(
+  refusals: Record<string, Refusal>,
+  settings: SandboxArchiveSettings | null,
+): Record<string, Refusal> {
+  const refused = refusals[ARCHIVE_SAVE]?.bucket;
+  if (!refused || refused.revision === settings?.revision) return refusals;
+  const { [ARCHIVE_SAVE]: _answered, ...others } = refusals;
+  return others;
 }
 
 const ALERT_CLASS =
@@ -163,8 +209,9 @@ function SettingsView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Why the server refused each setting's, card's or agent's last save, shown
   // on its tab until its own next save. Reading again, or saving something
-  // else, does not answer it.
-  const [refusals, setRefusals] = useState<Record<string, TabMessage>>({});
+  // else, does not answer it; only a refused bucket change goes when the
+  // archive settings are read at another revision.
+  const [refusals, setRefusals] = useState<Record<string, Refusal>>({});
   // What the last save did, shown on the tab it was made on.
   const [notice, setNotice] = useState<TabMessage | null>(null);
   const mounted = useRef(true);
@@ -280,6 +327,7 @@ function SettingsView() {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
+      setRefusals((current) => withArchiveSettings(current, nextArchiveSettings));
       setLoadError(null);
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
@@ -334,6 +382,8 @@ function SettingsView() {
     action: () => Promise<Result>,
     apply: (next: Result) => void,
     message: string | null,
+    // Finds a refused bucket change, which the archive card says itself.
+    bucketRefused?: (cause: unknown) => ArchiveBucketRefusal | null,
   ) => {
     if (writing.current || revoked.current) return;
     writing.current = true;
@@ -353,7 +403,7 @@ function SettingsView() {
       if (mounted.current && !revokedBy(cause))
         setRefusals((current) => ({
           ...current,
-          [subject]: { tab, message: getErrorMessage(cause) },
+          [subject]: refusalOf(tab, cause, bucketRefused),
         }));
     } finally {
       writing.current = false;
@@ -621,6 +671,7 @@ function SettingsView() {
                   settings={archiveSettings}
                   hosts={servers.map(({ host }) => host)}
                   busy={busy}
+                  refusal={bucketRefusalIn(refusals)}
                   onSave={(update) =>
                     void save(
                       'sandbox',
@@ -638,6 +689,7 @@ function SettingsView() {
                           ? 'Sandbox archives enabled.'
                           : 'Sandbox archives disabled.'
                         : 'Sandbox archive settings saved.',
+                      (cause) => archiveBucketRefusal(cause, update),
                     )
                   }
                 />

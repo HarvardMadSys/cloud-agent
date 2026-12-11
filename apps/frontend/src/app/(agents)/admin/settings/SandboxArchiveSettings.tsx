@@ -233,9 +233,18 @@ function ErrorText({ id, error }: { id: string; error: string | undefined }) {
   ) : null;
 }
 
-/** The control plane's refusal of this draft's bucket, while the draft still names it. */
-function refusedBucket(refusal: ArchiveBucketRefusal | null, bucket: string): string | undefined {
-  return refusal && refusal.s3Uri === `s3://${bucket}/${SANDBOX_ARCHIVE_PREFIX}`
+/**
+ * The control plane's refusal of a bucket change while it still answers the
+ * draft: the draft names the bucket it refused, which is not the saved one.
+ * Whether archives are enabled does not matter, since the bucket stays either
+ * way.
+ */
+function refusedBucket(
+  refusal: ArchiveBucketRefusal | null,
+  bucket: string,
+  savedBucket: string,
+): string | undefined {
+  return refusal && refusal.bucket === bucket && bucket !== savedBucket
     ? refusal.message
     : undefined;
 }
@@ -250,7 +259,7 @@ export default function SandboxArchiveSettingsCard({
   settings: SandboxArchiveSettings;
   hosts?: AgentRunnerHost[];
   busy: boolean;
-  /** A bucket change the control plane refused; shown beside the bucket. */
+  /** A bucket change the control plane refused; said beside the bucket while it applies. */
   refusal?: ArchiveBucketRefusal | null;
   onSave: (update: SandboxArchiveSettingsUpdate) => void;
 }) {
@@ -261,7 +270,8 @@ export default function SandboxArchiveSettingsCard({
   const [errors, setErrors] = useState<DraftErrors>({});
   const { draft } = editor;
   const dirty = !draftsMatch(draft, editor.saved);
-  const bucketError = errors.bucket ?? refusedBucket(refusal, draft.bucket);
+  const bucketError =
+    errors.bucket ?? refusedBucket(refusal, draft.bucket, bucketOf(settings.s3_uri));
   const stale = dirty && editor.revision !== settings.revision;
 
   useEffect(() => {

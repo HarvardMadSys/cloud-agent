@@ -49,10 +49,19 @@ export interface SandboxArchiveSettingsUpdate {
 /** The `error.type` of a refused bucket change: the bucket is set once. */
 export const ARCHIVE_BUCKET_LOCKED = 'archive_bucket_locked';
 
-/** Why the control plane kept the bucket, and which destination it refused. */
+/**
+ * A bucket change the control plane refused: the bucket the update named, the
+ * server's reason, and the settings revision the update was made against.
+ */
 export interface ArchiveBucketRefusal {
-  s3Uri: string;
+  bucket: string;
   message: string;
+  revision: number;
+}
+
+/** The bucket an `s3://<bucket>/...` destination names, however the rest is spelled. */
+function bucketNamed(s3Uri: string): string {
+  return /^s3:\/\/([^/]+)/.exec(s3Uri)?.[1] ?? s3Uri;
 }
 
 /**
@@ -64,7 +73,7 @@ export function archiveBucketRefusal(
   update: SandboxArchiveSettingsUpdate,
 ): ArchiveBucketRefusal | null {
   return cause instanceof APIError && cause.code === ARCHIVE_BUCKET_LOCKED && update.s3_uri
-    ? { s3Uri: update.s3_uri, message: cause.message }
+    ? { bucket: bucketNamed(update.s3_uri), message: cause.message, revision: update.revision }
     : null;
 }
 

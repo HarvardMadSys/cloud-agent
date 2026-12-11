@@ -118,33 +118,73 @@ describe('sandbox archive settings card', () => {
     expect(onSave.mock.calls[0][0].s3_uri).toBe('s3://example-archives/cloud-agent/sandbox');
   });
 
-  it('shows a refused bucket change beside the bucket while the draft still names it', () => {
+  describe('a refused bucket change', () => {
     const refusal = {
-      s3Uri: 's3://example-archives/cloud-agent/sandbox',
+      bucket: 'example-archives',
       message: 'The archive bucket cannot be changed: 1 environment snapshot is stored there.',
+      revision: 7,
     };
-    const { rerender } = render(
-      <SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />,
-    );
-    fireEvent.change(screen.getByLabelText('S3 bucket'), { target: { value: 'example-archives' } });
-    rerender(
-      <SandboxArchiveSettingsCard
-        settings={settings()}
-        busy={false}
-        refusal={refusal}
-        onSave={vi.fn()}
-      />,
-    );
 
-    const bucket = screen.getByLabelText('S3 bucket');
-    expect(bucket).toHaveAttribute('aria-invalid', 'true');
-    expect(bucket).toHaveAccessibleDescription(expect.stringContaining(refusal.message));
-    expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+    /** The card at revision 7, its draft naming `bucket`, then told the change was refused. */
+    function refused(bucket = 'example-archives', over: Partial<SandboxArchiveSettings> = {}) {
+      const view = render(
+        <SandboxArchiveSettingsCard settings={settings(over)} busy={false} onSave={vi.fn()} />,
+      );
+      fireEvent.change(screen.getByLabelText('S3 bucket'), { target: { value: bucket } });
+      view.rerender(
+        <SandboxArchiveSettingsCard
+          settings={settings(over)}
+          busy={false}
+          refusal={refusal}
+          onSave={vi.fn()}
+        />,
+      );
+      return { ...view, field: screen.getByLabelText('S3 bucket') };
+    }
 
-    // Another bucket is a new request; the refusal was about this one.
-    fireEvent.change(bucket, { target: { value: 'example-archives-2' } });
-    expect(bucket).toHaveAttribute('aria-invalid', 'false');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    it('is said beside the bucket while the draft still names it', () => {
+      const { field } = refused();
+
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal.message));
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+
+      // Another bucket is a new request; the refusal was about this one.
+      fireEvent.change(field, { target: { value: 'example-archives-2' } });
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // Back at the refused bucket, the refusal applies again.
+      fireEvent.change(field, { target: { value: 'example-archives' } });
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+    });
+
+    it('stays when the draft turns archives off, which does not free the bucket', () => {
+      const { field } = refused('example-archives', { enabled: true });
+
+      fireEvent.click(screen.getByLabelText('Enable sandbox archives'));
+
+      expect(screen.getByLabelText('Enable sandbox archives')).not.toBeChecked();
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+    });
+
+    it('goes once the refused bucket is the saved one', () => {
+      const { field, rerender } = refused();
+
+      // Another administrator saved that bucket since.
+      rerender(
+        <SandboxArchiveSettingsCard
+          settings={settings({ s3_uri: 's3://example-archives/cloud-agent/sandbox', revision: 8 })}
+          busy={false}
+          refusal={refusal}
+          onSave={vi.fn()}
+        />,
+      );
+
+      expect(field).toHaveValue('example-archives');
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.queryByText(refusal.message)).not.toBeInTheDocument();
+    });
   });
 
   it.each([
