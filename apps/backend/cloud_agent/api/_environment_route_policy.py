@@ -41,6 +41,19 @@ def _message(error: Mapping[str, Any]) -> str:
     return str(error["msg"])
 
 
+def _model_refusal(exc: ValidationError) -> str:
+    """Why a model a handler built refused, such as one variable of a .env import.
+
+    Says it as a request body's refusal does: an environment refusal names the
+    variable and the rule, and holds no value. Any other cause stays generic.
+    """
+    for error in exc.errors():
+        cause = error.get("ctx", {}).get("error")
+        if isinstance(cause, EnvironmentInputError):
+            return str(cause)
+    return "Invalid environment variable or script"
+
+
 class EnvironmentSensitiveRoute(SensitiveRoute):
     """Preserve environment-specific refusals without echoing credential input."""
 
@@ -96,10 +109,7 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
                 },
             )
         if isinstance(exc, ValidationError):
-            return JSONResponse(
-                status_code=422,
-                content={"detail": "Invalid environment variable or script"},
-            )
+            return JSONResponse(status_code=422, content={"detail": _model_refusal(exc)})
         if isinstance(exc, EnvironmentInputError):
             return JSONResponse(status_code=422, content={"detail": str(exc)})
         return None
