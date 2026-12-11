@@ -78,6 +78,11 @@ export interface AuthOptions {
   signup_enabled: boolean;
   phone_signup_enabled: boolean;
   email_delivery: boolean;
+  /**
+   * Whether verification mail shows a six-digit code, which can be typed in
+   * place of opening its link. Absent from an older server: no code.
+   */
+  email_code?: boolean;
   require_email_verification: boolean;
   phone: { enabled: boolean; default_country_code: string; allowed_prefixes: string[] };
   turnstile_site_key: string;
@@ -255,6 +260,17 @@ export const verifyAccountEmail = (token: string, password?: string) =>
   authPost<{ ok: boolean }>(
     'verify-email',
     password === undefined ? { token } : { token, password },
+  );
+/**
+ * Verify an address with the six-digit code its verification mail showed. The
+ * code is its link's, and the same browsers may use it: the one that signed
+ * up, or one signed in to the account; anywhere else the server refuses with
+ * `verification_needs_password` until the account's password is sent with it.
+ */
+export const verifyAccountEmailCode = (email: string, code: string, password?: string) =>
+  authPost<{ ok: boolean }>(
+    'verify-email/code',
+    password === undefined ? { email, code } : { email, code, password },
   );
 export const resendVerification = (email: string) =>
   authPost<{ ok: boolean }>('resend-verification', { email });

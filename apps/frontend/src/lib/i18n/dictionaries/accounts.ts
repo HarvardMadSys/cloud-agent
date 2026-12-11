@@ -42,6 +42,8 @@ export const accountsEn = {
   'account.checkEmail': 'Check your email',
   'account.signupSent':
     'If this email can be registered, a verification link is on its way. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
+  'account.signupSentCode':
+    'If this email can be registered, a verification email with a link and a 6-digit code is on its way. Enter the code below, or open the link. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
   'account.mailSent':
     'If this account is eligible, an email is on its way. Check your inbox and spam folder.',
   'account.mailUnavailable':
@@ -51,10 +53,19 @@ export const accountsEn = {
   'account.verifyDescription': 'Confirm this email address to finish creating your account.',
   'account.verifyDone': 'Email verified. Sign in to apply for Cloud Agent access.',
   'account.verifyNeedsPassword':
-    'Open this link in the browser you signed up or signed in with, or enter the password of the account it is for.',
+    'Enter the password you chose for this account, or open the link in the email in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
   'account.resetDone':
     'Password updated. Previous sessions have been signed out. Sign in with your new password.',
   'account.missingToken': 'This link is incomplete. Request a new email and open its link.',
+  'account.missingTokenCode':
+    'This link is incomplete. Enter the code from the email instead, or request a new email.',
+  'account.emailCode': 'Code from the email',
+  'account.emailCodeHint':
+    'Enter the 6-digit code from the verification email here, or open its link.',
+  'account.emailCodeNeedsPassword':
+    'Enter the password you chose for this account with the code, or enter the code in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
+  'account.emailCodeInvalid':
+    'That code is not valid. Enter the code from the latest verification email, or open its link. After five wrong tries, request a new email.',
   'account.newLink': 'Request a new link',
   'account.unavailable': 'Account registration unavailable',
   'account.registrationClosed':

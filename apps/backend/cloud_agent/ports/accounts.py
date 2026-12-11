@@ -341,8 +341,12 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ttl_s: float,
         pending_email: str | None = None,
         pending_email_normalized: str | None = None,
+        code_hash: bytes | None = None,
     ) -> None:
-        """Store a new token, consuming every earlier open one of the same purpose."""
+        """Store a new token, consuming every earlier open one of the same purpose.
+
+        ``code_hash`` is a verification link's code, which its mail shows.
+        """
         ...
 
     async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
@@ -355,6 +359,17 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
+        ...
+
+    async def verify_email_code(
+        self, *, account_id: str, code_hash: bytes, max_attempts: int
+    ) -> bool:
+        """Spend one check of the open verification link's code; whether it matched.
+
+        A match consumes the link and marks the email verified, as the link
+        does. Every check counts, and a code checked ``max_attempts`` times
+        matches nothing more.
+        """
         ...
 
     async def bind_email(self, *, token_hash: bytes) -> EmailBinding | None:

@@ -58,6 +58,7 @@ from cloud_agent.application.accounts import (
     EmailNotVerified,
     InvalidCredentials,
     InvalidEmail,
+    InvalidEmailCode,
     InvalidLoginName,
     InvalidToken,
     LocalAccountFlows,
@@ -117,6 +118,11 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
     AccountSuspended: (403, "account_suspended", None),
     AccountDeleted: (403, "account_deleted", "This account has been deleted."),
     InvalidToken: (400, "invalid_token", "This link is invalid or has expired."),
+    InvalidEmailCode: (
+        400,
+        "invalid_code",
+        "That code is not valid. Enter the code from the latest email, or open its link.",
+    ),
     IdentifierTaken: (409, "identifier_taken", "That cannot be used for this account."),
     SelfDeleteRefused: (403, "self_delete_refused", None),
     BrowserFull: (
@@ -192,10 +198,19 @@ class LocalAuthRoute(SensitiveRoute):
             )
             error = AgentConfigurationError()
             return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
-        for kind, (status, code, message) in _REFUSALS.items():
-            if isinstance(exc, kind):
-                return _envelope(status, code, message or str(exc))
-        return None
+        return refusal_response(exc)
+
+
+def refusal_response(exc: Exception) -> JSONResponse | None:
+    """The fixed answer to a flow's refusal, or ``None`` for any other exception.
+
+    For a route that answers a refusal itself, with a header of its own,
+    rather than raising it for :class:`LocalAuthRoute` to answer.
+    """
+    for kind, (status, code, message) in _REFUSALS.items():
+        if isinstance(exc, kind):
+            return _envelope(status, code, message or str(exc))
+    return None
 
 
 def _envelope(status: int, code: str, message: str) -> JSONResponse:
@@ -297,6 +312,16 @@ def _web_base_or_none() -> str | None:
 def mail_available(request: Request) -> bool:
     """Whether this deployment can send account mail: SMTP and a web base for links."""
     return account_mailer(request).configured and _web_base_or_none() is not None
+
+
+def email_codes_available(request: Request) -> bool:
+    """Whether verification mail shows its code here, so a code may be typed in its place.
+
+    Every verification link has a code, but only a transport that shows it
+    (:attr:`~cloud_agent.accounts.mail.AccountMailer.carries_codes`) mails
+    it: a code nobody was shown is never accepted.
+    """
+    return mail_available(request) and account_mailer(request).carries_codes
 
 
 def signup_enabled(request: Request) -> bool:
@@ -558,11 +583,13 @@ __all__ = [
     "account_mailer",
     "address_windows",
     "client_bucket",
+    "email_codes_available",
     "enforce_rate_limits",
     "local_accounts",
     "local_flows",
     "local_session_user",
     "mail_available",
+    "refusal_response",
     "require_json",
     "signup_enabled",
     "sms_sender",

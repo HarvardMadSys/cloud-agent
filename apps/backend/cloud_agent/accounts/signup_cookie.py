@@ -14,7 +14,10 @@ A sign-up that mails a verification link gives the browser an entry: for the
 account it made, the HMAC-SHA256 of a fixed label and the account's id under a
 key derived from ``AGENT_LOCAL_SESSION_SECRET`` for this use alone; for an
 address that already had an account, 32 random bytes, so the cookie, as the
-answer, says nothing about who signed up before. Each entry is 43 base64url
+answer, says nothing about who signed up before. A sign-in refused only
+because the account's address is unverified gives the browser the account's
+entry too: it proved the password, which is what the link would ask for there,
+and the refusal sends the owner to the link. Each entry is 43 base64url
 characters; the cookie keeps up to :data:`MAX_ENTRIES`, newest first, joined
 by ``.``. An entry the backend did not issue, or one for another account, is
 passed over silently.

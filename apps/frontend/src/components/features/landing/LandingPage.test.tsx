@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
@@ -39,8 +41,8 @@ const demo = () => screen.getByRole('group', { name: /Cloud Agent/ });
 const row = () => demo().querySelector('[data-demo="pr-row"]');
 const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
-const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
+const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 /** A chosen example starts asking once the old one has faded out and the new one settled. */
 const CHOSEN_STARTS = 700;
 
@@ -75,10 +77,13 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Run a task/ });
-    expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Run a task.See the diff.',
-    );
+    const hero = screen.getByRole('region', { name: /Agents learn/ });
+    // With no organization configured, the line above the headline says what the product is.
+    expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
+    // The lede credits the course the portrait's lessons come from, in a new tab.
+    const course = within(hero).getByRole('link', { name: 'Harvard CS2680' });
+    expect(course).toHaveAttribute('href', 'https://cs2680.com');
+    expect(course).toHaveAttribute('target', '_blank');
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
     );
@@ -88,39 +93,30 @@ describe('the signed-out home page', () => {
     const agents = screen.getByRole('region', { name: 'Supported agents' });
     for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
       expect(within(agents).getByText(name)).toBeInTheDocument();
-  });
-
-  it('shows what agents learn, the sandbox you come back to, and what is free', async () => {
-    render(<LandingPage />);
-    await advance(0);
-
-    const learn = screen.getByRole('region', { name: /Say it once/ });
-    for (const name of [
-      'Memory it manages itself',
-      'Your memories, in every request',
-      'A draft becomes a full prompt',
-      'A portrait to improve your agentability',
-    ])
-      expect(within(learn).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
-      'from any device',
-    );
-    const free = screen.getByRole('region', { name: /Free sandboxes/ });
-    for (const name of ['No machine to set up', 'No API key needed'])
-      expect(within(free).getByRole('heading', { level: 3, name })).toBeInTheDocument();
     // The page is the same on every deployment, so free inference says where it holds.
-    expect(free).toHaveTextContent('Where the deployment provides models');
+    expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
+      'Where the deployment provides models',
+    );
   });
 
-  it('leads with what agents learn, then the sandbox, then what is free', async () => {
+  it('thanks the organizations that support the project, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const order = [/Say it once/, /Keep the sandbox/, /Free sandboxes/];
-    const regions = screen.getAllByRole('region');
-    const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
-    expect(places.every((place) => place >= 0)).toBe(true);
-    expect(places).toEqual([...places].sort((a, b) => a - b));
+    const thanks = screen.getByRole('region', { name: 'With thanks for the support of' });
+    const supporters = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      NVIDIA: 'https://www.nvidia.com/',
+      Google: 'https://about.google/',
+      Lambda: 'https://lambda.ai/',
+    };
+    const links = within(thanks).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(Object.keys(supporters));
+    for (const [name, href] of Object.entries(supporters)) {
+      const link = within(thanks).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
   });
 
   it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
@@ -156,18 +152,37 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
   });
 
-  it('rewrites a short draft into a full prompt, which is what is sent', async () => {
+  it('lights the suggestion while the example that follows it is asked', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    const focused = beatTime(1, (patch) => patch.focus === true);
+
+    await advance(CHOSEN_STARTS + focused + 600);
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(suggestion()).toHaveTextContent('Make success explicit');
+    expect(composer()).toHaveTextContent('pull the');
+
+    await advance(stageDuration(EXAMPLES[1], 0) - focused);
+    expect(message()).toHaveTextContent('Success criteria: tests show the helper gives up');
+    expect(suggestion()).toHaveAttribute('data-lit', 'false');
+  });
+
+  it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
     render(<LandingPage />);
     await advance(2000);
     const second = EXAMPLES[1];
-    fireEvent.click(screen.getByRole('button', { name: 'Rewrite prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
-    // The draft is typed in full, and Rewrite prompt is not pressed yet.
+    // The draft is typed in full, under the lit suggestion; Rewrite prompt is not pressed yet.
     await advance(CHOSEN_STARTS + pressed - 150);
     expect(composer()).toHaveTextContent(second.draft ?? '');
+    expect(composer()).not.toHaveTextContent('Success criteria');
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'false');
 
     await advance(150 + 170 + 100);
     expect(rewrite()).toHaveAttribute('data-state', 'busy');
@@ -176,33 +191,23 @@ describe('the signed-out home page', () => {
     await advance(done - pressed - 170);
     expect(rewrite()).toHaveAttribute('data-state', 'done');
     expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
-    expect(composer()).toHaveTextContent('Objective: after sign-in');
-    expect(composer()).toHaveTextContent('Success criteria: tests cover both cases.');
-    // Nothing is sent until the rewrite has been read.
+    expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
+    expect(composer()).toHaveTextContent(
+      'Success criteria: tests show the helper gives up after 3 attempts.',
+    );
+    // Nothing is sent until the rewrite has been read, with the suggestion it
+    // follows still in view: the new-task screen makes room for the longer prompt.
     expect(message()).toHaveAttribute('data-in', 'false');
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'true');
 
     await advance(stageDuration(second, 0) - done + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
-    expect(message()).toHaveTextContent(
-      'Objective: after sign-in, return people to the page they asked for. Requirements:',
-    );
+    // Sent as rewritten, a section to a line.
+    expect(message()).toHaveTextContent(second.prompt, { normalizeWhitespace: false });
+    expect(message()?.querySelector('b')).toHaveTextContent('Objective:');
     expect(message()).not.toHaveTextContent(second.draft ?? '');
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
-  });
-
-  it('lights the suggestion while the example that follows it is typed', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
-    const focused = beatTime(2, (patch) => patch.focus === true);
-
-    await advance(CHOSEN_STARTS + focused + 600);
-    expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(composer()).toHaveTextContent('Pull');
-
-    await advance(stageDuration(EXAMPLES[2], 0) - focused);
-    expect(message()).toHaveTextContent('test that it gives up after 3 attempts');
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
   });
 
   it('offers only sign-in when sign-up is closed', async () => {
@@ -233,14 +238,25 @@ describe('the signed-out home page', () => {
     );
     await advance(0);
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('云端跑任务，回来审代码。');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Agent 会学习，你也会进步。',
+    );
+    expect(screen.getByRole('button', { name: '自动记忆' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(screen.getAllByRole('link', { name: '注册' })[0]).toHaveAttribute('href', '/signup');
     expect(message()).toHaveTextContent(
       '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
     );
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
+    expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
+    expect(screen.getByRole('region', { name: '支持的 Agent' })).toHaveTextContent(
+      '五个 Agent，共用一份记忆。',
+    );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
+    expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
@@ -269,7 +285,10 @@ describe('the signed-out home page', () => {
     const first = EXAMPLES[0];
 
     expect(message()).toHaveAttribute('data-in', 'false');
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     // The opening delay, then the task is asked and sent.
     await advance(1100 + stageDuration(first, 0) + 300);
@@ -285,7 +304,7 @@ describe('the signed-out home page', () => {
 
     // After the pause, the next example starts on its own.
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -301,11 +320,14 @@ describe('the signed-out home page', () => {
 
     fireEvent.pointerEnter(demo(), { pointerType: 'mouse' });
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     fireEvent.pointerLeave(demo());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -326,7 +348,10 @@ describe('the signed-out home page', () => {
     // Chosen by hand, it does not move on by itself.
     await advance(HOLD_MS * 2);
     expect(row()).toHaveAttribute('data-state', 'opened');
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('shows the task title again when a replay lands on it mid-fade', async () => {
@@ -401,27 +426,81 @@ describe('the signed-out home page', () => {
     const tab = within(demo()).getByRole('tab', { selected: true });
     act(() => tab.focus());
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     act(() => tab.blur());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
   });
 
-  it('switches to the chosen example', async () => {
+  it('switches to the chosen feature, and says what it does at each step', async () => {
     render(<LandingPage />);
     await advance(2000);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
-    await advance(1000);
-    expect(screen.getByRole('button', { name: 'Portrait and feedback' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    const features = screen.getByRole('group', { name: 'Watch a feature' });
+    expect(
+      within(features)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-pressed')),
+    ).toEqual(['true', 'false']);
+    const agentability = within(features).getByRole('button', { name: 'Agentability' });
+    expect(agentability).toHaveAccessibleDescription(
+      'Your portrait tells you what your requests miss.',
     );
-    await advance(stageDuration(EXAMPLES[2], 0) + 500);
-    expect(message()).toHaveTextContent(EXAMPLES[2].prompt);
+    const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*The task states a rule: run make check before every commit\./,
+    );
+
+    fireEvent.click(agentability);
+    await advance(1000);
+    expect(agentability).toHaveAttribute('aria-pressed', 'true');
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*Your portrait’s tip asks for a success check\. Rewrite prompt adds it to the draft\./,
+    );
+    // The memory Claude Code saved in the first example, followed on another agent.
+    expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
+      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
+    );
+    await advance(stageDuration(EXAMPLES[1], 0) + 500);
+    expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
+  });
+
+  it('names the organization that runs the deployment above the headline', async () => {
+    const config = (orgName: string, orgUrl: string) => ({
+      branding: { ...NEUTRAL_SITE_CONFIG.branding, orgName, orgUrl },
+    });
+    const { unmount } = render(
+      <SiteConfigProvider config={config('Example Lab', 'https://lab.example/')}>
+        <LandingPage />
+      </SiteConfigProvider>,
+    );
+    await advance(0);
+
+    const hero = screen.getByRole('region', { name: /Agents learn/ });
+    const link = within(hero).getByRole('link', { name: 'Example Lab' });
+    expect(link).toHaveAttribute('href', 'https://lab.example/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // The organization takes the place of the generic line.
+    expect(within(hero).queryByText('A cloud workspace for coding agents')).not.toBeInTheDocument();
+    unmount();
+
+    // Named without an address, it is plain text.
+    render(
+      <SiteConfigProvider config={config('Example Lab', '')}>
+        <LandingPage />
+      </SiteConfigProvider>,
+    );
+    await advance(0);
+    const named = screen.getByRole('region', { name: /Agents learn/ });
+    expect(within(named).getByText('Example Lab')).toBeInTheDocument();
+    expect(within(named).queryByRole('link', { name: 'Example Lab' })).not.toBeInTheDocument();
   });
 });

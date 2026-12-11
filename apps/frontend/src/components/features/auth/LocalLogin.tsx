@@ -19,6 +19,7 @@ import { safeReturnTo } from '@/lib/auth/signin';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { AccountField, AccountNotice } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
+import { EmailCodeForm } from './EmailCodeForm';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInChoice } from './ProviderSignIn';
@@ -111,11 +112,19 @@ function ForgotPassword() {
   );
 }
 
+/**
+ * Sign-in with a password. The right password for an address not yet verified
+ * is refused with `email_not_verified`, which also lets this browser follow the
+ * verification link, or type the code its mail shows (`emailCode`), with
+ * nothing more; verified, the owner signs in again.
+ */
 function PasswordLogin({
   canResetPassword,
+  emailCode,
   maxAccounts,
 }: {
   canResetPassword: boolean;
+  emailCode: boolean;
   maxAccounts?: number;
 }) {
   const t = useT();
@@ -182,6 +191,12 @@ function PasswordLogin({
           {busy ? t('account.signingIn') : t('account.login')}
         </button>
       </form>
+      {unverified && emailCode && (
+        <div className="space-y-3 border-t border-border pt-4">
+          <p className="text-sm text-muted">{t('account.emailCodeHint')}</p>
+          <EmailCodeForm email={email.trim()} />
+        </div>
+      )}
       {unverified && (
         <Link className={`${LOGIN_LINK} inline-block text-sm`} href="/resend-verification">
           {t('account.resend')}
@@ -312,6 +327,7 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
       ) : (
         <PasswordLogin
           canResetPassword={canResetPassword}
+          emailCode={options?.email_code === true}
           maxAccounts={options?.max_accounts_per_browser}
         />
       )}

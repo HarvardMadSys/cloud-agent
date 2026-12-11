@@ -1,6 +1,6 @@
 'use client';
 
-// The parts of the product window that show what the README leads with: the
+// The parts of the product window that show what the hero leads with: the
 // new-task screen with its owner's portrait and a suggestion for the next
 // request, Rewrite prompt in the composer, and a prompt that keeps the
 // rewrite's sections. Like the rest of the window, they are drawn for the
@@ -63,12 +63,13 @@ function Portrait() {
 /**
  * The app's new-task screen: the portrait over the question, and below it a
  * suggestion drawn from the owner's recent requests, which lights up while an
- * example follows it.
+ * example follows it. A rewritten prompt fills the composer, so the screen
+ * drops its repository line to keep the portrait and the suggestion in view.
  */
 export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
   const t = useT();
   return (
-    <div className={styles.empty} data-out={frame.sent}>
+    <div className={styles.empty} data-out={frame.sent} data-compact={frame.rewrite === 'done'}>
       <Portrait />
       <span className={styles.mono}>your-org/web · main</span>
       <strong>{t('landing.demo.emptyTitle')}</strong>
@@ -86,7 +87,10 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
   );
 }
 
-/** The composer's Rewrite prompt, under the text as in the app, and what it says once done. */
+/**
+ * The composer's Rewrite prompt, under the text as in the app: it wakes once
+ * there is text, and says what it did once done, in the app's words.
+ */
 export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; ready: boolean }) {
   const t = useT();
   return (

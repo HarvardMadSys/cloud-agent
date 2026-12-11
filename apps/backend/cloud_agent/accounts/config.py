@@ -51,6 +51,9 @@ def local_session_ttl_s() -> int:
 #: How long an emailed link stays usable.
 VERIFY_EMAIL_TTL_S = 24 * 60 * 60
 RESET_PASSWORD_TTL_S = 60 * 60
+#: Checks a verification mail's code allows, right or wrong, before it matches
+#: nothing more. Its link still works.
+EMAIL_CODE_MAX_ATTEMPTS = 5
 
 
 class LocalAuthNotConfigured(RuntimeError):
@@ -132,6 +135,7 @@ def mail_web_base_url(*, allow_http: bool) -> str:
 
 
 __all__ = [
+    "EMAIL_CODE_MAX_ATTEMPTS",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
     "ENV_WEB_BASE_URL",

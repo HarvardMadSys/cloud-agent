@@ -10,6 +10,7 @@ changes nothing.
 
 from __future__ import annotations
 
+import hmac
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
@@ -34,6 +35,21 @@ _CONSUME_ALL_OF_SQL = """
 UPDATE agent_local_auth_tokens SET consumed_at = NOW()
 WHERE account_id = $1 AND purpose = $2 AND consumed_at IS NULL
 """
+
+# A link, or the code its mail shows, proves the mailbox, also of an address
+# accepted unproven while verification was off. A code counts as its link.
+_PROVE_EMAIL_SQL = """
+UPDATE agent_local_login_identities
+SET verified_at = coalesce(verified_at, NOW()), verified_by = 'link'
+WHERE account_id = $1 AND kind = 'email' AND (verified_at IS NULL OR verified_by = 'policy')
+RETURNING 1
+"""
+
+
+async def _prove_email(conn: Any, account_id: str) -> None:
+    """Mark the account's email proven by its mailbox, bumping the version if it changed."""
+    if await conn.fetchval(_PROVE_EMAIL_SQL, account_id):
+        await conn.execute(BUMP_VERSION_SQL, account_id)
 
 
 async def _upsert_password(conn: Any, account_id: str, password_hash: str) -> None:
@@ -107,11 +123,13 @@ class CredentialsMixin:
         ttl_s: float,
         pending_email: str | None = None,
         pending_email_normalized: str | None = None,
+        code_hash: bytes | None = None,
     ) -> None:
         """Store a new token, consuming every earlier open one of the same purpose.
 
         A ``bind_email`` token carries the address it will bind, which is what
-        a link sent to that address proves.
+        a link sent to that address proves. A ``verify_email`` token may carry
+        the hash of the code its mail shows (:meth:`verify_email_code`).
         """
         async with self._pool.acquire() as conn, conn.transaction():
             # The account row orders concurrent issues: the second waits, then
@@ -122,8 +140,8 @@ class CredentialsMixin:
                 """
                 INSERT INTO agent_local_auth_tokens
                     (token_hash, account_id, purpose, expires_at, pending_email,
-                     pending_email_normalized)
-                VALUES ($1, $2, $3, NOW() + make_interval(secs => $4), $5, $6)
+                     pending_email_normalized, code_hash)
+                VALUES ($1, $2, $3, NOW() + make_interval(secs => $4), $5, $6, $7)
                 """,
                 token_hash,
                 account_id,
@@ -131,6 +149,7 @@ class CredentialsMixin:
                 float(ttl_s),
                 pending_email,
                 pending_email_normalized,
+                code_hash,
             )
             # Expired tokens are of no use to anyone; a bounded sweep keeps the
             # table from growing with abandoned sign-ups.
@@ -194,18 +213,43 @@ class CredentialsMixin:
             if consumed is None:
                 return None
             account_id = str(consumed)
-            # A link proves the mailbox, also of an address accepted unproven
-            # while verification was off.
-            changed = await conn.fetchval(
-                "UPDATE agent_local_login_identities "
-                "SET verified_at = coalesce(verified_at, NOW()), verified_by = 'link' "
-                "WHERE account_id = $1 AND kind = 'email' "
-                "AND (verified_at IS NULL OR verified_by = 'policy') RETURNING 1",
+            await _prove_email(conn, account_id)
+            return account_id
+
+    async def verify_email_code(
+        self, *, account_id: str, code_hash: bytes, max_attempts: int
+    ) -> bool:
+        """Spend one check of the code of the account's open verification link; whether it matched.
+
+        A match consumes the link, and so its code, and marks the email
+        verified, as following the link does. Every check counts, right or
+        wrong, committed with it, and a code checked ``max_attempts`` times
+        matches nothing more: its link still works. Only the link mailed last
+        is open, so only its code can match.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            # The account row first, the order every writer of tokens takes.
+            await lock_account_row(conn, account_id)
+            row = await conn.fetchrow(
+                "SELECT token_hash, code_hash, code_attempts FROM agent_local_auth_tokens "
+                "WHERE account_id = $1 AND purpose = 'verify_email' AND consumed_at IS NULL "
+                "AND expires_at > NOW() AND code_hash IS NOT NULL "
+                "ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
                 account_id,
             )
-            if changed:
-                await conn.execute(BUMP_VERSION_SQL, account_id)
-            return account_id
+            if row is None or int(row["code_attempts"]) >= max_attempts:
+                return False
+            matched = hmac.compare_digest(bytes(row["code_hash"]), code_hash)
+            await conn.execute(
+                "UPDATE agent_local_auth_tokens SET code_attempts = code_attempts + 1, "
+                "consumed_at = CASE WHEN $2 THEN NOW() ELSE consumed_at END "
+                "WHERE token_hash = $1",
+                row["token_hash"],
+                matched,
+            )
+            if matched:
+                await _prove_email(conn, account_id)
+            return matched
 
     async def bind_email(self, *, token_hash: bytes) -> EmailBinding | None:
         """Make a proven address the account's email; ``None`` for an unusable link.

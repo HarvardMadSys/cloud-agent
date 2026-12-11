@@ -260,9 +260,10 @@ and the identifier `provider:<subject>`.
 An identity is verified when the account has no unverified email and at least
 one verified sign-in identity: a confirmed email, a login name (made by the
 operator), a phone confirmed by code, or a link to the sign-in provider. Each
-identity records what verified it in `verified_by`: `link`, `code`,
-`operator`, `provider`, or `policy` for an email accepted unproven while
-verification is off. Only `link` and `operator` prove
+identity records what verified it in `verified_by`: `link` for a mailed link
+or the code that came with it, `code` for a phone's code, `operator`,
+`provider`, or `policy` for an email accepted unproven while verification is
+off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
@@ -337,19 +338,41 @@ checked again in that transaction (`actor_not_admin`).
   out there.
 - A link proves a mailbox, not that whoever follows it chose the account's
   password, so `POST /v1/auth/verify-email` redeems a link only for the
-  account's own: the browser that signed the account up (a verification link),
-  a browser signed in to the account, or whoever sends the account's
-  `password` with the token. Anyone else is refused with 403
-  `verification_needs_password`, which leaves the link usable, and the page asks
-  for the password. A password sent there counts against the sign-in limits,
-  and a wrong one is recorded as a failed sign-in.
+  account's own: the browser that signed the account up or gave its password
+  at a refused sign-in (a verification link), a browser signed in to the
+  account, or whoever sends the account's `password` with the token. Anyone
+  else is refused with 403 `verification_needs_password`, which leaves the link
+  usable, and the page asks for the password and offers a reset, whose link
+  works in any browser and verifies the address too. A password sent there
+  counts against the sign-in limits, and a wrong one is recorded as a failed
+  sign-in.
+- A verification mail also shows a six-digit code, for an owner who reads it
+  on another device. `POST /v1/auth/verify-email/code` takes the code with the
+  address, and from the same people as its link: the browser that signed the
+  account up or gave its password at a refused sign-in, a browser signed in to
+  the account, or whoever sends the account's `password`, which counts as for
+  a link. Anyone else is refused with 403 `verification_needs_password`, which
+  leaves the code usable, and an address with no account is answered as an
+  account whose password was not given or is wrong. The code is its link's: it
+  expires, is replaced and is spent with it, and a right one verifies the
+  address as following the link does. The database keeps only its HMAC, bound
+  to the account. A code allows five checks, right or wrong, after which only
+  its link works.
+- Mail shows the code where it can: SMTP always, and Tencent SES once
+  `accounts.tencent_ses_template_verification_code` names a template approved
+  with `{{code}}` beside `{{link}}` and `{{site_name}}`. Otherwise verification
+  mail carries its link alone, `GET /v1/auth/options` answers
+  `email_code: false`, the pages ask for no code, and the code route answers
+  404 `email_code_unavailable`.
 - A sign-up that mails a verification link gives the browser the sign-up
   cookie, `__Host-cloud_agent_signup` (plain `cloud_agent_signup` where cookies
   are not `Secure`), `HttpOnly` and `SameSite=Lax`, for seven days. It keeps up
   to five entries, each the HMAC of a fixed label and the new account's id
   under a key derived from `AGENT_LOCAL_SESSION_SECRET`, or random bytes of the
   same form when the address already had an account, so the answer still tells
-  nothing. An entry grants nothing on its own.
+  nothing. A sign-in refused with `email_not_verified` proved the password, so
+  it adds the account's entry the same way, and the link the refusal sends the
+  owner to opens in that browser. An entry grants nothing on its own.
 - Passwords use HybridInference's Argon2id parameters and rules. Hashing runs
   on four threads with at most 64 waiting; beyond that a request gets 503.
 - A session value is `cals1.` plus 256 random bits, and the database keeps
@@ -358,7 +381,7 @@ checked again in that transaction (`actor_not_admin`).
   at sign-out, a password change or reset, suspension or deletion.
 - Opening a session locks the account row before checking the password, so a
   concurrent reset or suspension always wins.
-- No recipient address or link is ever logged.
+- No recipient address, link or code is ever logged.
 
 Abuse limits are fixed-window counters in Postgres, shared by every worker and
 replica and keyed by hashes of the normalized identifier:
@@ -369,14 +392,15 @@ replica and keyed by hashes of the normalized identifier:
 | Sign-up (settings) | 5 per address in an hour and 10 in a day; one shared budget for sign-ups whose address cannot be told |
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
+| Verification codes | 5 checks per code; 10 per account in a day; 30 per address in an hour |
 | Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a
 local network's, not one client's, and has no per-address windows of its own
 (see [The edge and request logs](operations.md#the-edge-and-request-logs)).
-Sign-in attempts, mail and phone-code sends from all such addresses share one
-window per limit instead, at ten times that limit, which caps what is spread
+Sign-in attempts, verification-code checks, mail and phone-code sends from all
+such addresses share one window per limit instead, at ten times that limit, which caps what is spread
 across many accounts, mailboxes or numbers. Token redemption, the setup code,
 phone-code checks and the sign-in provider count them in none: their tokens
 and codes cannot be guessed, or are limited per number, and a shared window
@@ -390,11 +414,12 @@ repeating a password or token.
 
 | Route | Notes |
 |---|---|
-| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
+| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail and whether its verification mail shows a code (`email_code`), phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
-| `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
+| `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
+| `POST /v1/auth/verify-email/code` | `{email, code, password?}`; `{ok: true}`, without signing in. The code of the latest verification mail, taken only from the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. 400 `invalid_code` for a code that is wrong, expired, used, replaced or checked five times; 404 `email_code_unavailable` where mail shows no code |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |

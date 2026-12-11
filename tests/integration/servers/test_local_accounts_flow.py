@@ -233,6 +233,38 @@ async def test_the_account_verifies_in_another_browser_with_its_password(env):
     assert (await _login(http)).status_code == 200
 
 
+async def test_a_sign_in_refused_only_for_the_unverified_address_lets_the_link_open_there(env):
+    """The right password at sign-in proves what the link would ask for there.
+
+    Signed up in one browser, the owner signs in in another. The sign-in is
+    refused with `email_not_verified`, which sends them to the link, and the
+    verify page told them to open it in the browser they signed in with: that
+    browser asked for the password again, and signing in again was refused
+    again. The refusal now remembers the browser as a sign-up does, so the link
+    opens there with nothing more. A wrong password remembers nothing.
+    """
+    http, app = env
+    await http.post(
+        "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
+    )
+    token = app.state.account_mailer.token("verify_email")
+    async with _browser(app) as laptop:
+        wrong = await _login(laptop, "Wrong1Horse")
+        assert wrong.json()["detail"]["error"]["type"] == "invalid_credentials"
+        asked = await laptop.post("/v1/auth/verify-email", json={"token": token})
+        assert asked.json()["detail"]["error"]["type"] == "verification_needs_password"
+        unverified = await _login(laptop)
+        assert unverified.status_code == 403
+        assert unverified.json()["detail"]["error"]["type"] == "email_not_verified"
+        assert unverified.headers["cache-control"] == "no-store"
+        cookie = unverified.headers["set-cookie"]
+        assert re.match(r"__Host-cloud_agent_signup=[A-Za-z0-9_-]{43};", cookie), cookie
+        assert "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
+        verified = await laptop.post("/v1/auth/verify-email", json={"token": token})
+        assert verified.status_code == 200, verified.text
+        assert (await _login(laptop)).status_code == 200
+
+
 async def test_a_taken_address_gives_the_browser_a_cookie_of_the_same_form(env):
     """Sign-up answers the same for a taken address, its cookie included."""
     http, app = env

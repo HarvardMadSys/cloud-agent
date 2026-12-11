@@ -105,6 +105,27 @@ revision unchanged. The records it stores until it is replaced keep `broker`,
 and the admin pages show that ID as it is. The downgrade leaves every record as
 it is.
 
+### Verification mail shows a code
+
+`0149_email_verification_codes` adds two columns to
+`agent_local_auth_tokens`: `code_hash`, the keyed hash of the six-digit code a
+verification mail now shows beside its link, and `code_attempts`, how many
+times it was checked. It changes no row, and a link mailed before the upgrade
+has no code and keeps working. Validating the two new `CHECK` constraints
+reads the table, which holds only the links of the last day or two, once while
+holding its lock. The revision waits at most five seconds for that lock, which
+every sign-up and followed link contends for, and fails without a change when
+it cannot get it; apply it again. The control plane being replaced neither
+writes nor reads either column, so it serves on this revision until its
+replacement does. The downgrade drops both columns: a code already mailed
+stops working, and its link keeps working.
+
+Mail sent through SMTP shows the code from this release on. Mail sent through
+Tencent SES shows it once **Admin → Settings → Accounts** names a verification
+template with the code, approved with `{{code}}` beside `{{link}}` and
+`{{site_name}}`; until then it carries its link alone, and the account pages
+ask for no code.
+
 ### Saved settings are read only under their own names
 
 An existing deployment's saved settings are no longer completed from its

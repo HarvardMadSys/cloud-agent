@@ -9402,6 +9402,11 @@
       "AuthOptionsResponse": {
         "description": "What this deployment's account pages offer. Public; carries no secret.",
         "properties": {
+          "email_code": {
+            "default": false,
+            "title": "Email Code",
+            "type": "boolean"
+          },
           "email_delivery": {
             "default": false,
             "title": "Email Delivery",
@@ -14049,6 +14054,42 @@
           "status"
         ],
         "title": "EffortFactView",
+        "type": "object"
+      },
+      "EmailCodeRequest": {
+        "additionalProperties": false,
+        "description": "Verify an address with the code its verification mail showed.\n\n``password`` is asked for as with a link (:class:`TokenRequest`): the code\nproves the mailbox, the password that whoever typed it is the account's\nown.",
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "EmailCodeRequest",
         "type": "object"
       },
       "EmailRequest": {
@@ -52038,7 +52079,7 @@
     },
     "/v1/auth/login": {
       "post": {
-        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name.",
+        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name. The right password for an account whose address is\nnot yet verified is refused with ``email_not_verified``, which also gives\nthe browser the account's sign-up cookie entry: the verification link\nthen opens in this browser without asking for the password again.",
         "operationId": "sign_in_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -52379,7 +52420,7 @@
     },
     "/v1/auth/resend-verification": {
       "post": {
-        "description": "Mail a fresh verification link, if the address has an unverified account.",
+        "description": "Mail a fresh verification link and code, if the address has an unverified account.\n\nThe link and code mailed before stop working.",
         "operationId": "resend_verification_v1_auth_resend_verification_post",
         "requestBody": {
           "content": {
@@ -52624,6 +52665,48 @@
           }
         },
         "summary": "Verify Email",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/verify-email/code": {
+      "post": {
+        "description": "Verify an address with the six-digit code its verification mail showed. Does not sign in.\n\nThe code is its link's, proves the mailbox as the link does, and only the\nsame people may use it: the browser that signed the account up, a browser\nsigned in to it, or whoever gives its ``password``. Anyone else is refused\nwith ``verification_needs_password`` (403), and the code stays usable. An\naddress with no account is answered as one whose password was not given\nor is wrong. ``invalid_code`` (400) answers a wrong, expired, used or\nsuperseded code; each code allows five checks, an account ten a day, and\nthe link keeps working. ``email_code_unavailable`` (404): this\ndeployment's mail does not show codes (``email_code`` in\n``/v1/auth/options``).",
+        "operationId": "verify_email_code_v1_auth_verify_email_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Email Code",
         "tags": [
           "auth"
         ]

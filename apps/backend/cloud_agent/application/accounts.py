@@ -31,6 +31,7 @@ from email_validator import EmailNotValidError, validate_email
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.config import (
+    EMAIL_CODE_MAX_ATTEMPTS,
     RESET_PASSWORD_TTL_S,
     VERIFY_EMAIL_TTL_S,
     local_session_ttl_s,
@@ -122,6 +123,10 @@ class AccountDeleted(_AccountRefusal):
 
 class InvalidToken(Exception):
     """An emailed token that is unknown, expired, used or superseded."""
+
+
+class InvalidEmailCode(Exception):
+    """A verification code that is wrong, expired, used or superseded, or checked too often."""
 
 
 @dataclass(frozen=True)
@@ -269,12 +274,18 @@ class LocalAccountFlows:
         *,
         pending_normalized: str | None = None,
     ) -> None:
-        """Issue a single-use token and mail its link to ``email``."""
+        """Issue a single-use token and mail its link to ``email``.
+
+        A verification link also has a six-digit code, mailed with it, which
+        proves the mailbox as the link does (:meth:`redeem_email_code`). Its
+        mail shows it where the transport can.
+        """
         token = tokens.new_email_token()
         purpose = {
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
+        code = tokens.new_email_code() if purpose == "verify_email" else ""
         await self._accounts.issue_email_token(
             account_id=account_id,
             purpose=purpose,  # type: ignore[arg-type]
@@ -282,9 +293,12 @@ class LocalAccountFlows:
             ttl_s=RESET_PASSWORD_TTL_S if purpose == "reset_password" else VERIFY_EMAIL_TTL_S,
             pending_email=email if purpose == "bind_email" else None,
             pending_email_normalized=pending_normalized,
+            code_hash=tokens.email_code_hash(account_id, code) if code else None,
         )
         page = "/reset-password" if purpose == "reset_password" else "/verify-email"
-        self._send(AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}")))
+        self._send(
+            AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code)
+        )
 
     async def sign_up(
         self,
@@ -518,6 +532,41 @@ class LocalAccountFlows:
         """Redeem a verification link. Raises :class:`InvalidToken`."""
         await self.redeem_email_link(token)
 
+    async def code_account(self, email: str) -> str | None:
+        """The account a verification code typed with ``email`` would be for, or ``None``.
+
+        An address that does not parse, has no account or belongs to a
+        deleted one names none. The caller asks who typed the code before
+        :meth:`redeem_email_code`, as for a link, and answers the same for an
+        address that names no account.
+        """
+        login = await self._find(email)
+        if login is None or login.account.status == "deleted":
+            return None
+        return login.account.id
+
+    async def redeem_email_code(self, account_id: str, code: str) -> None:
+        """Verify the account's address with the code its verification mail showed.
+
+        The code is its link's: it proves the mailbox as following the link
+        does, and is spent, superseded and expires with it. Each check counts,
+        and after :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_ATTEMPTS`
+        the code matches nothing more; its link still works.
+
+        Raises:
+            InvalidEmailCode: Wrong, expired, used or superseded, or checked
+                too often.
+        """
+        if not tokens.looks_like_email_code(code):
+            raise InvalidEmailCode
+        if not await self._accounts.verify_email_code(
+            account_id=account_id,
+            code_hash=tokens.email_code_hash(account_id, code),
+            max_attempts=EMAIL_CODE_MAX_ATTEMPTS,
+        ):
+            raise InvalidEmailCode
+        await self.after_verified_identity(account_id, applied=True)
+
     async def resend_verification(self, email: str) -> None:
         """Mail a fresh verification link if the address has an unverified account."""
         login = await self._find(email)
@@ -583,6 +632,7 @@ __all__ = [
     "EmailNotVerified",
     "InvalidCredentials",
     "InvalidEmail",
+    "InvalidEmailCode",
     "InvalidLoginName",
     "InvalidToken",
     "LocalAccountFlows",

@@ -30,6 +30,7 @@ vi.mock('@/lib/api/accounts', () => ({
   signupAccount: vi.fn(),
   signupPhone: vi.fn(),
   sendPhoneCode: vi.fn(),
+  verifyAccountEmailCode: vi.fn(),
   loginAccount: vi.fn(),
   loginPhone: vi.fn(),
   listBrowserAccounts: vi.fn(),
@@ -169,6 +170,44 @@ describe('sign-up', () => {
     fill('Confirm password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     await waitFor(() => expect(currentStep()).toBe('Verify email'));
+  });
+  it('takes the code from the verification mail on the page that signed up', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, email_code: true });
+    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
+    vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
+    render(<SignupPage />);
+    await agreeToTerms();
+    fill('Email', ' ada@example.edu ');
+    fill('Password', 'Goodpass123');
+    fill('Confirm password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    expect(
+      await screen.findByText(/a verification email with a link and a 6-digit code/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(currentStep()).toBe('Verify email');
+    // The page knows the address it signed up and asks for no password.
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fill('Code from the email', '123456');
+    fireEvent.submit(screen.getByRole('button', { name: 'Verify email' }).closest('form')!);
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('ada@example.edu', '123456');
+    expect(currentStep()).toBe('Get access');
+    expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
+  });
+  it('mails only the link where the mail shows no code', async () => {
+    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
+    render(<SignupPage />);
+    await agreeToTerms();
+    fill('Email', 'ada@example.edu');
+    fill('Password', 'Goodpass123');
+    fill('Confirm password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    expect(await screen.findByText(/a verification link is on its way/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
   });
   it('leaves the email check out when only phone sign-up is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, signup_enabled: false });

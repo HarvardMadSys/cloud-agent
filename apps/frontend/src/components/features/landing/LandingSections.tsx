@@ -89,7 +89,7 @@ export function ContinuitySection() {
       className={`${SECTION} grid items-center gap-10 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1101px]:gap-[72px]`}
     >
       <div>
-        <Eyebrow number="02">{t('landing.continueEyebrow')}</Eyebrow>
+        <Eyebrow number="03">{t('landing.continueEyebrow')}</Eyebrow>
         <h2 id="landing-continue" className={HEADING}>
           {t('landing.continueTitleLead')}
           <br />
@@ -196,7 +196,11 @@ function FeatureGrid({ items, className }: { items: Feature[]; className: string
   );
 }
 
-/** A section's eyebrow and two-line heading, with its lede beside them on wider screens. */
+/**
+ * A section's eyebrow and two-line heading, with its lede beside them on wider
+ * screens. `accent` sets the heading's second line in the accent colour, as the
+ * hero sets its own: the sections of the two features the hero names use it.
+ */
 function SectionHeader(props: {
   id: string;
   number: string;
@@ -204,6 +208,7 @@ function SectionHeader(props: {
   lead: TranslationKey;
   tail: TranslationKey;
   lede: TranslationKey;
+  accent?: boolean;
 }) {
   const t = useT();
   return (
@@ -214,7 +219,7 @@ function SectionHeader(props: {
         <h2 id={props.id} className={HEADING}>
           {t(props.lead)}
           <br />
-          {t(props.tail)}
+          <span className={props.accent ? 'text-accent' : undefined}>{t(props.tail)}</span>
         </h2>
       </div>
       <p className="max-w-[420px] text-pretty text-[16.5px] leading-relaxed text-muted">
@@ -325,33 +330,58 @@ function PortraitShot() {
   );
 }
 
-const LEARN: Feature[] = [
+const MEMORY: Feature[] = [
   { shot: <MemoryShot />, title: 'landing.learnMemory', detail: 'landing.learnMemoryDetail' },
   { shot: <ContextShot />, title: 'landing.learnContext', detail: 'landing.learnContextDetail' },
-  { shot: <PromptShot />, title: 'landing.learnRewrite', detail: 'landing.learnRewriteDetail' },
+];
+
+const AGENTABILITY: Feature[] = [
   {
     shot: <PortraitShot />,
     title: 'landing.learnPortrait',
     detail: 'landing.learnPortraitDetail',
   },
+  { shot: <PromptShot />, title: 'landing.learnRewrite', detail: 'landing.learnRewriteDetail' },
 ];
 
 /**
- * What the agents learn from their owner, how a request arrives complete, and
- * how the portrait helps the owner direct agents better.
+ * Auto-memory, the first feature the hero names: the rules agents save as they
+ * work, kept current for them, and carried into every later request.
  */
-export function LearnSection() {
+export function MemorySection() {
   return (
-    <section aria-labelledby="landing-learn" className={SECTION}>
+    <section aria-labelledby="landing-memory" className={SECTION}>
       <SectionHeader
-        id="landing-learn"
+        id="landing-memory"
         number="01"
-        eyebrow="landing.learnEyebrow"
+        eyebrow="landing.featureMemory"
         lead="landing.learnTitleLead"
         tail="landing.learnTitleTail"
         lede="landing.learnLede"
+        accent
       />
-      <FeatureGrid items={LEARN} className="sm:grid-cols-2" />
+      <FeatureGrid items={MEMORY} className="sm:grid-cols-2" />
+    </section>
+  );
+}
+
+/**
+ * Agentability, the second: how the portrait and Rewrite prompt help the owner
+ * get better at directing agents.
+ */
+export function AgentabilitySection() {
+  return (
+    <section aria-labelledby="landing-agentability" className={SECTION}>
+      <SectionHeader
+        id="landing-agentability"
+        number="02"
+        eyebrow="landing.featureAgentability"
+        lead="landing.agentabilityTitleLead"
+        tail="landing.agentabilityTitleTail"
+        lede="landing.agentabilityLede"
+        accent
+      />
+      <FeatureGrid items={AGENTABILITY} className="sm:grid-cols-2" />
     </section>
   );
 }
@@ -417,7 +447,7 @@ export function FreeSection() {
     <section aria-labelledby="landing-free" className={SECTION}>
       <SectionHeader
         id="landing-free"
-        number="03"
+        number="04"
         eyebrow="landing.freeEyebrow"
         lead="landing.freeTitleLead"
         tail="landing.freeTitleTail"
@@ -454,6 +484,48 @@ export function ClosingSection({
           </p>
         </div>
         <div className="flex flex-wrap gap-3">{actions}</div>
+      </div>
+    </section>
+  );
+}
+
+// Who supports the project. Organization names are proper nouns and stay as
+// written in every language.
+const SUPPORTERS = [
+  { name: 'Harvard SEAS', href: 'https://seas.harvard.edu/' },
+  { name: 'NVIDIA', href: 'https://www.nvidia.com/' },
+  { name: 'Google', href: 'https://about.google/' },
+  { name: 'Lambda', href: 'https://lambda.ai/' },
+] as const;
+
+export function AcknowledgementsSection() {
+  const t = useT();
+  return (
+    <section
+      aria-labelledby="landing-acknowledgements"
+      className="mx-auto max-w-[1200px] px-[18px] pb-14 sm:px-7 lg:pb-20"
+    >
+      <div className="flex flex-col items-center gap-3 border-t border-border pt-8 text-center">
+        <h2
+          id="landing-acknowledgements"
+          className="font-mono text-xs tracking-[0.02em] text-muted"
+        >
+          {t('landing.acknowledgementsTitle')}
+        </h2>
+        <ul className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+          {SUPPORTERS.map(({ name, href }) => (
+            <li key={name}>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ui-focus-ring rounded-md text-base font-semibold tracking-[-0.02em] text-foreground/70 transition-colors hover:text-foreground sm:text-lg"
+              >
+                {name}
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

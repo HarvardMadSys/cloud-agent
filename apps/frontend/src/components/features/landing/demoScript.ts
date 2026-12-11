@@ -1,15 +1,17 @@
 // The script the home page's product demo plays.
 //
-// Everything here is data: three example tasks, and for each stage of a task a
+// Everything here is data: two example tasks, and for each stage of a task a
 // list of beats — wait this long, then change these fields of the window. The
 // player only schedules beats; the window only draws a frame. Jumping to the
 // end of a stage is the same beats folded without waiting, so a jump and a
 // playback can never disagree about what the window shows.
 //
-// The examples show what the README leads with, in one repository: the first
-// saves a rule as a memory, the second turns a short draft into a full prompt
-// and follows that rule, and the third follows the suggestion the new-task
-// screen gives beside the owner's portrait.
+// The examples show what the hero leads with, in one repository, as the page's
+// two feature sections do: the first saves a rule as a memory (auto-memory).
+// The second (agentability) starts from a short draft while the new-task
+// screen's suggestion beside the owner's portrait is lit, has Rewrite prompt
+// turn it into a full prompt with the success check that suggestion asks for,
+// and follows the saved rule without being asked, on another agent.
 
 export const AGENT_IDS = ['claude', 'codex', 'pi', 'opencode', 'kilo'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -66,13 +68,15 @@ export interface DemoFile {
 }
 
 export interface DemoExample {
+  /** The feature it shows, which also names its text in the dictionaries. */
+  id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
   /** What is sent: what was typed, or what Rewrite prompt made of `draft`. */
   prompt: string;
   /** A short draft typed first, which Rewrite prompt turns into `prompt`. */
   draft?: string;
-  /** The prompt follows the new-task screen's suggestion, which lights up while it is typed. */
+  /** The prompt follows the new-task screen's suggestion, which lights up while it is asked. */
   followsSuggestion?: boolean;
   /** How long the agent "worked", in seconds. */
   seconds: number;
@@ -86,6 +90,7 @@ export interface DemoExample {
 
 export const EXAMPLES: DemoExample[] = [
   {
+    id: 'memory',
     agent: 'claude',
     title: 'Add CSV export tests',
     prompt:
@@ -166,73 +171,12 @@ export const EXAMPLES: DemoExample[] = [
     pr: { number: 128, added: 51, removed: 1, files: 2 },
   },
   {
-    agent: 'codex',
-    title: 'Fix login redirect',
-    draft: 'after sign-in go back to the page i asked for. no outside urls',
-    prompt:
-      'Objective: after sign-in, return people to the page they asked for.\nRequirements: reject return URLs that point to other sites.\nSuccess criteria: tests cover both cases.',
-    seconds: 44,
-    steps: [
-      { kind: 'read', path: 'src/auth/redirect.ts', ms: 420 },
-      { kind: 'edit', path: 'src/auth/redirect.ts', diff: { added: 22, removed: 3 }, ms: 560 },
-      { kind: 'edit', path: 'tests/auth/redirect.test.ts', diff: { added: 40 }, ms: 520 },
-      {
-        kind: 'run',
-        path: RULE_COMMAND,
-        result: '8 passed',
-        tone: 'ok',
-        ms: 1050,
-        terminal: [
-          { tone: 'command', text: `$ ${RULE_COMMAND}` },
-          { tone: 'ok', text: '✓ returns to the requested page' },
-          { tone: 'ok', text: '✓ rejects https://other.example' },
-          { tone: 'ok', text: '✓ 8 passed (0.9s)' },
-        ],
-      },
-    ],
-    answer:
-      'Sign-in now returns to the page you asked for, and outside URLs fall back to `/`. As your memory asks, `make check` passes.',
-    tree: [
-      { name: 'src/auth/', depth: 0, folder: true },
-      { name: 'redirect.ts', depth: 1 },
-      { name: 'session.ts', depth: 1 },
-      { name: 'src/app/login/', depth: 0, folder: true },
-      { name: 'page.tsx', depth: 1 },
-      { name: 'tests/auth/', depth: 0, folder: true },
-      { name: 'redirect.test.ts', depth: 1 },
-    ],
-    files: [
-      {
-        path: 'src/auth/redirect.ts',
-        added: 22,
-        removed: 3,
-        lines: [
-          { kind: 'context', number: 19, text: 'export function finishSignIn(returnTo) {' },
-          { kind: 'context', number: 20, text: '  setSession(user);' },
-          { kind: 'removed', number: 21, text: "-  redirect('/');" },
-          { kind: 'added', number: 21, text: '+  const target = safeReturnPath(returnTo);' },
-          { kind: 'added', number: 22, text: '+  redirect(target);' },
-        ],
-      },
-      {
-        path: 'tests/auth/redirect.test.ts',
-        added: 40,
-        removed: 0,
-        lines: [
-          { kind: 'added', number: 5, text: "+it('rejects outside return URLs', () => {" },
-          { kind: 'added', number: 6, text: "+  expect(safeReturnPath('https://other.example'))" },
-          { kind: 'added', number: 7, text: "+    .toBe('/');" },
-          { kind: 'added', number: 8, text: '+});' },
-        ],
-      },
-    ],
-    pr: { number: 131, added: 62, removed: 3, files: 2 },
-  },
-  {
+    id: 'agentability',
     agent: 'opencode',
     title: 'Share one retry helper',
+    draft: 'pull the duplicated retry logic into one helper',
     prompt:
-      'Pull the duplicated retry logic into one helper. Same behavior; test that it gives up after 3 attempts.',
+      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
     followsSuggestion: true,
     seconds: 72,
     steps: [
@@ -254,7 +198,7 @@ export const EXAMPLES: DemoExample[] = [
       },
     ],
     answer:
-      'Three callers now share `withRetry` and behave as before. Tests cover recovery and giving up after 3 attempts.',
+      'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
     tree: [
       { name: 'src/client/', depth: 0, folder: true },
       { name: 'request.ts', depth: 1 },

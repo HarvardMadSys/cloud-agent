@@ -323,6 +323,15 @@
   transform: translateY(-12px);
 }
 
+/* Room for a rewritten prompt in the composer (`NewTaskScreen`). */
+.empty[data-compact='true'] {
+  padding-bottom: 0;
+}
+
+.empty[data-compact='true'] > .mono {
+  display: none;
+}
+
 /* ---------- the new-task screen: the portrait and a suggestion ---------- */
 
 .portrait {
@@ -552,6 +561,7 @@
   border-left-color: rgb(var(--ui-border));
 }
 
+/* A rewritten prompt's section labels. */
 .message b,
 .typed b {
   font-weight: 600;
@@ -1466,6 +1476,63 @@ button.tab:hover,
 
 .heroScene {
   padding: 0 12px 14px;
+}
+
+/* The features the hero leads with: choosing one plays its example. */
+.feature {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 11px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 10px;
+  background: rgb(var(--ui-surface));
+  text-align: left;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.feature:hover {
+  background: rgb(var(--ui-surface-muted));
+}
+
+.feature[aria-pressed='true'] {
+  border-color: rgb(var(--ui-accent) / 0.5);
+  background: rgb(var(--ui-accent) / 0.05);
+  box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.08);
+}
+
+.featureTitle {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: rgb(var(--ui-foreground));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.featureTitle svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: rgb(var(--ui-muted));
+  transition: color 0.2s ease;
+}
+
+.feature[aria-pressed='true'] .featureTitle svg {
+  color: rgb(var(--ui-accent));
+}
+
+.featureDetail {
+  color: rgb(var(--ui-muted));
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .flowStep {

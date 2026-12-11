@@ -36,9 +36,12 @@ remember the rules you gave them earlier.
   on your ChatGPT plan, Grok Build on your Grok plan, Muse Code on your Meta
   account, or Antigravity on your Google account; the last three run on
   nothing else. You sign in from the chat's **Terminal** tab with the agent's
-  own login. The login is kept on the running sandbox's tmpfs, not on its
-  disk, and never reaches the control plane, so you sign in again once the
-  sandbox stops (after 30 idle minutes by default). The deployment never pays
+  own login. That login lives on the running sandbox's tmpfs, never on its
+  disk, and doesn't reach the control plane, so you'll sign in again after the
+  sandbox stops (after 30 idle minutes by default). The exception is Codex,
+  Grok Build, and Muse Code when an administrator turns on kept sign-ins (off
+  by default): Cloud Agent then stores your login encrypted and reuses it in
+  your later chats. The deployment never pays
   for your turns. An administrator turns each agent on; each is off by
   default, because the vendor's terms decide whether a deployment may offer
   it. See
@@ -211,6 +214,13 @@ lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
 Report bugs and ask questions in
 [GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues); report
 vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+
+## Acknowledgements
+
+We thank the [Harvard John A. Paulson School of Engineering and Applied
+Sciences (SEAS)](https://seas.harvard.edu), [NVIDIA](https://www.nvidia.com),
+[Google](https://about.google), and [Lambda](https://lambda.ai) for their
+support of this project.
 
 ## License
 
