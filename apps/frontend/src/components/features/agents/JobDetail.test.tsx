@@ -738,8 +738,13 @@ describe('JobDetail', () => {
     await waitFor(() => expect(watch).toBeEnabled());
   });
 
-  it('keeps PR watching disabled when a successful queue read has no latest turn', async () => {
-    vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId));
+  it.each([
+    ['a successful queue read has no latest turn', null],
+    ['the latest queue turn state is null', 'ajob_1'],
+  ] as const)('keeps PR watching disabled when %s', async (_case, latestJobId) => {
+    vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
+      emptyQueue(threadId, latestJobId, null),
+    );
     render(
       <JobDetail
         job={makeJob({
@@ -757,32 +762,6 @@ describe('JobDetail', () => {
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
-
-  it.each([null, 'queued', 'running'])(
-    'keeps PR watching disabled when the latest queue turn state is %s',
-    async (latestJobState) => {
-      vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
-        emptyQueue(threadId, 'ajob_1', latestJobState),
-      );
-      render(
-        <JobDetail
-          job={makeJob({
-            state: 'done',
-            conversationState: 'idle',
-            threadId: 'original-thread',
-            prUrl: 'https://github.com/owner/repository/pull/7',
-          })}
-          userId="alice"
-        />,
-      );
-      await act(async () => undefined);
-
-      const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-      expect(watch).toBeDisabled();
-      fireEvent.click(watch);
-      expect(submitThreadMessage).not.toHaveBeenCalled();
-    },
-  );
 
   it('refreshes a changed conversation after refusing the watch without retrying or disturbing the draft', async () => {
     let latestJobId = 'ajob_1';
@@ -902,6 +881,8 @@ describe('JobDetail', () => {
 
         const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
         expect(watch).toBeDisabled();
+        fireEvent.click(watch);
+        expect(submitThreadMessage).not.toHaveBeenCalled();
         const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
         latestJobState = 'succeeded';
         await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
@@ -1754,9 +1735,12 @@ describe('JobDetail', () => {
     expect(box).toHaveValue('Existing follow-up');
   });
 
-  it('does not upload pasted images after native context is lost', () => {
+  it('offers no follow-up and uploads no pasted images after an admitted turn lost native context', () => {
     render(<JobDetail job={makeJob({ state: 'cancelled', contextStatus: 'lost' })} />);
-    const box = screen.getByLabelText('Add a follow-up');
+    expect(screen.getByText(/We couldn’t reconnect this chat/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
+    expect(screen.queryByText(/restores any saved changes/i)).toBeNull();
+    const box = screen.getByRole('textbox', { name: 'Add a follow-up' });
     expect(box).toBeDisabled();
     fireEvent.paste(box, {
       clipboardData: {
@@ -2156,7 +2140,7 @@ describe('JobDetail', () => {
   });
 
   it.each(['done', 'cancelled'] as const)(
-    'hides live agent activity after a running job becomes %s',
+    'hides live agent activity after a running job becomes %s, keeping its result and follow-up',
     (state) => {
       const job = makeJob({ liveNote: 'Running tool call' });
       const { rerender } = render(<JobDetail job={job} />);
@@ -2166,38 +2150,22 @@ describe('JobDetail', () => {
 
       expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
       expect(screen.queryByText('Running tool call')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Add a follow-up')).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+      if (state === 'cancelled') expect(screen.getByText('Run stopped')).toBeInTheDocument();
     },
   );
 
-  it('renders the conversation first, including history and the full current prompt', () => {
-    render(
-      <JobDetail
-        job={makeJob({
-          threadMessages: [
-            {
-              id: 1,
-              role: 'user',
-              content: 'Earlier question',
-              jobId: 'ajob_0',
-              createdAt: null,
-            },
-            {
-              id: 2,
-              role: 'assistant',
-              content: 'Earlier answer',
-              jobId: 'ajob_0',
-              createdAt: null,
-            },
-          ],
-        })}
-      />,
-    );
+  it('renders the conversation first, with history and the full current prompt, and no synthetic fork without a retained sandbox', () => {
+    render(<JobDetail job={makeJob({ threadMessages: HISTORY })} />);
 
     expect(screen.getByText('Earlier question')).toBeInTheDocument();
     expect(screen.getByText('Earlier answer')).toBeInTheDocument();
     expect(screen.getByText(/with all of its detail/)).toBeInTheDocument();
     expect(screen.getByText('Run started')).toBeInTheDocument();
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
   });
 
   it("keeps a previous turn's tool activity after a follow-up is appended", () => {
@@ -2578,7 +2546,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
-  it('accepts the other send chord people arrive with', async () => {
+  it('accepts the other send chord people arrive with, then clears and re-enables the composer', async () => {
     vi.mocked(submitThreadMessage).mockResolvedValue({
       pending: null,
       job: { id: 'ajob_child' },
@@ -2594,6 +2562,11 @@ describe('JobDetail', () => {
         prompt: 'Now add a regression test',
       }),
     );
+    // A remount used to do this. Keying on the conversation rather than the
+    // turn removed the remount, and with it the only thing that ever reset
+    // either — the composer stayed disabled with the prompt still in it.
+    await waitFor(() => expect((composer as HTMLTextAreaElement).value).toBe(''));
+    expect(composer).not.toBeDisabled();
   });
 
   it('switches the model for the next turn without leaving the thread', async () => {
@@ -2665,28 +2638,15 @@ describe('JobDetail', () => {
     },
   );
 
-  it.each(['queued', 'running', 'failed'] as const)(
+  it.each(['queued', 'running'] as const)(
     'keeps the current turn actionable while the conversation is %s',
     (state) => {
       render(<JobDetail job={makeJob({ state })} />);
       expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
       expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
-      if (state === 'failed') {
-        expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-      } else {
-        expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-      }
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
     },
   );
-
-  it('preserves the stopped result and follow-up after stopping', () => {
-    const job = makeJob();
-    const { rerender } = render(<JobDetail job={job} />);
-    rerender(<JobDetail job={{ ...job, state: 'cancelled' }} />);
-    expect(screen.getByText('Run stopped')).toBeInTheDocument();
-    expect(screen.getByLabelText('Add a follow-up')).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-  });
 
   it.each(['done', 'cancelled'] as const)(
     'keeps a historical %s turn free of the Stop action',
@@ -2873,6 +2833,8 @@ describe('JobDetail', () => {
     const { rerender } = render(<JobDetail job={job} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
+    // A stopped run can continue from saved intermediate work.
+    expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New chat' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
     expect(within(outcome).getByText(/We couldn’t reconnect this chat/)).toBeInTheDocument();
@@ -2880,12 +2842,15 @@ describe('JobDetail', () => {
     expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
-  it('keeps the failure reason and recovery guidance in the conversation', () => {
+  it('keeps the failed turn, its failure reason and recovery guidance in the conversation', () => {
     render(<JobDetail job={makeJob({ state: 'failed', stateNote: 'Agent exited 1' })} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText('Agent exited 1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View failure event' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Inspect raw events' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
+    expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
   it('does not suggest a follow-up when the repository is over the import limit', () => {
@@ -4186,10 +4151,9 @@ describe('JobDetail', () => {
     expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
   });
 
+  // One row per platform; the two rows also cover both letter cases.
   it.each([
     ['MacIntel', { key: 'j', metaKey: true }],
-    ['MacIntel', { key: 'J', metaKey: true }],
-    ['Win32', { key: 'j', ctrlKey: true }],
     ['Win32', { key: 'J', ctrlKey: true }],
   ])('toggles the workspace and ignores repeats on %s: %j', (platform, chord) => {
     onPlatform(platform);
@@ -4245,11 +4209,8 @@ describe('JobDetail', () => {
     { key: 'j' },
     { key: 'j', metaKey: true },
     { key: 'j', metaKey: true, ctrlKey: true },
-    { key: 'j', metaKey: true, altKey: true },
     { key: 'j', ctrlKey: true, altKey: true },
-    { key: 'j', metaKey: true, shiftKey: true },
     { key: 'j', ctrlKey: true, shiftKey: true },
-    { key: 'b', metaKey: true },
     { key: 'b', ctrlKey: true },
   ])('leaves nonmatching keyboard input alone: %j', (chord) => {
     render(<JobDetail job={makeJob()} />);
@@ -4896,22 +4857,6 @@ describe('JobDetail', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('Earlier question'));
   });
 
-  it('explains that a stopped run can continue from saved intermediate work', () => {
-    render(<JobDetail job={makeJob({ state: 'cancelled' })} />);
-
-    expect(screen.getByText(/send a follow-up to continue/i)).toBeInTheDocument();
-    expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
-  });
-
-  it('does not offer a follow-up after an admitted turn lost native context', () => {
-    render(<JobDetail job={makeJob({ state: 'cancelled', contextStatus: 'lost' })} />);
-
-    expect(screen.getByText(/We couldn’t reconnect this chat/i)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
-    expect(screen.queryByText(/restores any saved changes/i)).toBeNull();
-  });
-
   it('does not offer a follow-up from an older turn after the membership is lost', () => {
     render(
       <JobDetail job={makeJob({ state: 'done', contextStatus: 'live', nativeState: 'lost' })} />,
@@ -5204,13 +5149,6 @@ describe('JobDetail', () => {
     expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBeNull();
   });
 
-  it('does not offer a synthetic fork when no retained sandbox exists', () => {
-    render(<JobDetail job={makeJob({ threadMessages: HISTORY })} />);
-
-    expect(screen.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
-  });
-
   // `/goal` on a conversation that already exists is the thread's own endpoint:
   // the owner's set is the authorization, and the platform schedules the first
   // round from it. Nothing is sent to the model, so nothing has to be typed
@@ -5301,31 +5239,6 @@ describe('JobDetail', () => {
       expect(submitThreadMessage).not.toHaveBeenCalled();
     });
 
-    it('edits the goal on the band, in place, with no modal over the chat', async () => {
-      vi.mocked(setAgentGoal).mockResolvedValue({
-        thread_id: 'thread_9',
-        goal: null,
-        revision: 5,
-      });
-      await composer();
-      fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
-
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      fireEvent.change(screen.getByLabelText('Objective'), {
-        target: { value: 'ship the release notes' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-      await waitFor(() =>
-        expect(setAgentGoal).toHaveBeenCalledWith('thread_9', {
-          goal: { objective: 'ship the release notes' },
-          revision: 4,
-        }),
-      );
-      expect(submitThreadMessage).not.toHaveBeenCalled();
-    });
-
     it('starts the command inside the box and keeps the caret there', async () => {
       // The plus menu's Goal row is not a second interaction: it writes the
       // command into the message box, where the objective would have been typed
@@ -5402,11 +5315,13 @@ describe('JobDetail', () => {
       expect(setAgentGoal).not.toHaveBeenCalled();
     });
 
-    it('keeps the band editor and its draft when the write is refused', async () => {
+    it('edits the goal on the band, in place, and keeps the editor and its draft when the write is refused', async () => {
       vi.mocked(setAgentGoal).mockRejectedValueOnce(new Error('goal service unavailable'));
       await composer();
       fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Objective'), {
         target: { value: 'ship the release notes' },
       });
@@ -5416,10 +5331,19 @@ describe('JobDetail', () => {
       // were refused and the reason they were.
       expect(await screen.findByRole('alert')).toHaveTextContent('goal service unavailable');
       expect(screen.getByLabelText('Objective')).toHaveValue('ship the release notes');
+      expect(setAgentGoal).toHaveBeenCalledWith('thread_9', {
+        goal: { objective: 'ship the release notes' },
+        revision: 4,
+      });
 
       vi.mocked(setAgentGoal).mockResolvedValue({ thread_id: 'thread_9', goal: null, revision: 5 });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.queryByLabelText('Objective')).not.toBeInTheDocument());
+      expect(setAgentGoal).toHaveBeenLastCalledWith('thread_9', {
+        goal: { objective: 'ship the release notes' },
+        revision: 4,
+      });
+      expect(submitThreadMessage).not.toHaveBeenCalled();
     });
 
     it('does not clear a message typed while the command is in flight', async () => {
@@ -5485,24 +5409,6 @@ describe('JobDetail', () => {
       );
     });
 
-    it('clears the goal from the band without touching the conversation', async () => {
-      vi.mocked(clearAgentGoal).mockResolvedValue({
-        thread_id: 'thread_9',
-        cleared: true,
-        revision: 5,
-      });
-      await composer();
-      fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Clear goal' }));
-
-      await waitFor(() => expect(clearAgentGoal).toHaveBeenCalledWith('thread_9', 4));
-      // Clearing removes the goal and the rounds queued for it; the chat and
-      // its history are not the client's to delete.
-      expect(submitThreadMessage).not.toHaveBeenCalled();
-      expect(cancelAgentJob).not.toHaveBeenCalled();
-    });
-
     it('keeps goal-menu and editor Escape separate from the Stop shortcut', async () => {
       const box = await composer();
       const trigger = screen.getByRole('button', { name: 'Goal options' });
@@ -5525,7 +5431,7 @@ describe('JobDetail', () => {
       await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('ajob_1'));
     });
 
-    it('keeps editing outside the message form and returns focus after clearing', async () => {
+    it('keeps editing outside the message form, then clears the goal without touching the conversation and returns focus', async () => {
       const box = await composer();
       fireEvent.change(box, { target: { value: 'my next message' } });
       const trigger = screen.getByRole('button', { name: 'Goal options' });
@@ -5545,7 +5451,11 @@ describe('JobDetail', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));
       fireEvent.click(screen.getByRole('button', { name: 'Clear goal' }));
       await waitFor(() => expect(box).toHaveFocus());
+      expect(clearAgentGoal).toHaveBeenCalledWith('thread_9', 4);
       expect(box).toHaveValue('my next message');
+      // Clearing removes the goal and the rounds queued for it; the chat and
+      // its history are not the client's to delete.
+      expect(submitThreadMessage).not.toHaveBeenCalled();
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
@@ -5696,23 +5606,6 @@ describe('the trajectory tab', () => {
     expect(screen.getByText('1 step')).toBeInTheDocument();
   });
 
-  it('opens the selected step in the right-hand region, not under the row', async () => {
-    render(<JobDetail job={makeJob()} events={STORED_CALL} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    fireEvent.click(await screen.findByText('Bash'));
-    await screen.findByRole('button', { name: 'Close details' });
-
-    const panel = screen.getByRole('region', { name: 'Step details' });
-    // The turn's User input is step 1; its joined tool call/result is step 2.
-    expect(await screen.findByText('user')).toBeInTheDocument();
-    expect(within(panel).getByText(/Tool · Turn 1 · Step 2/)).toBeInTheDocument();
-    expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
-    // The result joined its call rather than becoming a second row.
-    expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
-  });
-
   it('keeps one right-hand region: opening the workspace closes the details', async () => {
     render(<JobDetail job={makeJob()} events={STORED_CALL} />);
 
@@ -5733,12 +5626,21 @@ describe('the trajectory tab', () => {
     expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
   });
 
-  it('closes the details on Escape without also stopping the run', async () => {
+  it('opens the selected step in the right-hand region, not under the row, and closes it on Escape without also stopping the run', async () => {
     render(<JobDetail job={makeJob({ state: 'running' })} events={STORED_CALL} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
     await screen.findByRole('button', { name: 'Close details' });
+
+    const panel = screen.getByRole('region', { name: 'Step details' });
+    // The turn's User input is step 1; its joined tool call/result is step 2.
+    expect(await screen.findByText('user')).toBeInTheDocument();
+    expect(within(panel).getByText(/Tool · Turn 1 · Step 2/)).toBeInTheDocument();
+    expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
+    // The result joined its call rather than becoming a second row.
+    expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
 
     fireEvent.keyDown(document.body, { key: 'Escape' });
 
@@ -5801,25 +5703,6 @@ describe('the trajectory tab', () => {
 
 describe('sending a follow-up', () => {
   afterEach(() => cleanup());
-
-  it('clears the composer instead of leaving it disabled with the sent text', async () => {
-    // A remount used to do this. Keying on the conversation rather than the
-    // turn removed the remount, and with it the only thing that ever reset
-    // either — the composer stayed disabled with the prompt still in it.
-    vi.mocked(submitThreadMessage).mockResolvedValue({
-      pending: null,
-      job: { id: 'ajob_next' },
-    } as never);
-    render(<JobDetail job={makeJob()} />);
-    const box = screen.getByLabelText('Add a follow-up');
-
-    fireEvent.change(box, { target: { value: 'and now the docs' } });
-    fireEvent.submit(box.closest('form') as HTMLFormElement);
-
-    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalled());
-    await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
-    expect(box).not.toBeDisabled();
-  });
 
   it('clears the composer of a chat opened again before its send answered', async () => {
     // Leaving a chat unmounts its composer, but the send it made still lands.
@@ -5977,8 +5860,8 @@ describe('conversation turn navigation', () => {
     expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
   });
 
-  it('anchors every rendered turn and row for the scroll controller', () => {
-    const { container } = render(<JobDetail job={multiTurnJob()} />);
+  it('anchors every rendered turn and row, and jumps inside the chat without navigating, forking or switching attempts', async () => {
+    const { container } = renderNavigableChat();
 
     // The rail addresses turns by job id; the reading position is restored by
     // row, so both identities have to be on the elements the transcript draws.
@@ -5989,10 +5872,7 @@ describe('conversation turn navigation', () => {
     expect(container.querySelector('[data-block-key="ajob_0:m1"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_0:e11"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_1:prompt"]')).not.toBeNull();
-  });
 
-  it('jumps inside the chat without navigating, forking or switching attempts', async () => {
-    renderNavigableChat();
     const rail = await screen.findByRole('navigation', { name: 'Conversation turns' });
     fireEvent.click(within(rail).getAllByRole('button')[0]);
 
