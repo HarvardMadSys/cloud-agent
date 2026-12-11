@@ -625,7 +625,7 @@ export default function SandboxArchiveSettingsCard({
           </button>
           {settings.updated_at && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              Last saved {new Date(settings.updated_at).toLocaleString()}
+              Last saved {new Date(settings.updated_at).toLocaleString('en-US')}
             </span>
           )}
         </div>

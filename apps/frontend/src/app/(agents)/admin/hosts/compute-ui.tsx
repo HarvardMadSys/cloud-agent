@@ -297,7 +297,8 @@ export function absoluteTime(value: string | null | undefined): string {
   if (!value) return 'Not observed';
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return 'Unknown';
-  return date.toLocaleString(undefined, { timeZoneName: 'short' });
+  // In the console's English, not the browser's language: the page around it is English.
+  return date.toLocaleString('en-US', { timeZoneName: 'short' });
 }
 
 /** An absent provider resource that never existed: no identity or node was ever recorded. */
