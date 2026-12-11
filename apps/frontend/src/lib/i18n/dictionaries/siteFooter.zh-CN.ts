@@ -4,6 +4,7 @@
 import type { siteFooterEn } from './siteFooter';
 
 export const siteFooterZh: Record<keyof typeof siteFooterEn, string> = {
+  'credit.builtAt': '诞生于',
   'footer.terms': '服务条款',
   'footer.team': '团队',
   'team.title': '团队',

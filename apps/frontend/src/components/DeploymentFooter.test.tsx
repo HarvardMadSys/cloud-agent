@@ -1,14 +1,47 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { parseRuntimeSiteConfig, parseSavedSiteConfig } from '@/config/site';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { DeploymentFooter } from './DeploymentFooter';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+it('credits Harvard SEAS and MaDSys, where Cloud Agent is built, each in a new tab', () => {
+  render(<DeploymentFooter />);
+  const footer = screen.getByRole('contentinfo');
+  expect(footer).toHaveTextContent('Built at Harvard SEAS · MaDSys');
+  const credits = {
+    'Harvard SEAS': 'https://seas.harvard.edu/',
+    MaDSys: 'https://madsys.seas.harvard.edu/',
+  };
+  for (const [name, href] of Object.entries(credits)) {
+    const link = within(footer).getByRole('link', { name });
+    expect(link).toHaveAttribute('href', href);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+});
+
+it('translates the words of the credit and keeps the names as written', async () => {
+  await loadDictionary('zh-CN');
+  localStorage.setItem('agents.locale', 'zh-CN');
+  render(
+    <LocaleProvider>
+      <DeploymentFooter />
+    </LocaleProvider>,
+  );
+  expect(await screen.findByText('服务条款')).toBeInTheDocument();
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('诞生于 Harvard SEAS · MaDSys');
+});
 
 it('shows the release version and deployment date with their full values accessible', () => {
   const sha = 'abcdef0123456789abcdef0123456789abcdef01';

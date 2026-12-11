@@ -130,9 +130,16 @@ html_css_files = ["custom.css"]
 html_title = "Cloud Agent documentation"
 _HTML_TITLES = {"zh_CN": "Cloud Agent 文档"}
 
+# The words before the footer's credit, "Harvard SEAS · MaDSys", whose names
+# stay as written in every language (_templates/footer.html). The web app's
+# footer says the same. Like the title, picked once the language is final, by
+# `_localize_credit`.
+_CREDIT_LEADS = {"en": "Built at", "zh_CN": "诞生于"}
+
 html_context = {
     "doc_languages": _languages,
     "doc_root_language": _root_language,
+    "doc_credit_lead": _CREDIT_LEADS["en"],
 }
 
 html_theme_options = {
@@ -141,6 +148,9 @@ html_theme_options = {
     "sticky_navigation": True,
     "includehidden": True,
     "titles_only": False,
+    # Harvard crimson, the web app's accent, behind the sidebar's title and the
+    # top bar of the phone layout.
+    "style_nav_header_background": "#A51C30",
 }
 
 # -- Repository files shown or linked from the site -------------------------
@@ -381,9 +391,15 @@ def _localize_html_title(app, config):
     config.html_title = _HTML_TITLES.get(config.language, config.html_title)
 
 
+def _localize_credit(app, config):
+    lead = _CREDIT_LEADS.get(config.language, _CREDIT_LEADS["en"])
+    config.html_context["doc_credit_lead"] = lead
+
+
 def setup(app):
     """Register the repository-link rewrite, its anchor check and translations."""
     app.connect("config-inited", _localize_html_title)
+    app.connect("config-inited", _localize_credit)
     app.add_search_language(_SearchChinese)
     app.connect("builder-inited", _require_chinese_segmenter)
     app.connect("html-page-context", _not_found_base)

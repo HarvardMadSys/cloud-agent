@@ -3,6 +3,9 @@
 // together. The members themselves come from the deployment's site files.
 
 export const siteFooterEn = {
+  // Before "Harvard SEAS · MaDSys", which stay as written in every language
+  // (`components/ProjectCredit.tsx`).
+  'credit.builtAt': 'Built at',
   'footer.terms': 'Terms',
   'footer.team': 'Team',
   'team.title': 'Team',

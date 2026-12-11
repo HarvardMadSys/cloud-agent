@@ -1,5 +1,9 @@
 # HybridInference Cloud Agent
 
+<p>
+  <a href="https://seas.harvard.edu/"><img src=".github/readme/supporters/seas.svg" height="52" alt="Harvard John A. Paulson School of Engineering and Applied Sciences (SEAS)"></a><a href="https://madsys.seas.harvard.edu/"><img src=".github/readme/madsys.svg" height="52" alt="MaDSys: Measurement and Design of Computer Systems"></a>
+</p>
+
 [![CI](https://github.com/HarvardMadSys/cloud-agent/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/HarvardMadSys/cloud-agent/actions/workflows/ci.yml?query=branch%3Adev)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)
