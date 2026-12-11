@@ -1,5 +1,6 @@
 import { config } from '@/config/env';
-import { APIError } from '@/lib/utils/errors';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { APIError, worded } from '@/lib/utils/errors';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
@@ -338,6 +339,20 @@ export async function discoverModels(
 const SIGN_IN = '/v1/agent/model-sign-in';
 
 /**
+ * Why the service would not start, finish or set up a sign-in at the model
+ * provider, said in the reader's language: each of these codes has one
+ * sentence (`application/model_sign_in.py`, `api/model_sign_in.py`). The
+ * sign-in's other refusals name the provider or a connection, which only
+ * their sentence says, so they keep the service's words.
+ */
+const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
+  model_sign_in_expired: 'modelSignIn.refused.expired',
+  model_sign_in_in_progress: 'modelSignIn.refused.inProgress',
+  model_sign_in_rate_limited: 'modelSignIn.refused.rateLimited',
+  model_connections_disabled: 'modelSignIn.refused.disabled',
+};
+
+/**
  * Where to send the browser to sign in at the deployment's model provider:
  * its page, with a state and a challenge the server bound to this owner.
  */
@@ -346,7 +361,10 @@ export async function startModelSignIn(): Promise<string> {
     method: 'POST',
     cache: 'no-store',
   });
-  return (await jsonOrThrow<{ authorization_url: string }>(response)).authorization_url;
+  const started = await jsonOrThrow<{ authorization_url: string }>(response).catch(
+    worded(SIGN_IN_REFUSALS),
+  );
+  return started.authorization_url;
 }
 
 /**
@@ -354,12 +372,12 @@ export async function startModelSignIn(): Promise<string> {
  * so and saves the verified connection, without leaving this app.
  */
 export async function createModelAccount(): Promise<ModelSignInResult> {
-  return connectionJson(
+  return connectionJson<ModelSignInResult>(
     await fetchWithAuth(config.apiBase, `${SIGN_IN}/account`, {
       method: 'POST',
       cache: 'no-store',
     }),
-  );
+  ).catch(worded(SIGN_IN_REFUSALS));
 }
 
 /**
@@ -367,10 +385,10 @@ export async function createModelAccount(): Promise<ModelSignInResult> {
  * the owner's key and saves the verified connection. Works once per state.
  */
 export async function finishModelSignIn(code: string, state: string): Promise<ModelSignInResult> {
-  return connectionJson(
+  return connectionJson<ModelSignInResult>(
     await fetchWithAuth(config.apiBase, `${SIGN_IN}/finish`, {
       ...json('POST', { code, state }),
       cache: 'no-store',
     }),
-  );
+  ).catch(worded(SIGN_IN_REFUSALS));
 }
