@@ -2,10 +2,15 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
-import type { AutomaticComputeSetupRequest, ComputeConnection } from '@/lib/api/compute';
+import type {
+  AutomaticComputeSetupRequest,
+  ComputeCatalog,
+  ComputeConnection,
+} from '@/lib/api/compute';
 
 import ComputeSetup from './ComputeSetup';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
@@ -14,6 +19,8 @@ vi.mock('@/lib/api/compute', () => ({
   getComputeAutomaticSetup: vi.fn(),
   createAutomaticComputeSetup: vi.fn(),
   saveComputeDeploymentProfile: vi.fn(),
+  saveComputeConnection: vi.fn(),
+  validateComputeConnection: vi.fn(),
 }));
 
 const sshConnection = (id: string, name: string): ComputeConnection => ({
@@ -465,4 +472,156 @@ it('setup recovers a browser retry with only a control machine', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Retry automatic setup' }));
   await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalledTimes(2));
   expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0]).toEqual(original);
+});
+
+describe('the SSH key automatic setup reaches the control-plane machine with', () => {
+  const catalog: ComputeCatalog = {
+    secret_store_configured: true,
+    deployment_profiles: [],
+    providers: [
+      {
+        id: 'existing_ssh',
+        label: 'Existing SSH server',
+        modes: ['attach'],
+        capabilities: {},
+        fields: [],
+        connection_fields: [
+          { key: 'known_hosts', label: 'Verified SSH host keys', type: 'textarea' },
+        ],
+        secret_label: 'SSH private key',
+      },
+    ],
+  };
+  const unverified = (connection: ComputeConnection): ComputeConnection => ({
+    ...connection,
+    status: 'unverified',
+    blocked_reasons: [
+      { code: 'connection_unverified', message: 'Validate this connection before deployment.' },
+    ],
+  });
+
+  // The servers page lists each key the form saves, so the form can choose it.
+  function ServersPage({
+    keySaved,
+    onSaved,
+  }: {
+    keySaved: (connection: ComputeConnection) => void;
+    onSaved: () => void;
+  }) {
+    const [keys, setKeys] = useState<ComputeConnection[]>([]);
+    return (
+      <ComputeSetup
+        catalog={catalog}
+        connections={keys}
+        onConnectionSaved={(connection) => {
+          keySaved(connection);
+          setKeys((current) => [connection, ...current.filter((key) => key.id !== connection.id)]);
+        }}
+        onSaved={onSaved}
+      />
+    );
+  }
+
+  function fillMachineAndNetwork() {
+    fireEvent.change(screen.getByLabelText('Control-plane host address'), {
+      target: { value: 'control.example.org' },
+    });
+    fireEvent.change(screen.getByLabelText('Control-plane SSH username'), {
+      target: { value: 'operator' },
+    });
+    fireEvent.change(screen.getByLabelText('Sandbox network pool'), {
+      target: { value: '172.29.0.0/16' },
+    });
+    fireEvent.change(screen.getByLabelText('Sandbox DNS server'), {
+      target: { value: '1.1.1.1' },
+    });
+    fireEvent.change(screen.getByLabelText('Protected infrastructure networks'), {
+      target: { value: '203.0.113.0/24, 198.51.100.0/24\n192.0.2.0/24' },
+    });
+  }
+
+  // A fresh deployment has no SSH key, and no other page adds one before a
+  // server setup exists: Add server needs a setup first.
+  it('is added in the form on a fresh deployment, verified, and saved only once', async () => {
+    const added = unverified(sshConnection('new-key', 'Control-plane key'));
+    vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: added });
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({
+      connection: sshConnection('new-key', 'Control-plane key'),
+    });
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
+      new Error('Connection timed out.'),
+    );
+    const keySaved = vi.fn();
+    const saved = vi.fn();
+    render(<ServersPage keySaved={keySaved} onSaved={saved} />);
+    const configure = screen.getByRole('button', { name: 'Configure automatically' });
+    await waitFor(() => expect(configure).toBeEnabled());
+    expect(screen.queryByText(/under Connections/)).not.toBeInTheDocument();
+    expect(screen.getByText('Add an SSH key for the control-plane machine below.')).toBeVisible();
+    expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
+      'Add a new SSH key…',
+    );
+    fillMachineAndNetwork();
+    fireEvent.change(screen.getByLabelText('SSH private key'), {
+      target: { value: 'private-key-input' },
+    });
+    // Setup refuses a key without verified host keys, so none is saved without them.
+    fireEvent.click(configure);
+    expect(api.saveComputeConnection).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Verified SSH host keys'), {
+      target: { value: 'control.example.org ssh-ed25519 AAAAC3Nza' },
+    });
+    fireEvent.click(configure);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection timed out.');
+    expect(api.saveComputeConnection).toHaveBeenCalledWith({
+      name: 'Control-plane key',
+      provider_id: 'existing_ssh',
+      configuration: { known_hosts: 'control.example.org ssh-ed25519 AAAAC3Nza' },
+      secret: 'private-key-input',
+    });
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('new-key');
+    expect(keySaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'verified' }));
+    expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
+      'Control-plane key',
+    );
+    const request = { ...savedParameters, request_id: expect.any(String) };
+    expect(api.createAutomaticComputeSetup).toHaveBeenLastCalledWith({
+      ...request,
+      control: { ...savedParameters.control, connection_id: 'new-key' },
+    });
+
+    fireEvent.click(configure);
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(api.saveComputeConnection).toHaveBeenCalledOnce();
+    const [first, retry] = vi.mocked(api.createAutomaticComputeSetup).mock.calls;
+    expect(retry[0]).toEqual(first[0]);
+  });
+
+  it('verifies a chosen key that is not verified yet before the setup is sent', async () => {
+    const key = sshConnection('control-key', 'Control-plane administration');
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({ connection: key });
+    const saved = vi.fn();
+    render(
+      <ComputeSetup
+        catalog={catalog}
+        connections={[unverified(key)]}
+        onConnectionSaved={vi.fn()}
+        onSaved={saved}
+      />,
+    );
+    const configure = screen.getByRole('button', { name: 'Configure automatically' });
+    await waitFor(() => expect(configure).toBeEnabled());
+    expect(screen.queryByText('Add an SSH key for the control-plane machine below.')).toBeNull();
+    expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
+    fillAutomaticSetup();
+    fireEvent.click(configure);
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('control-key');
+    expect(api.saveComputeConnection).not.toHaveBeenCalled();
+    expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
+      ...savedParameters,
+      request_id: expect.any(String),
+    });
+  });
 });
