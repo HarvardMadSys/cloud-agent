@@ -637,7 +637,7 @@ export function JobDetail({
           <div
             ref={scroll.containerRef}
             role="region"
-            aria-label="Task progress"
+            aria-label={t('conversationPage.progress')}
             // A scrollable region belongs in the tab order: without it the
             // transcript can only be scrolled by focusing something inside it,
             // and the one thing this feature must never do is move a reader

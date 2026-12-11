@@ -4,7 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { setPageHidden } from '@/test/pageVisibility';
 
 import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
@@ -351,4 +354,27 @@ it('shows no billing line for a turn that names its source as personal', async (
 it('shows nothing before any usage response arrives', () => {
   render(<UsageView usage={null} />);
   expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
+});
+
+it('reads the turn’s usage line in the reader’s language, counts where Chinese puts them', async () => {
+  await loadDictionary('zh-CN');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  try {
+    await act(async () => {
+      render(
+        <LocaleProvider>
+          <LedgerUsage job={job} />
+        </LocaleProvider>,
+      );
+    });
+    expect(screen.getByRole('region', { name: '用量' })).toBeInTheDocument();
+    expect(screen.getByLabelText('本轮用量')).toHaveTextContent('输入 1.2k Token · 输出 80 Token');
+    expect(screen.getByTitle('输入 1,200 Token')).toHaveTextContent('输入 1.2k Token');
+    expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Codex 子智能体'),
+    );
+  } finally {
+    localStorage.clear();
+  }
 });

@@ -7,7 +7,10 @@
 // taken is a dash, never a zero, and a timing derived from message arrival
 // says so.
 
+import { conversationPageEn } from './conversationPage';
+
 export const conversationActivityEn = {
+  ...conversationPageEn,
   'threadStats.region': 'Conversation totals',
   'threadStats.turns.one': '{count} turn',
   'threadStats.turns.other': '{count} turns',
