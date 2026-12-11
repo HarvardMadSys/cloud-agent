@@ -1,12 +1,9 @@
 name: Sync dev to main
 
-# `main` is the default branch and the trusted copy of workflow definitions
-# used by `workflow_run`. Nothing lands on it directly — it only ever
-# fast-forwards to `dev`, and only when somebody asks.
-#
-# **Manual on purpose.** Advancing the default branch changes which publication
-# workflow future green `dev` commits execute. Keep that release-control change
-# explicit rather than making it a side effect of merge timing.
+# `dev` is the default branch: `workflow_run` executes the workflow definitions
+# at dev's head, and a push those of the commit it pushed, so no workflow here
+# reads `main`'s copy unless dispatched from `main`. Nothing lands on `main`
+# directly — it only ever fast-forwards to `dev`, and only when somebody asks.
 #
 # Fast-forward only. A failure here saying the merge is not possible means
 # `main` carries a commit `dev` does not, which is a thing to go and look at
