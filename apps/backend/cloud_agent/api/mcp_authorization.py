@@ -326,6 +326,7 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
     import httpx
 
     from cloud_agent.mcp.net_policy import EndpointRejected, check_addresses, validate_endpoint
+    from cloud_agent.mcp.network_failure import network_failure
     from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
 
     try:
@@ -338,7 +339,9 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
     except OSError as exc:
-        raise TransportError(f"the token endpoint could not be resolved: {exc}") from exc
+        raise TransportError(
+            f"the token endpoint could not be resolved: {network_failure(exc)}"
+        ) from exc
 
     try:
         async with httpx.AsyncClient(
@@ -374,7 +377,8 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
         # conversion. A raw transport error would leave the browser at a 500
         # with no diagnosis, which is a worse version of the failure the caller
         # already knows how to report.
-        raise TransportError(f"the token endpoint could not be reached: {exc}") from exc
+        reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
+        raise TransportError(f"the token endpoint could not be reached: {reason}") from exc
     if status >= 400:
         raise TransportError(f"the token endpoint answered {status}", kind="needs_authorization")
     try:
