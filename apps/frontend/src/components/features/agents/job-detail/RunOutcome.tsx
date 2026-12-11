@@ -5,8 +5,13 @@ import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { useT } from '@/components/providers';
 import Link from 'next/link';
 import { siteMisconfiguredReason } from '../adapt/jobState';
-import { hasLostContext, ownerRunNote } from '../conversationJob';
+import { hasLostContext, ownerRunNote, workspaceStarted } from '../conversationJob';
 import type { AgentJob } from '../types';
+
+/** Whether the card offers the workspace's files: a chat stopped before it ran has none. */
+function offersDownload(job: AgentJob): boolean {
+  return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
+}
 
 /** The pull request to show for this turn: its own, or the workspace's latest. */
 function turnPullRequestUrl(job: AgentJob): string | undefined {
@@ -26,6 +31,14 @@ function RunGuidance({ job }: { job: AgentJob }) {
           {t('outcome.newChat')}
         </Link>
       </div>
+    );
+  }
+  // Stopped before a host took it: nothing ran, so there is nothing to continue from.
+  if (job.state === 'cancelled' && !workspaceStarted(job)) {
+    return (
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        {t('outcome.stoppedBeforeStart')}
+      </p>
     );
   }
   if (job.state === 'cancelled') {
@@ -106,7 +119,7 @@ function RunActions({
         </button>
       ) : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
-      {isTemporaryWorkspace(job.repo) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
+      {offersDownload(job) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
       {prUrl ? (
         <>
           <a
@@ -325,9 +338,7 @@ export function OutcomeCard({
   const successful = job.state === 'done' || job.state === 'needs_review';
   if (successful) {
     const hasActions =
-      job.diffFiles.length > 0 ||
-      Boolean(turnPullRequestUrl(job)) ||
-      isTemporaryWorkspace(job.repo);
+      job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
     if (!hasActions && !hasLostContext(job)) return null;
     if (firstRun && job.prUrl)
       return (

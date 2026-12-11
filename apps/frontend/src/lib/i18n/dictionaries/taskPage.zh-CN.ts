@@ -114,6 +114,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
     '让 Agent 关注测试和审查，通过后合并。它以你的身份操作 GitHub，所以你的 GitHub 账号需要有合并权限。',
   'watchPr.unavailable': '此会话可以继续、且没有正在运行的任务时才能使用。',
   'watchPr.sendFailed': '无法开始关注此 PR。',
+  'outcome.stoppedBeforeStart': '运行在开始前就已停止，没有做任何更改。发送后续消息即可重试。',
   'outcome.openPr': '打开 PR',
   'outcome.stopped': '运行已停止',
   'outcome.failed': '运行失败',

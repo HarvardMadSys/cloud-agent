@@ -121,6 +121,8 @@ export const taskPageEn = {
     'Ask the agent to watch tests and reviews, then merge. It acts on GitHub as you, so your GitHub account needs merge access.',
   'watchPr.unavailable': 'Available once this chat can continue and nothing is running in it.',
   'watchPr.sendFailed': 'Could not start watching this PR.',
+  'outcome.stoppedBeforeStart':
+    'It was stopped before it started, so nothing changed. Send a follow-up to try again.',
   'outcome.openPr': 'Open PR',
   'outcome.stopped': 'Run stopped',
   'outcome.failed': 'Run failed',

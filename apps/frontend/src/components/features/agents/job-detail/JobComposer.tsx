@@ -19,7 +19,7 @@ import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
-import { hasLostContext } from '../conversationJob';
+import { hasLostContext, workspaceStarted } from '../conversationJob';
 import { modelOverride } from '../composer/modelSource';
 import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
@@ -62,10 +62,18 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
   return canSendNow && otherModel ? t('modelSource.steerQueued') : '';
 }
 
-function runtimeNote(job: AgentJob, contextLost: boolean, t: ReturnType<typeof useT>): string {
+/** The standing note under the follow-up box: what the next message runs with. */
+export function runtimeNote(
+  job: AgentJob,
+  contextLost: boolean,
+  t: ReturnType<typeof useT>,
+): string {
   const runtime = job.runtime;
   if (contextLost) return t('composer.runtimeNew', { runtime });
-  if (job.state === 'cancelled') return t('composer.runtimeRestores', { runtime });
+  // A chat stopped before it ran saved nothing to restore.
+  if (job.state === 'cancelled' && workspaceStarted(job)) {
+    return t('composer.runtimeRestores', { runtime });
+  }
   return t('composer.runtimeInherits', { runtime });
 }
 

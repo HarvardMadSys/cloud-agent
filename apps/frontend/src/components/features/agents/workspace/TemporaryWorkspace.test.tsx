@@ -39,6 +39,8 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     runtime: 'claude-code',
     model: 'qwen-test',
     sandbox: '',
+    // A turn that ran: a host made the chat's sandbox, which keeps its files.
+    sandboxId: 'asbx_1',
     attempts: [{ no: 1, status: 'finished' }],
     events: [],
     diffFiles: [],
