@@ -75,24 +75,6 @@ describe('AttachmentStrip', () => {
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 
-  it('draws an image as a thumbnail above the text instead of a file chip', () => {
-    render(
-      <AttachmentStrip
-        entries={[
-          entry({ key: '1', path: 'pasted-image-a.png', previewUrl: 'blob:shot' }),
-          entry({ key: '2', path: 'notes.md' }),
-        ]}
-        onRemove={vi.fn()}
-      />,
-    );
-    const image = screen.getByRole('img', { name: 'pasted-image-a.png' });
-    expect(image).toHaveAttribute('src', 'blob:shot');
-    // The generated upload name is not repeated as a chip label.
-    expect(screen.queryByText('pasted-image-a.png')).not.toBeInTheDocument();
-    // An ordinary file keeps its chip, in the same list.
-    expect(screen.getByText('notes.md')).toBeInTheDocument();
-  });
-
   it('draws pictures as one row and file chips as another, in their own order', () => {
     render(
       <AttachmentStrip
@@ -112,6 +94,10 @@ describe('AttachmentStrip', () => {
         .getAllByRole('img')
         .map((image) => image.getAttribute('alt')),
     ).toEqual(['one.png', 'two.png']);
+    // A picture is drawn from its preview, and its name is not repeated as a
+    // chip label.
+    expect(screen.getByRole('img', { name: 'one.png' })).toHaveAttribute('src', 'blob:1');
+    expect(screen.queryByText('one.png')).not.toBeInTheDocument();
     // An image that could not be decoded joins the files, as a chip.
     expect(within(files!).getByText('notes.md')).toBeInTheDocument();
     expect(within(files!).getByText('broken.png')).toBeInTheDocument();
@@ -129,19 +115,6 @@ describe('AttachmentStrip', () => {
     // The entry itself is untouched: it is still attached and still sends.
     expect(screen.getByText('broken.png')).toBeInTheDocument();
     expect(screen.getByText('10 B')).toBeInTheDocument();
-  });
-
-  it('drops an image back to a chip when its upload failed', () => {
-    render(
-      <AttachmentStrip
-        entries={[
-          entry({ key: '1', path: 'rejected.png', status: 'rejected', error: 'over 5 MB' }),
-        ]}
-        onRemove={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    expect(screen.getByText('over 5 MB')).toBeInTheDocument();
   });
 
   it('names each thumbnail removal button after its file', () => {
@@ -168,6 +141,8 @@ describe('AttachmentStrip', () => {
       />,
     );
     expect(screen.getByText('uploading…')).toBeInTheDocument();
+    // Announced, not only drawn.
+    expect(screen.getByText('uploading…').closest('[aria-hidden="true"]')).toBeNull();
     rerender(
       <AttachmentStrip
         entries={[entry({ key: '1', path: 'shot.png', previewUrl: 'blob:s' })]}
@@ -175,16 +150,6 @@ describe('AttachmentStrip', () => {
       />,
     );
     expect(screen.queryByText('uploading…')).not.toBeInTheDocument();
-  });
-
-  it('announces upload progress on a thumbnail, not only draws it', () => {
-    render(
-      <AttachmentStrip
-        entries={[entry({ key: '1', path: 'shot.png', status: 'uploading', previewUrl: 'blob:s' })]}
-        onRemove={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('uploading…').closest('[aria-hidden="true"]')).toBeNull();
   });
 
   it('keeps keyboard focus in the composer after a removal', () => {

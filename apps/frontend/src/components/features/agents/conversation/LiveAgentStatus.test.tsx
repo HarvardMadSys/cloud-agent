@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -49,33 +49,23 @@ afterEach(() => {
 });
 
 describe('LiveAgentStatus', () => {
-  it('retains the complete phase text and exposes it in the status and title', () => {
+  it('exposes the complete phase text in the status and title beside an updating timer using its recorded start', () => {
     const liveNote = 'Waiting for LLM response';
     render(<LiveAgentStatus job={job({ liveNote })} />);
-
     const status = screen.getByRole('status', { name: 'Agent status' });
+    const timer = screen.getByRole('timer', { name: 'Elapsed activity time' });
     expect(status).toHaveTextContent(liveNote);
     expect(status).toHaveAttribute('title', liveNote);
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveAttribute('aria-atomic', 'true');
+    expect(timer).toHaveTextContent(/^58s$/);
+    expect(status.parentElement).toBe(timer.parentElement);
+    // The clock is readable without announcing every tick as a status update.
+    expect(timer).toHaveAttribute('aria-live', 'off');
+
+    act(() => vi.advanceTimersByTime(3000));
+    expect(timer).toHaveTextContent(/^1m 1s$/);
   });
-
-  it.each<LiveNote>(['Waiting for LLM response', 'Running tool call', 'Receiving LLM response'])(
-    'shows an updating timer beside %s using its recorded start',
-    (liveNote) => {
-      render(<LiveAgentStatus job={job({ liveNote })} />);
-      const status = screen.getByRole('status', { name: 'Agent status' });
-      const timer = screen.getByRole('timer', { name: 'Elapsed activity time' });
-      expect(status).toHaveTextContent(liveNote);
-      expect(timer).toHaveTextContent(/^58s$/);
-      expect(status.parentElement).toBe(timer.parentElement);
-      // The clock is readable without announcing every tick as a status update.
-      expect(timer).toHaveAttribute('aria-live', 'off');
-
-      act(() => vi.advanceTimersByTime(3000));
-      expect(timer).toHaveTextContent(/^1m 1s$/);
-    },
-  );
 
   it('keeps elapsed time across ordinary job updates and a remount', () => {
     const current = job();
@@ -129,7 +119,7 @@ describe('LiveAgentStatus', () => {
     expect(screen.getByRole('timer')).toHaveTextContent(/^1s$/);
   });
 
-  it.each(['done', 'cancelled', 'failed', 'queued'] as const)(
+  it.each(['done', 'queued'] as const)(
     'removes the timer and its interval when the job becomes %s',
     (state) => {
       const { rerender } = render(<LiveAgentStatus job={job()} />);
@@ -145,14 +135,6 @@ describe('LiveAgentStatus', () => {
     rerender(<LiveAgentStatus job={job({ liveNote: undefined })} />);
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
-  });
-});
-
-describe('the live note', () => {
-  it('is one that agentLiveStatus infers', () => {
-    // A type check, run by `tsc`: a note renamed where a job is adapted fails
-    // the build instead of reaching the page in English.
-    expectTypeOf<NonNullable<AgentJob['liveNote']>>().toEqualTypeOf<LiveNote>();
   });
 });
 

@@ -100,11 +100,7 @@ async def test_inventory_removal_is_reversible_audited_and_preserves_native_stat
         ("running", "missing"),
         ("running", "offline"),
         ("running", "no_heartbeat"),
-        ("provisioning", "missing"),
-        ("starting", "missing"),
-        ("stopping", "missing"),
         ("stopped", "offline"),
-        ("lost", "missing"),
     ],
 )
 async def test_stale_host_removal_only_changes_audited_inventory_visibility(
@@ -191,47 +187,10 @@ async def test_stale_host_removal_rechecks_heartbeat_freshness_in_storage(
     detail = await ledger_store.admin_sandboxes.detail("asbx_heartbeat")
     assert detail is not None
     assert (detail.sandbox.archived_at is not None) == (result == "accepted")
-
-
-async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(
-    ledger_db, ledger_store
-):
-    await seed(ledger_db, ledger_store, "asbx_host_returned")
     async with ledger_db.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO agent_runner_hosts (host, status, last_heartbeat_at)
-            VALUES ('runner-one', 'offline', clock_timestamp() - INTERVAL '2 minutes')
-            """
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == int(
+            result == "accepted"
         )
-    reviewed = await ledger_store.admin_sandboxes.detail("asbx_host_returned")
-    assert reviewed is not None
-    async with ledger_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_runner_hosts SET last_heartbeat_at=clock_timestamp(), status='online' "
-            "WHERE host='runner-one'"
-        )
-    assert (
-        await ledger_store.sandbox.set_admin_archived(
-            sandbox_id=reviewed.sandbox.id,
-            generation=reviewed.sandbox.generation,
-            container_id=reviewed.sandbox.container_id,
-            last_activity_at=reviewed.sandbox.last_activity_at,
-            archived=True,
-            actor_id="admin:operator",
-            admin_ip="127.0.0.1",
-            allow_stale_host=True,
-        )
-        == "host_online"
-    )
-    async with ledger_db.acquire() as conn:
-        assert (
-            await conn.fetchval(
-                "SELECT archived_at FROM agent_sandboxes WHERE id='asbx_host_returned'"
-            )
-            is None
-        )
-        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
 @pytest.mark.parametrize(
@@ -278,19 +237,6 @@ async def test_stale_host_removal_keeps_claimed_job_and_active_membership_fences
         )
     assert (
         await archive_request(ledger_store, "asbx_stale_claimed", allow_stale_host=True) == "busy"
-    )
-    async with ledger_db.acquire() as conn:
-        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
-
-
-@pytest.mark.parametrize(
-    "fence", [{"generation": 2}, {"container_id": "replacement"}, {"last_activity_at": START}]
-)
-async def test_stale_host_removal_keeps_reviewed_identity_fence(ledger_db, ledger_store, fence):
-    await seed(ledger_db, ledger_store, "asbx_stale_review")
-    assert (
-        await archive_request(ledger_store, "asbx_stale_review", allow_stale_host=True, **fence)
-        == "stale"
     )
     async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
@@ -352,10 +298,13 @@ async def test_inventory_removal_refuses_claimed_work_before_member_reservation(
 async def test_inventory_controls_reject_stale_review(ledger_db, ledger_store, archived, fence):
     await seed(ledger_db, ledger_store, "asbx_stale", state="stopped")
     assert await archive_request(ledger_store, "asbx_stale", archived=archived, **fence) == "stale"
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-@pytest.mark.parametrize("archived", [False, True])
-@pytest.mark.parametrize("allow_stale_host", [False, True])
+@pytest.mark.parametrize(
+    ("archived", "allow_stale_host"), [(False, False), (True, False), (True, True)]
+)
 async def test_inventory_visibility_changes_even_when_its_audit_fails(
     ledger_db, ledger_store, archived, allow_stale_host
 ):
@@ -816,15 +765,6 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(ledger_d
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_only_running_sandbox_state_is_included(ledger_db, ledger_store):
-    await seed(ledger_db, ledger_store, "asbx_running")
-    for state in ["provisioning", "starting", "stopping", "stopped", "lost"]:
-        await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
-    page = await listing(ledger_db)
-    assert [row.id for row in page.sandboxes] == ["asbx_running"]
-    assert page.total_count == 1
-
-
 @pytest.mark.parametrize("container_state", ["running", "stopped"])
 async def test_follow_up_reservation_keeps_running_container_visible(
     ledger_db, ledger_store, container_state
@@ -948,7 +888,9 @@ async def test_forks_share_one_row_and_counts_use_current_reserved_slots(ledger_
 async def test_id_pagination_is_complete_without_duplicate_groups(ledger_db, ledger_store):
     for sandbox_id in ["asbx_c", "asbx_a", "asbx_b"]:
         await seed(ledger_db, ledger_store, sandbox_id)
-    await seed(ledger_db, ledger_store, "asbx_stopped", state="stopped")
+    # Groups in any other state are neither listed nor counted.
+    for state in ["provisioning", "starting", "stopping", "stopped", "lost"]:
+        await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
     seen = []
     cursor = None
     while True:

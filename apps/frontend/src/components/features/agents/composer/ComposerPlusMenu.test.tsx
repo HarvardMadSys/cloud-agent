@@ -28,13 +28,6 @@ function open() {
 }
 
 describe('ComposerPlusMenu', () => {
-  it('shows the goal this message would carry', () => {
-    renderMenu({ goalSummary: 'make `pytest` pass' });
-    expect(within(open()).getByRole('menuitem', { name: /Goal/ })).toHaveTextContent(
-      'make `pytest` pass',
-    );
-  });
-
   it('hands the goal row to the caller rather than opening anything itself', () => {
     const onOpenGoal = vi.fn();
     renderMenu({ onOpenGoal });
@@ -52,17 +45,17 @@ describe('ComposerPlusMenu', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('omits the groups a caller has nothing for', () => {
+  it('omits the groups a caller has nothing for, and shows the goal this message would carry', () => {
     // The job view's follow-up offers no uploads and no MCP connections; the
     // menu shows what it does have instead of growing a second one beside it.
-    renderMenu();
+    renderMenu({ goalSummary: 'make `pytest` pass' });
     const menu = within(open());
     expect(menu.queryByRole('menuitem', { name: /Upload files/ })).not.toBeInTheDocument();
     expect(menu.queryByRole('menuitem', { name: /MCP servers/ })).not.toBeInTheDocument();
     expect(menu.queryByRole('menuitem', { name: /Plugins/ })).not.toBeInTheDocument();
     expect(menu.queryByRole('menuitem', { name: /Environment/ })).not.toBeInTheDocument();
     expect(menu.getByRole('menuitem', { name: /Skills/ })).toBeInTheDocument();
-    expect(menu.getByRole('menuitem', { name: /Goal/ })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: /Goal/ })).toHaveTextContent('make `pytest` pass');
   });
 
   it('hands the skills row to the caller too', () => {

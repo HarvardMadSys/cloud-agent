@@ -425,31 +425,6 @@ async def test_resume_waits_for_the_cleanup_and_restores_sign_in_only(storage, p
     assert permissions_for(resumed) == []
 
 
-async def test_erasing_frees_the_identifiers_and_keeps_a_tombstone(storage, pool):
-    account_id = await make_account(storage, "gone@example.edu")
-    with pytest.raises(AccountTransitionRefused) as active:
-        await storage.local_accounts.erase_account(
-            account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
-        )
-    assert active.value.code == "erase_blocked"
-    await act(storage, account_id, "delete")
-    with pytest.raises(AccountTransitionRefused):
-        # Its termination is still open: nothing proves its work has stopped.
-        await storage.local_accounts.erase_account(
-            account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
-        )
-    await _stopped(storage, account_id)
-    result = await storage.local_accounts.erase_account(
-        account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
-    )
-    erased = result.account
-    assert (erased.email, erased.erased_at is not None, erased.has_password) == (None, True, False)
-    assert await storage.local_accounts.identifier_owner("email", "gone@example.edu") is None
-    with pytest.raises(AccountTransitionRefused):
-        await act(storage, account_id, "resume")
-    await make_account(storage, "gone@example.edu")
-
-
 async def test_erasing_waits_while_a_turn_of_the_account_is_still_queued(storage, pool):
     account_id = await make_account(storage, "busy@example.edu", admission="approved")
     await storage.conversation_commands.create_job(
@@ -794,16 +769,50 @@ async def _finished_owner(storage: Storage, pool, email: str) -> tuple[str, str]
     return account_id, job["id"]
 
 
-async def test_erasing_removes_every_row_of_the_accounts_agent_data(storage, pool):
-    account_id, job_id = await _finished_owner(storage, pool, "erase-all@example.edu")
-    other_id, other_job = await _finished_owner(storage, pool, "keeps@example.edu")
-    await act(storage, account_id, "delete")
-    await _stopped(storage, account_id)
-    result = await storage.local_accounts.erase_account(
-        account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
-    )
-    assert result.deleted.get("agent_jobs") == 1 and result.deleted.get("agent_threads") == 1
+async def test_erasing_removes_the_agent_data_frees_the_identifiers_and_fences_the_owner(
+    storage, pool, monkeypatch
+):
+    """B2: every Agent row goes, the encrypted provider key with it, the identifiers are
+    free again, and the tombstone fences any later write of the erased owner."""
+    from tests.support.model_connections import use_test_cipher, verified_connection
+
+    from cloud_agent.domain.model_connections import ModelConnectionAccessEnded
+
+    use_test_cipher(monkeypatch)
+    account_id, _job = await _finished_owner(storage, pool, "erase-all@example.edu")
+    _other, other_job = await _finished_owner(storage, pool, "keeps@example.edu")
+    connection = await verified_connection(storage, account_id)
     async with pool.acquire() as conn:
+        assert await conn.fetchval(
+            "SELECT api_key_ciphertext IS NOT NULL FROM agent_model_connections WHERE id = $1",
+            connection["id"],
+        )
+
+    async def erase():
+        return await storage.local_accounts.erase_account(
+            account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
+        )
+
+    with pytest.raises(AccountTransitionRefused) as active:
+        await erase()
+    assert active.value.code == "erase_blocked"
+    await act(storage, account_id, "delete")
+    with pytest.raises(AccountTransitionRefused):
+        # Its termination is still open: nothing proves its work has stopped.
+        await erase()
+    await _stopped(storage, account_id)
+    result = await erase()
+    erased = result.account
+    assert (erased.email, erased.erased_at is not None, erased.has_password) == (None, True, False)
+    assert result.deleted.get("agent_jobs") == 1 and result.deleted.get("agent_threads") == 1
+    assert result.deleted.get("agent_model_connections") == 1
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM agent_model_connections WHERE id = $1)",
+            connection["id"],
+        )
+        # The tombstone is what fences: every owner gate reads no Agent use.
+        assert await conn.fetchval(f"SELECT {local_access_ended('$1')}", account_id)
         tables = await conn.fetch(
             "SELECT table_name FROM information_schema.columns WHERE table_schema = "
             "current_schema() AND column_name = 'user_id' AND left(table_name, 6) = 'agent_'"
@@ -825,7 +834,12 @@ async def test_erasing_removes_every_row_of_the_accounts_agent_data(storage, poo
     assert "agent.local_account.delete" in actions
     assert actions[-1] == "agent.local_account.erase"
     assert {row["subject_label"] for row in audit} == {"erase-all@example.edu"}
-    assert other_id and job_id
+    with pytest.raises(ModelConnectionAccessEnded):
+        await verified_connection(storage, account_id, name="Late write")
+    with pytest.raises(AccountTransitionRefused):
+        await act(storage, account_id, "resume")
+    assert await storage.local_accounts.identifier_owner("email", "erase-all@example.edu") is None
+    await make_account(storage, "erase-all@example.edu")
 
 
 async def test_erasing_refuses_while_a_sandbox_of_the_account_still_exists(storage, pool):
@@ -1092,39 +1106,6 @@ async def test_the_operator_creates_a_verified_administrator_without_mail(storag
         await create_account(
             storage.local_accounts, email=None, login_name="weak", password="short", admin=True
         )
-
-
-async def test_erasing_removes_the_provider_key_and_later_writes_are_fenced(
-    storage, pool, monkeypatch
-):
-    """B2: the encrypted provider key is gone, and the erased owner can write nothing again."""
-    from tests.support.model_connections import use_test_cipher, verified_connection
-
-    from cloud_agent.domain.model_connections import ModelConnectionAccessEnded
-
-    use_test_cipher(monkeypatch)
-    account_id, _job = await _finished_owner(storage, pool, "keyholder@example.edu")
-    connection = await verified_connection(storage, account_id)
-    async with pool.acquire() as conn:
-        assert await conn.fetchval(
-            "SELECT api_key_ciphertext IS NOT NULL FROM agent_model_connections WHERE id = $1",
-            connection["id"],
-        )
-    await act(storage, account_id, "delete")
-    await _stopped(storage, account_id)
-    result = await storage.local_accounts.erase_account(
-        account_id=account_id, actor_id="admin-token", actor_account_id=None, admin_ip="t"
-    )
-    assert result.deleted.get("agent_model_connections") == 1
-    async with pool.acquire() as conn:
-        assert not await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM agent_model_connections WHERE id = $1)",
-            connection["id"],
-        )
-        # The tombstone is what fences: every owner gate reads no Agent use.
-        assert await conn.fetchval(f"SELECT {local_access_ended('$1')}", account_id)
-    with pytest.raises(ModelConnectionAccessEnded):
-        await verified_connection(storage, account_id, name="Late write")
 
 
 async def test_a_sign_in_racing_a_deletion_never_deadlocks(storage):

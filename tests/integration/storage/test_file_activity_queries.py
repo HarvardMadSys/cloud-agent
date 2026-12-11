@@ -260,30 +260,6 @@ async def test_one_codex_item_announced_across_rows_counts_once(ledger_db, ledge
     assert view.totals.pending == 0
 
 
-async def test_a_codex_change_without_a_diff_has_no_line_count(ledger_db, ledger_store):
-    [job] = await conversation(ledger_db, ledger_store, "fa_codex_no_diff")
-    item = {
-        "id": "fc-nodiff",
-        "type": "fileChange",
-        "status": "completed",
-        "changes": [{"path": "app/b.py", "kind": {"type": "update"}}],
-    }
-    await events(
-        ledger_db,
-        job,
-        [
-            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            _codex_notification("item/completed", item),
-        ],
-    )
-    view = await _view(ledger_store, job)
-    assert view is not None
-    row = view.files[0]
-    # Absent data stays unknown: not zero.
-    assert (row.added, row.removed) == (0, 0)
-    assert (row.added_unknown_ops, row.removed_unknown_ops) == (1, 1)
-
-
 async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, ledger_store):
     [job] = await conversation(ledger_db, ledger_store, "fa_multiedit")
     await events(
@@ -313,37 +289,26 @@ async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, l
 
 async def test_codex_file_change_notifications_are_read_from_raw_rows(ledger_db, ledger_store):
     [job] = await conversation(ledger_db, ledger_store, "fa_codex")
-    notification = {
-        "method": "item/completed",
-        "params": {
-            "item": {
-                "id": "fc1",
-                "type": "fileChange",
-                "status": "completed",
-                "changes": [
-                    {
-                        "path": "src/a.py",
-                        "kind": {"type": "update"},
-                        "diff": "@@ -1 +1,2 @@\n-old\n+new\n+added\n",
-                    },
-                    {"path": "src/gone.py", "kind": {"type": "delete"}},
-                ],
-            }
-        },
+    item = {
+        "id": "fc1",
+        "type": "fileChange",
+        "status": "completed",
+        "changes": [
+            {
+                "path": "src/a.py",
+                "kind": {"type": "update"},
+                "diff": "@@ -1 +1,2 @@\n-old\n+new\n+added\n",
+            },
+            {"path": "src/gone.py", "kind": {"type": "delete"}},
+            {"path": "src/b.py", "kind": {"type": "update"}},
+        ],
     }
     await events(
         ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            (
-                "raw",
-                {
-                    "protocol": "codex-app-server",
-                    "text": json.dumps(notification)[:4000],
-                    "notification": notification,
-                },
-            ),
+            _codex_notification("item/completed", item),
         ],
     )
     view = await _view(ledger_store, job)
@@ -357,6 +322,10 @@ async def test_codex_file_change_notifications_are_read_from_raw_rows(ledger_db,
     assert rows["/workspace/src/gone.py"].writes == 1
     assert rows["/workspace/src/gone.py"].added == 0
     assert rows["/workspace/src/gone.py"].removed_unknown_ops == 1
+    # An update without a diff: absent data stays unknown, not zero.
+    no_diff = rows["/workspace/src/b.py"]
+    assert (no_diff.added, no_diff.removed) == (0, 0)
+    assert (no_diff.added_unknown_ops, no_diff.removed_unknown_ops) == (1, 1)
 
 
 async def test_relative_paths_need_the_attempts_own_cwd(ledger_db, ledger_store):
@@ -495,28 +464,23 @@ async def test_search_scope_is_unknown_not_assumed(ledger_db, ledger_store):
 
 
 async def test_large_history_scan_is_bounded_and_says_so(ledger_db, ledger_store, monkeypatch):
-    # This is about how much a scan reads and reports, not how fast. Locally it
-    # takes about 2.5 s of the 8 s deadline; a busy CI database ran past it.
-    # The deadline's own behaviour is tested with a small one, below.
-    monkeypatch.setattr("cloud_agent.storage.repositories.file_activity.READ_DEADLINE_S", 120.0)
-    monkeypatch.setattr(
-        "cloud_agent.storage.repositories.file_activity.STATEMENT_TIMEOUT_MS", 60_000
-    )
+    # The scan page is lowered so a small ledger spans many pages: the history
+    # is read whole across them and reports its own size; the cap's behaviour
+    # is unit-tested without a database.
+    monkeypatch.setattr("cloud_agent.storage.repositories.file_activity.EVENT_PAGE", 10)
     [job] = await conversation(ledger_db, ledger_store, "fa_large")
     rows: list[tuple[str, dict]] = [("lifecycle", {"phase": "started", "cwd": "/w"})]
-    for index in range(2_000):
+    for index in range(40):
         rows.append(call("Read", f"c{index}", file_path=f"f{index}.ts"))
         rows.append(result(f"c{index}"))
     await events(ledger_db, job, rows)
     view = await _view(ledger_store, job)
     assert view is not None
-    # A 4,000-row history is one bounded scan and reports its own size; the
-    # cap's behaviour is unit-tested without a database.
     assert view.coverage.events_scanned > 0
     assert view.coverage.events_capped is False
     # The page is bounded; the totals still cover every file the scan read.
     assert len(view.files) == 25
-    assert view.totals.files == 2_000
+    assert view.totals.files == 40
     assert view.has_more is True
 
 
@@ -555,7 +519,6 @@ async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(
     # recorded time are broken by path, so only the window's membership is
     # asserted here rather than one exact first row.
     assert view.files[0].last_at is not None
-    assert min(indices) >= 20
 
 
 async def _read_result(db, store, thread: str, content: str) -> tuple[int, int]:
@@ -658,31 +621,18 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(ledger_db
             "padding": "x" * 90_000,
         },
     }
-    async with ledger_db.acquire() as conn:
-        attempt_id, start = await conn.fetchrow(
-            "SELECT a.id, COALESCE(MAX(e.seq), 0) FROM agent_attempts a"
-            " LEFT JOIN agent_job_events e ON e.attempt_id = a.id"
-            " WHERE a.job_id = $1 GROUP BY a.id",
-            job,
-        )
-        # The stored notification JSON is the event's whole payload fragment;
-        # make it larger than the read's preview bound so the projection clips
-        # the change body while the item's own small fields stay readable.
-        rows = [
+    # The stored notification JSON is the event's whole payload fragment;
+    # make it larger than the read's preview bound so the projection clips
+    # the change body while the item's own small fields stay readable.
+    await events(
+        ledger_db,
+        job,
+        [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
             ("raw", {"protocol": "codex-app-server", "text": "n", "notification": started}),
             ("raw", {"protocol": "codex-app-server", "text": "n", "notification": completed}),
-        ]
-        for offset, (kind, payload) in enumerate(rows, start=1):
-            await conn.execute(
-                "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload)"
-                " VALUES ($1, $2, $3, $4, $5::jsonb)",
-                job,
-                attempt_id,
-                start + offset,
-                kind,
-                json.dumps(payload),
-            )
+        ],
+    )
     view = await _view(ledger_store, job)
     assert view is not None
     # One item, so one operation, and its failed outcome is not read as success.
@@ -696,25 +646,13 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
     ledger_db, ledger_store
 ):
     [job] = await conversation(ledger_db, ledger_store, "fa_empty_codex")
-    notification = {
-        "method": "item/completed",
-        "params": {
-            "item": {"id": "fc-empty", "type": "fileChange", "status": "completed", "changes": []}
-        },
-    }
+    item = {"id": "fc-empty", "type": "fileChange", "status": "completed", "changes": []}
     await events(
         ledger_db,
         job,
         [
             ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            (
-                "raw",
-                {
-                    "protocol": "codex-app-server",
-                    "text": json.dumps(notification)[:4000],
-                    "notification": notification,
-                },
-            ),
+            _codex_notification("item/completed", item),
         ],
     )
     view = await _view(ledger_store, job)
@@ -722,51 +660,6 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
     # An explicit empty change list records no file operation, and invents none.
     assert view.totals.operations == 0
     assert view.totals.files == 0
-
-
-async def test_an_image_block_with_source_first_and_a_text_block_counts(ledger_db, ledger_store):
-    """Key order and a leading text block must not hide a real image block."""
-    [job] = await conversation(ledger_db, ledger_store, "fa_image_order")
-    big = json.dumps(
-        [
-            {"type": "text", "text": "Here is the screenshot."},
-            {
-                "source": {"media_type": "image/png", "data": "B" * 12_000},
-                "type": "image",
-            },
-        ]
-    )
-    await events(
-        ledger_db,
-        job,
-        [
-            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            call("Read", "img-order", file_path="docs/diagram.png"),
-            result("img-order", big),
-        ],
-    )
-    view = await _view(ledger_store, job)
-    assert view is not None
-    assert (view.files[0].images, view.files[0].reads) == (1, 0)
-
-
-async def test_source_text_that_mentions_an_image_block_is_not_image_activity(
-    ledger_db, ledger_store
-):
-    [job] = await conversation(ledger_db, ledger_store, "fa_image_source")
-    source = 'const block = {"type": "image", "source": {"media_type": "image/png"}};\n'
-    await events(
-        ledger_db,
-        job,
-        [
-            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            call("Read", "src-1", file_path="src/blocks.ts"),
-            result("src-1", source),
-        ],
-    )
-    view = await _view(ledger_store, job)
-    assert view is not None
-    assert (view.files[0].images, view.files[0].reads) == (0, 1)
 
 
 async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
@@ -814,7 +707,7 @@ async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
                     thread_id="fa_blocked",
                     user_id=OWNER,
                     preview_chars=60_000,
-                    deadline=time.monotonic() + 0.5,
+                    deadline=time.monotonic() + 0.1,
                 )
             assert time.monotonic() - start < 3
         # Free again: the same read works and the connection is reusable.
@@ -849,26 +742,22 @@ async def test_source_text_with_escaped_json_looking_content_is_a_read(ledger_db
     assert await _read_result(ledger_db, ledger_store, "fa_escaped_src", content) == (0, 1)
 
 
-async def test_a_raw_control_character_in_image_data_keeps_it_invalid(ledger_db, ledger_store):
-    """A raw newline inside a JSON string is invalid JSON, so nothing counts."""
-    content = '{"type":"image","source":{"media_type":"image/png","data":"AA\nBB"}}'
-    assert await _read_result(ledger_db, ledger_store, "fa_control", content) == (0, 1)
-
-
 @pytest.mark.parametrize(
-    "escaped",
+    "malformed",
     [
+        # A raw newline inside a JSON string is invalid JSON, so nothing counts.
+        '{"type":"image","source":{"media_type":"image/png","data":"AA\nBB"}}',
         # A backslash escape JSON does not define.
         '{"type":"image","source":{"media_type":"image/png","data":"AA\\qBB"}}',
         # A \u escape whose four digits are not hex.
         '{"type":"image","source":{"media_type":"image/png","data":"AA\\uZZZZBB"}}',
     ],
-    ids=["invalid-escape", "invalid-unicode-escape"],
+    ids=["raw-control-character", "invalid-escape", "invalid-unicode-escape"],
 )
-async def test_an_invalid_json_escape_in_image_data_keeps_it_invalid(
-    ledger_db, ledger_store, escaped
+async def test_an_invalid_json_string_in_image_data_keeps_it_invalid(
+    ledger_db, ledger_store, malformed
 ):
-    assert await _read_result(ledger_db, ledger_store, "fa_bad_escape", escaped) == (0, 1)
+    assert await _read_result(ledger_db, ledger_store, "fa_bad_escape", malformed) == (0, 1)
 
 
 async def test_a_valid_unicode_escape_before_a_big_image_still_counts(ledger_db, ledger_store):

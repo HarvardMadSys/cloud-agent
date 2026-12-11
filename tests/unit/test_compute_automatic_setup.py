@@ -667,6 +667,8 @@ async def test_setup_uses_only_the_control_machine_and_records_no_inference_mach
     assert {call[0] for call in harness.tunnels.calls} == {"discover", "control"}
     saved = harness.repository.defaults["automatic_setup"]["request"]
     assert "gateway" not in saved and "gateway_port" not in saved
+    status_defaults = (await harness.restart().read_status())["defaults"]
+    assert "gateway" not in status_defaults and "gateway_port" not in status_defaults
     for profile in result["profiles"]:
         assets = harness.assets(profile["id"])
         env = dotenv_values(stream=io.StringIO(assets["environment"]))
@@ -690,18 +692,6 @@ async def test_setup_uses_only_the_control_machine_and_records_no_inference_mach
 def test_a_setup_request_naming_an_inference_machine_is_refused(stale: str) -> None:
     with pytest.raises(ValidationError):
         request(**{stale: 8080})
-
-
-@pytest.mark.asyncio
-async def test_setup_status_does_not_suggest_an_inference_machine(
-    harness: Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    status = await harness.restart().read_status()
-    assert set(status["machine_defaults"]) == {"control"}
-    await harness.restart().create(request())
-    status = await harness.restart().read_status()
-    assert "gateway" not in status["defaults"]
-    assert "gateway_port" not in status["defaults"]
 
 
 async def test_a_host_gets_the_model_relays_tunnel_on_its_own_account(harness: Harness) -> None:

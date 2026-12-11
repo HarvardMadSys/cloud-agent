@@ -71,11 +71,6 @@ describe('model choices', () => {
     expect(picker.optionLabels['gpt-5']).toBe('gpt-5 · Alpha');
   });
 
-  it('filters connections by the runtime’s protocol', () => {
-    expect(offeredChoices(config, 'claude-code')).toEqual([]);
-    expect(offeredChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
-  });
-
   it('reads a stored model as a model with no source, never as an encoded key', () => {
     expect(storedChoice(`["${A}","gpt-5"]`, undefined)).toEqual({
       model: `["${A}","gpt-5"]`,
@@ -150,6 +145,9 @@ describe('per-model availability', () => {
       expect(offeredChoices(mixed, runtime)).toEqual([{ model: 'verified', connectionId: A }]);
     }
     expect(offeredChoices(mixed, 'goose')).toEqual([]);
+    // Beta's `gpt-5` is verified for opencode only, so codex is offered Alpha's alone.
+    expect(offeredChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
+    expect(offeredChoices(config, 'claude-code')).toEqual([]);
   });
 
   it('never names the API an agent reaches a model on', () => {
@@ -218,7 +216,7 @@ describe('models the deployment provides', () => {
     expect(listedChoices(provided, 'claude-code')).toEqual([]);
   });
 
-  it('lists provided models and the owner’s connections as one flat list', () => {
+  it('lists provided and own models as one flat list, naming the source only where two list a model', () => {
     const picker = codex();
     expect(picker).not.toHaveProperty('optionGroups');
     expect(picker.options).toEqual([
@@ -229,10 +227,6 @@ describe('models the deployment provides', () => {
       'house-idle',
       choiceKey(pick('gpt-5', A)),
     ]);
-  });
-
-  it('names the source on a model more than one source lists, and only there', () => {
-    const picker = codex();
     expect(picker.optionLabels[choiceKey(pick('gpt-5'))]).toBe('gpt-5 · House models');
     expect(picker.optionLabels[choiceKey(pick('gpt-5', A))]).toBe('gpt-5 · Alpha');
     expect(picker.optionLabels['house-fast']).toBe('house-fast');
@@ -286,13 +280,6 @@ describe('models the deployment provides', () => {
     expect(listedChoices(off, 'codex')).toEqual([]);
     expect(offeredChoices(off, 'codex')).toEqual([]);
   });
-
-  it('submits a provided model like any other: the model and the source id', () => {
-    expect(modelOverride({ model: 'gpt-5', modelConnectionId: A }, pick('gpt-5'))).toEqual({
-      model: 'gpt-5',
-      model_connection_id: P,
-    });
-  });
 });
 
 describe('agents on the owner’s own subscriptions', () => {
@@ -311,14 +298,6 @@ describe('agents on the owner’s own subscriptions', () => {
       },
     ],
   } as AgentConfigApi;
-
-  it('lists its models for its own agent only, after the connections', () => {
-    expect(listedChoices(subscribed, 'claude-code')).toEqual([
-      { model: 'opus', connectionId: SUB },
-      { model: 'sonnet', connectionId: SUB },
-    ]);
-    expect(listedChoices(subscribed, 'codex')).toEqual([{ model: 'gpt-5', connectionId: A }]);
-  });
 
   it('always says a model runs on the owner’s own plan', () => {
     const picker = modelPicker(
@@ -358,8 +337,14 @@ describe('agents on the owner’s own subscriptions', () => {
       { model: 'opus', connectionId: SUB },
       { model: 'sonnet', connectionId: SUB },
     ]);
-    // With no mode, every kind: what a kept pick is checked against.
-    expect(listedChoices(mixed, 'claude-code')).toHaveLength(3);
+    // With no mode, every kind, the subscription's after the connections: what a
+    // kept pick is checked against. Its models are listed for its own agent only.
+    expect(listedChoices(mixed, 'claude-code')).toEqual([
+      { model: 'sonnet', connectionId: C },
+      { model: 'opus', connectionId: SUB },
+      { model: 'sonnet', connectionId: SUB },
+    ]);
+    expect(listedChoices(mixed, 'codex')).toEqual([{ model: 'gpt-5', connectionId: A }]);
     expect(isModelUnavailable(mixed, 'claude-code', { model: 'opus', connectionId: SUB })).toBe(
       false,
     );

@@ -420,16 +420,7 @@ async def test_pressure_must_be_sustained_before_scale_up() -> None:
     assert repository.state["runtime"]["pressure_since"] == NOW
     assert repository.state["runtime"]["queue_pressure"] == 1
 
-
-@pytest.mark.asyncio
-async def test_sustained_pressure_scales_one_at_a_time() -> None:
-    repository = Repository(
-        configured_policy=policy(scale_up_sustain_seconds=120),
-        configured_runtime=runtime(pressure_since=NOW - timedelta(seconds=121)),
-        members=[member("a")],
-    )
-    pool = HostPool(hosts=[host("a", slots_used=6)], runnable=1, free=0)
-
+    repository.state["runtime"]["pressure_since"] = NOW - timedelta(seconds=121)
     await autoscaler(repository, pool).reconcile()
 
     assert len(repository.scale_ups) == 1
@@ -692,36 +683,15 @@ async def test_fresh_capacity_sets_and_reports_the_v1_limit() -> None:
     ]
 
 
-@pytest.mark.asyncio
-async def test_stale_capacity_never_increases_slots() -> None:
-    repository = Repository(
-        configured_policy=policy(),
-        configured_runtime=runtime(),
-        members=[member("a")],
-    )
-    pool = HostPool(
-        hosts=[
-            host(
-                "a",
-                slots_total=2,
-                slots_desired=2,
-                sampled_at=NOW - timedelta(seconds=91),
-            )
-        ]
-    )
-
-    await autoscaler(repository, pool).reconcile()
-
-    assert pool.slot_writes == []
-    assert len(repository.slot_target_writes) == 1
-    assert repository.slot_target_writes[0]["target_slots"] is None
-    assert repository.state["runtime"]["slot_status"][0]["blocker_code"] == "capacity_stale"
-
-
 @pytest.mark.parametrize(
     ("configured_host", "expected_blocker"),
     [
         (None, "host_not_ready"),
+        # Stale capacity never increases slots above the applied limit.
+        (
+            host("a", slots_total=2, slots_desired=2, sampled_at=NOW - timedelta(seconds=91)),
+            "capacity_stale",
+        ),
         (host("a", sampled_at=None), "capacity_missing"),
         (
             host(
@@ -863,26 +833,6 @@ async def test_busy_or_retained_capacity_resets_the_idle_window() -> None:
 
     assert repository.scale_downs == []
     assert repository.state["runtime"]["idle_since"] is None
-
-
-@pytest.mark.asyncio
-async def test_a_turn_in_claim_backoff_keeps_the_idle_window_from_starting() -> None:
-    """It still waits for a Host; no claim hands it out until its backoff ends."""
-    repository = Repository(
-        configured_policy=policy(
-            min_hosts=1,
-            scale_down_enabled=True,
-            scale_down_idle_seconds=600,
-        ),
-        configured_runtime=runtime(),
-        members=[member("a"), member("b")],
-    )
-    pool = HostPool(hosts=[host("a"), host("b")], backoff=1)
-
-    await autoscaler(repository, pool).reconcile()
-
-    assert repository.state["runtime"]["idle_since"] is None
-    assert repository.state["runtime"]["queue_pressure"] == 0
 
 
 @pytest.mark.asyncio

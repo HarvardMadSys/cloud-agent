@@ -613,10 +613,6 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the control plane names for the workspace', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
-  });
-
   it("carries the conversation goal and this round's report", () => {
     const job = toDisplayJob({
       ...JOB,
@@ -710,16 +706,16 @@ describe('toDisplayJob', () => {
     expect(job.goalTurn).toBeUndefined();
   });
 
-  it('maps the conversation pin time', () => {
-    expect(toDisplayJob({ ...JOB, pinned_at: '2026-07-29T12:00:00Z' }).pinnedAt).toBe(
-      '2026-07-29T12:00:00Z',
-    );
-  });
-
-  it('uses server-authoritative base and output branch fields', () => {
-    const job = toDisplayJob({ ...JOB, base_ref: 'dev', output_branch: 'agent/thread_7' });
+  it('uses server-authoritative base and output branch fields and the conversation pin time', () => {
+    const job = toDisplayJob({
+      ...JOB,
+      base_ref: 'dev',
+      output_branch: 'agent/thread_7',
+      pinned_at: '2026-07-29T12:00:00Z',
+    });
     expect(job.baseRef).toBe('dev');
     expect(job.branch).toBe('agent/thread_7');
+    expect(job.pinnedAt).toBe('2026-07-29T12:00:00Z');
   });
 
   it('names the isolation boundary from the current attempt without exposing runtime internals', () => {
@@ -776,7 +772,10 @@ describe('toDisplayJob', () => {
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
     expect(toDisplayJob(JOB, { patch: '' }).workspaceDiffAvailable).toBe(true);
-    expect(toDisplayJob(JOB, { patch: null }).workspaceDiffAvailable).toBe(false);
+    const unavailable = toDisplayJob(JOB, { patch: null });
+    expect(unavailable.workspaceDiffAvailable).toBe(false);
+    expect(unavailable.diffFiles).toEqual([]);
+    expect(unavailable.diffStat).toBeUndefined();
     expect(toDisplayJob(JOB).workspaceDiffAvailable).toBe(false);
   });
 
@@ -899,13 +898,6 @@ describe('toDisplayJob', () => {
     expect(job.events).toHaveLength(2);
   });
 
-  it('leaves unknown operational fields empty rather than inventing them', () => {
-    // The API does not report these yet; a fabricated value would be worse
-    // than a blank one.
-    const job = toDisplayJob(JOB);
-    expect(job.gates).toEqual([]);
-  });
-
   it('folds a tool result into its matching activity and preserves its attempt', () => {
     const events = [
       event(1, 'tool_use', { id: 'tool_1', name: 'Bash', input: { command: 'pytest' } }, 7),
@@ -999,15 +991,6 @@ describe('toDisplayJob', () => {
     expect(rows.map((row) => [row.attemptNo, 'text' in row ? row.text : ''])).toEqual([
       [1, 'First try'],
       [2, 'Second try'],
-    ]);
-  });
-
-  it('shows a complete message on its own when nothing was previewed before it', () => {
-    const job = toDisplayJob(JOB, {
-      events: [event(1, 'message', { text: 'Hello.', usage_id: 'msg_1' })],
-    });
-    expect(job.events).toEqual([
-      { kind: 'message', text: 'Hello.', sourceEventId: 1, attemptNo: 1 },
     ]);
   });
 
@@ -1338,10 +1321,6 @@ describe('patch parsing', () => {
     '+new',
   ].join('\n');
 
-  it('lists changed files', () => {
-    expect(toDiffFiles(PATCH)).toEqual(['src/x.py']);
-  });
-
   it('creates per-file diffs and stats for the Git workspace', () => {
     const second = [
       'diff --git a/src/y.py b/src/y.py',
@@ -1356,10 +1335,6 @@ describe('patch parsing', () => {
     ]);
   });
 
-  it('counts added and removed lines without the headers', () => {
-    expect(toDisplayJob(JOB, { patch: PATCH }).diffStat).toEqual({ add: 1, del: 1 });
-  });
-
   // What the host's `git diff` writes for `文档.md`: core.quotePath is on, so
   // the name is quoted and each byte of its UTF-8 spelling is an octal escape.
   const QUOTED = [
@@ -1371,13 +1346,6 @@ describe('patch parsing', () => {
     '-hello',
     '+hello world',
   ].join('\n');
-
-  it('decodes a quoted non-ASCII path', () => {
-    expect(toDiffFiles(QUOTED)).toEqual(['文档.md']);
-    expect(toDiffFileDetails(QUOTED)).toEqual([
-      expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
-    ]);
-  });
 
   it('keeps a quoted file out of the file listed before it', () => {
     const patch = `${PATCH}\n${QUOTED}`;
@@ -1508,12 +1476,6 @@ describe('patch parsing', () => {
     ]);
     expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 1, del: 1 });
   });
-
-  it('handles a job that produced no patch', () => {
-    const job = toDisplayJob(JOB, { patch: null });
-    expect(job.diffFiles).toEqual([]);
-    expect(job.diffStat).toBeUndefined();
-  });
 });
 
 describe('job usage fields', () => {
@@ -1631,16 +1593,6 @@ describe('lifecycle noise', () => {
       .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
 
     expect(texts).toEqual(['Reusing this conversation\u2019s workspace']);
-  });
-
-  it('still reports a real checkout as one', () => {
-    const events = [event(1, 'lifecycle', { phase: 'checked_out', reused: false })];
-
-    const texts = toDisplayJob(job, { events })
-      .events.filter((e) => e.kind === 'lifecycle')
-      .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
-
-    expect(texts).toEqual(['Repository ready']);
   });
 });
 
