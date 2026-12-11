@@ -398,11 +398,17 @@ describe('account security', () => {
     fill('Current password', 'Oldpass123');
     fill('Password', 'Newpass123');
     fill('Confirm password', 'Newpass123');
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled();
+    const save = screen.getByRole('button', { name: 'Save password' });
+    fireEvent.click(save);
+    // Waiting, not disabled: a disabled button would lose focus.
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cancel);
     fireEvent.keyDown(screen.getByLabelText('Current password'), { key: 'Escape' });
+    fireEvent.click(save);
     expect(screen.getByLabelText('Current password')).toBeInTheDocument();
+    expect(self.changePassword).toHaveBeenCalledTimes(1);
     answer({ ok: true });
     expect(await screen.findByText(/Password saved/)).toBeInTheDocument();
   });
