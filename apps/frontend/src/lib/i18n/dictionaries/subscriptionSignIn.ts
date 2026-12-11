@@ -47,4 +47,5 @@ export const subscriptionSignInEn = {
   'subscription.keptForget': 'Forget',
   'subscription.keptForgetLabel': 'Forget your {account} sign-in for {agent}',
   'subscription.keptForgetFailed': 'The sign-in could not be forgotten. Try again.',
+  'subscription.keptNone': 'No sign-ins are kept for your chats now.',
 } as const;
