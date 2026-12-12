@@ -311,6 +311,10 @@ class SharedKeptLoginRequest(SharedLeaseRequest):
     mark: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
+class SharedNativeMemoriesRequest(SharedLeaseRequest):
+    """Read the notes a leased member's CLI keeps in the sandbox, between its turns."""
+
+
 class SharedSettleRequest(SharedLeaseRequest):
     """One member's successful native turn boundary."""
 

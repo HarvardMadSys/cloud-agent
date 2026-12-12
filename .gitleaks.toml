@@ -82,3 +82,11 @@ regexTarget = "secret"
 regexes = [
   '''^verified-save-test-key-0123456789ab$''',
 ]
+
+[[allowlists]]
+description = "Known fake token in an earlier revision of the native-memory parser's credential test."
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = [
+  '''^\s*"token=abcdef0123456789",$''',
+]

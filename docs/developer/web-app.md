@@ -411,19 +411,41 @@ When a task starts, the control plane adds the repository's and the user's
 active memories ahead of the request, up to 12,000 characters, repository
 memories and the most recently edited first. Each scope has its own switch.
 A scope holds up to 30 active memories of at most 240 characters. When it is
-full, the least recently used agent-saved memory is archived; owner-written
-or edited ones never are, so a scope full of them refuses a new one. Archived
-memories can be restored for 90 days.
+full, an imported memory is archived first, the least recently used, and then
+the least recently used one an agent saved; owner-written or edited ones never
+are, so a scope full of them refuses a new one. Archived memories can be
+restored for 90 days.
+
+Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
+A repository takes them only once its owner turns on its **Import Claude Code
+notes** switch, which is off by default because anything that runs in a chat's
+sandbox can write a note. Then, at the end of each settled turn of a Claude
+Code chat with that repository, the claim having told the host to, the host
+reads those notes as the chat's member and sends them to
+`POST /v1/agent/worker/jobs/{job_id}/native-memories`, which imports each one
+into that repository's memory as an imported memory (origin `native`): the
+note's first paragraph, or else its first sentence or its description, when
+that is a valid memory. A note with a credential in it is skipped whole. Each
+text is imported once, so a memory the owner edited or removed does not come
+back while the sandbox still holds its note, and a note's new version replaces
+only its own earlier import, while that is unchanged and no other note still
+holds the earlier text. An imported memory takes
+only free room, or that of an imported memory whose note is no longer sent;
+otherwise it waits for a later turn. Nothing is imported into user memory, from
+a chat without a repository, or while the repository's memory or its import is
+off, and turning the import off keeps the memories already imported
+([design](../agents/specs/2026-12-12-sandbox-memory-import.md)).
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, memories, archived}`; `?repo=owner/repository` for one repository's |
+| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, native_import, memories, archived}`; `?repo=owner/repository` for one repository's |
 | `POST /v1/agent/memories` with `{content, repo}` | Adds an owner-written memory; `repo` is `null` for every project |
 | `PATCH /v1/agent/memories/{id}` with `{content, repo, expected_version}` | Rewrites or moves a memory |
 | `DELETE /v1/agent/memories/{id}` with `{expected_version}` | Deletes a memory |
 | `POST /v1/agent/memories/{id}/restore` with `{expected_version}` | Restores an archived memory |
 | `DELETE /v1/agent/memories` | Clears one scope, archive included |
 | `PUT /v1/agent/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
+| `PUT /v1/agent/memories/settings/native-import` with `{repo, enabled}` | Turns importing a repository's Claude Code notes on or off |
 | `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),

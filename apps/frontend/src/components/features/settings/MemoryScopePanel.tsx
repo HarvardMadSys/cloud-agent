@@ -9,10 +9,12 @@ import {
   getMemories,
   restoreMemory,
   setMemoryEnabled,
+  setNativeImport,
   updateMemory,
   type AgentMemory,
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { ChevronIcon, PencilIcon, TrashIcon } from './icons';
 
@@ -22,6 +24,13 @@ const CONTENT_LIMIT = 240;
 // browser takes focus from a disabled control, and that is often the one just
 // pressed. A press then does nothing. It looks as a disabled one would.
 const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
+/** Who wrote a memory, as the owner reads it under the memory. */
+const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
+  agent: 'settings.memory.originAgent',
+  manual: 'settings.memory.originManual',
+  native: 'settings.memory.originNative',
+};
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -55,6 +64,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
   const request = useRef<AbortController | null>(null);
   const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
+  const importHintId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
   const run = useCallback(
@@ -199,6 +209,32 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
       </div>
       {!scope.enabled ? (
         <p className="mt-1 text-xs leading-relaxed text-muted">{t('settings.memory.paused')}</p>
+      ) : null}
+
+      {/* A repository's own switch: Claude Code's notes in its sandboxes become
+          memories here only once its owner turns this on. */}
+      {repo ? (
+        <>
+          <label className="mt-1 flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={scope.native_import ?? false}
+              onChange={(event) => {
+                if (pending) return;
+                const enabled = event.target.checked;
+                void run((signal) => setNativeImport(repo, enabled, signal), true);
+              }}
+              aria-disabled={pending}
+              aria-describedby={importHintId}
+              className={`h-4 w-4 accent-crimson ${BUSY}`}
+            />
+            {t('settings.memory.nativeImport')}
+          </label>
+          <p id={importHintId} className="text-xs leading-relaxed text-muted">
+            {t('settings.memory.nativeImportHint')}
+          </p>
+        </>
       ) : null}
 
       {confirmClear ? (
@@ -464,11 +500,7 @@ function MemoryRow({
               {memory.content}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {t(
-                memory.origin === 'agent'
-                  ? 'settings.memory.originAgent'
-                  : 'settings.memory.originManual',
-              )}
+              {t(ORIGIN_LABEL[memory.origin])}
               {memory.last_used_at
                 ? ` · ${t('settings.memory.lastUsed', { date: formatDate(memory.last_used_at) })}`
                 : ''}

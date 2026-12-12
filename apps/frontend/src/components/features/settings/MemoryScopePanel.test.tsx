@@ -8,6 +8,7 @@ import {
   deleteMemory,
   getMemories,
   setMemoryEnabled,
+  setNativeImport,
   restoreMemory,
   updateMemory,
   type AgentMemory,
@@ -31,6 +32,7 @@ vi.mock('@/lib/api/agentMemory', () => ({
   restoreMemory: vi.fn(),
   clearMemories: vi.fn(),
   setMemoryEnabled: vi.fn(),
+  setNativeImport: vi.fn(),
 }));
 
 function memory(changes: Partial<AgentMemory> = {}): AgentMemory {
@@ -98,6 +100,16 @@ describe('one scope of durable memories', () => {
     expect(getMemories).toHaveBeenCalledWith('alice/api', expect.any(AbortSignal));
   });
 
+  it("marks a memory imported from an agent's own notes in its sandbox", async () => {
+    const imported = memory({ id: 'm4', content: 'Run make check.', origin: 'native' });
+    vi.mocked(getMemories).mockResolvedValue({ ...scope, memories: [imported] });
+    render(panel());
+    const row = (await screen.findByText(imported.content)).closest('li')!;
+    expect(
+      within(row).getByText(/Imported from an agent's own notes · Last used/),
+    ).toBeInTheDocument();
+  });
+
   it('adds a memory to this scope and clears the draft once saved', async () => {
     vi.mocked(addMemory).mockResolvedValue(memory({ id: 'm3', content: 'Run make check.' }));
     render(panel());
@@ -154,6 +166,30 @@ describe('one scope of durable memories', () => {
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(getMemories).toHaveBeenCalledTimes(1);
     expect(setMemoryEnabled).toHaveBeenCalledWith('alice/api', false, expect.any(AbortSignal));
+  });
+
+  it("imports a repository's Claude Code notes only once its owner turns that on", async () => {
+    vi.mocked(setNativeImport).mockResolvedValue({ ...scope, native_import: true });
+    render(panel());
+    const toggle = await screen.findByRole('switch', { name: 'Import Claude Code notes' });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/Off by default.*repositories you trust/);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(setNativeImport).toHaveBeenCalledWith('alice/api', true, expect.any(AbortSignal));
+    expect(getMemories).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no note import for the memories of every project', async () => {
+    vi.mocked(getMemories).mockResolvedValue({ ...scope, repo: null });
+    render(
+      <LocaleProvider>
+        <MemoryScopePanel repo={null} />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByRole('switch', { name: 'Use memory' })).toBeChecked();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(getMemories).toHaveBeenCalledWith(null, expect.any(AbortSignal));
   });
 
   it('loads another archive page only when requested', async () => {
@@ -246,6 +282,7 @@ describe('one scope of durable memories', () => {
     const row = (await screen.findByText(saved.content)).closest('li')!;
     expect(within(row).getByText(/Agent 记下 · 上次使用/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: '启用记忆' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: '导入 Claude Code 笔记' })).not.toBeChecked();
     expect(screen.getByText('已归档（1）')).toBeInTheDocument();
   });
 });

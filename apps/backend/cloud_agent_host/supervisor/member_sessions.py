@@ -30,6 +30,7 @@ from cloud_agent_host.kept_logins import (
     mark_kept_login,
     read_kept_login,
 )
+from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
@@ -78,6 +79,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
+    from cloud_agent_shared.native_memories import NativeMemoryNote
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
 # The supervisor's operational log names are stable: this component logs
@@ -935,6 +937,10 @@ class MemberSessions:
             user_uid=uid,
             user_gid=gid,
         )
+
+    def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
+        """The notes a leased member's CLI keeps in the sandbox, read between its turns."""
+        return leased_member_notes(self._state, self._manager, thread_id, token)
 
     def settle(
         self,

@@ -392,6 +392,7 @@ def _full_claim() -> WorkerClaimResponse:
         ],
         metadata={"source": "test"},
         kept_login=KeptLogin(runtime="codex", state="none"),
+        native_memory_import=True,
     )
 
 

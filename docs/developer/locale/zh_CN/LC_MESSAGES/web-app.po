@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 14:22+0000\n"
+"POT-Creation-Date: 2026-12-12 20:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -917,13 +917,47 @@ msgid ""
 "user's active memories ahead of the request, up to 12,000 characters, "
 "repository memories and the most recently edited first. Each scope has "
 "its own switch. A scope holds up to 30 active memories of at most 240 "
-"characters. When it is full, the least recently used agent-saved memory "
-"is archived; owner-written or edited ones never are, so a scope full of "
-"them refuses a new one. Archived memories can be restored for 90 days."
+"characters. When it is full, an imported memory is archived first, the "
+"least recently used, and then the least recently used one an agent saved;"
+" owner-written or edited ones never are, so a scope full of them refuses "
+"a new one. Archived memories can be restored for 90 days."
 msgstr ""
 "任务开始时，控制平面把仓库和用户的有效记忆放在请求前面，最多 12,000 "
-"个字符，仓库记忆和最近编辑的排在前面。每个范围有自己的开关。一个范围最多有 30 条有效记忆，每条最多 240 个字符。范围满了时，最久未使用的 "
-"agent 保存的记忆会被归档；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
+"个字符，仓库记忆和最近编辑的排在前面。每个范围有自己的开关。一个范围最多有 30 条有效记忆，每条最多 240 "
+"个字符。范围满了时，最先归档的是最久未使用的导入记忆，其次是 agent "
+"保存的记忆中最久未使用的一条；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
+
+#: ../developer/web-app.md:419
+#, python-brace-format
+msgid ""
+"Claude Code also keeps notes of its own in a chat's sandbox, its auto "
+"memory. A repository takes them only once its owner turns on its **Import"
+" Claude Code notes** switch, which is off by default because anything "
+"that runs in a chat's sandbox can write a note. Then, at the end of each "
+"settled turn of a Claude Code chat with that repository, the claim having"
+" told the host to, the host reads those notes as the chat's member and "
+"sends them to `POST /v1/agent/worker/jobs/{job_id}/native-memories`, "
+"which imports each one into that repository's memory as an imported "
+"memory (origin `native`): the note's first paragraph, or else its first "
+"sentence or its description, when that is a valid memory. A note with a "
+"credential in it is skipped whole. Each text is imported once, so a "
+"memory the owner edited or removed does not come back while the sandbox "
+"still holds its note, and a note's new version replaces only its own "
+"earlier import, while that is unchanged and no other note still holds the"
+" earlier text. An imported memory takes only free room, or that of an "
+"imported memory whose note is no longer sent; otherwise it waits for a "
+"later turn. Nothing is imported into user memory, from a chat without a "
+"repository, or while the repository's memory or its import is off, and "
+"turning the import off keeps the memories already imported "
+"([design](../agents/specs/2026-12-12-sandbox-memory-import.md))."
+msgstr ""
+"Claude Code 还会在对话的沙箱里保存自己的笔记，也就是它的自动记忆（auto memory）。只有在所有者打开某个仓库的 "
+"**Import Claude Code notes** "
+"开关之后，该仓库才会接收这些笔记；这个开关默认关闭，因为对话沙箱中运行的任何程序都能写笔记。开启后，该仓库的 Claude Code "
+"对话每个已结算的轮次结束时，主机按认领结果的指示，以该对话成员的身份读取这些笔记，并发送到 `POST "
+"/v1/agent/worker/jobs/{job_id}/native-memories`，后者把每条笔记作为导入的记忆（origin 为 "
+"`native`）导入该仓库的记忆：取笔记的第一段，否则取它的第一句或描述，只要它是一条有效的记忆。含有凭据的笔记会被整条跳过。每段文本只导入一次，所以只要沙箱里还留着对应的笔记，所有者编辑或删除过的记忆就不会回来；笔记的新版本只替换它自己先前导入、仍未改动、且没有其他笔记仍保留那段先前文本的那条记忆。导入的记忆只占用空闲的位置，或者占用笔记已不再发送的导入记忆的位置；否则就等以后的轮次再导入。不会导入到用户记忆，不会从没有仓库的对话导入，仓库的记忆或导入关闭时也不会导入；关闭导入后，已经导入的记忆会保留（[设计](../agents/specs/2026-12-12"
+"-sandbox-memory-import.md)）。"
 
 #: ../developer/web-app.md
 msgid "Request"
@@ -940,11 +974,11 @@ msgstr ""
 #: ../developer/web-app.md
 #, python-brace-format
 msgid ""
-"The user memories, as `{repo, enabled, memories, archived}`; "
-"`?repo=owner/repository` for one repository's"
+"The user memories, as `{repo, enabled, native_import, memories, "
+"archived}`; `?repo=owner/repository` for one repository's"
 msgstr ""
-"用户记忆，格式为 `{repo, enabled, memories, archived}`；加 `?repo=owner/repository`"
-" 则返回某个仓库的记忆"
+"用户记忆，格式为 `{repo, enabled, native_import, memories, archived}`；加 "
+"`?repo=owner/repository` 则返回某个仓库的记忆"
 
 #: ../developer/web-app.md
 #, python-brace-format
@@ -1000,6 +1034,15 @@ msgid "Turns a scope on or off"
 msgstr "打开或关闭一个范围"
 
 #: ../developer/web-app.md
+#, python-brace-format
+msgid "`PUT /v1/agent/memories/settings/native-import` with `{repo, enabled}`"
+msgstr "`PUT /v1/agent/memories/settings/native-import`，请求体 `{repo, enabled}`"
+
+#: ../developer/web-app.md
+msgid "Turns importing a repository's Claude Code notes on or off"
+msgstr "打开或关闭某个仓库的 Claude Code 笔记导入"
+
+#: ../developer/web-app.md
 msgid "`GET /v1/agent/memories/projects`"
 msgstr ""
 
@@ -1007,7 +1050,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:429
+#: ../developer/web-app.md:451
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -1017,11 +1060,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:433
+#: ../developer/web-app.md:455
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:435
+#: ../developer/web-app.md:457
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -1041,7 +1084,7 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:446
+#: ../developer/web-app.md:468
 msgid ""
 "An owner uploads or removes the photo, with their names, under **My "
 "Settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
@@ -1055,11 +1098,11 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
-#: ../developer/web-app.md:452
+#: ../developer/web-app.md:474
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:454
+#: ../developer/web-app.md:476
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -1078,7 +1121,7 @@ msgstr ""
 "`.git` 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md"
 "#temporary-workspaces)）。"
 
-#: ../developer/web-app.md:464
+#: ../developer/web-app.md:486
 msgid ""
 "A Markdown file reads as a document, rendered the way GitHub renders it, "
 "and **Source** shows its text. A link to a heading moves within the "
@@ -1095,11 +1138,11 @@ msgstr ""
 " HTML 仍显示为文本，只有注释会被去掉，`<br>` 会换行。工作区标签栏里的 **Full screen** "
 "让工作区占满整个窗口；焦点不在文本框或终端里时，按 Esc 即可回到原来的页面。"
 
-#: ../developer/web-app.md:473
+#: ../developer/web-app.md:495
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:475
+#: ../developer/web-app.md:497
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -1108,7 +1151,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:477
+#: ../developer/web-app.md:499
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -1120,7 +1163,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:482
+#: ../developer/web-app.md:504
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -1130,7 +1173,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:486
+#: ../developer/web-app.md:508
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -1140,7 +1183,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:490
+#: ../developer/web-app.md:512
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

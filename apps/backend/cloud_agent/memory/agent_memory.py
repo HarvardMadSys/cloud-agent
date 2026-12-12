@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from cloud_agent.domain.user_text import CREDENTIAL, normalize_text
 from cloud_agent.logging_utils import get_logger
+from cloud_agent_shared.native_memories import keeps_native_memory
 
 if TYPE_CHECKING:
     from cloud_agent.ports import AgentMemoryRepository
@@ -33,7 +34,9 @@ ARCHIVE_RETENTION_DAYS = 90
 #: of 30 memories fits, with room left for user memories.
 TASK_CONTEXT_LIMIT = 12000
 #: ``agent``: saved by an agent during a task. ``manual``: written or edited by the owner.
-Origin = Literal["agent", "manual"]
+#: ``native``: imported from a note the agent's CLI kept in its sandbox
+#: (:mod:`cloud_agent.memory.native_memory`).
+Origin = Literal["agent", "manual", "native"]
 
 
 class AgentMemoryView(BaseModel):
@@ -58,6 +61,9 @@ class AgentMemoryScopeView(BaseModel):
 
     repo: str | None
     enabled: bool
+    #: Whether the repository's memory takes the notes its chats' CLI keeps in
+    #: the sandbox: off until the owner turns it on, and always off for the user.
+    native_import: bool = False
     memories: list[AgentMemoryView] = Field(default_factory=list)
     archived: list[AgentMemoryView] = Field(default_factory=list)
     archived_next_cursor: str | None = None
@@ -174,6 +180,25 @@ async def claim_agent_memories(
     except Exception:
         _claim_logger.warning("agent_claim_durable_memory_unavailable")
         return {"repo": repo, "project": [], "user": []}
+
+
+async def claim_native_import(
+    repository: AgentMemoryRepository, user_id: str, repo: str | None, runtime: str
+) -> bool:
+    """Whether the turn's settlement gives the control plane its CLI's sandbox notes.
+
+    Only for a runtime that keeps notes, in a chat with a repository whose
+    owner has its memory and importing on. Unavailable memory answers no and
+    never blocks the claim: the notes stay in the sandbox for a later turn.
+    """
+    if repo is None or not keeps_native_memory(runtime):
+        return False
+    try:
+        async with asyncio.timeout(_MEMORY_TIMEOUT_SECONDS):
+            return await repository.native_import_enabled(user_id, repo)
+    except Exception:
+        _claim_logger.warning("agent_claim_native_import_unavailable")
+        return False
 
 
 def prompt_with_agent_memories(prompt: str, memories: dict[str, Any] | None) -> str:

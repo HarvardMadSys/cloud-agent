@@ -22,16 +22,17 @@ from cloud_agent.memory.agent_memory import (
     memory_key,
     normalize_memory,
 )
+from cloud_agent.memory.native_memory import IMPORT_RECORD_LIMIT, native_memory_digest
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     import asyncpg
 
-    from cloud_agent.domain.agent_memory import MemoryTask
+    from cloud_agent.domain.agent_memory import MemoryTask, NativeMemory
 
 _COLUMNS = (
     "id, repo, content, description, status, origin, source_job_ids, version, "
@@ -79,6 +80,18 @@ async def _enabled(conn: Any, user_id: str, repo: str | None) -> bool:
     return enabled is not False
 
 
+async def _imports_notes(conn: Any, user_id: str, repo: str | None) -> bool:
+    """Whether the repository takes its sandboxes' notes: off until its owner turns it on."""
+    if repo is None:
+        return False
+    native_import = await conn.fetchval(
+        "SELECT native_import FROM agent_memory_settings WHERE user_id = $1 AND repo = $2",
+        user_id,
+        repo,
+    )
+    return native_import is True
+
+
 async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Record]:
     return await conn.fetch(
         f"SELECT {_COLUMNS} FROM agent_memories "
@@ -89,10 +102,22 @@ async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Rec
     )
 
 
-async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> bool:
-    """Archive the least recently used automatic memory when the scope is full.
+async def _make_room(
+    conn: Any,
+    user_id: str,
+    repo: str | None,
+    active: int,
+    *,
+    origins: tuple[str, ...] = ("agent", "native"),
+    keep: Collection[str] = (),
+) -> bool:
+    """Archive one automatic memory when the scope is full: an imported one first.
 
-    Memories the owner wrote or edited are never archived to make room.
+    Memories the owner wrote or edited are never archived to make room. Of
+    the others, one imported from a sandbox's notes goes before any an agent
+    saved, the least recently used first. An import passes ``origins`` with
+    ``native`` alone, so a note never takes the place of a memory an agent
+    saved, and ``keep``, the memories its own notes stand for.
     """
     if active < ACTIVE_LIMIT:
         return True
@@ -104,14 +129,17 @@ async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> 
         WHERE id = (
             SELECT id FROM agent_memories
             WHERE user_id = $1 AND repo IS NOT DISTINCT FROM $2
-              AND status = 'active' AND origin <> 'manual'
-            ORDER BY COALESCE(last_used_at, updated_at), created_at, id
+              AND status = 'active' AND origin = ANY($3::text[])
+              AND id <> ALL($4::text[])
+            ORDER BY origin = 'native' DESC, COALESCE(last_used_at, updated_at), created_at, id
             LIMIT 1
         )
         RETURNING id
         """,
         user_id,
         repo,
+        list(origins),
+        list(keep),
     )
     return archived is not None
 
@@ -209,6 +237,166 @@ async def _archive(conn: Any, memory_id: str, *, superseded_by: str | None) -> a
     )
 
 
+async def _leased_job(
+    conn: Any, user_id: str, job_id: str, attempt_id: int, lease_generation: int
+) -> asyncpg.Record | None:
+    """The job's repository and whether it was stopped, while the attempt holds its live lease.
+
+    The attempt and the job share-locked, as :func:`_live_task_repo` does: a
+    supersession, finish or stop waits for the import or is seen here.
+    """
+    return await conn.fetchrow(
+        f"""
+        SELECT NULLIF(t.repo, '') AS repo,
+               j.cancel_requested OR t.deleted_at IS NOT NULL AS stopped
+        FROM agent_attempts a
+        JOIN agent_jobs j ON j.id = a.job_id
+        JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = j.user_id
+        WHERE {leased_attempt_sql("$3", "$4")}
+          AND j.id = $2
+          AND j.user_id = $1
+          AND j.current_attempt_id = a.id
+          AND j.state = 'running'
+          AND {LIVE_ATTEMPT_HOST}
+        FOR SHARE OF a, j
+        """,
+        user_id,
+        job_id,
+        attempt_id,
+        lease_generation,
+    )
+
+
+async def _import_records(
+    conn: Any, user_id: str, repo: str, digests: list[str]
+) -> dict[str, str | None]:
+    """Which of these texts the repository imported before, each with the memory it became.
+
+    Marks each as sent now. Trimming keeps the records the repository's
+    sandboxes sent most recently, so what the owner did to such a memory
+    stands however long a chat keeps sending its note.
+    """
+    rows = await conn.fetch(
+        """
+        UPDATE agent_native_memory_imports SET seen_at = clock_timestamp()
+        WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])
+        RETURNING content_digest, memory_id
+        """,
+        user_id,
+        repo,
+        digests,
+    )
+    return {row["content_digest"]: row["memory_id"] for row in rows}
+
+
+async def _previous_native(conn: Any, user_id: str, repo: str, memory: NativeMemory) -> str | None:
+    """The active imported memory the note's last import under its name became, if any."""
+    return await conn.fetchval(
+        """
+        SELECT m.id
+        FROM agent_native_memory_imports i
+        JOIN agent_memories m ON m.id = i.memory_id
+        WHERE i.user_id = $1 AND i.repo = $2 AND i.runtime = $3 AND i.name = $4
+          AND m.user_id = $1 AND m.repo = $2
+          AND m.status = 'active' AND m.origin = 'native'
+        ORDER BY i.imported_at DESC, i.content_digest
+        LIMIT 1
+        """,
+        user_id,
+        repo,
+        memory.runtime,
+        memory.name,
+    )
+
+
+async def _record_import(
+    conn: Any, user_id: str, repo: str, digest: str, memory: NativeMemory, memory_id: str
+) -> None:
+    await conn.execute(
+        """
+        INSERT INTO agent_native_memory_imports
+            (user_id, repo, content_digest, runtime, name, memory_id, imported_at, seen_at)
+        VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(), clock_timestamp())
+        ON CONFLICT (user_id, repo, content_digest) DO NOTHING
+        """,
+        user_id,
+        repo,
+        digest,
+        memory.runtime,
+        memory.name,
+        memory_id,
+    )
+
+
+async def _trim_imports(conn: Any, user_id: str, repo: str) -> None:
+    """Keep the import records the repository's sandboxes sent most recently."""
+    await conn.execute(
+        """
+        DELETE FROM agent_native_memory_imports
+        WHERE user_id = $1 AND repo = $2 AND content_digest IN (
+            SELECT content_digest FROM agent_native_memory_imports
+            WHERE user_id = $1 AND repo = $2
+            ORDER BY seen_at DESC, content_digest DESC
+            OFFSET $3
+        )
+        """,
+        user_id,
+        repo,
+        IMPORT_RECORD_LIMIT,
+    )
+
+
+async def _import_native(
+    conn: Any, user_id: str, repo: str, job_id: str, memories: list[NativeMemory]
+) -> dict[str, int]:
+    """Import each memory not imported before into the repository; the counts by outcome.
+
+    A note's new version replaces its earlier import, unless another of this
+    turn's notes still stands for that memory. Any other new memory takes
+    free room, or the room of an imported memory that none of this turn's
+    notes stands for: never that of a memory an agent saved or the owner
+    wrote. Without room it waits, unrecorded, for a later turn.
+    """
+    counts = dict.fromkeys(("imported", "replaced", "linked", "known", "full"), 0)
+    digests = [native_memory_digest(memory.content) for memory in memories]
+    known = await _import_records(conn, user_id, repo, digests)
+    # The memories this turn's notes stand for: none makes room for another.
+    keep = {memory_id for memory_id in known.values() if memory_id is not None}
+    active = await _active(conn, user_id, repo)
+    for memory, digest in zip(memories, digests, strict=True):
+        if digest in known:
+            counts["known"] += 1
+            continue
+        key = memory_key(memory.content)
+        previous = await _previous_native(conn, user_id, repo, memory)
+        if previous in keep:
+            # Another note still has the text it was made from: it stays.
+            previous = None
+        match = next((row for row in active if memory_key(row["content"]) == key), None)
+        if match is not None:
+            memory_id, outcome = (await _add_source(conn, match["id"], job_id))["id"], "linked"
+        elif previous is None and not await _make_room(
+            conn, user_id, repo, len(active), origins=("native",), keep=keep
+        ):
+            counts["full"] += 1
+            continue
+        else:
+            row = await _insert(
+                conn, user_id, repo, memory.content, origin="native", source_job_ids=[job_id]
+            )
+            memory_id, outcome = row["id"], "imported" if previous is None else "replaced"
+        if previous is not None and previous != memory_id:
+            await _archive(conn, previous, superseded_by=memory_id)
+        await _record_import(conn, user_id, repo, digest, memory, memory_id)
+        known[digest] = memory_id
+        keep.add(memory_id)
+        counts[outcome] += 1
+        active = await _active(conn, user_id, repo)
+    if counts["imported"] + counts["replaced"] + counts["linked"]:
+        await _trim_imports(conn, user_id, repo)
+    return counts
+
+
 class PostgresAgentMemoryRepository:
     """One row per memory; every write holds its owner's lock."""
 
@@ -245,10 +433,12 @@ class PostgresAgentMemoryRepository:
                 *((before, before_id) if before is not None else ()),
             )
             enabled = await _enabled(conn, user_id, repo)
+            native_import = await _imports_notes(conn, user_id, repo)
         page = archived[:50]
         return AgentMemoryScopeView(
             repo=repo,
             enabled=enabled,
+            native_import=native_import,
             memories=[_memory(row) for row in active],
             archived=[_memory(row) for row in page],
             archived_next_cursor=(
@@ -387,6 +577,37 @@ class PostgresAgentMemoryRepository:
                 enabled,
             )
         return await self.list_memories(user_id, repo)
+
+    async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
+        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            await _lock(conn, user_id)
+            await conn.execute(
+                """
+                INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import)
+                VALUES ($1, $2, TRUE, $3)
+                ON CONFLICT (user_id, repo) DO UPDATE
+                SET native_import = EXCLUDED.native_import, updated_at = clock_timestamp()
+                """,
+                user_id,
+                repo,
+                enabled,
+            )
+        return await self.list_memories(user_id, repo)
+
+    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
+        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
+        if repo is None:
+            return False
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT enabled, native_import FROM agent_memory_settings "
+                "WHERE user_id = $1 AND repo = $2",
+                user_id,
+                repo,
+            )
+        # No row is memory on and importing off, as `_enabled` and `_imports_notes` read it.
+        return row is not None and row["enabled"] is not False and row["native_import"] is True
 
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
@@ -534,6 +755,42 @@ class PostgresAgentMemoryRepository:
         if not await _enabled(conn, user_id, row["repo"]):
             raise AgentMemoryDisabled("Memory is turned off for this scope.")
         return row
+
+    async def import_native_memories(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        memories: list[NativeMemory],
+    ) -> dict[str, Any] | None:
+        """Import the memories a turn's sandbox notes make into the job's repository.
+
+        Only while its owner has importing on for that repository (a turn's
+        claim says whether to send notes, and the owner may switch it since).
+        ``None`` when the attempt no longer holds the job's live lease. Each
+        text imported into the repository once, under any name, is recorded
+        and never imported again, so what the owner does with it sticks.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            user_id = await conn.fetchval("SELECT user_id FROM agent_jobs WHERE id = $1", job_id)
+            if user_id is None:
+                return None
+            await _lock(conn, user_id)
+            job = await _leased_job(conn, user_id, job_id, attempt_id, lease_generation)
+            if job is None:
+                return None
+            repo = job["repo"]
+            if job["stopped"]:
+                return {"state": "stopped"}
+            if repo is None:
+                return {"state": "no_repository"}
+            if not await _enabled(conn, user_id, repo):
+                return {"state": "memory_off"}
+            if not await _imports_notes(conn, user_id, repo):
+                return {"state": "import_off"}
+            counts = await _import_native(conn, user_id, repo, job_id, memories)
+        return {"state": "imported", **counts}
 
     async def purge_memories(self) -> None:
         """Forget expired archives in bounded transactions and a bounded pass."""

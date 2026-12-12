@@ -695,6 +695,27 @@ class ControlPlane:
         body = response.json() if response.content else {}
         return isinstance(body, dict) and body.get("kept") is True
 
+    def import_native_memories(
+        self, *, runtime: str, notes: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Give the control plane the notes the chat's CLI keeps, to import as memory.
+
+        A note that holds any of the claim's secrets is not sent: masked, it
+        could pass the bound the control plane holds each note to, and refused,
+        it would hold back every other note with it. The rest go through the
+        redactor unchanged. ``{}`` when none is left to send; a 409 is a lost
+        lease, as on every worker call.
+        """
+        redactor = self._redactor
+        clean = [note for note in notes if redactor.payload(note) == note]
+        if not clean:
+            return {}
+        return self._post(
+            f"/v1/agent/worker/jobs/{self.job_id}/native-memories",
+            {"runtime": runtime, "notes": clean},
+            timeout=10.0,
+        )
+
     def abandon_chat_sandbox(
         self,
         *,

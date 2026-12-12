@@ -8,6 +8,7 @@ import {
   getMemoryProjects,
   restoreMemory,
   setMemoryEnabled,
+  setNativeImport,
   updateMemory,
   type AgentMemory,
 } from './agentMemory';
@@ -55,6 +56,7 @@ describe('agent memory API client', () => {
     await updateMemory(memory, 'Run make check.', 'acme/app');
     await restoreMemory(memory);
     await setMemoryEnabled('acme/app', false);
+    await setNativeImport('acme/app', true);
     answer({ projects: [] });
     await getMemoryProjects();
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
@@ -93,6 +95,17 @@ describe('agent memory API client', () => {
       init: { method: 'DELETE' },
       body: { expected_version: 7 },
     });
+  });
+
+  it("switches a repository's note import with its own setting", async () => {
+    answer({ repo: 'acme/app', enabled: true, native_import: true, memories: [], archived: [] });
+    const scope = await setNativeImport('acme/app', true);
+    expect(lastCall()).toMatchObject({
+      path: '/v1/agent/memories/settings/native-import',
+      init: { method: 'PUT' },
+      body: { repo: 'acme/app', enabled: true },
+    });
+    expect(scope.native_import).toBe(true);
   });
 
   it('clears one scope at a time', async () => {
