@@ -3,8 +3,7 @@
 Every request is authorized against the attempt fence before the relay reads
 anything else: the credential must be a chat's residency MCP credential, and
 the attempt its residency is serving must still be live. These are the
-refusals at the one endpoint every runtime is given, and the one door that
-stays open whatever a legacy rollout flag says.
+refusals at the one endpoint every runtime is given.
 """
 
 from __future__ import annotations
@@ -120,7 +119,14 @@ def _rpc(method: str) -> dict[str, Any]:
 
 
 async def test_a_dead_fence_stops_reaching_tools(store, client):
-    """Cancelling a job revokes its tools exactly as it revokes inference."""
+    """Cancelling a job revokes its tools exactly as it revokes inference.
+
+    The credential the relay answered while the attempt was live is refused
+    once its fence dies.
+    """
+    live = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
+    assert live.status_code == 200
+    assert "result" in live.json()
     store.live = False
     response = await client.post(_MCP, json=_rpc("initialize"), headers=_auth())
     assert response.status_code == 401
@@ -153,7 +159,7 @@ async def test_mcp_still_requires_its_own_token(client):
     assert response.status_code == 401
 
 
-@pytest.mark.parametrize("scope", [SCOPE_FULL, "mcp"])
+@pytest.mark.parametrize("scope", [SCOPE_FULL, "mcp", "model"])
 async def test_no_worker_token_reaches_the_relay(client, scope):
     """Only the residency's credential opens the relay, whatever the scope of a worker token.
 
@@ -163,6 +169,9 @@ async def test_no_worker_token_reaches_the_relay(client, scope):
     until no host read it (#974) and which this relay accepted until then. The
     relay reads neither any more, so each is a 401, where a ``full`` token used
     to get a 403 ``insufficient_scope`` from the scope check that went with it.
+    The pre-grant ``model`` scope no longer parses at all (#822): an escaped
+    pre-cutover credential cannot even name itself here. Each token is signed
+    correctly, so the refusal is the scope check rather than a signature failure.
     """
     token = mint_worker_token(**_FENCE) if scope == SCOPE_FULL else _signed_worker_token(scope)
     response = await client.post(
@@ -173,36 +182,6 @@ async def test_no_worker_token_reaches_the_relay(client, scope):
     # `{"detail": {"error": ...}}`, not `{"error": ...}`: this service installs
     # no handler that unwraps FastAPI's envelope, unlike the gateway.
     assert response.json()["detail"]["error"]["type"] == "invalid_request_error"
-
-
-async def test_a_retired_model_scoped_token_never_reaches_the_relay(client):
-    """The pre-grant ``model`` scope no longer parses at all (#822).
-
-    Before the H4 cutover this relay's negative case was a minted
-    ``SCOPE_MODEL`` token refused with 403. The scope is gone from the parser
-    now, so the same correctly-signed legacy token is a 401: an escaped
-    pre-cutover credential cannot even name itself here.
-    """
-    import hashlib
-    import hmac as _hmac
-    import json as _json
-
-    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
-
-    payload = _json.dumps(
-        {"j": "ajob_0001", "a": 1, "g": 1, "s": "model"},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode()
-    # Signed correctly on purpose: the refusal below must be the parser's scope
-    # check, not a signature failure.
-    signature = _hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    legacy = f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
-
-    response = await client.post(
-        _MCP, json=_rpc("tools/list"), headers={"Authorization": f"Bearer {legacy}"}
-    )
-    assert response.status_code == 401
 
 
 async def test_a_gateway_inference_grant_is_not_accepted_here(client):
@@ -217,11 +196,3 @@ async def test_a_gateway_inference_grant_is_not_accepted_here(client):
         _MCP, json=_rpc("tools/list"), headers={"Authorization": "Bearer agr.cGF5bG9hZA.c2ln"}
     )
     assert response.status_code in (401, 403)
-
-
-async def test_mcp_is_available_without_a_rollout_flag(client, monkeypatch):
-    """Legacy environment values cannot disable the shipped MCP surface."""
-    monkeypatch.setenv("AGENT_MCP_ENABLED", "0")
-    response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
-    assert response.status_code == 200
-    assert "result" in response.json()

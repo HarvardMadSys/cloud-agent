@@ -21,7 +21,7 @@ from tests.servers.test_mcp_relay_host import (
     _secrets as _secrets,
 )
 
-from cloud_agent.api import mcp_relay
+from cloud_agent.api import _mcp_relay_approval, mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
 from cloud_agent.mcp.host import McpHost
@@ -199,6 +199,9 @@ async def test_streamed_approval_sends_keepalives_then_one_result(
     waiting_store, upstream, monkeypatch
 ):
     monkeypatch.setattr(mcp_relay, "_HOST_KEEPALIVE_S", 0.02)
+    # A hand-built request has no decision signal and never yields while the
+    # call is held, so the approval is only seen at the next poll: keep it short.
+    monkeypatch.setattr(_mcp_relay_approval, "APPROVAL_POLL_S", 0.01)
     stream = await _streamed_call(waiting_store)
     try:
         assert (await anext(stream)).startswith(b":")
@@ -245,6 +248,7 @@ async def test_disconnected_stream_records_an_unknown_dispatched_outcome(
         return result
 
     monkeypatch.setattr(upstream, "call_tool", hanging)
+    monkeypatch.setattr(_mcp_relay_approval, "APPROVAL_POLL_S", 0.01)
     stream = await _streamed_call(waiting_store)
     await anext(stream)
     await asyncio.wait_for(waiting_store.invocation_created.wait(), timeout=2)
