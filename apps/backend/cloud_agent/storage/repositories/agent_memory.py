@@ -348,9 +348,11 @@ async def _import_native(
 ) -> dict[str, int]:
     """Import each memory not imported before into the repository; the counts by outcome.
 
-    A new memory takes free room, or the room of an imported memory that none
-    of this turn's notes stands for: never that of a memory an agent saved or
-    the owner wrote. Without room it waits, unrecorded, for a later turn.
+    A note's new version replaces its earlier import, unless another of this
+    turn's notes still stands for that memory. Any other new memory takes
+    free room, or the room of an imported memory that none of this turn's
+    notes stands for: never that of a memory an agent saved or the owner
+    wrote. Without room it waits, unrecorded, for a later turn.
     """
     counts = dict.fromkeys(("imported", "replaced", "linked", "known", "full"), 0)
     digests = [native_memory_digest(memory.content) for memory in memories]
@@ -364,6 +366,9 @@ async def _import_native(
             continue
         key = memory_key(memory.content)
         previous = await _previous_native(conn, user_id, repo, memory)
+        if previous in keep:
+            # Another note still has the text it was made from: it stays.
+            previous = None
         match = next((row for row in active if memory_key(row["content"]) == key), None)
         if match is not None:
             memory_id, outcome = (await _add_source(conn, match["id"], job_id))["id"], "linked"

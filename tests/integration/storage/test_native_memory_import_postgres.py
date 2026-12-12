@@ -158,6 +158,37 @@ async def test_a_notes_new_version_replaces_its_own_earlier_import(job_store, jo
     assert superseded == written["id"]
 
 
+async def test_a_notes_new_version_leaves_the_memory_another_note_still_has(job_store, job_pool):
+    memories = job_store.agent_memory
+    _, fence = await _job(job_store)
+    # One text in two notes: one memory, recorded under the first note's name.
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("a.md", "Use pnpm."), _note("b.md", "Use pnpm.")]
+    ) == _counts(imported=1, known=1)
+    changed = [_note("b.md", "Use pnpm."), _note("a.md", "Use npm.")]
+    # The first note changes while the other keeps the text. In a full scope
+    # the new version waits: nothing the turn's notes stand for gives way.
+    await _fill(job_pool, "agent", ACTIVE_LIMIT - 1)
+    assert await memories.import_native_memories(**fence, memories=changed) == _counts(
+        known=1, full=1
+    )
+    await memories.delete_memory("alice", "agent-0", expected_version=0)
+    assert await memories.import_native_memories(**fence, memories=changed) == _counts(
+        known=1, imported=1
+    )
+    scope = await memories.list_memories("alice", _REPO)
+    native = sorted(m["content"] for m in scope["memories"] if m["origin"] == "native")
+    assert (native, scope["archived"]) == (["Use npm.", "Use pnpm."], [])
+    # Its next version replaces its own last import, not the memory it shared.
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("a.md", "Use bun.")]
+    ) == _counts(replaced=1)
+    scope = await memories.list_memories("alice", _REPO)
+    native = sorted(m["content"] for m in scope["memories"] if m["origin"] == "native")
+    archived = [m["content"] for m in scope["archived"]]
+    assert (native, archived) == (["Use bun.", "Use pnpm."], ["Use npm."])
+
+
 async def test_a_job_that_cannot_import_writes_nothing(job_store, job_pool):
     memories = job_store.agent_memory
     notes = [_note("pnpm.md", "Use pnpm.")]

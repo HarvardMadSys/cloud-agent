@@ -94,8 +94,8 @@ For each memory, in order:
 | The memory | What happens |
 |---|---|
 | imported into this repository before, under any name, whatever has happened to it since | nothing |
-| the same as an active memory of the repository (case and final punctuation aside) | that memory gains the job as a source, and the note's own earlier import, if it is still an active `native` memory, is archived with `superseded_by` naming it |
-| a new version of a note this repository imported under the same name, whose memory is still an active `native` one | it replaces that memory, which is archived with `superseded_by`, as `memory_update` does |
+| the same as an active memory of the repository (case and final punctuation aside) | that memory gains the job as a source, and the note's own earlier import, if it is still an active `native` memory that no other note of the turn stands for, is archived with `superseded_by` naming it |
+| a new version of a note this repository imported under the same name, whose memory is still an active `native` one that no other note of the turn stands for | it replaces that memory, which is archived with `superseded_by`, as `memory_update` does |
 | anything else | a new `native` memory, in free room or in that of the least recently used imported memory that none of this turn's notes stands for; never in that of a memory an agent saved or the owner wrote, and without such room it is refused |
 
 `agent_native_memory_imports` records each imported text by the SHA-256 of

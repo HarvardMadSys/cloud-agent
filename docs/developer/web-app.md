@@ -425,7 +425,8 @@ note's first paragraph, or else its first sentence or its description, when
 that is a valid memory. A note with a credential in it is skipped whole. Each
 text is imported once, so a memory the owner edited or removed does not come
 back while the sandbox still holds its note, and a note's new version replaces
-only its own earlier import, while that is unchanged. An imported memory takes
+only its own earlier import, while that is unchanged and no other note still
+holds the earlier text. An imported memory takes
 only free room, or that of an imported memory whose note is no longer sent;
 otherwise it waits for a later turn. Nothing is imported into user memory, from
 a chat without a repository, or while the repository's memory is off
