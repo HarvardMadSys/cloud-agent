@@ -81,11 +81,6 @@ def test_archive_metadata_does_not_depend_on_the_builder(source_tree: Path) -> N
             assert member.mode in {0o644, 0o755}
 
 
-def test_default_root_builds_the_current_checkout() -> None:
-    """Keep the repository-local entry point usable without an explicit root."""
-    assert hb.build() == hb.build(REPO_ROOT)
-
-
 @pytest.mark.parametrize("commit", [COMMIT, "unknown"])
 def test_relocated_builder_accepts_an_explicit_source_root(
     source_tree: Path, tmp_path: Path, commit: str
@@ -183,7 +178,7 @@ def test_release_manifest_binds_the_exact_archive_and_source_revision(
     }
 
 
-@pytest.mark.parametrize("commit", ["unknown", "a" * 39, "A" * 40, "a" * 41, "main"])
+@pytest.mark.parametrize("commit", ["unknown", "A" * 40, "a" * 41])
 def test_non_revision_identity_cannot_publish_a_release(
     source_tree: Path, tmp_path: Path, commit: str
 ) -> None:

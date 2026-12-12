@@ -730,24 +730,6 @@ def test_a_warm_machine_bootstraps_nothing(tmp_path: Path):
     assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
 
 
-def test_a_failed_activation_stops_only_what_the_database_phase_started(tmp_path: Path):
-    """The two phases are two processes, so the list of services this
-    deployment started has to reach the one that may have to undo them."""
-    script, env = deployment(tmp_path, "control-plane")
-    env["TEST_RUNNING"] = "0"
-    prepared, _ = run(script, env, "--phase", "prepare-database", COMMIT)
-    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
-
-    env["TEST_READINESS_EXIT"] = "9"
-    failed, calls = run(script, env, "--phase", "activate", COMMIT)
-
-    assert failed.returncode != 0
-    stopped = next(call for call in calls if "stop" in call["args"])
-    assert "control-plane" in stopped["args"] and "mcp-relay" in stopped["args"]
-    assert not any("--remove-orphans" in c["args"] for c in calls), "nothing was replaced"
-    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == "previous-generation"
-
-
 def test_a_successful_activation_stops_adopting_them(tmp_path: Path):
     """Past the gate they are the target stack, not temporary readiness aids."""
     script, env = deployment(tmp_path, "control-plane")

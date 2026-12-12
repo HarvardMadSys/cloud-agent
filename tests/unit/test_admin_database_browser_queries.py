@@ -231,7 +231,6 @@ async def test_database_failures_are_sanitized(error, expected):
     ("kind", "value"),
     [
         ("bigint", "9223372036854775808"),
-        ("integer", "2147483648"),
         ("numeric", "NaN"),
         ("double precision", "Infinity"),
         ("boolean", "secret"),

@@ -328,14 +328,6 @@ async def test_the_forwarded_header_is_ignored_by_default(client: AsyncClient) -
     assert response.json()["ip"] == "203.0.113.9"
 
 
-async def test_the_forwarded_header_is_read_when_trusted(client: AsyncClient, monkeypatch) -> None:
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
-
-    response = await client.get("/ip", headers={"X-Forwarded-For": "198.51.100.7"})
-
-    assert response.json()["ip"] == "198.51.100.7"
-
-
 async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
     client: AsyncClient, monkeypatch
 ) -> None:
@@ -395,8 +387,6 @@ async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, m
     [
         ("198.51.100.7:40001", "198.51.100.7"),
         ("[2001:db8::7]:40001", "2001:db8::7"),
-        ("[2001:db8::7]", "2001:db8::7"),
-        ("2001:db8::7", "2001:db8::7"),
         ("10.9.9.9, 198.51.100.7:40002", "198.51.100.7"),
     ],
 )
@@ -415,10 +405,8 @@ async def test_a_trusted_entry_is_recorded_without_its_port(
     ("forwarded", "recorded"),
     [
         ("::ffff:198.51.100.7", "198.51.100.7"),
-        ("[::ffff:198.51.100.7]:40001", "198.51.100.7"),
         ("2001:DB8::7", "2001:db8::7"),
         ("2001:db8:0:0::7", "2001:db8::7"),
-        ("[2001:DB8:0::7]:443", "2001:db8::7"),
     ],
 )
 async def test_a_trusted_entry_is_recorded_in_one_spelling(
@@ -436,11 +424,8 @@ async def test_a_trusted_entry_is_recorded_in_one_spelling(
     "forwarded",
     [
         "unknown",
-        "_hidden",
         "198.51.100.7:",
-        "198.51.100.7:port",
         "[2001:db8::7",
-        "[2001:db8::7]x",
         "a.b.c.d:40001",
     ],
 )

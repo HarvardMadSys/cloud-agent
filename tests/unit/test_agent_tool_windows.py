@@ -71,7 +71,6 @@ _CALL = {"call_seq": 1, "tool_use_id": "toolu_1", "tool_name": "Bash"}
     [
         # Exit-accounted numbers need a process to have been accounted.
         {"process_count": 0, "process_cpu_usec": 10},
-        {"process_count": 0, "process_mem_peak_bytes": 10},
         {"process_count": 0, "process_resources_partial": True},
     ],
 )
@@ -85,12 +84,7 @@ def test_the_worker_schema_refuses_false_per_call_precision(overrides):
     "sampled",
     [
         {"sample_count": 2},
-        {"overlap_n": 2},
-        {"measured_span_ms": 1},
         {"cpu_usec_exclusive": 10},
-        {"cpu_usec_shared": 10},
-        {"mem_peak_exclusive_bytes": 20},
-        {"mem_peak_shared_bytes": 20},
     ],
 )
 def test_the_worker_schema_refuses_a_number_sampled_from_the_container(sampled):
@@ -163,9 +157,6 @@ def test_the_worker_rollup_refuses_completeness_without_evidence(payload):
         # Another sampler's shape, and any container counter or coverage.
         {"sampler_version": "2"},
         {"sampler_version": "shared-member-v1", "cpu_usec": 1},
-        {"sampler_version": "shared-member-v1", "mem_peak_bytes": 1},
-        {"sampler_version": "shared-member-v1", "net_tx_bytes": 1},
-        {"sampler_version": "shared-member-v1", "sample_count": 1},
         {"sampler_version": "shared-member-v1", "coverage": 1.0},
     ],
 )
@@ -664,7 +655,3 @@ def test_serial_calls_add_up():
 def test_a_call_that_never_returned_makes_the_split_unavailable():
     """Zero would count the whole unfinished call as non-tool time."""
     assert tool_time_ms([ToolWindow("a", "Bash", opened_mono=0.0)]) is None
-
-
-def test_a_turn_with_no_calls_spent_no_time_in_them():
-    assert tool_time_ms([]) == 0

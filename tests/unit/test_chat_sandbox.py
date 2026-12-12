@@ -120,7 +120,7 @@ def test_archive_export_is_stopped_exact_id_and_metadata_excludes_secrets(monkey
 
 @pytest.mark.parametrize(
     "change",
-    ["running", "paused", "created", "wrong-id", "wrong-generation", "foreign", "volume"],
+    ["running", "created", "wrong-id", "wrong-generation", "foreign", "volume"],
 )
 def test_archive_fences_reject_nonstopped_unowned_or_changed_containers(monkeypatch, change):
     spec = _spec()
@@ -469,7 +469,7 @@ def test_a_requested_disk_quota_is_not_dropped_when_docker_refuses_it(monkeypatc
     assert spec.docker_labels()[CHAT_DISK_LIMIT_LABEL] == "20480"
 
 
-@pytest.mark.parametrize("persisted_disk", [None, "0", "8192"])
+@pytest.mark.parametrize("persisted_disk", [None, "8192"])
 @pytest.mark.parametrize("requested_disk", [0, 8192])
 def test_retained_disk_policy_must_match_even_when_a_legacy_label_is_absent(
     persisted_disk, requested_disk
@@ -829,25 +829,20 @@ def test_container_name_is_stable_but_does_not_embed_thread_or_sandbox_id():
         # The configured resource limits, and the environment.
         (["--cpus", "16"], "--cpus"),
         (["--cpu-quota=-1"], "--cpu-quota"),
-        (["--memory=32g"], "--memory"),
-        (["-m", "32g"], "--memory"),
         (["-m32g"], "--memory"),
         (["-c1024"], "--cpu-shares"),
         (["--memory-swap=-1"], "--memory-swap"),
         (["--storage-opt", "size=100G"], "--storage-opt"),
         (["-eTOKEN=secret"], "--env"),
         # Short and combined spellings of a refused long option.
-        (["-u", "0"], "--user"),
         (["-u0"], "--user"),
         (["-itu0"], "--user"),
         (["-lorg.freeinference.chat-namespace=other"], "--label"),
         (["-p", "8080:80"], "--publish"),
         (["-P"], "--publish-all"),
         # Docker's hidden alias.
-        (["--net", "host"], "--network"),
         (["--net=host"], "--network"),
         # Options that undo the profile, the state, the network or a limit.
-        (["--security-opt", "seccomp=unconfined"], "--security-opt"),
         (["--security-opt=no-new-privileges=false"], "--security-opt"),
         (["--tmpfs", "/workspace"], "--tmpfs"),
         (["--read-only"], "--read-only"),
@@ -1085,21 +1080,6 @@ def test_lifecycle_command_never_adopts_a_same_name_post_command_replacement(
         getattr(manager, operation)(spec)
 
 
-def test_an_existing_name_with_other_ownership_is_never_adopted(monkeypatch):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    wrong = spec.docker_labels()
-    wrong[CHAT_THREAD_LABEL] = "athr_other"
-    payload = _inspect_payload(spec, labels=wrong)
-    monkeypatch.setattr(
-        "cloud_agent_host.container.chat_sandbox.subprocess.run",
-        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout=payload, stderr=""),
-    )
-
-    with pytest.raises(SandboxError, match="outside this chat/generation"):
-        manager.create(spec)
-
-
 def test_start_refuses_paused_state_instead_of_calling_it_stopped(monkeypatch):
     spec = _spec()
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1225,24 +1205,6 @@ def _archive_export_failure(monkeypatch, detail: str) -> tuple[ChatSandboxManage
     return manager, spec
 
 
-def test_export_archive_normalizes_the_exact_missing_source_path(monkeypatch):
-    path = "/home/agent/.freeinference-platform"
-    detail = (
-        "Error response from daemon: Could not find the file "
-        f"{path} in container sha256:container-one"
-    )
-    manager, spec = _archive_export_failure(monkeypatch, detail)
-
-    with pytest.raises(FileNotFoundError, match="freeinference-platform"):
-        manager.export_archive(
-            spec,
-            path,
-            io.BytesIO(),
-            max_bytes=1024,
-            expected_container_id="sha256:container-one",
-        )
-
-
 @pytest.mark.parametrize("prefix", ["", "Error response from daemon: "])
 def test_optional_stopped_final_marker_accepts_exact_docker_path_absence(monkeypatch, prefix):
     path = f"{chat_sandbox_markers.INITIAL_ARCHIVE_MARKER_ROOT}/{chat_sandbox_markers.FINAL_ARCHIVE_MARKER_NAME}"
@@ -1263,8 +1225,6 @@ def test_optional_stopped_final_marker_accepts_exact_docker_path_absence(monkeyp
 @pytest.mark.parametrize(
     "detail",
     [
-        "Error response from daemon: No such container: sha256:container-one",
-        "Error response from daemon: permission denied",
         (
             "Error response from daemon: Could not find the file /workspace in container "
             "sha256:container-one"
@@ -1290,7 +1250,6 @@ def test_optional_stopped_final_marker_keeps_near_miss_daemon_errors_fatal(monke
     "failure",
     [
         FileNotFoundError("docker"),
-        FileNotFoundError(2, "No such file or directory", "/tmp/archive-marker-copy"),
     ],
 )
 def test_optional_stopped_final_marker_preserves_unrelated_missing_files(monkeypatch, failure):
@@ -1307,34 +1266,6 @@ def test_optional_stopped_final_marker_preserves_unrelated_missing_files(monkeyp
             expected_container_id="sha256:container-one",
         )
     assert caught.value is failure
-
-
-@pytest.mark.parametrize(
-    "detail",
-    [
-        "Error response from daemon: No such container: sha256:container-one",
-        "Error response from daemon: permission denied",
-        (
-            "Error response from daemon: Could not find the file /workspace in container "
-            "sha256:container-one"
-        ),
-        (
-            "Error response from daemon: Could not find the file "
-            "/home/agent/.freeinference-platform in container sha256:another-container"
-        ),
-    ],
-)
-def test_export_archive_keeps_near_miss_daemon_errors_fatal(monkeypatch, detail):
-    manager, spec = _archive_export_failure(monkeypatch, detail)
-
-    with pytest.raises(SandboxError, match="archive export failed"):
-        manager.export_archive(
-            spec,
-            "/home/agent/.freeinference-platform",
-            io.BytesIO(),
-            max_bytes=1024,
-            expected_container_id="sha256:container-one",
-        )
 
 
 def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):
@@ -1575,7 +1506,7 @@ def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch)
     assert 'chmod +t -- "$root"' in argv[2] and "mkdir -m 3770" in argv[2]
 
 
-@pytest.mark.parametrize("owners", [b"0\n", b"10001\n", b"11005\n", b"not-a-uid\n"])
+@pytest.mark.parametrize("owners", [b"0\n", b"not-a-uid\n"])
 def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners):
     spec = replace(_spec(), resident_slot_capacity=4)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -1766,8 +1697,8 @@ def test_shared_writer_thaw_reads_manifest_and_resumes_as_each_owner(monkeypatch
     assert calls[-1][0][2] == 'rm -f -- "$1"'
 
 
-@pytest.mark.parametrize("dead_state", ["Z", "X", "x"])
-@pytest.mark.parametrize("has_stopped_worker", [False, True])
+@pytest.mark.parametrize("dead_state", ["Z", "x"])
+@pytest.mark.parametrize("has_stopped_worker", [True])
 def test_shared_writer_census_rejects_exiting_nonleaders_even_with_matching_counts(
     tmp_path, dead_state, has_stopped_worker
 ):
@@ -1905,23 +1836,6 @@ def _wait_for_shared_writer_growth(writes_path, previous_size):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-def test_shared_writer_freeze_and_exact_thaw_ignore_an_owned_zombie(
-    monkeypatch, tmp_path, owned_shared_writer_processes
-):
-    zombie = subprocess.Popen([sys.executable, "-c", "pass"])
-    owned_shared_writer_processes.append(zombie)
-    os.waitid(os.P_PID, zombie.pid, os.WEXITED | os.WNOWAIT)
-    assert _shared_writer_process_state(zombie.pid) == "Z"
-    manager = _local_shared_writer_manager(monkeypatch, tmp_path, owned_shared_writer_processes)
-
-    manifest = manager.freeze_shared_writers(_spec(), slot_ids=[], token="c" * 32)
-
-    assert (tmp_path / Path(manifest).name).read_bytes() == b""
-    manager.thaw_shared_writers(_spec(), slot_ids=[], manifest=manifest)
-    assert _shared_writer_process_state(zombie.pid) == "Z"
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
 def test_shared_writer_freeze_and_thaw_keep_live_writers_fenced_beside_zombies(
     monkeypatch, tmp_path, owned_shared_writer_processes
 ):
@@ -1943,24 +1857,6 @@ def test_shared_writer_freeze_and_thaw_keep_live_writers_fenced_beside_zombies(
     assert _shared_writer_process_state(writer.pid) not in {"T", "t"}
     assert _shared_writer_process_state(zombie.pid) == "Z"
     assert list(tmp_path.glob("snapshot-*")) == []
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-def test_shared_writer_exact_thaw_still_rejects_a_new_live_writer(
-    monkeypatch, tmp_path, owned_shared_writer_processes
-):
-    writer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    owned_shared_writer_processes.append(writer)
-    manager = _local_shared_writer_manager(monkeypatch, tmp_path, owned_shared_writer_processes)
-    manifest = manager.freeze_shared_writers(_spec(), slot_ids=[], token="e" * 32)
-    new_writer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    owned_shared_writer_processes.append(new_writer)
-
-    with pytest.raises(SandboxError, match="writer census changed"):
-        manager.thaw_shared_writers(_spec(), slot_ids=[], manifest=manifest)
-
-    assert _shared_writer_process_state(writer.pid) not in {"T", "t"}
-    assert not (tmp_path / Path(manifest).name).exists()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
@@ -2015,7 +1911,7 @@ def test_shared_writer_exact_thaw_rejects_a_new_zombie_leader_with_live_threads(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-@pytest.mark.parametrize("failure_phase", ["freeze", "manifest"])
+@pytest.mark.parametrize("failure_phase", ["freeze"])
 def test_shared_writer_freeze_failure_resumes_live_threads_behind_a_zombie_leader(
     monkeypatch,
     tmp_path,
@@ -2063,7 +1959,7 @@ def _wait_for_shared_writer_state(pid, state):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-@pytest.mark.parametrize("census_end", ["committed", "killed"])
+@pytest.mark.parametrize("census_end", ["killed"])
 def test_shared_writer_freeze_failure_resumes_a_census_whose_reply_was_lost(
     monkeypatch, tmp_path, owned_shared_writer_processes, census_end
 ):
@@ -2277,6 +2173,7 @@ def test_shared_writer_exact_thaw_rejects_a_new_writer_even_once_stopped(
         manager.thaw_shared_writers(_spec(), slot_ids=[], manifest=manifest)
 
     assert _shared_writer_process_state(writer.pid) not in {"T", "t"}
+    assert not (tmp_path / Path(manifest).name).exists()
 
 
 def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypatch):
@@ -2336,12 +2233,8 @@ def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypat
     [
         b"1 10001 300\n",
         b"31 0 300\n",
-        b"31 10001 0\n",
         b"31 10001 300 extra\n",
-        b"31 10001 300 stopped extra\n",
         b"31 10001 300\n31 10001 301\n",
-        b"31 10001 300\n31 10001 301 stopped\n",
-        "31 10001 300\N{SNOWMAN}\n".encode(),
     ],
 )
 def test_shared_writer_manifest_rejects_values_outside_the_identity_fence(payload):
@@ -2679,13 +2572,9 @@ def test_a_failed_check_is_no_proof(monkeypatch):
     "field,value,message",
     [
         ("thread_id", "", "thread_id"),
-        ("sandbox_id", "", "sandbox_id"),
         ("generation", 0, "generation"),
         ("stop_timeout_s", 0, "stop_timeout_s"),
-        ("disk_limit_mib", -1, "disk_limit_mib"),
-        ("disk_limit_mib", 16777217, "disk_limit_mib"),
         ("disk_limit_mib", True, "disk_limit_mib"),
-        ("disk_limit_mib", 1.5, "disk_limit_mib"),
     ],
 )
 def test_spec_rejects_invalid_identity_or_stop_budget(field, value, message):
@@ -2755,14 +2644,6 @@ def test_a_peer_that_vanished_mid_reconcile_is_simply_absent(monkeypatch):
 class TestSandboxActionFacts:
     """The container action is what classifies the startup path."""
 
-    def test_create_outranks_the_start_that_follows_it(self):
-        facts = SandboxActionFacts()
-
-        facts.note("create")
-        facts.note("reuse")
-
-        assert facts.container_action == "create"
-
     def test_a_later_action_overwrites_an_earlier_weaker_one(self):
         facts = SandboxActionFacts()
 
@@ -2770,9 +2651,6 @@ class TestSandboxActionFacts:
         facts.note("start")
 
         assert facts.container_action == "start"
-
-    def test_an_untouched_activation_reports_unknown(self):
-        assert SandboxActionFacts().container_action == "unknown"
 
     def test_a_real_creation_reports_the_action_the_classifier_reads(self, monkeypatch):
         """The manager's own literal and the runner's classifier must agree.

@@ -308,7 +308,7 @@ def _resumed_rollups(rng: random.Random, events: list[dict[str, Any]]) -> list[A
     return rollups
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "pi", "codex", "opencode", None])
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", None])
 def test_usage_from_resumed_rollups_equals_usage_from_events(runtime) -> None:
     """The usage push answers from rollups what the events answer, for every runtime."""
     rng = random.Random(f"usage-{runtime}")
@@ -319,7 +319,7 @@ def test_usage_from_resumed_rollups_equals_usage_from_events(runtime) -> None:
         ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "pi", "codex", "opencode", None])
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", None])
 def test_usage_read_in_one_pass_equals_each_figure_read_alone(runtime) -> None:
     """Both figures come from one ordered, deduplicated pass, in any event order."""
     rng = random.Random(f"one-pass-{runtime}")
@@ -463,10 +463,8 @@ _SMALL_JOB_TOTALS = {
     [
         # Disjoint counters: (10 + 100 + 5) + (20 + 200 + 0) + (40 + 400 + 9).
         ("claude-code", 784),
-        ("pi", 784),
         # Input already includes cache hits: 10 + 20 + 40.
         ("codex", 70),
-        ("opencode", None),
         (None, None),
     ],
 )

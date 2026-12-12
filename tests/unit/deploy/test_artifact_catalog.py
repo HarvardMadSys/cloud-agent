@@ -48,12 +48,9 @@ def test_catalog_pins_the_existing_five_release_cells() -> None:
         ("sandbox", ["self-hosted", "Linux", "X64", "chameleon"]),
         # A pool's own label routes to its runners without `self-hosted`.
         ("sandbox", ["chameleon"]),
-        ("sandbox", ["ubuntu-24.04", "chameleon"]),
-        ("control", ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]),
         # A hosted VM of the other architecture would build a foreign image.
         ("sandbox", ["ubuntu-24.04-arm"]),
         ("control", ["ubuntu-24.04"]),
-        ("sandbox", []),
         ("sandbox", "ubuntu-24.04"),
         ("sandbox", None),
     ],

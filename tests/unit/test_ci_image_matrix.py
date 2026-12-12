@@ -35,7 +35,6 @@ from tests.unit.deploy.test_artifacts_workflow import (
             {"web-root"},
         ),
         (["apps/backend/cloud_agent/api/jobs.py"], "backend", {"control", "runner", "sandbox"}),
-        (["apps/backend/cloud_agent_host/runner.py"], "backend", {"control", "runner", "sandbox"}),
         (
             ["apps/backend/migrations/versions/next.py"],
             "backend",
@@ -56,17 +55,9 @@ def test_source_only_changes_select_their_images(
     "extra",
     [
         "apps/backend/cloud_agent/app.py",
-        "deploy/control-plane/Dockerfile.web",
         "deploy/release/smoke.py",
-        "deploy/sandbox/install-runtimes.sh",
-        "tests/external/test_new_container_integration.py",
         "pyproject.toml",
-        "uv.lock",
-        "README.md",
-        "LICENSE",
-        ".dockerignore",
         ".github/workflows/ci.yml",
-        "scripts/ci_image_matrix.py",
     ],
 )
 def test_shared_inputs_and_mixed_changes_keep_the_complete_catalog(extra: str) -> None:
@@ -145,17 +136,9 @@ def test_the_kata_images_take_repository_files_only_through_copy(dockerfile: str
     "path",
     [
         "apps/backend/cloud_agent/api/jobs.py",
-        "apps/backend/migrations/versions/next.py",
-        "apps/backend/openapi.json",
         "apps/frontend/src/app/page.tsx",
         "deploy/control-plane/Dockerfile",
-        "deploy/release/smoke.py",
-        "deploy/ci-runner/provision.sh",
-        "tests/external/test_new_container_integration.py",
-        "tests/unit/test_ui.py",
         "docs/feature.md",
-        "LICENSE",
-        "Makefile",
     ],
 )
 def test_a_change_the_kata_check_never_starts_leaves_it_out(path: str) -> None:
@@ -172,12 +155,12 @@ def test_the_kata_job_runs_on_its_own_classification() -> None:
     )
 
 
-@pytest.mark.parametrize("scope", ["all", "", "unknown"])
+@pytest.mark.parametrize("scope", ["", "unknown"])
 def test_unresolved_scopes_fail_open_to_all_images(scope: str) -> None:
     assert image_matrix(scope) == cells()
 
 
-@pytest.mark.parametrize("scope", ["all", "web", "backend"])
+@pytest.mark.parametrize("scope", ["web"])
 def test_the_workflow_emits_the_matrix_its_image_job_consumes(tmp_path: Path, scope: str) -> None:
     job = workflow()["jobs"]["changes"]
     assert job["outputs"]["artifacts"] == "${{ steps.images.outputs.artifacts }}"

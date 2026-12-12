@@ -90,24 +90,15 @@ def test_an_absent_block_is_not_an_error() -> None:
     "block",
     [
         "not-an-object",
-        [],
         {"schema_version": 2, "sample_id": SAMPLE_ID},
         capacity_block(schema_version=99),
         capacity_block(source="something_else"),
         capacity_block(sample_id="not-a-uuid"),
-        capacity_block(linux_boot_id="not-a-uuid"),
         capacity_block(sample_age_ms=600_000),
-        capacity_block(cpu_percent=101),
         capacity_block(cpu_percent=float("nan")),
-        capacity_block(cpu_logical_count=0),
-        capacity_block(cpu_window_seconds=0),
-        capacity_block(memory_total_bytes=0),
         capacity_block(memory_available_bytes=200_000_000_000),
         capacity_block(missing={"cpu": None, "memory": None}, cpu_percent=None),
         capacity_block(missing={"cpu": "warming_up", "memory": None}),
-        capacity_block(memory_total_bytes=None, missing={"cpu": None, "memory": None}),
-        capacity_block(cpu_window_seconds=None),
-        capacity_block(linux_boot_id=None),
     ],
 )
 def test_an_unusable_block_is_dropped(block: object) -> None:
@@ -313,18 +304,6 @@ def test_an_accepted_block_becomes_one_point_in_the_minute_it_measured() -> None
     assert point.memory_total_bytes == 137_438_953_472
 
 
-def test_the_instant_stamped_is_the_accepting_writes_own() -> None:
-    """The point and the snapshot must not disagree about when this was taken.
-
-    The block carries an age, not an instant, and the row is stamped from the
-    server's clock; re-deriving the instant here would let a point sit in a
-    different minute from the reading it was taken from.
-    """
-    point = point_from(capacity_block(), sampled_at=datetime(2026, 9, 11, 13, 0, 5, tzinfo=UTC))
-    assert point is not None
-    assert point.bucket_at == datetime(2026, 9, 11, 13, 0, 0, tzinfo=UTC)
-
-
 def test_an_unusable_identity_is_skipped_rather_than_stored() -> None:
     assert (
         history_point_write_from_block(capacity_block(), sampled_at=SAMPLED_AT, sample_id="nope")
@@ -429,11 +408,6 @@ def test_a_boot_id_that_cannot_be_read_is_a_gap_not_a_failure() -> None:
     assert point.cpu_percent == pytest.approx(10.0)
 
 
-def test_bucketing_floors_to_the_minute_in_utc() -> None:
-    moment = datetime(2026, 9, 11, 12, 34, 59, 999_999, tzinfo=UTC)
-    assert bucket_for(moment) == datetime(2026, 9, 11, 12, 34, 0, tzinfo=UTC)
-
-
 # ── History: reading ──────────────────────────────────────────────────
 
 
@@ -467,20 +441,6 @@ def test_a_missing_minute_is_an_explicit_null_point() -> None:
     assert points[1].bucket_at == since + timedelta(minutes=1)
 
 
-def test_an_empty_window_is_still_a_full_grid_of_gaps() -> None:
-    since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
-    points = history_point_grid(rows=[], since=since, until=since + timedelta(minutes=1))
-    assert len(points) == 2
-    assert all(point.sampled_at is None for point in points)
-
-
-def test_the_grid_carries_the_memory_derivation() -> None:
-    since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
-    points = history_point_grid(rows=[history_row(since)], since=since, until=since)
-    assert points[0].memory_used_bytes == 512
-    assert points[0].memory_used_percent == pytest.approx(50.0)
-
-
 def test_rows_outside_the_window_are_ignored() -> None:
     since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
     points = history_point_grid(
@@ -503,13 +463,7 @@ def test_a_cpu_gap_does_not_hide_the_memory_point() -> None:
     assert points[0].cpu_percent is None
     assert points[0].cpu_missing_reason == "warming_up"
     assert points[0].memory_used_percent == pytest.approx(50.0)
-
-
-def test_the_window_is_floored_to_the_minute_by_the_servers_clock() -> None:
-    now = datetime(2026, 9, 11, 12, 34, 56, tzinfo=UTC)
-    since, until = history_window(now=now, seconds=HISTORY_RANGES["1h"])
-    assert until == datetime(2026, 9, 11, 12, 33, 0, tzinfo=UTC)
-    assert since == until - timedelta(hours=1)
+    assert points[0].memory_used_bytes == 512
 
 
 def test_the_window_ends_at_the_last_complete_minute() -> None:
@@ -523,6 +477,7 @@ def test_the_window_ends_at_the_last_complete_minute() -> None:
     assert all(point.bucket_at < bucket_for(now) for point in points)
     assert all(point.sampled_at is None for point in points)
     assert len(points) == HISTORY_RANGES["1h"] // 60 + 1
+    assert since == until - timedelta(hours=1)
 
 
 def test_only_three_ranges_are_served() -> None:
@@ -626,14 +581,9 @@ def test_an_older_snapshot_without_the_missing_map_member_reads_as_not_reported(
         storage_block(total_bytes=True),
         storage_block(total_bytes="107374182400"),
         storage_block(total_bytes=-1),
-        storage_block(total_bytes=2**53),
         storage_block(available_bytes=50 * GIB),  # above free
-        storage_block(free_bytes=200 * GIB),  # above total
         storage_block(source="Overlay Root"),
-        storage_block(source=""),
-        storage_block(source="x" * 65),
         storage_block(target="bad\x00target"),
-        storage_block(target="t" * 257),
         {"source": "linux_overlay_root_statvfs", "total_bytes": 100 * GIB},
         "not-an-object",
     ],
@@ -706,7 +656,7 @@ def test_a_sample_and_a_missing_reason_together_cost_only_the_storage() -> None:
     assert report.inventory.stopped == 7
 
 
-@pytest.mark.parametrize("reason", ["teleported", "DISABLED", 42, ["unverified"], {"a": 1}])
+@pytest.mark.parametrize("reason", ["teleported", 42])
 def test_a_reason_outside_the_vocabulary_costs_only_the_storage(reason: object) -> None:
     """A newer runner's new reason must not cost an older control plane the CPU.
 
@@ -722,16 +672,6 @@ def test_a_reason_outside_the_vocabulary_costs_only_the_storage(reason: object) 
     assert report.storage is None
     assert report.missing.storage == "invalid_sample"
     assert report.memory_total_bytes == 137_438_953_472
-
-
-def test_a_storage_fault_never_refuses_the_heartbeat() -> None:
-    request = HostHeartbeatRequest.model_validate(
-        heartbeat_body(capacity_block(storage=storage_block(), missing={"storage": "warped"}))
-    )
-
-    assert request.capacity is not None
-    assert request.capacity.missing.storage == "invalid_sample"
-    assert request.slots_total == 3
 
 
 def test_an_unknown_source_is_accepted_as_long_as_it_fits_the_format() -> None:

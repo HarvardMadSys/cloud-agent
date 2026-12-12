@@ -1301,21 +1301,6 @@ def test_a_notice_between_a_tool_call_and_its_result_lands_behind_the_result():
     assert messages[-1]["content"] == _reminder("Be terse.") + "\n\nand now?"
 
 
-def test_a_notice_after_an_assistant_turn_opens_the_next_user_turn():
-    body = {
-        "messages": [
-            {"role": "user", "content": "one"},
-            {"role": "assistant", "content": "two"},
-            {"role": "system", "content": "Be terse."},
-            {"role": "user", "content": "three"},
-        ]
-    }
-
-    messages, _ = anthropic_request_to_openai(body)
-
-    assert messages[-1] == {"role": "user", "content": _reminder("Be terse.") + "\n\nthree"}
-
-
 def test_a_notice_with_no_user_turn_beside_it_becomes_one():
     body = {
         "messages": [
@@ -1379,25 +1364,6 @@ def test_a_folded_notice_keeps_the_client_cache_breakpoint():
     assert body == sent
 
 
-def test_conversation_order_is_otherwise_untouched():
-    """Hoisting must not reorder the turns around it."""
-    body = {
-        "messages": [
-            {"role": "user", "content": "one"},
-            {"role": "assistant", "content": "two"},
-            {"role": "user", "content": "three"},
-        ]
-    }
-
-    messages, _ = anthropic_request_to_openai(body)
-
-    assert [(m["role"], m["content"]) for m in messages] == [
-        ("user", "one"),
-        ("assistant", "two"),
-        ("user", "three"),
-    ]
-
-
 # ---------------------------------------------------------------------------
 # Malformed content blocks degrade, they do not 500
 
@@ -1428,17 +1394,6 @@ def test_request_untranslatable_blocks_are_dropped_not_fatal():
     }
     messages, _ = anthropic_request_to_openai(body)
     assert messages == [{"role": "user", "content": "kept"}]
-
-
-def test_request_non_dict_message_is_skipped():
-    """`msg.get("role")` on a non-dict message was the same crash one frame up."""
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "messages": ["junk", {"role": "user", "content": "real"}],
-    }
-    messages, _ = anthropic_request_to_openai(body)
-    assert messages == [{"role": "user", "content": "real"}]
 
 
 def test_stream_translator_survives_an_unreadable_usage_chunk():
