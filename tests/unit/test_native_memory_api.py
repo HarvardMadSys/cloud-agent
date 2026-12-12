@@ -73,7 +73,7 @@ def test_a_long_paragraph_gives_its_first_sentence_then_the_description() -> Non
 @pytest.mark.parametrize(
     "secret",
     [
-        "token=abcdef0123456789",
+        "token=privatevalue",
         "ghp_" + "A" * 36,
         "-----BEGIN RSA PRIVATE KEY-----",
         "https://user:pass@example.com/repo.git",
