@@ -94,7 +94,11 @@ def note_memory(content: str) -> str | None:
         return None
     fields, body = _front_matter(content)
     paragraph = _first_paragraph(body)
-    candidates = (paragraph, _SENTENCE_END.split(paragraph, maxsplit=1)[0], fields.get("description"))
+    candidates = (
+        paragraph,
+        _SENTENCE_END.split(paragraph, maxsplit=1)[0],
+        fields.get("description"),
+    )
     for candidate in candidates:
         if not candidate or not _has_words(candidate):
             continue

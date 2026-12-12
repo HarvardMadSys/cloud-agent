@@ -173,16 +173,16 @@ async def test_a_job_that_cannot_import_writes_nothing(job_store, job_pool):
     ):
         assert await memories.import_native_memories(**stale, memories=notes) is None
     await memories.set_memory_enabled("alice", _REPO, False)
-    assert await memories.import_native_memories(**fence, memories=notes) == {
-        "state": "memory_off"
-    }
+    assert await memories.import_native_memories(**fence, memories=notes) == {"state": "memory_off"}
     await memories.set_memory_enabled("alice", _REPO, True)
     # The owner pressed Stop, then deleted the chat.
     async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
     assert await memories.import_native_memories(**fence, memories=notes) == {"state": "stopped"}
     async with job_pool.acquire() as conn:
-        await conn.execute("UPDATE agent_jobs SET cancel_requested = FALSE WHERE id = $1", job["id"])
+        await conn.execute(
+            "UPDATE agent_jobs SET cancel_requested = FALSE WHERE id = $1", job["id"]
+        )
         await conn.execute(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
@@ -205,9 +205,7 @@ async def _fill(pool, origin: str) -> None:
             )
 
 
-async def test_a_full_repository_makes_room_unless_the_owner_wrote_all_of_it(
-    job_store, job_pool
-):
+async def test_a_full_repository_makes_room_unless_the_owner_wrote_all_of_it(job_store, job_pool):
     memories = job_store.agent_memory
     _, fence = await _job(job_store)
     await _fill(job_pool, "manual")

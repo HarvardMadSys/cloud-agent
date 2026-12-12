@@ -126,6 +126,21 @@ template with the code, approved with `{{code}}` beside `{{link}}` and
 `{{site_name}}`; until then it carries its link alone, and the account pages
 ask for no code.
 
+### Notes kept in sandboxes become repository memories
+
+`0150_native_memory_imports` lets a memory's origin be `native`, for one
+imported from the notes Claude Code keeps in a chat's sandbox, and adds
+`agent_native_memory_imports`, which records each text imported into a
+repository's memory. It changes no row. Replacing the `CHECK` on
+`agent_memories.origin` reads that table, which keeps at most 30 active
+memories per scope, once while holding its lock. The revision waits at most
+five seconds for that lock, which agents' and owners' memory writes contend
+for, and fails without a change when it cannot get it; apply it again. The
+control plane being replaced neither writes the new origin nor reads the new
+table, so it serves on this revision until its replacement does. The downgrade
+drops the table and makes every imported memory one an agent saved: the
+memories stay.
+
 ### Saved settings are read only under their own names
 
 An existing deployment's saved settings are no longer completed from its
