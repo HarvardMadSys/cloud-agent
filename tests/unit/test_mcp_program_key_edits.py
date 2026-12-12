@@ -243,36 +243,28 @@ def test_a_different_package_is_not_given_the_stored_keys() -> None:
     assert _stored_keys(store, connection["id"]) == {"API_KEY": "other-key-0001"}
 
 
-def test_a_different_runner_is_a_different_program() -> None:
-    store = FakeStore()
-    with _client(store) as client:
-        connection = _create(client)
-        refused = _patch(
-            client, connection, launch={**_LAUNCH, "command": "uvx", "args": ["search-mcp==1.0.0"]}
-        )
-
-    assert refused.status_code == 400, refused.text
-    assert _stored_keys(store, connection["id"]) == {"API_KEY": _KEY}
-
-
 @pytest.mark.parametrize(
-    "args",
+    "change",
     [
+        # Another runner.
+        {"command": "uvx", "args": ["search-mcp==1.0.0"]},
         # npx installs the package and runs another command with it.
-        ["-y", "--package", "@scope/search-mcp@1.0.0", "--call", "node other-program.js"],
+        {"args": ["-y", "--package", "@scope/search-mcp@1.0.0", "--call", "node other-program.js"]},
         # The same package, given another argument after it.
-        ["-y", "@scope/search-mcp@1.0.0", "--script", "other.js"],
+        {"args": ["-y", "@scope/search-mcp@1.0.0", "--script", "other.js"]},
         # A runner option before the package.
-        ["-y", "--prefer-online", "@scope/search-mcp@1.0.0"],
+        {"args": ["-y", "--prefer-online", "@scope/search-mcp@1.0.0"]},
     ],
-    ids=["npx-call", "trailing-argument", "runner-option"],
+    ids=["runner", "npx-call", "trailing-argument", "runner-option"],
 )
-def test_changing_any_argument_but_the_release_is_a_different_program(args: list[str]) -> None:
-    """Options and arguments can change what runs, so only the release may change."""
+def test_changing_any_argument_but_the_release_is_a_different_program(
+    change: dict[str, Any],
+) -> None:
+    """The runner, its options and arguments change what runs; only the release may change."""
     store = FakeStore()
     with _client(store) as client:
         connection = _create(client)
-        refused = _patch(client, connection, launch={**_LAUNCH, "args": args})
+        refused = _patch(client, connection, launch={**_LAUNCH, **change})
 
     assert refused.status_code == 400, refused.text
     assert _message(refused).startswith("this edit runs a different program")

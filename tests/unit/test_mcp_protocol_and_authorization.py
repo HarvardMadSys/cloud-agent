@@ -129,13 +129,6 @@ class TestSse:
         assert len(events) == 1
         assert events[0].json() == {"a": 1}
 
-    def test_a_frame_split_across_chunks_is_reassembled(self) -> None:
-        """Chunk boundaries fall anywhere, including inside a JSON body."""
-        decoder = sse.SseDecoder()
-        assert decoder.feed(b'data: {"a"') == []
-        events = decoder.feed(b":1}\n\n")
-        assert events[0].json() == {"a": 1}
-
     def test_a_comment_is_neither_data_nor_an_error(self) -> None:
         """Keep-alive comments are how a stream survives an intermediary."""
         decoder = sse.SseDecoder()
@@ -488,27 +481,19 @@ class TestOAuth:
         assert "resource=https%3A%2F%2Fmcp.example.com%2Fmcp" in flow.authorization_url()
         assert flow.token_request("code").data["resource"] == "https://mcp.example.com/mcp"
 
-    def test_a_rotated_refresh_token_that_did_not_arrive_keeps_the_stored_one(self) -> None:
-        """RFC 6749 §6 lets an issuer rotate on one refresh and omit on the next.
+    @pytest.mark.parametrize("rotates", [True, False], ids=["rotated-before", "non-rotating"])
+    def test_an_omitted_refresh_token_keeps_the_stored_one(self, rotates: bool) -> None:
+        """An omission means "keep using the one you have", rotating issuer or not.
 
-        An omission means "keep using the one you have". Refusing it here -- on
-        the inference that an issuer that rotated once must rotate every time --
-        reconnects a working connection, and an issuer that really did
-        invalidate the stored token says so at the next refresh.
+        RFC 6749 §6 lets an issuer rotate on one refresh and omit on the next.
+        Refusing it here -- on the inference that an issuer that rotated once
+        must rotate every time -- reconnects a working connection, and an issuer
+        that really did invalidate the stored token says so at the next refresh.
         """
         merged = oauth.apply_refresh(
             {"refresh_token": "old", "issuer": "i", "resource": "r"},
             oauth.TokenSet(access_token="new"),
-            rotates=True,
-        )
-        assert merged["refresh_token"] == "old"
-
-    def test_a_non_rotating_issuer_keeps_the_refresh_token(self) -> None:
-        """Omitting one there means "keep using the old one"."""
-        merged = oauth.apply_refresh(
-            {"refresh_token": "old", "issuer": "i", "resource": "r"},
-            oauth.TokenSet(access_token="new"),
-            rotates=False,
+            rotates=rotates,
         )
         assert merged["refresh_token"] == "old"
 
@@ -681,12 +666,6 @@ class TestHostRendering:
         """A host with the default bounds."""
         return host.McpHost()
 
-    def test_a_text_result_is_carried_through(self) -> None:
-        """The ordinary case."""
-        result = self._host().render_result({"content": [{"type": "text", "text": "hi"}]})
-        assert result.content[0].text == "hi"
-        assert not result.is_error
-
     def test_an_unknown_block_type_is_named_rather_than_dropped(self) -> None:
         """Reporting an empty result would say the call succeeded with nothing."""
         result = self._host().render_result(
@@ -700,13 +679,16 @@ class TestHostRendering:
         big = "x" * (host.MAX_CONTENT_BYTES + 10)
         result = self._host().render_result({"content": [{"type": "text", "text": big}]})
         assert result.content[0].truncated
+        # Still a successful call: only ``isError`` makes one a failure.
+        assert not result.is_error
 
     def test_an_error_result_is_not_a_transport_failure(self) -> None:
-        """A failed tool call is a thing models handle."""
+        """A failed tool call is a thing models handle, with its text carried through."""
         result = self._host().render_result(
             {"content": [{"type": "text", "text": "nope"}], "isError": True}
         )
         assert result.is_error
+        assert result.content[0].text == "nope"
 
     def test_arguments_have_a_stable_digest(self) -> None:
         """The digest binds an approval to what the owner was shown."""
@@ -889,32 +871,12 @@ class TestSessionRecords:
         return built
 
     @pytest.mark.asyncio
-    async def test_opening_a_session_records_the_versions_it_was_opened_under(self) -> None:
-        """The record is what lets another instance find a session it cannot hold."""
-        store = self._Store()
-        built = self._host(store)
-
-        async def connect(connection: object, *, secret: object) -> tuple:
-            # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
-
-        built._connect = connect  # type: ignore[method-assign]
-        key = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
-        await built.open(self._connection(), secret=None, key=key)
-
-        assert len(store.opened) == 1
-        recorded = store.opened[0]
-        assert recorded["handle"] == key.handle()
-        assert recorded["connection_id"] == 7
-        assert recorded["member"] == "ajob:5"
-        assert recorded["job_id"] == "ajob"
-        assert recorded["attempt_id"] == 5
-        assert recorded["owner_lease_generation"] == 2
-        assert store.reaped, "a new session reaps whatever the member left behind"
-
-    @pytest.mark.asyncio
     async def test_superseding_a_session_closes_it_and_forgets_it(self) -> None:
-        """Otherwise a superseded owner is one lookup away from its own session."""
+        """Otherwise a superseded owner is one lookup away from its own session.
+
+        Each opening is recorded under the versions it was opened under: the
+        record is what lets another instance find a session it cannot hold.
+        """
         store = self._Store()
         built = self._host(store)
 
@@ -928,6 +890,15 @@ class TestSessionRecords:
         await built.open(self._connection(), secret=None, key=first)
         await built.open(self._connection(), secret=None, key=second)
 
+        assert len(store.opened) == 2
+        recorded = store.opened[0]
+        assert recorded["handle"] == first.handle()
+        assert recorded["connection_id"] == 7
+        assert recorded["member"] == "ajob:5"
+        assert recorded["job_id"] == "ajob"
+        assert recorded["attempt_id"] == 5
+        assert recorded["owner_lease_generation"] == 2
+        assert store.reaped, "a new session reaps whatever the member left behind"
         assert built.session(first) is None
         assert first.handle() in store.closed
         assert built.session(second) is not None

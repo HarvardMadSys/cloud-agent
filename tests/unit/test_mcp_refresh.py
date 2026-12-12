@@ -224,21 +224,6 @@ class TestRefresh:
     """The refresh itself, and the races around it."""
 
     @pytest.mark.asyncio
-    async def test_a_due_credential_is_renewed_and_stored(self, monkeypatch) -> None:
-        """The ordinary case, through the cipher both ways."""
-        store = FakeStore(_row())
-        _patch_token_response(monkeypatch, {"access_token": "new-access", "expires_in": 3600})
-        outcome = await refresh.refresh_credential(
-            store,
-            row=store.row,
-            policy=EgressPolicy(),  # type: ignore[arg-type]
-        )
-        assert outcome.refreshed
-        assert store.writes and store.writes[0]["access_token_ciphertext"]
-        cipher = mcp_cipher(_KEY)
-        assert cipher.decrypt(store.writes[0]["access_token_ciphertext"]) == "new-access"
-
-    @pytest.mark.asyncio
     async def test_a_lost_claim_does_not_call_the_token_endpoint(self, monkeypatch) -> None:
         """A second call with a rotated refresh token would destroy the connection."""
         store = FakeStore(_row(credential_version=9))
@@ -370,12 +355,16 @@ class TestRefresh:
         """
         store = FakeStore(_row(oauth_generation=3, config_revision=5))
         _patch_token_response(monkeypatch, {"access_token": "new-access", "expires_in": 3600})
-        await refresh.refresh_credential(
+        outcome = await refresh.refresh_credential(
             store,
             row=store.row,
             policy=EgressPolicy(),  # type: ignore[arg-type]
         )
+        # The ordinary case first: renewed and stored, through the cipher both ways.
+        assert outcome.refreshed
+        cipher = mcp_cipher(_KEY)
         write = store.writes[0]
+        assert cipher.decrypt(write["access_token_ciphertext"]) == "new-access"
         assert write["expected_refresh_generation"] == 1
         assert write["expected_oauth_generation"] == 3
         assert write["expected_config_revision"] == 5
@@ -396,7 +385,6 @@ class TestRefresh:
                 row=store.row,
                 policy=EgressPolicy(),  # type: ignore[arg-type]
             )
-        cipher = mcp_cipher(_KEY)
         assert cipher.decrypt(store.row["access_token_ciphertext"]) == "old-access"
 
     @pytest.mark.asyncio
@@ -428,32 +416,21 @@ class TestRefresh:
             )
         assert cipher.decrypt(store.row["access_token_ciphertext"]) == "callback-access"
 
+    @pytest.mark.parametrize("rotates", [False, True], ids=["non-rotating", "rotated-once"])
     @pytest.mark.asyncio
-    async def test_a_non_rotating_issuer_keeps_the_refresh_token(self, monkeypatch) -> None:
-        """Omitting one there means "keep using the old one"."""
-        store = FakeStore(_row(refresh_rotates=False))
-        _patch_token_response(monkeypatch, {"access_token": "new"})
-        await refresh.refresh_credential(
-            store,
-            row=store.row,
-            policy=EgressPolicy(),  # type: ignore[arg-type]
-        )
-        assert store.writes[0]["refresh_rotates"] is False
-        assert store.writes[0]["refresh_token_ciphertext"]
-
-    @pytest.mark.asyncio
-    async def test_an_issuer_that_rotates_once_keeps_the_stored_token_when_none_arrives(
-        self, monkeypatch
+    async def test_an_omitted_refresh_token_keeps_the_stored_one(
+        self, rotates: bool, monkeypatch
     ) -> None:
         """An omission is "keep the one you have", not "it is dead".
 
-        RFC 6749 §6 lets an issuer rotate on one refresh and omit the field on
+        A non-rotating issuer omits one to mean "keep using the old one". RFC
+        6749 §6 also lets an issuer rotate on one refresh and omit the field on
         another, so an omission carries no information about the stored token.
         Refusing here reconnected a working connection; an issuer that really
         did invalidate it refuses the next refresh by name, which is an answer
         the owner can act on.
         """
-        store = FakeStore(_row(refresh_rotates=True))
+        store = FakeStore(_row(refresh_rotates=rotates))
         _patch_token_response(monkeypatch, {"access_token": "new"})
         outcome = await refresh.refresh_credential(
             store,
@@ -461,7 +438,7 @@ class TestRefresh:
             policy=EgressPolicy(),  # type: ignore[arg-type]
         )
         assert outcome.refreshed is True
-        assert store.writes[0]["refresh_rotates"] is True
+        assert store.writes[0]["refresh_rotates"] is rotates
         # The stored token is kept, so the write still carries one.
         assert store.writes[0]["refresh_token_ciphertext"]
 
@@ -469,18 +446,27 @@ class TestRefresh:
     async def test_a_disconnect_during_a_refresh_is_not_undone(self, monkeypatch) -> None:
         """The owner removed the credential; their decision wins."""
         store = FakeStore(_row())
-        _patch_token_response(monkeypatch, {"access_token": "new", "expires_in": 60})
 
-        async def failing_write(**kwargs: Any) -> bool:
-            return False
+        async def post_while_the_owner_disconnects(
+            request: Any, *, policy: Any, fetcher: Any
+        ) -> dict[str, Any]:
+            # A disconnect clears the tokens and moves the epoch the refresh claimed.
+            store.row.update(
+                access_token_ciphertext=None,
+                refresh_token_ciphertext=None,
+                authorization_epoch=int(store.row["authorization_epoch"]) + 1,
+            )
+            return {"access_token": "new", "expires_in": 60}
 
-        monkeypatch.setattr(store, "set_mcp_credential", failing_write)
+        monkeypatch.setattr(refresh, "_post", post_while_the_owner_disconnects)
         with pytest.raises(refresh.RefreshRefused):
             await refresh.refresh_credential(
                 store,
                 row=store.row,
                 policy=EgressPolicy(),  # type: ignore[arg-type]
             )
+        assert store.row["access_token_ciphertext"] is None
+        assert store.row["refresh_token_ciphertext"] is None
 
     @pytest.mark.asyncio
     async def test_a_token_endpoint_failure_is_reported_not_swallowed(self, monkeypatch) -> None:
@@ -626,7 +612,7 @@ class TestTheLeaseAfterANetworkFailure:
             await asyncio.Event().wait()
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unanswered)
-        monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.2)
+        monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.05)
         store = FakeStore(_row(token_endpoint="https://slow-resolver.example/token"))
         with pytest.raises(refresh.RefreshRefused) as raised:
             await asyncio.wait_for(
@@ -640,27 +626,6 @@ class TestTheLeaseAfterANetworkFailure:
     def test_the_exchange_ends_before_the_lease_does(self) -> None:
         """The margin is what the fenced write after the exchange runs in."""
         assert 0 < refresh.REFRESH_EXCHANGE_SECONDS < refresh.REFRESH_LEASE_SECONDS
-
-    @pytest.mark.asyncio
-    async def test_an_answer_nested_too_deeply_to_read_keeps_the_lease(self, monkeypatch) -> None:
-        """Unreadable like any other mangled 2xx, rather than a crash past the lease logic."""
-        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
-        _client_that_answers(monkeypatch, status_code=200, text="[" * 100_000 + "]" * 100_000)
-        with pytest.raises(refresh.RefreshRefused) as raised:
-            await refresh.refresh_credential(store, row=store.row, policy=_ALLOW_LOOPBACK)
-        assert raised.value.uncertain
-        assert store.leased == {1}
-
-    @pytest.mark.asyncio
-    async def test_an_answer_that_cannot_be_read_keeps_the_lease(self, monkeypatch) -> None:
-        """A 2xx we cannot parse may still have issued the tokens."""
-
-        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
-        _client_that_answers(monkeypatch, status_code=200, text="<html>not json</html>")
-        with pytest.raises(refresh.RefreshRefused) as raised:
-            await refresh.refresh_credential(store, row=store.row, policy=_ALLOW_LOOPBACK)
-        assert raised.value.uncertain
-        assert store.leased == {1}
 
     @pytest.mark.asyncio
     async def test_an_answered_refusal_releases_the_lease(self, monkeypatch) -> None:
@@ -695,8 +660,20 @@ class TestTheLeaseAfterANetworkFailure:
             (400, '{"error": "bad_gateway"}'),
             (200, "[]"),
             (200, '{"refresh_token": "rotated"}'),
+            (200, "<html>not json</html>"),
+            # Deeper than the parser recurses: unreadable like any other mangled
+            # 2xx, rather than a crash past the lease logic.
+            (200, "[" * 100_000 + "]" * 100_000),
         ],
-        ids=["bad-gateway", "gateway-timeout", "unnamed-4xx", "non-object", "no-access-token"],
+        ids=[
+            "bad-gateway",
+            "gateway-timeout",
+            "unnamed-4xx",
+            "non-object",
+            "no-access-token",
+            "not-json",
+            "nested-too-deeply",
+        ],
     )
     @pytest.mark.asyncio
     async def test_a_response_that_proves_nothing_keeps_the_lease(
@@ -788,6 +765,8 @@ class TestEnsureFresh:
             )
         )
         store.leased.add(0)
+        # The wait polls at most every lease-remaining seconds; a short lease keeps it quick.
+        monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.05)
         read = asyncio.Event()
         original = store.get_mcp_connection
 

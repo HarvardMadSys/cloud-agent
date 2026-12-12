@@ -87,28 +87,19 @@ def test_a_new_program_with_a_short_key_is_refused(value: str) -> None:
 
 
 def test_a_new_program_with_an_eight_character_key_is_saved_sealed() -> None:
-    store = FakeStore()
-    with _client(store) as client:
-        response = client.post(
-            "/v1/agent/mcp/connections",
-            json={**_PROGRAM, "env_secrets": {"API_KEY": "12345678"}},
-        )
-
-    assert response.status_code == 201, response.text
-    (row,) = store.connections.values()
-    sealed = row["launch_spec"]["env_secrets"]["API_KEY"]
-    assert mcp_cipher(_ENCRYPTION_KEY).decrypt(sealed) == "12345678"
-
-
-def test_a_supplied_value_the_launch_does_not_name_is_not_judged() -> None:
-    """Only a value that is sealed is a program's key."""
+    """Only a sealed value is a program's key: one the launch does not name is not judged."""
     store = FakeStore()
     with _client(store) as client:
         response = client.post(
             "/v1/agent/mcp/connections",
             json={**_PROGRAM, "env_secrets": {"API_KEY": "12345678", "UNUSED": "x"}},
         )
+
     assert response.status_code == 201, response.text
+    (row,) = store.connections.values()
+    assert set(row["launch_spec"]["env_secrets"]) == {"API_KEY"}
+    sealed = row["launch_spec"]["env_secrets"]["API_KEY"]
+    assert mcp_cipher(_ENCRYPTION_KEY).decrypt(sealed) == "12345678"
 
 
 def test_an_edit_judges_the_key_it_sets_and_drops_one_inside_the_launch() -> None:
