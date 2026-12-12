@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
 import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';
@@ -25,6 +26,7 @@ export default function AgentJobPage() {
 function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) {
   const t = useT();
   const { job, events, threadJobs, history, loading, error, reload } = useAgentJob(jobId);
+  useDocumentTitle(job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
     markConversationRead(

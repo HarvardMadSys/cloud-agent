@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
 
 export default function SetupPage() {
+  useDocumentTitle({ key: 'pageTitle.setup' });
   const [draft, setDraft] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

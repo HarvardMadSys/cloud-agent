@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useT } from '@/components/providers/LocaleProvider';
 
@@ -67,6 +68,8 @@ export function AuthFormFrame({
   children: ReactNode;
 }) {
   const t = useT();
+  // The heading names the page in the tab too.
+  useDocumentTitle(title);
   return (
     <PublicPageFrame className="bg-surface sm:bg-surface-muted">
       <main className="mx-auto flex w-full max-w-[1024px] flex-1 items-center px-2.5 py-8 min-[360px]:px-5 sm:px-8 sm:py-12">

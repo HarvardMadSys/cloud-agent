@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
@@ -10,6 +11,7 @@ import { AccountField, AccountNotice } from './AccountFrame';
 export function WaitlistPanel() {
   const { state, refreshUser, logout } = useAuth();
   const t = useT();
+  useDocumentTitle({ key: 'waitlist.title' });
   const [entry, setEntry] = useState<WaitlistEntry | null>(state.user?.waitlist ?? null);
   const [purpose, setPurpose] = useState(state.user?.waitlist?.purpose ?? '');
   const [error, setError] = useState<string | null>(null);

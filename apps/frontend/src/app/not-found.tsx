@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 
 /**
@@ -15,6 +16,7 @@ import { useT } from '@/components/providers/LocaleProvider';
  */
 export default function NotFound() {
   const t = useT();
+  useDocumentTitle({ key: 'notFound.title' });
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
       <h1 className="text-xl font-semibold text-foreground">{t('notFound.title')}</h1>

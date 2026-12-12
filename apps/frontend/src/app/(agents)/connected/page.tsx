@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import {
   callbackAlreadyUsed,
   markCallbackUsed,
@@ -165,6 +166,7 @@ function ConnectedInner() {
 }
 
 export default function AgentsConnectedPage() {
+  useDocumentTitle({ key: 'settings.integrations' });
   return (
     <Suspense fallback={<div className="flex h-full items-center justify-center" />}>
       <ConnectedInner />
