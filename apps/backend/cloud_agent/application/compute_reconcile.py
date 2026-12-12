@@ -94,6 +94,33 @@ _EXTENSION_CONFIRMATION = timedelta(minutes=10)
 # reserved meanwhile, and each check asks the provider about every preferred
 # node type, so it waits longer than other retryable refusals.
 _CAPACITY_RECHECK_SECONDS = 300
+# How soon an operation refused for a retryable reason is tried again: 30 s,
+# then twice as long after each further refusal with the same code at the same
+# step, up to the cap. A Host whose sandbox manager the control plane could not
+# reach kept an upgrade retrying every 30 s for ten hours, each try an SSH
+# readiness check and a provider inspection; at the cap that is six an hour.
+_RETRY_FIRST_SECONDS = 30
+_RETRY_BACKOFF_CAP_SECONDS = 600
+
+
+def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
+    """This refusal's place in the run of refusals with the same code at the same step."""
+    previous = (operation.get("result") or {}).get("retry_streak")
+    step = operation.get("step")
+    if (
+        isinstance(previous, dict)
+        and previous.get("code") == code
+        and previous.get("step") == step
+        and isinstance(previous.get("count"), int)
+    ):
+        return {"code": code, "step": step, "count": previous["count"] + 1}
+    return {"code": code, "step": step, "count": 1}
+
+
+def _retry_delay(streak: dict[str, Any]) -> float:
+    """The wait before the next try: doubling from the first, up to the cap."""
+    exponent = min(int(streak["count"]) - 1, 16)
+    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, _RETRY_BACKOFF_CAP_SECONDS))
 
 
 def _now() -> datetime:
@@ -314,7 +341,7 @@ class ComputeReconciler:
             reason=f"{remaining} groups not moved",
         )
 
-    async def execute(self, operation: dict[str, Any]) -> None:  # noqa: C901, PLR0912 complexity baseline, #771
+    async def execute(self, operation: dict[str, Any]) -> None:  # noqa: PLR0912 complexity baseline, #771
         """Execute one claimed operation; public diagnostics contain no remote output."""
         allocation: dict[str, Any] | None = None
         try:
@@ -340,91 +367,7 @@ class ComputeReconciler:
             else:
                 raise ProviderError("unsupported_operation", "Unknown compute operation")
         except (ProviderError, ComputeRefusal, ComputeSecretError) as exc:
-            code = getattr(exc, "code", "credential_unavailable")
-            retryable = bool(getattr(exc, "retryable", False))
-            if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
-                # A failed move says nothing about the old node's lease; recording
-                # it would stop new chats there until the next observation.
-                await self.repository.record_observation_error(
-                    allocation_id=operation["allocation_id"], message=code, **self._fence(operation)
-                )
-                if code in {"resource_identity_changed", "machine_identity_changed"}:
-                    await self.repository.set_admission_hold(
-                        allocation_id=operation["allocation_id"],
-                        purpose="lease_deadline",
-                        source_id=f"identity:{operation['allocation_id']}",
-                        scope="all_claims",
-                        **self._fence(operation),
-                    )
-            if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
-                await self._finish(
-                    operation,
-                    "waiting",
-                    "confirming",
-                    "The provider outcome is being checked.",
-                    result={
-                        "external_pending": True,
-                        **provider_diagnostic_result(exc, operation, outcome="waiting"),
-                    },
-                    retry=30,
-                )
-            elif code == "result_unknown" and (
-                operation.get("result", {}).get("resource_ref")
-                or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
-            ):
-                await self._finish(
-                    operation,
-                    "waiting",
-                    operation["step"],
-                    "Connection and deployment readiness will be checked again.",
-                    result=provider_diagnostic_result(exc, operation, outcome="waiting"),
-                    retry=30,
-                )
-            elif code == "result_unknown":
-                await self._finish(
-                    operation,
-                    "unknown",
-                    operation["step"],
-                    "The acquisition outcome is unknown. Identify the existing resource before continuing.",
-                    result=provider_diagnostic_result(exc, operation, outcome="unknown"),
-                )
-            else:
-                terminal_acquire = operation["kind"] == "acquire" and (
-                    code == "resource_terminated"
-                    or (
-                        code == "resource_failed"
-                        and operation.get("step") == "failed_resource_released"
-                    )
-                )
-                await self._finish(
-                    operation,
-                    "failed" if terminal_acquire else "waiting" if retryable else "blocked",
-                    operation["step"],
-                    str(exc),
-                    result={
-                        **({"external_pending": False} if terminal_acquire else {}),
-                        **provider_diagnostic_result(
-                            exc,
-                            operation,
-                            outcome=(
-                                "failed"
-                                if terminal_acquire
-                                else "waiting"
-                                if retryable
-                                else "blocked"
-                            ),
-                        ),
-                        "blocked_reasons": [{"code": code, "message": str(exc)}],
-                    },
-                    retry=(_CAPACITY_RECHECK_SECONDS if code == "capacity_unavailable" else 30)
-                    if retryable
-                    else None,
-                )
-            logger.warning(
-                "compute_operation_needs_attention",
-                extra={"operation_id": operation["id"], "reason": code},
-            )
-            await self._record_account_answer(allocation, code)
+            await self._refused(operation, allocation, exc)
         except ValueError as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 return
@@ -604,6 +547,18 @@ class ComputeReconciler:
         """
         release = load_control_plane_host_release()
         target = (operation.get("parameters") or {}).get("deployment_sha")
+        if release is not None and target and release.sha != target:
+            # A newer control plane replaced the one that queued this update,
+            # and queues its own once this one ends. Not a refusal: the reason
+            # this update was still waiting stays in its result as it was.
+            await self._finish(
+                operation,
+                "cancelled",
+                "superseded",
+                "A newer control-plane release replaced this update; the Host is updated to it instead.",
+                result={"superseded_by": release.sha},
+            )
+            return
         if release is None or release.sha != target:
             raise ProviderError(
                 "automatic_release_mismatch",
@@ -1147,6 +1102,124 @@ class ComputeReconciler:
             "generation": operation["generation"],
             "worker_id": operation["worker_id"],
         }
+
+    async def _refused(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any] | None,
+        exc: ProviderError | ComputeRefusal | ComputeSecretError,
+    ) -> None:
+        """Record a provider's or the store's refusal of one operation, and when to retry it."""
+        code = getattr(exc, "code", "credential_unavailable")
+        retryable = bool(getattr(exc, "retryable", False))
+        if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
+            # A failed move says nothing about the old node's lease; recording
+            # it would stop new chats there until the next observation.
+            await self.repository.record_observation_error(
+                allocation_id=operation["allocation_id"], message=code, **self._fence(operation)
+            )
+            if code in {"resource_identity_changed", "machine_identity_changed"}:
+                await self.repository.set_admission_hold(
+                    allocation_id=operation["allocation_id"],
+                    purpose="lease_deadline",
+                    source_id=f"identity:{operation['allocation_id']}",
+                    scope="all_claims",
+                    **self._fence(operation),
+                )
+        streak = await self._finish_refusal(operation, exc, code, retryable=retryable)
+        # Once a run of refusals for the same reason, not on every retry:
+        # the operation itself shows that it is still waiting.
+        if streak is None or streak["count"] == 1:
+            logger.warning(
+                "compute_operation_needs_attention",
+                extra={
+                    "operation_id": operation["id"],
+                    "kind": operation["kind"],
+                    "step": operation.get("step"),
+                    "reason": code,
+                },
+            )
+        await self._record_account_answer(allocation, code)
+
+    async def _finish_refusal(
+        self,
+        operation: dict[str, Any],
+        exc: ProviderError | ComputeRefusal | ComputeSecretError,
+        code: str,
+        *,
+        retryable: bool,
+    ) -> dict[str, Any] | None:
+        """Finish a refused operation; return its retry streak when it will be retried."""
+        streak: dict[str, Any] | None = None
+        if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
+            await self._finish(
+                operation,
+                "waiting",
+                "confirming",
+                "The provider outcome is being checked.",
+                result={
+                    "external_pending": True,
+                    **provider_diagnostic_result(exc, operation, outcome="waiting"),
+                },
+                retry=30,
+            )
+        elif code == "result_unknown" and (
+            operation.get("result", {}).get("resource_ref")
+            or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
+        ):
+            streak = _retry_streak(operation, code)
+            await self._finish(
+                operation,
+                "waiting",
+                operation["step"],
+                "Connection and deployment readiness will be checked again.",
+                result={
+                    **provider_diagnostic_result(exc, operation, outcome="waiting"),
+                    "retry_streak": streak,
+                },
+                retry=_retry_delay(streak),
+            )
+        elif code == "result_unknown":
+            await self._finish(
+                operation,
+                "unknown",
+                operation["step"],
+                "The acquisition outcome is unknown. Identify the existing resource before continuing.",
+                result=provider_diagnostic_result(exc, operation, outcome="unknown"),
+            )
+        else:
+            streak = _retry_streak(operation, code) if retryable else None
+            terminal_acquire = operation["kind"] == "acquire" and (
+                code == "resource_terminated"
+                or (
+                    code == "resource_failed"
+                    and operation.get("step") == "failed_resource_released"
+                )
+            )
+            await self._finish(
+                operation,
+                "failed" if terminal_acquire else "waiting" if retryable else "blocked",
+                operation["step"],
+                str(exc),
+                result={
+                    **({"external_pending": False} if terminal_acquire else {}),
+                    **provider_diagnostic_result(
+                        exc,
+                        operation,
+                        outcome=(
+                            "failed" if terminal_acquire else "waiting" if retryable else "blocked"
+                        ),
+                    ),
+                    "blocked_reasons": [{"code": code, "message": str(exc)}],
+                    **({"retry_streak": streak} if streak is not None else {}),
+                },
+                retry=None
+                if streak is None
+                else _CAPACITY_RECHECK_SECONDS
+                if code == "capacity_unavailable"
+                else _retry_delay(streak),
+            )
+        return streak
 
     async def _checkpoint(
         self,
