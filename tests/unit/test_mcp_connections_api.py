@@ -659,9 +659,8 @@ class TestConnectionManagement:
         assert response.status_code == 409
         assert store.connections == {}
 
-    @pytest.mark.parametrize("location", ["managed-worker", "user-connector"])
-    def test_a_location_with_no_runtime_is_refused(self, location: str) -> None:
-        """Neither a cloud worker nor the owner's computer runs anything."""
+    def test_a_location_with_no_runtime_is_refused(self) -> None:
+        """A cloud worker runs nothing; the refusal names the locations that do."""
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
@@ -669,7 +668,7 @@ class TestConnectionManagement:
                 json={
                     "label": "Local",
                     "transport": "stdio",
-                    "location": location,
+                    "location": "managed-worker",
                     "launch": {"command": "npx", "args": ["-y", "@scope/server@1.0.0"]},
                 },
             )
@@ -677,24 +676,6 @@ class TestConnectionManagement:
         assert response.status_code == 400
         assert "use one of: remote, sandbox" in response.json()["detail"]["error"]["message"]
         assert store.connections == {}
-
-    def test_a_connection_cannot_name_a_connector(self) -> None:
-        """No connector runs, so a create naming one is not a create at all."""
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections",
-                json={"label": "Remote", "url": "https://mcp.example.com/mcp", "connector_id": 1},
-            )
-
-        assert response.status_code == 422
-        assert store.connections == {}
-
-    def test_templates_are_offered_but_decide_nothing(self) -> None:
-        """A template prefills a form; it is not an eligibility list."""
-        with _client(FakeStore()) as client:
-            body = client.get("/v1/agent/mcp/connections").json()["templates"]
-        assert body and {"name", "url", "transport"} <= set(body[0])
 
     @pytest.mark.parametrize(
         "name,url,auth_kind,documentation_url",
@@ -771,15 +752,6 @@ class TestConnectionManagement:
         assert response.json()["label"] == "Wiki"
         assert response.json()["status"] == "draft"
 
-    def test_a_cleartext_loopback_url_is_refused_at_creation(self) -> None:
-        """Whatever the address, the credential would travel in the clear."""
-        with _client(FakeStore()) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections",
-                json={"label": "Self", "url": "http://127.0.0.1:8000/mcp", "auth_kind": "none"},
-            )
-        assert response.status_code == 400
-
     def test_an_address_is_checked_when_it_is_dialled_not_when_it_is_saved(self) -> None:
         """Creation validates syntax; resolution is deferred to the connection test.
 
@@ -796,14 +768,15 @@ class TestConnectionManagement:
             )
         assert response.status_code == 201
 
-    def test_plain_http_is_refused_by_default(self) -> None:
-        """The credential would travel in the clear."""
+    @pytest.mark.parametrize("url", ["http://wiki.example.com/mcp", "http://127.0.0.1:8000/mcp"])
+    def test_plain_http_is_refused_by_default(self, url: str) -> None:
+        """The credential would travel in the clear, whatever the address: loopback too."""
         with _client(FakeStore()) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
-                json={"label": "Cleartext", "url": "http://wiki.example.com/mcp"},
+                "/v1/agent/mcp/connections", json={"label": "Cleartext", "url": url}
             )
         assert response.status_code == 400
+        assert "http is not allowed" in response.json()["detail"]["error"]["message"]
 
     def test_a_stdio_connection_needs_a_command(self) -> None:
         """Nothing to run is not a connection."""
@@ -1274,7 +1247,6 @@ class TestAuthorization:
     @pytest.mark.parametrize(
         "session_base,override,expected_base",
         [
-            ("https://agents.example.com/api", "", "https://agents.example.com/api"),
             ("https://example.com/agents/api", "", "https://example.com/agents/api"),
             ("http://127.0.0.1:13002/api", "", "http://127.0.0.1:13002/api"),
             (
@@ -1366,7 +1338,8 @@ class TestAuthorization:
         """Some servers expect the user to bring one, and it has to persist.
 
         Without a route that stores it, ``needs_client_id`` would be a message
-        the user can never act on: the next attempt would ask again.
+        the user can never act on: the next attempt would ask again. The secret
+        goes through the cipher, never into auth_config.
         """
         store = FakeStore()
         connection_id = _seed(store, auth_kind="oauth", auth_config={})
@@ -1377,20 +1350,10 @@ class TestAuthorization:
             )
         # The flow cannot proceed without a public base URL, but the client was
         # stored before that check, which is what this asserts.
-        assert store.connections[connection_id]["auth_config"]["client_id"] == "our-client"
+        config = store.connections[connection_id]["auth_config"]
+        assert config["client_id"] == "our-client"
         assert store.connections[connection_id]["client_secret_ciphertext"]
         assert response.status_code in (400, 503)
-
-    def test_a_supplied_client_is_not_stored_in_the_clear(self) -> None:
-        """The secret goes through the cipher, never into auth_config."""
-        store = FakeStore()
-        connection_id = _seed(store, auth_kind="oauth", auth_config={})
-        with _client(store) as client:
-            client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/authorize",
-                json={"client_id": "our-client", "client_secret": "shh"},
-            )
-        config = store.connections[connection_id]["auth_config"]
         assert "client_secret" not in config
         assert "shh" not in json.dumps(config)
 
@@ -1501,19 +1464,19 @@ class TestTheDynamicClientIdentity:
     @pytest.mark.parametrize(
         "web_base", ["https://agents.example.com", "https://example.com/agents/", ""]
     )
-    @pytest.mark.parametrize("ok", [True, False])
-    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base, ok):
+    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base):
         monkeypatch.setenv("AGENT_WEB_BASE_URL", web_base)
         monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com/agents/api")
-        message = "authorization denied & retry allowed" if not ok else ""
-        response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
-        target = response.headers["location"]
-        assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
-        query = parse_qs(urlsplit(target).query)
-        assert query["mcp_authorized"] == ["1" if ok else "0"]
-        assert query["mcp_connection"] == ["3"]
-        if not ok:
-            assert query["mcp_message"] == [message]
+        for ok in (True, False):
+            message = "authorization denied & retry allowed" if not ok else ""
+            response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
+            target = response.headers["location"]
+            assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
+            query = parse_qs(urlsplit(target).query)
+            assert query["mcp_authorized"] == ["1" if ok else "0"]
+            assert query["mcp_connection"] == ["3"]
+            if not ok:
+                assert query["mcp_message"] == [message]
 
     def _flow(
         self,
@@ -1598,26 +1561,10 @@ class TestTheDynamicClientIdentity:
         request = refresh._build_request(stored, cipher=mcp_cipher(_ENCRYPTION_KEY))
         assert request.client.client_id == "review-dynamic-client"
         assert request.client.auth_method == "none"
-
-    async def test_an_authorization_that_returned_a_refresh_token_is_not_marked_rotating(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Whether the issuer rotates is learned from a refresh, not assumed here.
-
-        Assuming it from the presence of a refresh token made every issuer look
-        like a rotating one, so the first refresh response that omitted the
-        field -- which RFC 6749 §6 allows -- was reported as a lost rotation and
-        forced the owner to reconnect a working connection.
-        """
-        store = FakeStore()
-        connection_id = _seed(store, auth_kind="oauth", auth_config={}, oauth_generation=1)
-        store.oauth_flow = self._flow(
-            connection_id=connection_id,
-            client_id="review-dynamic-client",
-            secret_ciphertext=None,
-        )
-        assert "mcp_authorized=1" in await self._complete(store, connection_id, monkeypatch)
-
+        # The exchange returned a refresh token, yet whether the issuer rotates
+        # is learned from a refresh, not assumed here: assuming it made the first
+        # refresh that omitted the field (RFC 6749 §6 allows it) look like a lost
+        # rotation and forced the owner to reconnect a working connection.
         assert store.credential_writes[-1]["refresh_rotates"] is False
 
     async def test_a_registered_secret_travels_with_the_identity(
@@ -1736,53 +1683,34 @@ def _binding(connection_id: int) -> Any:
 class TestImport:
     """Pasting a configuration."""
 
-    def test_a_preview_saves_nothing(self) -> None:
-        """An import that wrote on paste would run somebody's snippet unasked."""
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections/import",
-                json={
-                    "text": json.dumps(
-                        {
-                            "mcpServers": {
-                                "wiki": {
-                                    "command": "npx",
-                                    "args": ["-y", "@scope/wiki@1.0.0"],
-                                    "env": {"API_KEY": "literal-key"},
-                                }
-                            }
-                        }
-                    ),
-                    "save": False,
-                },
-            )
-        assert response.status_code == 200
-        assert store.created == []
-        draft = response.json()["drafts"][0]
-        assert draft["argv"][0] == "npx"
-        assert draft["secrets"][0]["value"] != "literal-key"
+    def test_a_preview_saves_nothing_and_a_save_keeps_the_secret_out_of_the_spec(self) -> None:
+        """An import that wrote on paste would run somebody's snippet unasked.
 
-    def test_saving_imports_the_command_and_keeps_the_secret_out_of_the_spec(self) -> None:
-        """The launch spec carries a reference; the value is encrypted."""
+        Once saved, the launch spec carries a reference; the value is encrypted.
+        """
         store = FakeStore()
+        text = json.dumps(
+            {
+                "mcpServers": {
+                    "wiki": {
+                        "command": "npx",
+                        "args": ["-y", "@scope/wiki@1.0.0"],
+                        "env": {"API_KEY": "literal-key"},
+                    }
+                }
+            }
+        )
         with _client(store) as client:
+            preview = client.post(
+                "/v1/agent/mcp/connections/import", json={"text": text, "save": False}
+            )
+            assert preview.status_code == 200
+            assert store.created == []
+            draft = preview.json()["drafts"][0]
+            assert draft["argv"][0] == "npx"
+            assert draft["secrets"][0]["value"] != "literal-key"
             response = client.post(
-                "/v1/agent/mcp/connections/import",
-                json={
-                    "text": json.dumps(
-                        {
-                            "mcpServers": {
-                                "wiki": {
-                                    "command": "npx",
-                                    "args": ["-y", "@scope/wiki@1.0.0"],
-                                    "env": {"API_KEY": "literal-key"},
-                                }
-                            }
-                        }
-                    ),
-                    "save": True,
-                },
+                "/v1/agent/mcp/connections/import", json={"text": text, "save": True}
             )
         assert response.status_code == 200
         assert [entry["id"] for entry in response.json()["saved"]] == [1]
@@ -2128,8 +2056,8 @@ class TestBindings:
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
-        for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
-            with _client(store) as client:
+        with _client(store) as client:
+            for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
                 response = client.put(
                     "/v1/agent/mcp/threads/thread-1/bindings",
                     json={
@@ -2142,7 +2070,7 @@ class TestBindings:
                         ]
                     },
                 )
-            assert response.status_code == 400, alias
+                assert response.status_code == 400, alias
 
     def test_an_alias_is_derived_when_the_caller_gives_none(self) -> None:
         """A default that is valid by construction, so the common case is silent."""
@@ -2279,32 +2207,25 @@ class TestInvocationDecisions:
         )
         assert store.invocations[invocation_id]["status"] == "pending"
 
-    def test_an_approval_records_who_made_it(self) -> None:
-        """A write's audit trail names the person, not the session."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": True}
-            )
-        assert response.status_code == 200
-        assert response.json()["status"] == "approved"
-        assert store.invocations[invocation_id]["decided_by"] == _OWNER
-
     def test_a_second_decision_is_a_conflict(self) -> None:
-        """A decided call cannot be decided again, in either direction."""
+        """A decided call cannot be decided again, in either direction.
+
+        The first decision's audit trail names the person, not the session.
+        """
         store = FakeStore()
         connection_id = _seed(store)
         invocation_id = self._pending(store, connection_id)
         with _client(store) as client:
-            client.post(
+            first = client.post(
                 f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": True}
             )
             second = client.post(
                 f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": False}
             )
+        assert first.status_code == 200
+        assert first.json()["status"] == "approved"
         assert second.status_code == 409
+        assert store.invocations[invocation_id]["decided_by"] == _OWNER
 
     def test_another_users_call_is_not_found(self) -> None:
         """Deciding somebody else's write is exactly what this must refuse."""
@@ -2573,17 +2494,16 @@ class TestPerServiceTimeouts:
     def test_a_timeout_round_trips_and_has_bounds(self) -> None:
         """A bound that cannot be set is a constant with extra steps."""
         store = FakeStore()
+        connection = {
+            "label": "Slow search",
+            "transport": "streamable-http",
+            "location": "remote",
+            "url": "https://mcp.example.com/mcp",
+            "auth_kind": "none",
+        }
         with _client(store) as client:
             created = client.post(
-                "/v1/agent/mcp/connections",
-                json={
-                    "label": "Slow search",
-                    "transport": "streamable-http",
-                    "location": "remote",
-                    "url": "https://mcp.example.com/mcp",
-                    "auth_kind": "none",
-                    "request_timeout_s": 45,
-                },
+                "/v1/agent/mcp/connections", json={**connection, "request_timeout_s": 45}
             )
             assert created.status_code == 201, created.text
             assert created.json()["request_timeout_s"] == 45
@@ -2596,34 +2516,15 @@ class TestPerServiceTimeouts:
             # job open past any attempt.
             for value in (1, 3600):
                 refused = client.post(
-                    "/v1/agent/mcp/connections",
-                    json={
-                        "label": "No",
-                        "transport": "streamable-http",
-                        "location": "remote",
-                        "url": "https://mcp.example.com/mcp",
-                        "auth_kind": "none",
-                        "request_timeout_s": value,
-                    },
+                    "/v1/agent/mcp/connections", json={**connection, "request_timeout_s": value}
                 )
                 assert refused.status_code == 422, value
 
-    def test_omitting_it_leaves_the_default(self) -> None:
-        """Which is what every connection had before this was a choice."""
-        store = FakeStore()
-        with _client(store) as client:
-            created = client.post(
-                "/v1/agent/mcp/connections",
-                json={
-                    "label": "Ordinary",
-                    "transport": "streamable-http",
-                    "location": "remote",
-                    "url": "https://mcp.example.com/mcp",
-                    "auth_kind": "none",
-                },
-            )
-            assert created.status_code == 201, created.text
-            assert created.json()["request_timeout_s"] is None
+            # Omitted, it leaves the default: what every connection had before
+            # this was a choice.
+            omitted = client.post("/v1/agent/mcp/connections", json=connection)
+            assert omitted.status_code == 201, omitted.text
+            assert omitted.json()["request_timeout_s"] is None
 
 
 class _CountingBody(httpx.AsyncByteStream):

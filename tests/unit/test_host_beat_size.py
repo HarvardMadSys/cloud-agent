@@ -255,7 +255,10 @@ def _observed(store: FakeHostPoolStore) -> list[str]:
 
 
 def test_groups_past_one_beats_body_go_on_the_next_and_none_is_refused(monkeypatch, control_plane):
-    """The 8 MiB cliff: one beat used to list every group and was refused whole."""
+    """The 8 MiB cliff: one beat used to list every group and was refused whole.
+
+    A host back under the limit lists every group again.
+    """
     store, forward, identity = control_plane
     listing = [_listed(index, members=128, checkpoint=True) for index in range(300)]
     rows = _beat_rows(monkeypatch, listing)
@@ -264,6 +267,7 @@ def test_groups_past_one_beats_body_go_on_the_next_and_none_is_refused(monkeypat
     assert len(enrollment._encode({"retained_sandboxes": rows})) > HOST_REQUEST_BODY_MAX_BYTES
 
     _beat(identity, rows)
+    assert identity.retained_resume_after is not None
     first = _observed(store)
     assert 0 < len(first) < len(rows)
     _beat(identity, rows)
@@ -283,15 +287,6 @@ def test_groups_past_one_beats_body_go_on_the_next_and_none_is_refused(monkeypat
     start = (len(first) + len(second)) % len(order)
     assert third == circular[start : start + len(third)]
     assert set(first) | set(second) == every
-
-
-def test_a_host_back_under_the_limit_lists_every_group_again(monkeypatch, control_plane):
-    store, _forward, identity = control_plane
-    rows = _beat_rows(
-        monkeypatch, [_listed(index, members=128, checkpoint=True) for index in range(300)]
-    )
-    _beat(identity, rows)
-    assert identity.retained_resume_after is not None
 
     store.sandbox_observations.clear()
     _beat(identity, rows[:100])
@@ -327,20 +322,6 @@ def test_a_beat_that_is_not_answered_leaves_its_groups_to_the_next(monkeypatch, 
         row["sandbox_id"] for row in json.loads(lost[0])["retained_sandboxes"]
     }
     assert {row["sandbox_id"] for row in rows} == set(_observed(store))
-
-
-def test_more_groups_than_one_beat_may_list_go_on_the_next(monkeypatch, control_plane):
-    """A host holding more groups than a beat may list used to report only the first."""
-    store, forward, identity = control_plane
-    listing = [_listed(index) for index in range(HEARTBEAT_RETAINED_MAX_ITEMS + 50)]
-    rows = _beat_rows(monkeypatch, listing)
-
-    _beat(identity, rows)
-    assert len(store.sandbox_observations) == HEARTBEAT_RETAINED_MAX_ITEMS
-    _beat(identity, rows)
-
-    assert set(_observed(store)) == {group["sandbox_id"] for group in listing}
-    assert len(forward.bodies) == 2
 
 
 def test_a_row_no_beat_could_carry_does_not_hold_up_the_rest() -> None:
@@ -403,7 +384,8 @@ def test_every_beat_carries_each_running_group_however_many_stopped_groups_wait(
     """A live member's residency is renewed only by a beat that carries its group.
 
     Three beats' worth of stopped groups by count alone, and every beat still
-    carries, and renews, each live group.
+    carries, and renews, each live group. The stopped groups past one beat's
+    count go on the next: a host used to report only the first.
     """
     store, _forward, identity = control_plane
     stopped = 3 * HEARTBEAT_RETAINED_MAX_ITEMS

@@ -46,8 +46,13 @@ def members(bundle: bytes) -> dict[str, bytes]:
 
 
 def test_every_host_docker_build_input_is_available_at_the_source_root() -> None:
-    """Check COPY inputs rather than discovering omissions on a remote machine."""
-    content = members(hb.build(REPO_ROOT))
+    """Check COPY inputs rather than discovering omissions on a remote machine.
+
+    The repository-local entry point stays usable without an explicit root.
+    """
+    bundle = hb.build()
+    assert bundle == hb.build(REPO_ROOT)
+    content = members(bundle)
     for dockerfile in (
         "deploy/host/Dockerfile.agent-runner",
         "deploy/host/Dockerfile.agent-ssh-tunnel",
@@ -79,11 +84,6 @@ def test_archive_metadata_does_not_depend_on_the_builder(source_tree: Path) -> N
             assert (member.uid, member.gid, member.mtime) == (0, 0, 0)
             assert (member.uname, member.gname) == ("", "")
             assert member.mode in {0o644, 0o755}
-
-
-def test_default_root_builds_the_current_checkout() -> None:
-    """Keep the repository-local entry point usable without an explicit root."""
-    assert hb.build() == hb.build(REPO_ROOT)
 
 
 @pytest.mark.parametrize("commit", [COMMIT, "unknown"])
@@ -169,9 +169,18 @@ def test_missing_host_asset_is_refused(source_tree: Path) -> None:
         hb.build(source_tree)
 
 
+@pytest.mark.parametrize("commit", ["unknown", "a" * 39, "A" * 40, "a" * 41, "main"])
+def test_non_revision_identity_cannot_publish_a_release(
+    source_tree: Path, tmp_path: Path, commit: str
+) -> None:
+    with pytest.raises(hb.HostBundleError, match="40-character"):
+        hb.write_release(source_tree, tmp_path / "release", commit)
+
+
 def test_release_manifest_binds_the_exact_archive_and_source_revision(
     source_tree: Path, tmp_path: Path
 ) -> None:
+    """A later manual build with an unknown revision leaves no selectable release."""
     output = tmp_path / "release"
     assert hb.write_release(source_tree, output, COMMIT)
     manifest = json.loads((output / "release.json").read_text())
@@ -182,20 +191,6 @@ def test_release_manifest_binds_the_exact_archive_and_source_revision(
         "bundle": "source.tar.gz",
     }
 
-
-@pytest.mark.parametrize("commit", ["unknown", "a" * 39, "A" * 40, "a" * 41, "main"])
-def test_non_revision_identity_cannot_publish_a_release(
-    source_tree: Path, tmp_path: Path, commit: str
-) -> None:
-    with pytest.raises(hb.HostBundleError, match="40-character"):
-        hb.write_release(source_tree, tmp_path / "release", commit)
-
-
-def test_manual_build_with_unknown_revision_has_no_selectable_release(
-    source_tree: Path, tmp_path: Path
-) -> None:
-    output = tmp_path / "release"
-    hb.write_release(source_tree, output, COMMIT)
     assert not hb.write_release(source_tree, output, "unknown", allow_unknown=True)
     assert output.is_dir()
     assert not (output / "release.json").exists()

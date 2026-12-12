@@ -104,21 +104,7 @@ def test_a_token_is_spent_for_a_credential(credential_file, monkeypatch) -> None
     assert sent["body"]["name"] == "h1"
     assert sent["body"]["labels"] == {"physical_host": "gpu-box"}
     assert sent["url"].endswith("/v1/agent/host/register")
-
-
-def test_the_credential_is_stored_unreadable_to_others(credential_file, monkeypatch) -> None:
-    """This machine runs untrusted repository code next door."""
-    monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
-    monkeypatch.setattr(
-        enrollment.urllib.request,
-        "urlopen",
-        lambda request, timeout=None: _Response(
-            {"host": "h1", "credential": "hc_secret", "status": "enrolling"}
-        ),
-    )
-
-    enrollment.ensure_enrolled(base_url="http://cp", host="h1")
-
+    # This machine runs untrusted repository code next door.
     assert credential_file.read_text() == "hc_secret"
     assert credential_file.stat().st_mode & 0o077 == 0, "the credential is readable by others"
 
@@ -268,21 +254,16 @@ def test_the_runner_and_the_control_plane_mean_the_same_statuses() -> None:
     statuses and is rejected outright by the schema's CHECK constraint. Every
     test built its own identity with that same invented value, so the suite
     agreed with the bug.
+
+    The whole vocabulary, not just the constant: fixing `CLAIMABLE_STATUSES`
+    alone left a third `"active"` behind, in a fallback no fake exercised. The
+    module's own source is read so a fourth cannot be added quietly.
     """
     assert enrollment.CLAIMABLE_STATUSES == host_pool.CLAIMABLE_STATUSES
     assert enrollment.DEFAULT_STATUS in host_pool.HOST_STATUSES
     for status in enrollment.CLAIMABLE_STATUSES:
         assert status in host_pool.HOST_STATUSES, f"{status} is not a status the schema allows"
 
-
-def test_every_status_this_module_writes_is_one_the_schema_allows() -> None:
-    """The whole vocabulary, not just the constant.
-
-    Fixing `CLAIMABLE_STATUSES` alone left a third `"active"` behind, in the
-    fallback `register` uses when an older control plane answers without a
-    status — a path no fake exercised, because every fake supplied one. This
-    reads the module's own source so a fourth cannot be added quietly.
-    """
     source = pathlib.Path(enrollment.__file__).read_text()
     # A word-literal following `status` on the same line, excluding the ones
     # that are dict keys or lookups (`"status":`, `.get("status")`) — those are
@@ -373,26 +354,24 @@ def test_a_registration_without_a_status_is_refused(credential_file, monkeypatch
     assert not credential_file.exists()
 
 
-def test_no_status_the_control_plane_can_send_is_unknown_here() -> None:
-    """Every real status has an answer, and none of them raises.
-
-    A status this side does not recognise must read as "do not claim" rather
-    than as an error: the control plane is free to add one, and a runner that
-    crashed on an unfamiliar word would turn a rollout into an outage.
-    """
-    for status in host_pool.HOST_STATUSES:
-        identity = enrollment.HostIdentity(host="h1", credential="c", status=status)
-        beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
-        assert beat.claimable is (status in host_pool.CLAIMABLE_STATUSES)
-
-
 # ---------------------------------------------------------------------------
 # Staying in, and being told to leave
 # ---------------------------------------------------------------------------
 
 
 def test_the_pool_decides_whether_to_claim() -> None:
-    """`draining` is an operator saying "finish what you have"."""
+    """`draining` is an operator saying "finish what you have".
+
+    Every real status has an answer, and none of them raises. A status this
+    side does not recognise must read as "do not claim" rather than as an
+    error: the control plane is free to add one, and a runner that crashed on
+    an unfamiliar word would turn a rollout into an outage.
+    """
+    for status in host_pool.HOST_STATUSES:
+        identity = enrollment.HostIdentity(host="h1", credential="c", status=status)
+        beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
+        assert beat.claimable is (status in host_pool.CLAIMABLE_STATUSES)
+
     identity = enrollment.HostIdentity(host="h1", credential="c", status="online")
     beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
 
@@ -426,20 +405,32 @@ def test_a_heartbeat_does_not_silence_a_healthy_host(monkeypatch) -> None:
     assert beat.claimable, "the host stopped claiming the moment the pool answered"
 
 
-def test_each_heartbeat_recomputes_dynamic_host_capabilities(monkeypatch) -> None:
+def test_each_heartbeat_recomputes_capabilities_slots_and_capacity(monkeypatch) -> None:
+    """The supervisor's live executor count moves; the beat must carry the current one.
+
+    The capacity age travels with the beat, not with the sample: a cached
+    block re-read on the next beat must carry the age it has *now*, otherwise
+    a stalled collector would keep presenting an old observation as current —
+    which is the one failure that feature exists to expose.
+    """
     identity = enrollment.HostIdentity(host="h1", credential="c")
     advertised = ["shared-sandbox-v1"]
+    live = [3]
+    ages = iter([10, 20])
     bodies = []
     beat = enrollment.HostHeartbeat(
         base_url="http://cp",
         identity=identity,
         capabilities=lambda: list(advertised),
+        slots_total=lambda: live[0],
+        capacity_beats=lambda: {"schema_version": 1, "sample_age_ms": next(ages)},
     )
 
     def record(url, body, bearer=""):
         bodies.append(body)
         if len(bodies) == 1:
             advertised.append("shared-sandbox-deployment:target")
+            live[0] = 5
         else:
             beat._stop.set()
         return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
@@ -452,6 +443,8 @@ def test_each_heartbeat_recomputes_dynamic_host_capabilities(monkeypatch) -> Non
         "shared-sandbox-v1",
         "shared-sandbox-deployment:target",
     ]
+    assert [body["slots_total"] for body in bodies] == [3, 5]
+    assert [body["capacity"]["sample_age_ms"] for body in bodies] == [10, 20]
 
 
 def test_the_readiness_marker_is_compared_with_the_value_at_startup(tmp_path) -> None:
@@ -471,36 +464,21 @@ def test_the_readiness_marker_is_compared_with_the_value_at_startup(tmp_path) ->
 
     assert not beat._readiness_marker_moved(), "an unchanged marker woke the beat"
 
+    # The deployment truncates this file in place — every replica has the
+    # inode bind-mounted — so a poll can see nothing. Beating on that would
+    # also reset the baseline to empty, making the value that landed look like
+    # a second change.
+    marker.write_text("")
+    assert not beat._readiness_marker_moved(), "a torn read woke the beat"
+
     marker.write_text("target\n")
-    assert beat._readiness_marker_moved()
+    assert beat._readiness_marker_moved(), "the value that landed was swallowed by the torn read"
     assert not beat._readiness_marker_moved(), "the same value woke the beat twice"
 
     missing = enrollment.HostHeartbeat(
         base_url="http://cp", identity=identity, readiness_marker=str(tmp_path / "absent")
     )
     assert not missing._readiness_marker_moved(), "an unreadable marker woke the beat"
-
-
-def test_a_torn_read_of_the_marker_is_not_a_change(tmp_path) -> None:
-    """The deployment truncates this file in place, so a poll can see nothing.
-
-    Keeping the inode is deliberate — every replica has it bind-mounted — so
-    the empty window is inherent to the write. Beating on it would be a
-    heartbeat per poll for the duration of the write, and it would reset the
-    baseline to empty, making the value that landed look like a second change.
-    """
-    marker = tmp_path / "shared-live-ready"
-    marker.write_text("pending:target\n")
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp", identity=identity, readiness_marker=str(marker)
-    )
-
-    marker.write_text("")
-    assert not beat._readiness_marker_moved(), "a torn read woke the beat"
-
-    marker.write_text("target\n")
-    assert beat._readiness_marker_moved(), "the value that landed was swallowed by the torn read"
 
 
 def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monkeypatch) -> None:
@@ -533,7 +511,7 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
             # The deployment passing its own checks, 200ms into the interval.
             threading.Timer(0.2, lambda: marker.write_text("target\n")).start()
         else:
-            beat._stop.set()
+            beat.stop()  # also ends the wait after this beat, not only the loop
         return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 5}
 
     monkeypatch.setattr(enrollment, "_post", record)
@@ -549,13 +527,13 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
 def test_without_a_marker_the_heartbeat_cadence_is_unchanged(monkeypatch) -> None:
     """A deployment that mounts no marker keeps the interval it always had."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
-    identity.interval_s = 0.3
+    identity.interval_s = 0.1
     beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
 
     started = time.monotonic()
     beat._wait_for_next_beat()
 
-    assert time.monotonic() - started >= 0.25, "a host with no marker beat off-schedule"
+    assert time.monotonic() - started >= 0.08, "a host with no marker beat off-schedule"
 
 
 def test_a_rejected_credential_stops_claims_for_good(monkeypatch) -> None:
@@ -614,22 +592,26 @@ def test_the_interval_follows_the_control_plane(monkeypatch) -> None:
     """Both sides must agree on what a missed heartbeat is.
 
     The reaper counts missed intervals; a runner beating to its own constant
-    would be marked offline by arithmetic rather than by absence.
+    would be marked offline by arithmetic rather than by absence. Zero or
+    negative would busy-loop against the control plane, so it is ignored.
     """
     identity = enrollment.HostIdentity(host="h1", credential="c")
+    intervals = iter([7.5, 0])
     monkeypatch.setattr(
         enrollment,
         "_post",
         lambda url, body, bearer="": {
             **_ANSWERED,
             "status": "online",
-            "heartbeat_interval_seconds": 7.5,
+            "heartbeat_interval_seconds": next(intervals),
         },
     )
 
     enrollment.heartbeat(base_url="http://cp", identity=identity)
-
     assert identity.interval_s == 7.5
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.interval_s == 7.5, "a nonsense interval replaced the one in force"
 
 
 def test_the_heartbeat_reads_the_requested_executor_count_and_forgets_a_cleared_one(
@@ -734,29 +716,6 @@ def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypat
     assert seen == [{"agent_timeout_s": 900}, {"agent_timeout_s": 900}]
 
 
-def test_a_callable_slot_count_is_read_fresh_on_every_beat(monkeypatch) -> None:
-    """The supervisor's live executor count moves; the beat must carry the current one."""
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    live = [3]
-    bodies: list[dict] = []
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp", identity=identity, slots_total=lambda: live[0]
-    )
-
-    def record(url, body, bearer=""):
-        bodies.append(body)
-        if len(bodies) == 1:
-            live[0] = 5
-        else:
-            beat._stop.set()
-        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
-
-    monkeypatch.setattr(enrollment, "_post", record)
-    beat._run()
-
-    assert [body["slots_total"] for body in bodies] == [3, 5]
-
-
 def test_wake_sends_the_next_beat_without_waiting_for_the_interval(monkeypatch) -> None:
     identity = enrollment.HostIdentity(host="h1", credential="c")
     identity.interval_s = 60.0
@@ -836,25 +795,6 @@ def test_heartbeat_delivers_fenced_idle_stop_commands(monkeypatch) -> None:
     assert delivered == [commands]
 
 
-def test_a_nonsense_interval_is_ignored(monkeypatch) -> None:
-    """Zero or negative would busy-loop against the control plane."""
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    before = identity.interval_s
-    monkeypatch.setattr(
-        enrollment,
-        "_post",
-        lambda url, body, bearer="": {
-            **_ANSWERED,
-            "status": "online",
-            "heartbeat_interval_seconds": 0,
-        },
-    )
-
-    enrollment.heartbeat(base_url="http://cp", identity=identity)
-
-    assert identity.interval_s == before
-
-
 def test_a_reset_connection_is_an_enrollment_error(monkeypatch) -> None:
     """The gap that killed the heartbeat thread on 2026-08-06.
 
@@ -925,71 +865,29 @@ def test_physical_server_is_reported_separately_from_enrolled_identity(monkeypat
     assert calls[-1][0]["physical_host"] is None
 
 
-def test_capacity_is_read_fresh_on_every_beat(monkeypatch) -> None:
-    """The age travels with the beat, not with the sample.
+def test_a_host_with_no_sample_or_no_collector_sends_a_null_capacity(monkeypatch) -> None:
+    """``None`` omits the field; it never sends a placeholder block.
 
-    A cached block re-read on the next beat must carry the age it has *now*,
-    otherwise a stalled collector would keep presenting an old observation as
-    current — which is the one failure this whole feature exists to expose.
+    An older runner, without a collector, sends what it always did: the key
+    present and null.
     """
     identity = enrollment.HostIdentity(host="h1", credential="c")
     bodies: list[dict] = []
-    ages = iter([10, 20])
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp",
-        identity=identity,
-        capacity_beats=lambda: {"schema_version": 1, "sample_age_ms": next(ages)},
-    )
+    for capacity_beats in (lambda: None, None):
+        beat = enrollment.HostHeartbeat(
+            base_url="http://cp", identity=identity, capacity_beats=capacity_beats
+        )
 
-    def record(url, body, bearer=""):
-        bodies.append(body)
-        if len(bodies) == 2:
+        def record(url, body, bearer="", beat=beat):
+            bodies.append(body)
             beat._stop.set()
-        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
+            return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
-    monkeypatch.setattr(enrollment, "_post", record)
-    beat._run()
+        monkeypatch.setattr(enrollment, "_post", record)
+        beat._run()
 
-    assert [body["capacity"]["sample_age_ms"] for body in bodies] == [10, 20]
-
-
-def test_a_host_with_no_sample_sends_no_capacity_at_all(monkeypatch) -> None:
-    """``None`` omits the field; it never sends a placeholder block."""
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    bodies: list[dict] = []
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp",
-        identity=identity,
-        capacity_beats=lambda: None,
-    )
-
-    def record(url, body, bearer=""):
-        bodies.append(body)
-        beat._stop.set()
-        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
-
-    monkeypatch.setattr(enrollment, "_post", record)
-    beat._run()
-
-    assert bodies[0]["capacity"] is None
+    assert [body["capacity"] for body in bodies] == [None, None]
     assert bodies[0]["slots_total"] is None
-
-
-def test_a_host_without_a_collector_sends_an_absent_block(monkeypatch) -> None:
-    """An older runner's beat is unchanged: the key is present and null."""
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
-    bodies: list[dict] = []
-
-    def record(url, body, bearer=""):
-        bodies.append(body)
-        beat._stop.set()
-        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
-
-    monkeypatch.setattr(enrollment, "_post", record)
-    beat._run()
-
-    assert bodies[0]["capacity"] is None
 
 
 def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> None:
