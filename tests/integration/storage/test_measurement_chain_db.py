@@ -292,16 +292,28 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     # blocking call here would deadlock the listener answering it.
     counts = await asyncio.to_thread(_deliver_once, base_url, measurement)
     assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
+    # The endpoint is idempotent for a retry, and says so: the same bytes again
+    # is the same sample, reported as a duplicate rather than stored twice or refused.
+    retry = {
+        "record": operation_profiling.frozen_record(measurement, measurement.frozen_outcome),
+        "run": operation_profiling.manifest_for_measurement(measurement),
+    }
+    assert await asyncio.to_thread(_send_once, base_url, retry) == (200, "duplicate")
 
-    # 3. It is in the real table, attributed to the attempt that ran it.
+    # 3. It is in the real table, once, attributed to the attempt that ran it.
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT * FROM agent_operation_measurements WHERE measurement_id = $1",
             measurement.measurement_id,
         )
+        count = await conn.fetchval(
+            "SELECT COUNT(*) FROM agent_operation_measurements WHERE measurement_id = $1",
+            measurement.measurement_id,
+        )
         run = await conn.fetchrow(
             "SELECT * FROM agent_operation_profiling_runs WHERE run_id = $1", RUN_ID
         )
+    assert count == 1
     assert row is not None
     assert row["job_id"] == JOB_ID
     assert row["owner_id"] == USER_ID
@@ -358,36 +370,6 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     assert summary.json()["groups"][0]["eligible_count"] == 1
     assert summary.json()["groups"][0]["group"]["runtime_id"] == "claude-code"
     assert [item["run_id"] for item in catalogue.json()["runs"]] == [RUN_ID]
-
-
-async def test_delivering_the_same_record_twice_stores_one(chain, expires_at):
-    """The endpoint is idempotent for a retry, and says so."""
-    pool, base_url, sink = chain
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-that-ran-it"
-    )
-    assert measurement is not None
-    assert operation_profiling.bind(measurement, job_id=JOB_ID)
-    operation_profiling.finish(measurement, outcome="dispatched")
-    flush_profiling_sink()
-    body = {
-        "record": json.loads(sink.read_text().splitlines()[0]),
-        "run": _manifest(expires_at),
-    }
-
-    first = await asyncio.to_thread(_send_once, base_url, body)
-    second = await asyncio.to_thread(_send_once, base_url, body)
-
-    assert first == (200, "stored")
-    # The same bytes again is the same sample, reported as a duplicate rather
-    # than stored twice or refused.
-    assert second == (200, "duplicate")
-    async with pool.acquire() as conn:
-        count = await conn.fetchval(
-            "SELECT COUNT(*) FROM agent_operation_measurements WHERE measurement_id = $1",
-            measurement.measurement_id,
-        )
-    assert count == 1
 
 
 async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkeypatch):
@@ -468,16 +450,16 @@ async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, 
     assert count == 0
 
 
-async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
+async def test_the_attempt_lookup_decodes_its_sandbox_and_is_bounded_to_its_job(job_pool):
     """The real query hands back a mapping, which is what the ingest reads.
 
     The chain tests above supply the attempt from a fake, so they cannot see
     how the column arrives from Postgres: a ``to_jsonb`` projection comes back
     as text unless it is decoded, and text fails at ``.get()`` with an
     ``AttributeError`` -- a 500 on the write path, produced only by a real
-    database.
+    database. One job's credential cannot read another job's attempt.
     """
-    pool, _base_url, _sink = chain
+    pool = job_pool
     async with pool.acquire() as conn:
         await conn.execute(
             """
@@ -548,13 +530,8 @@ async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
             SANDBOX_ID,
         )
 
-    attempt = await Storage(pool).execution_queries.get_attempt(
-        job_id=JOB_ID, attempt_id=ATTEMPT_ID
-    )
-
-    attempt = await Storage(pool).execution_queries.get_attempt(
-        job_id=JOB_ID, attempt_id=ATTEMPT_ID
-    )
+    storage = Storage(pool)
+    attempt = await storage.execution_queries.get_attempt(job_id=JOB_ID, attempt_id=ATTEMPT_ID)
 
     assert attempt is not None
     # A populated mapping, not text and not null.
@@ -564,12 +541,8 @@ async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
     assert attempt["thread_sandbox"]["sandbox_id"] == SANDBOX_ID
     assert attempt["thread_sandbox"]["host"] == "host-that-ran-it"
     assert attempt["lease_generation"] == 3
-
-
-async def test_the_attempt_lookup_is_bounded_to_its_job(chain):
-    """One job's credential cannot read another job's attempt."""
-    pool, _base_url, _sink = chain
-    from cloud_agent.storage.assembly import Storage
-
-    storage = Storage(pool)
-    assert await storage.execution_queries.get_attempt(job_id="ajob_other", attempt_id=1) is None
+    # The attempt exists, but not under another job's id.
+    assert (
+        await storage.execution_queries.get_attempt(job_id="ajob_other", attempt_id=ATTEMPT_ID)
+        is None
+    )

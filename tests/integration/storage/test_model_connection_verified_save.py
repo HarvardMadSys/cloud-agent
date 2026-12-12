@@ -110,22 +110,6 @@ async def test_a_failed_create_leaves_no_connection_and_no_key(job_pool, job_sto
     assert await _checks(job_pool) == 2 and provider.calls == ["gpt-4.1", "o4-mini"]
 
 
-async def test_a_verified_create_lands_with_its_facts_in_one_insert(job_pool, job_store, provider):
-    async with _client(job_store) as client:
-        created = await client.post(PATH, json=_CREATE)
-
-    assert created.status_code == 201, created.text
-    [row] = await _rows(job_pool)
-    assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY
-    stored = await job_store.model_connections.get_model_connection(
-        user_id=OWNER_ID, connection_id=row["id"]
-    )
-    assert {m: r["revision"] for m, r in stored["model_checks"].items()} == {
-        "gpt-4.1": 1,
-        "o4-mini": 1,
-    }
-
-
 async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(
     job_pool, job_store, provider
 ):
@@ -166,7 +150,17 @@ async def test_a_failed_edit_leaves_the_working_row_byte_for_byte(
 
 async def test_a_disable_made_while_a_new_key_is_verified_wins(job_pool, job_store, provider):
     async with _client(job_store) as client:
-        created = (await client.post(PATH, json=_CREATE)).json()
+        response = await client.post(PATH, json=_CREATE)
+        assert response.status_code == 201, response.text
+        created = response.json()
+        # A verified create lands with its facts, each at the first revision.
+        stored = await job_store.model_connections.get_model_connection(
+            user_id=OWNER_ID, connection_id=created["id"]
+        )
+        assert {m: r["revision"] for m, r in stored["model_checks"].items()} == {
+            "gpt-4.1": 1,
+            "o4-mini": 1,
+        }
 
         async def disable() -> None:
             await job_store.model_connections.update_model_connection(
@@ -181,4 +175,5 @@ async def test_a_disable_made_while_a_new_key_is_verified_wins(job_pool, job_sto
     assert late.status_code == 409, late.text
     [row] = await _rows(job_pool)
     assert row["enabled"] is False
+    # The create stored the key encrypted, and the late rotation did not replace it.
     assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY

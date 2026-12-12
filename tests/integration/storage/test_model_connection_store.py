@@ -111,18 +111,15 @@ async def _get(store, row: dict) -> dict:
     )
 
 
-async def test_a_create_stores_each_models_verification_at_the_first_revision(job_store):
+async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_nothing(job_store):
     row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
+    # A create stores each model's verification at the first revision.
     assert "protocols" not in row, "there is no manual declaration of APIs"
     assert {m: r["revision"] for m, r in row["model_checks"].items()} == {
         "gpt-4.1": 1,
         "o4-mini": 1,
     }
     assert row["config_revision"] == 1 and row["credential_revision"] == 1
-
-
-async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_nothing(job_store):
-    row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
 
     # F1: unchanged values change nothing.
     renamed = await job_store.model_connections.update_model_connection(
@@ -230,8 +227,10 @@ async def test_a_setup_gives_back_only_its_own_claim(job_pool, job_store):
         await conn.execute(
             "UPDATE agent_model_account_handles SET claimed_until = NOW() - interval '1 second'"
         )
+    # A claim left by a stopped setup expires; the next one keeps the stored handle.
     second = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
     assert second is not None and second.until != first.until
+    assert second.handle == _HANDLE_A
 
     # The first setup outlived its claim: giving it back leaves the second's.
     await connections.release_model_account(user_id="user-1", until=first.until)
@@ -242,18 +241,6 @@ async def test_a_setup_gives_back_only_its_own_claim(job_pool, job_store):
 
     await connections.release_model_account(user_id="user-1", until=second.until)
     assert await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
-
-
-async def test_a_claim_left_by_a_stopped_setup_expires(job_pool, job_store):
-    connections = job_store.model_connections
-    assert await connections.claim_model_account(user_id="user-1", handle=_HANDLE_A, seconds=600)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_model_account_handles SET claimed_until = NOW() - interval '1 second'"
-        )
-
-    taken = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
-    assert taken is not None and taken.handle == _HANDLE_A
 
 
 async def test_only_a_handle_that_says_nothing_but_random_characters_is_stored(job_pool):
@@ -411,17 +398,24 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
         user_id=OWNER_ID, revision=2, **bind
     )
     assert await job_store.model_connections.bind_residency(user_id=OWNER_ID, revision=1, **bind)
-    member = await _membership(job_pool, job["thread_id"])
-    assert member["residency_model_connection_id"] == connection["id"]
-    assert member["residency_model_connection_revision"] == 1
 
-    # A current binding is not stale: nothing is released.
+    # A current binding is not stale, and (F1) an edit that changes nothing a
+    # retained process holds keeps it current: nothing is released.
+    await job_store.model_connections.update_model_connection(
+        user_id=OWNER_ID,
+        connection_id=connection["id"],
+        changes={"name": "Renamed", "models": connection["models"], "enabled": True},
+    )
     assert (
         await job_store.model_connections.release_stale_residencies(
             user_id=OWNER_ID, connection_id=connection["id"]
         )
         == []
     )
+    member = await _membership(job_pool, job["thread_id"])
+    assert member["residency_model_connection_id"] == connection["id"]
+    assert member["residency_model_connection_revision"] == 1
+    assert member["residency_status"] == "hot"
 
     # A fresh generation starts unbound: the binding names one process.
     rotated = await job_store.residency.establish_residency(
@@ -818,29 +812,3 @@ async def test_two_verified_edits_from_one_read_never_both_land(job_store):
     stored = await _get(job_store, row)
     assert stored["models"] == winners[0]["models"]
     assert set(stored["model_checks"]) == set(winners[0]["models"])
-
-
-async def test_a_rename_does_not_release_a_running_residency(job_pool, job_store):
-    """F1: retained processes survive an edit that changes nothing they hold."""
-    connection = await _connection(job_store)
-    job, _claim, sandbox = await _reserve_shared_chat(job_store)
-    assert await job_store.model_connections.bind_residency(
-        user_id=OWNER_ID,
-        connection_id=connection["id"],
-        revision=1,
-        thread_id=job["thread_id"],
-        generation=sandbox["residency_generation"],
-        scan_key_ciphertext="scan-1",
-    )
-    await job_store.model_connections.update_model_connection(
-        user_id=OWNER_ID,
-        connection_id=connection["id"],
-        changes={"name": "Renamed", "models": connection["models"], "enabled": True},
-    )
-    assert (
-        await job_store.model_connections.release_stale_residencies(
-            user_id=OWNER_ID, connection_id=connection["id"]
-        )
-        == []
-    )
-    assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "hot"
