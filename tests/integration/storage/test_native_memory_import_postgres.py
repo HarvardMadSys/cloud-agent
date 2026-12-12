@@ -321,16 +321,10 @@ async def test_a_record_its_notes_still_send_is_never_trimmed(job_store, job_poo
     await memories.import_native_memories(**keeper, memories=pnpm)
     [removed] = await _active(job_store)
     await memories.delete_memory("alice", removed["id"], expected_version=removed["version"])
-    async with job_pool.acquire() as conn:
-        # Imported two hours ago, and not sent since.
-        await conn.execute(
-            "UPDATE agent_native_memory_imports SET "
-            "imported_at = imported_at - INTERVAL '2 hours', seen_at = seen_at - INTERVAL '2 hours'"
-        )
     await memories.import_native_memories(
         **other, memories=[_note("a.md", "Use tabs."), _note("b.md", "Use ruff.")]
     )
-    # The chat still holds the note: its next turn sends it again.
+    # The chat still holds the note: its next turn, moments later, sends it again.
     assert await memories.import_native_memories(**keeper, memories=pnpm) == _counts(known=1)
     await memories.import_native_memories(**other, memories=[_note("c.md", "Use mypy.")])
     assert sorted(r["name"] for r in await _records(job_pool)) == ["b.md", "c.md", "pnpm.md"]

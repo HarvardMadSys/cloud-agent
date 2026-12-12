@@ -36,11 +36,6 @@ if TYPE_CHECKING:
 #: Import records kept per owner and repository: those a turn sent most recently.
 IMPORT_RECORD_LIMIT = 512
 
-#: How often a record that turns keep sending is marked as sent again, in
-#: seconds: often enough that trimming never reaches it, seldom enough that a
-#: chat's every turn does not rewrite its records.
-IMPORT_SEEN_REFRESH_S = 3600.0
-
 _FRONT_MATTER = re.compile(
     r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE
 )
@@ -156,7 +151,6 @@ async def import_native_memories(
 
 __all__ = [
     "IMPORT_RECORD_LIMIT",
-    "IMPORT_SEEN_REFRESH_S",
     "import_native_memories",
     "native_memories",
     "native_memory_digest",

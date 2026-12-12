@@ -105,10 +105,10 @@ makes the owner's choices stick: a memory the owner edited, removed, cleared
 or let archive is not imported again while the sandbox still holds the note,
 and the same text written by another chat is not imported a second time. A
 refused memory is not recorded, so a later turn tries it again. Each
-repository keeps the 512 records its sandboxes sent most recently: a turn that
-sends a recorded text again marks it sent, at most once an hour. A record goes
-only once its text has stopped coming while 512 others came, so what the owner
-did to a memory stands while any chat still holds its note.
+repository keeps the 512 records its sandboxes sent most recently: each turn
+marks the records of the texts it sends as sent. A record goes only once its
+text has stopped coming while 512 others came, so what the owner did to a
+memory stands while any chat still holds its note.
 
 Imported memories give way first. An import never archives a memory an agent
 saved or the owner wrote, and when an agent or the owner adds a memory to a

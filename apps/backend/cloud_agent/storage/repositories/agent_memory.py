@@ -22,11 +22,7 @@ from cloud_agent.memory.agent_memory import (
     memory_key,
     normalize_memory,
 )
-from cloud_agent.memory.native_memory import (
-    IMPORT_RECORD_LIMIT,
-    IMPORT_SEEN_REFRESH_S,
-    native_memory_digest,
-)
+from cloud_agent.memory.native_memory import IMPORT_RECORD_LIMIT, native_memory_digest
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
@@ -264,24 +260,19 @@ async def _import_records(
 ) -> dict[str, str | None]:
     """Which of these texts the repository imported before, each with the memory it became.
 
-    Marks each as sent again, at most once per :data:`IMPORT_SEEN_REFRESH_S`:
-    trimming keeps the records the repository's sandboxes still send, so what
-    the owner did to such a memory stands however long its note stays.
+    Marks each as sent now. Trimming keeps the records the repository's
+    sandboxes sent most recently, so what the owner did to such a memory
+    stands however long a chat keeps sending its note.
     """
     rows = await conn.fetch(
         """
-        WITH seen AS (
-            UPDATE agent_native_memory_imports SET seen_at = clock_timestamp()
-            WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])
-              AND seen_at < clock_timestamp() - make_interval(secs => $4::double precision)
-        )
-        SELECT content_digest, memory_id FROM agent_native_memory_imports
+        UPDATE agent_native_memory_imports SET seen_at = clock_timestamp()
         WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])
+        RETURNING content_digest, memory_id
         """,
         user_id,
         repo,
         digests,
-        IMPORT_SEEN_REFRESH_S,
     )
     return {row["content_digest"]: row["memory_id"] for row in rows}
 
