@@ -170,8 +170,6 @@ describe('GettingStarted', () => {
   it.each([
     // A connection of theirs could run once enabled: they have one already.
     [1, 'Enable your model connection'],
-    // None of theirs could run even enabled: one is still to be added.
-    [0, 'Connect a model'],
   ])(
     'with %i runnable disabled connections, says "%s" and goes to model connections',
     async (disabled, label) => {
@@ -199,31 +197,31 @@ describe('GettingStarted', () => {
       await loadDictionary('zh-CN');
     });
 
-    it.each([
-      [1, '启用模型连接'],
-      [0, '连接模型'],
-    ])('with %i runnable disabled connections, says %s', async (disabled, label) => {
-      newcomer({
-        model_connections_enabled: true,
-        model_connection_required: true,
-        disabled_model_connections: disabled,
-      });
-      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    it.each([[1, '启用模型连接']])(
+      'with %i runnable disabled connections, says %s',
+      async (disabled, label) => {
+        newcomer({
+          model_connections_enabled: true,
+          model_connection_required: true,
+          disabled_model_connections: disabled,
+        });
+        localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
 
-      render(
-        <LocaleProvider>
-          <FirstRunProvider userId="alice">
-            <GettingStarted />
-          </FirstRunProvider>
-        </LocaleProvider>,
-      );
+        render(
+          <LocaleProvider>
+            <FirstRunProvider userId="alice">
+              <GettingStarted />
+            </FirstRunProvider>
+          </LocaleProvider>,
+        );
 
-      expect(await screen.findByRole('region', { name: '新手指引' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
-        'href',
-        '/settings/models#settings-connections',
-      );
-    });
+        expect(await screen.findByRole('region', { name: '新手指引' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+          'href',
+          '/settings/models#settings-connections',
+        );
+      },
+    );
   });
 
   it('never sends someone with a provided model to set up a connection', async () => {

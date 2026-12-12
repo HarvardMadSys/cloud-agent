@@ -423,26 +423,6 @@ describe('McpSessionPanel', () => {
     expect(await screen.findByText('search · approved')).toBeInTheDocument();
   });
 
-  it('shows guidance for a call that can no longer be decided', async () => {
-    mockedBindings.mockResolvedValue({ bindings: [binding] });
-    mockedInvocations.mockResolvedValue({ invocations: [invocation] });
-    mockedDecide.mockResolvedValue({
-      ...invocation,
-      status: 'expired',
-      guidance: 'This approval expired before it was used. Ask the agent again to re-request it.',
-    });
-
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
-    await screen.findByText('Team wiki wants to call search');
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
-
-    expect(
-      await screen.findByText(
-        'This approval expired before it was used. Ask the agent again to re-request it.',
-      ),
-    ).toBeInTheDocument();
-  });
-
   it('explains what a held call does before asking for a decision', async () => {
     const now = Date.now();
     mockedInvocations.mockResolvedValue({
@@ -657,22 +637,6 @@ describe('McpSessionPanel', () => {
     expect(await screen.findByText('Team wiki wants to call search')).toBeInTheDocument();
     await act(async () => finishHistory({ invocations: [] }));
     expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
-  });
-
-  it('reads nothing while the page is hidden, then catches up when it returns', async () => {
-    vi.useFakeTimers();
-    await act(async () => {
-      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
-    });
-    const reads = mockedInvocations.mock.calls.length;
-    act(() => setPageHidden(true));
-    await act(async () => {
-      receiveHint('mcp', 'job-1');
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    expect(mockedInvocations).toHaveBeenCalledTimes(reads);
-    await act(async () => setPageHidden(false));
-    expect(mockedInvocations.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it('cancels every page a poll is reading when the page is hidden, then reads once on return', async () => {

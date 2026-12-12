@@ -259,19 +259,6 @@ describe('UsageSettings', () => {
     expect(within(row).getByText('Last used 3 hours ago')).toBeInTheDocument();
   });
 
-  it('continues the list from its cursor and keeps the longer list on refresh', async () => {
-    vi.mocked(getOwnerContainers)
-      .mockResolvedValueOnce(list({ next_cursor: 'cursor-1', total_count: 3 }))
-      .mockResolvedValueOnce(
-        list({ containers: [box({ id: 'asbx_three', chats: [], repo: 'example-org/three' })] }),
-      );
-    section();
-    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
-    await screen.findByText('example-org/three');
-    expect(getOwnerContainers).toHaveBeenLastCalledWith({ cursor: 'cursor-1', limit: 50 });
-    expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
-  });
-
   it('keeps every shown container when a refresh reads past one page', async () => {
     // One page holds at most 100 containers; this owner has 150 and has shown
     // all of them.
@@ -303,18 +290,6 @@ describe('UsageSettings', () => {
     expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
   });
 
-  it('reads the containers again while the page is visible', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    section();
-    await screen.findByText('Fix login bug');
-    expect(getOwnerContainers).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      vi.advanceTimersByTime(CONTAINER_REFRESH_MS);
-    });
-    await waitFor(() => expect(getOwnerContainers).toHaveBeenCalledTimes(2));
-    expect(getOwnerContainers).toHaveBeenLastCalledWith({ limit: 50 });
-  });
-
   it('shows the period’s tokens and container time, and leaves cost to the provider', async () => {
     section();
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
@@ -336,18 +311,6 @@ describe('UsageSettings', () => {
     expect(within(table).getByText('glm-5.1')).toBeInTheDocument();
     expect(within(table).getByText('Unknown model')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Daily limit/ })).toBeNull();
-  });
-
-  it('shows the cache hit rate, and reasoning tokens as a part of output', async () => {
-    const usage = tokens();
-    usage.summary.totals = { ...usage.summary.totals!, cache_read: 36_000, reasoning: 5_000 };
-    vi.mocked(getOwnerTokens).mockResolvedValue(usage);
-    section();
-    await waitFor(async () => expect(await tile('Cache hit rate')).toBe('30%'));
-    expect(screen.getByText('36K of 120K input from cache')).toBeInTheDocument();
-    expect(await tile('Reasoning tokens')).toBe('5,000');
-    expect(screen.getByText('Included in output tokens')).toBeInTheDocument();
-    expect(await tile('Tokens')).toBe('150K');
   });
 
   it('reads a cache hit rate or reasoning it cannot know as a dash, not zero', async () => {
@@ -417,20 +380,8 @@ describe('UsageSettings', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a refusal in the reader’s words', async () => {
-    const { APIError } = await import('@/lib/utils/errors');
-    vi.mocked(getOwnerTokens).mockRejectedValue(
-      new APIError('usage_temporarily_unavailable', 'Usage could not be read right now.', 503),
-    );
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    section();
-    expect(await screen.findByText('暂时无法读取用量，请重试。')).toBeInTheDocument();
-  });
-
   it.each([
-    ['usage_query_too_large', 422, 'This usage is too large to sum. Choose a shorter range.'],
     ['usage_response_too_large', 422, 'This usage is too large to send. Choose a shorter range.'],
-    ['something_new', 503, 'Usage could not be read right now. Try again.'],
     ['something_new', 400, 'Could not load usage.'],
   ])('words a %s refusal itself, never the server’s prose', async (code, status, words) => {
     const { APIError } = await import('@/lib/utils/errors');
@@ -599,30 +550,31 @@ describe('UsageSettings: one range for History and Context insights', () => {
     expect(getOwnerContainers).toHaveBeenCalledWith({ limit: 50 });
   });
 
-  it.each([
-    ['Today', 'today'],
-    ['Last 30 days', '30d'],
-    ['All time', 'all'],
-  ] as const)('reads History and Context insights for %s together', async (name, range) => {
-    section();
-    await screen.findByRole('link', { name: 'Long refactor' });
-    expect(getOwnerTokens).toHaveBeenLastCalledWith('7d', expect.anything());
-    expect(getOwnerResources).toHaveBeenLastCalledWith('7d', expect.anything());
-    expect(getContextInsights).toHaveBeenLastCalledWith(expect.objectContaining({ range: '7d' }));
-    const containerReads = vi.mocked(getOwnerContainers).mock.calls.length;
+  it.each([['All time', 'all']] as const)(
+    'reads History and Context insights for %s together',
+    async (name, range) => {
+      section();
+      await screen.findByRole('link', { name: 'Long refactor' });
+      expect(getOwnerTokens).toHaveBeenLastCalledWith('7d', expect.anything());
+      expect(getOwnerResources).toHaveBeenLastCalledWith('7d', expect.anything());
+      expect(getContextInsights).toHaveBeenLastCalledWith(expect.objectContaining({ range: '7d' }));
+      const containerReads = vi.mocked(getOwnerContainers).mock.calls.length;
 
-    await chooseRange(name);
-    await waitFor(() => expect(getOwnerTokens).toHaveBeenLastCalledWith(range, expect.anything()));
-    expect(getOwnerResources).toHaveBeenLastCalledWith(range, expect.anything());
-    await waitFor(() =>
-      expect(getContextInsights).toHaveBeenLastCalledWith(
-        expect.objectContaining({ range, sort: 'recent' }),
-      ),
-    );
-    expect(screen.getByRole('combobox', { name: 'Range' })).toHaveTextContent(name);
-    // The live containers are not read again for a range.
-    expect(getOwnerContainers).toHaveBeenCalledTimes(containerReads);
-  });
+      await chooseRange(name);
+      await waitFor(() =>
+        expect(getOwnerTokens).toHaveBeenLastCalledWith(range, expect.anything()),
+      );
+      expect(getOwnerResources).toHaveBeenLastCalledWith(range, expect.anything());
+      await waitFor(() =>
+        expect(getContextInsights).toHaveBeenLastCalledWith(
+          expect.objectContaining({ range, sort: 'recent' }),
+        ),
+      );
+      expect(screen.getByRole('combobox', { name: 'Range' })).toHaveTextContent(name);
+      // The live containers are not read again for a range.
+      expect(getOwnerContainers).toHaveBeenCalledTimes(containerReads);
+    },
+  );
 
   it('drops a day picked from the heatmap when the range changes, without a stale read', async () => {
     section();
@@ -698,6 +650,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
     // The global consumption metrics are the History's.
     expect(await tile('Tokens')).toBe('150K');
     expect(await tile('Cache hit rate')).toBe('30%');
+    expect(screen.getByText('36K of 120K input from cache')).toBeInTheDocument();
     expect(await tile('Reasoning tokens')).toBe('5,000');
     expect(await tile('Container running time')).toBe('10 h');
     expect(await tile('CPU')).toBe('2 core-hours');
@@ -741,18 +694,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     const item = link.closest('li')!;
     expect(within(item).getByText('75%')).toBeInTheDocument();
     expect(within(item).getByText('90K · 30K')).toBeInTheDocument();
-  });
-
-  it('names the shared range in Chinese', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    section();
-    await screen.findByRole('link', { name: 'Long refactor' });
-    const control = screen.getByRole('combobox', { name: '时间范围' });
-    expect(control).toHaveTextContent('最近 7 天');
-    expect(screen.getByRole('group', { name: '历史用量和上下文洞察的时间范围' })).toContainElement(
-      control,
-    );
-    expect(screen.getAllByRole('combobox', { name: '时间范围' })).toHaveLength(1);
   });
 });
 

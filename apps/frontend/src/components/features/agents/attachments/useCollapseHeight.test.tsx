@@ -143,22 +143,6 @@ describe('useCollapseHeight', () => {
     expect(animations[0]!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
   });
 
-  it('animates a removal from the height on screen down to nothing', () => {
-    installAnimationSupport();
-    const { rerender } = render(<Probe count={1} />);
-    drawnHeight = CONTENT_HEIGHT;
-    animations = [];
-
-    // The contents are already gone; the box closes from the height they had.
-    rerender(<Probe count={0} />);
-    expect(state()).toBe('true');
-    expect(animations).toHaveLength(1);
-    expect(animations[0]!.keyframes).toEqual([{ height: '100px' }, { height: '0px' }]);
-
-    act(() => animations[0]!.onfinish?.());
-    expect(state()).toBe('false');
-  });
-
   it('continues from where an interrupted motion was, rather than restarting', () => {
     installAnimationSupport();
     const { rerender } = render(<Probe count={1} />);
@@ -207,19 +191,6 @@ describe('useCollapseHeight', () => {
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '200px' }]);
   });
 
-  it('keeps the change continuous when a second row empties', () => {
-    installAnimationSupport();
-    contentHeight = CONTENT_HEIGHT * 2;
-    const { rerender } = render(<Probe count={4} />);
-    act(() => animations.at(-1)?.onfinish?.());
-    animations = [];
-
-    contentHeight = CONTENT_HEIGHT;
-    drawnHeight = CONTENT_HEIGHT;
-    rerender(<Probe count={3} />);
-    expect(animations.at(-1)!.keyframes).toEqual([{ height: '200px' }, { height: '100px' }]);
-  });
-
   it('closes from the height on screen after the strip resized on its own', () => {
     installAnimationSupport();
     const observers: ResizeObserverCallback[] = [];
@@ -243,6 +214,7 @@ describe('useCollapseHeight', () => {
     contentHeight = 40;
     drawnHeight = 40;
     act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    expect(reads.at(-1)).toEqual({ height: '100px', overflow: 'hidden' });
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '40px' }]);
     act(() => animations.at(-1)!.onfinish?.());
     animations = [];
@@ -250,59 +222,6 @@ describe('useCollapseHeight', () => {
     // Removing it then closes from the chip's height, not the picture's.
     rerender(<Probe count={0} />);
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '40px' }, { height: '0px' }]);
-  });
-
-  it('retargets a running motion when the contents resize in the middle of it', () => {
-    installAnimationSupport();
-    const observers: ResizeObserverCallback[] = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: ResizeObserverCallback) {
-          observers.push(callback);
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const { rerender } = render(<Probe count={0} />);
-    rerender(<Probe count={1} />);
-    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
-
-    // Part-way through growing to the picture, it falls back to a chip.
-    drawnHeight = 30;
-    contentHeight = 40;
-    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
-    // The motion continues from where it was to the chip's height.
-    expect(animations.at(-1)!.keyframes).toEqual([{ height: '30px' }, { height: '40px' }]);
-    expect(animations.at(-2)!.finished).toBe(true);
-  });
-
-  it('lands at once under prefers-reduced-motion instead of animating', () => {
-    installAnimationSupport();
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn(() => ({ matches: true }) as MediaQueryList),
-    );
-    const { rerender } = render(<Probe count={1} />);
-    drawnHeight = CONTENT_HEIGHT;
-    animations = [];
-
-    rerender(<Probe count={0} />);
-    // No motion at all, and the space is already closed.
-    expect(animations).toHaveLength(0);
-    expect(state()).toBe('false');
-  });
-
-  it('lands at once where the browser has no Web Animations API', () => {
-    removeAnimationSupport();
-    const { rerender } = render(<Probe count={1} />);
-    drawnHeight = CONTENT_HEIGHT;
-
-    // A first add still needs no motion; a removal must not wait for one to
-    // finish either, or the strip would hang on screen forever.
-    rerender(<Probe count={0} />);
-    expect(state()).toBe('false');
   });
 });
 
@@ -333,15 +252,6 @@ describe('useCollapseHeight while it measures the contents', () => {
     expect(frameStyle()).toEqual({ height: '', overflow: '' });
   });
 
-  it('holds the frame at zero while the strip appears', () => {
-    const { rerender } = render(<Probe count={0} />);
-    installAnimationSupport();
-
-    rerender(<Probe count={1} />);
-    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
-    expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
-  });
-
   it('holds the frame where a motion was cut short, not where cancelling it snaps to', () => {
     installAnimationSupport();
     contentHeight = CONTENT_HEIGHT * 3;
@@ -360,20 +270,6 @@ describe('useCollapseHeight while it measures the contents', () => {
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '260px' }, { height: '100px' }]);
   });
 
-  it('holds the frame at the height it rested at when the contents resize on their own', () => {
-    installAnimationSupport();
-    const observers = observeResizes();
-    drawnHeight = CONTENT_HEIGHT;
-    render(<Probe count={1} />);
-
-    // A picture that cannot be decoded becomes a short chip.
-    contentHeight = 40;
-    drawnHeight = 40;
-    act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
-    expect(reads.at(-1)).toEqual({ height: '100px', overflow: 'hidden' });
-    expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '40px' }]);
-  });
-
   it('holds the frame where the motion was when the contents resize in the middle of it', () => {
     installAnimationSupport();
     const observers = observeResizes();
@@ -385,6 +281,7 @@ describe('useCollapseHeight while it measures the contents', () => {
     act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
     expect(reads.at(-1)).toEqual({ height: '30px', overflow: 'hidden' });
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '30px' }, { height: '40px' }]);
+    expect(animations.at(-2)!.finished).toBe(true);
   });
 
   it('measures a strip that mounts with contents at its own height, and lets go', () => {

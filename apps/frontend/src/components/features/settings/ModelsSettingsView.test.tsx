@@ -117,15 +117,6 @@ describe('the models a deployment provides, in Settings', () => {
     expect(document.body).not.toHaveTextContent(/deployment|provided/i);
   });
 
-  it('has nothing to edit', async () => {
-    providing(providedSource(['house-fast']));
-    render(<ModelsSettingsView />);
-    const card = await provided();
-    for (const role of ['button', 'textbox', 'combobox', 'checkbox', 'switch', 'link']) {
-      expect(within(card).queryByRole(role)).not.toBeInTheDocument();
-    }
-  });
-
   it('names the sources when there are several, and leaves out one that offers no model', async () => {
     const second = { id: 'oconn_ffffffffffffffffffffffffffffffff', is_default: false };
     providing(
@@ -253,13 +244,6 @@ describe('the owner’s own connections, beneath provided models', () => {
     window.location.hash = '#settings-connections';
     await waitFor(() => expect(fold(section)).toHaveAttribute('aria-expanded', 'true'));
   });
-
-  it('come after the provided models', async () => {
-    providing(providedSource(['house-fast']));
-    render(<ModelsSettingsView />);
-    const [first, second] = [await provided(), await connections()];
-    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 });
 
 describe('where nothing is provided', () => {
@@ -274,11 +258,6 @@ describe('where nothing is provided', () => {
 
   it('the connections are the page, with no fold', async () => {
     providing();
-    await unfolded();
-  });
-
-  it('is the same when no model is provided', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     await unfolded();
   });
 

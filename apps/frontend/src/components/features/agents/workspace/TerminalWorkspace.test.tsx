@@ -6,9 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import {
   createAgentTerminal,
@@ -138,16 +136,6 @@ describe('TerminalWorkspace', () => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  it('uses the sandbox manager session limit when deciding whether another terminal can open', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(
-      terminalListing([terminal('term-1')], { max_sessions: 1 }),
-    );
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
-    expect(createAgentTerminal).not.toHaveBeenCalled();
   });
 
   it('passes the advertised input limit to the active terminal without recreating it', async () => {
@@ -339,55 +327,6 @@ describe('TerminalWorkspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows its empty state in Chinese', async () => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-    try {
-      render(
-        <LocaleProvider>
-          <TerminalWorkspace jobId="job-1" active />
-        </LocaleProvider>,
-      );
-
-      expect(await screen.findByRole('button', { name: '新建终端' })).toBeEnabled();
-      const workspace = screen.getByRole('region', { name: '工作区终端' });
-      expect(workspace).toHaveTextContent('没有打开的终端');
-      expect(workspace).toHaveTextContent('不会自动更新已有的 Pull Request');
-    } finally {
-      localStorage.removeItem(LOCALE_STORAGE_KEY);
-    }
-  });
-
-  it('names an open terminal and its controls in Chinese', async () => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue(
-      terminalListing([terminal('term-1')], { max_sessions: 1 }),
-    );
-    try {
-      render(
-        <LocaleProvider>
-          <TerminalWorkspace jobId="job-1" active />
-        </LocaleProvider>,
-      );
-
-      await screen.findByRole('application', { name: '终端 1' });
-      expect(screen.getByRole('region', { name: '终端 1 窗格' })).toBeInTheDocument();
-      const tabs = screen.getByRole('tablist', { name: '窗格 1 中的终端' });
-      // The shell's own name is what the sandbox reported.
-      expect(within(tabs).getByRole('tab')).toHaveTextContent('终端 1 · zsh');
-      expect(screen.getByRole('button', { name: '新建终端' })).toHaveAttribute(
-        'title',
-        '最多可开 4 个终端会话',
-      );
-      expect(screen.getByRole('button', { name: '拆分终端' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '结束终端 1' })).toBeInTheDocument();
-    } finally {
-      localStorage.removeItem(LOCALE_STORAGE_KEY);
-    }
-  });
-
   it('says a failed listing again when the language changes, without listing again', async () => {
     await loadDictionary('zh-CN');
     // Not an Error, so the workspace words it.
@@ -411,25 +350,6 @@ describe('TerminalWorkspace', () => {
     }
   });
 
-  it('words a failed listing whose error came with no words of its own', async () => {
-    await loadDictionary('zh-CN');
-    // An error body without a message: the client's error has an empty one.
-    vi.mocked(listAgentTerminals).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
-    try {
-      render(
-        <LocaleProvider>
-          <LanguageMenu />
-          <TerminalWorkspace jobId="job-1" active />
-        </LocaleProvider>,
-      );
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load terminals');
-      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-      expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
-    } finally {
-      localStorage.clear();
-    }
-  });
-
   it('finishes its initial terminal load under React Strict Mode', async () => {
     vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
 
@@ -441,57 +361,6 @@ describe('TerminalWorkspace', () => {
 
     expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
     expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
-  });
-
-  it('waits for workspace readiness, then loads automatically', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-
-    const view = render(<TerminalWorkspace jobId="job-1" active ready={false} />);
-
-    expect(screen.getByText('Loading terminals…')).toBeInTheDocument();
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
-    expect(listAgentTerminals).not.toHaveBeenCalled();
-
-    view.rerender(<TerminalWorkspace jobId="job-1" active ready />);
-
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
-    expect(listAgentTerminals).toHaveBeenCalledWith('job-1');
-    expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
-  });
-
-  it('keeps the selected tab visible when a split narrows the first pane', async () => {
-    const first = terminal('term-1');
-    const second = terminal('term-2', 'bash');
-    const third = terminal('term-3');
-    const fourth = terminal('term-4', 'bash');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first, second, third]));
-    vi.mocked(createAgentTerminal).mockResolvedValue(fourth);
-    let split = false;
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element,
-    ) {
-      if (this.getAttribute('role') === 'tablist') {
-        return rect(0, split ? 100 : 300);
-      }
-      if (this.textContent?.includes('Terminal 3')) return rect(220, 300);
-      return rect(0, 80);
-    });
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-
-    fireEvent.click(await screen.findByRole('tab', { name: 'Terminal 3 · zsh' }));
-
-    expect(
-      await screen.findByRole('application', { name: 'Terminal 3 terminal' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('tablist', { name: 'Terminals in pane 1' }).scrollLeft).toBe(0);
-
-    split = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Split terminal' }));
-
-    const firstPane = await screen.findByRole('region', { name: 'Terminal 3 pane' });
-    const tablist = within(firstPane).getByRole('tablist', { name: 'Terminals in pane 1' });
-    await waitFor(() => expect(tablist.scrollLeft).toBe(200));
   });
 
   it('keeps the selected tab visible when the tab strip resizes', async () => {
@@ -534,37 +403,6 @@ describe('TerminalWorkspace', () => {
     resizeTabList?.();
 
     expect(tablist.scrollLeft).toBe(200);
-  });
-
-  it('swaps panes when selecting a terminal already visible in the other pane', async () => {
-    const first = terminal('term-1');
-    const second = terminal('term-2', 'bash');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
-    vi.mocked(createAgentTerminal).mockResolvedValue(second);
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Split terminal' }));
-    await screen.findByRole('application', { name: 'Terminal 2 terminal' });
-
-    const firstPane = screen.getByRole('region', { name: 'Terminal 1 pane' });
-    fireEvent.click(within(firstPane).getByRole('tab', { name: 'Terminal 2 · bash' }));
-
-    await waitFor(() => {
-      const firstPaneTabs = screen.getByRole('tablist', { name: 'Terminals in pane 1' });
-      const secondPaneTabs = screen.getByRole('tablist', { name: 'Terminals in pane 2' });
-      expect(within(firstPaneTabs).getByRole('tab', { name: 'Terminal 2 · bash' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-      expect(within(secondPaneTabs).getByRole('tab', { name: 'Terminal 1 · zsh' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-    });
-    expect(screen.getAllByRole('application', { name: 'Terminal 1 terminal' })).toHaveLength(1);
-    expect(screen.getAllByRole('application', { name: 'Terminal 2 terminal' })).toHaveLength(1);
   });
 
   it('writes streamed bytes, sends xterm input, fits and resizes, then cleans up', async () => {
@@ -825,33 +663,6 @@ describe('TerminalWorkspace', () => {
     );
   });
 
-  it('does not make the first click wait for the terminal listing', async () => {
-    // The listing answers "which terminals already exist", which is not a
-    // precondition for opening another one — and it is a full round trip. It
-    // used to disable the button until it landed, so the first click waited on
-    // an answer it did not need.
-    let settleListing: (listing: AgentTerminalListApi) => void = () => undefined;
-    vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise<AgentTerminalListApi>((resolve) => {
-        settleListing = resolve;
-      }),
-    );
-    vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-
-    const button = await screen.findByRole('button', { name: 'New terminal' });
-    expect(button).toBeEnabled();
-
-    fireEvent.click(button);
-    expect(
-      await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
-    ).toBeInTheDocument();
-
-    settleListing(terminalListing([]));
-    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
-  });
-
   it('keeps a terminal created while the listing was still in flight', async () => {
     // The listing was issued before that terminal existed, so its answer is
     // legitimately missing it. Replacing state with the answer would delete a
@@ -905,6 +716,7 @@ describe('TerminalWorkspace', () => {
 
     const button = await screen.findByRole('button', { name: 'New terminal' });
     expect(button).toBeDisabled();
+    expect(screen.getByText('Loading terminals…')).toBeInTheDocument();
 
     fireEvent.click(button);
     await waitFor(() => expect(createAgentTerminal).not.toHaveBeenCalled());

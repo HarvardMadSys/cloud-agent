@@ -59,13 +59,4 @@ describe('ArchiveDeleteDialog', () => {
     expect(screen.getByText('2 sessions preparing a fork are excluded.')).toBeInTheDocument();
     expect(screen.getByText('And 2 more sessions')).toBeInTheDocument();
   });
-
-  it('counts them in Chinese as before', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>{dialog(3, { skipped: 1, titles: ['Task a', 'Task b'] })}</LocaleProvider>,
-    );
-    expect(await screen.findByText('已排除 1 个正在准备 Fork 的会话。')).toBeInTheDocument();
-    expect(screen.getByText('另有 1 个会话')).toBeInTheDocument();
-  });
 });

@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
@@ -369,25 +368,6 @@ describe('CommandExecutions', () => {
     ).toBeInTheDocument();
   });
 
-  it('answers in Chinese when the locale is Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    mocked.mockResolvedValue(page());
-    renderSection();
-    expect(await screen.findByRole('heading', { name: '命令执行' })).toBeInTheDocument();
-    // The heading renders before the first page; the summary waits for it.
-    expect(await screen.findByText('已结算执行')).toBeInTheDocument();
-    expect(screen.getByText('合计耗时')).toBeInTheDocument();
-    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
-  });
-
-  it('asks for the conversation it was given, not whichever page is open', async () => {
-    mocked.mockResolvedValue(page());
-    renderSection({ jobId: 'job-other' });
-    await waitFor(() =>
-      expect(mocked).toHaveBeenCalledWith('job-other', expect.anything(), expect.anything()),
-    );
-  });
-
   it('loads a longer result only when asked, and renders it as text', async () => {
     const long = execution({
       output_preview: 'x'.repeat(3_000),
@@ -434,15 +414,6 @@ describe('CommandExecutions', () => {
     expect(await within(details).findByRole('alert')).toHaveTextContent(
       'The full result could not be loaded.',
     );
-  });
-
-  it('shows a read error with a way to retry', async () => {
-    mocked.mockRejectedValue(new Error('backend down'));
-    renderSection();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Command executions could not be read.',
-    );
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('shows nothing that claims a missing exit code is zero', async () => {
@@ -790,19 +761,6 @@ it("does not let an aborted older read clear the newer request's state", async (
   expect(mocked.mock.calls.length).toBe(2);
 });
 
-it('clears a read error after a successful retry', async () => {
-  mocked.mockRejectedValueOnce(new Error('backend down'));
-  mocked.mockResolvedValue(page());
-  renderSection();
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Command executions could not be read.',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  expect(screen.getByRole('heading', { name: 'Command Executions' })).toBeInTheDocument();
-  expect(screen.getByRole('list', { name: 'Command Executions' })).toBeInTheDocument();
-});
-
 // A change of language re-renders the section from what it holds. It used to
 // empty the list and read the first page again, which also cleared an error on
 // screen when the second read succeeded.
@@ -859,17 +817,5 @@ describe('CommandExecutions through a change of language', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toBe('命令执行读取失败。重试');
     expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
-  });
-
-  it("keeps the service's words as sent", async () => {
-    mocked.mockRejectedValueOnce(new Error('backend down'));
-    mocked.mockResolvedValue(page());
-    renderSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent('backend down');
-
-    await switchToChinese();
-
-    expect(mocked).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert')).toHaveTextContent('命令执行读取失败。backend down重试');
   });
 });

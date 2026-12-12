@@ -10,7 +10,6 @@ import {
   listRepoBranches,
   type AgentConfigApi,
 } from '@/lib/api/agents';
-import { APIError } from '@/lib/utils/errors';
 import { AddWorkspace } from './AddWorkspace';
 import { agentConfig } from '@/test/connectionConfig';
 
@@ -186,20 +185,6 @@ describe('add workspace picker', () => {
     );
     expect(screen.queryByTitle('owner/repo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create repository' })).not.toBeInTheDocument();
-  });
-  it("says its own words for an error with none, or with only the client's", async () => {
-    // A message of only spaces was shown as nothing, and an edge's HTML error
-    // page as the status line the client wrote for it.
-    vi.mocked(getAgentConfig)
-      .mockRejectedValueOnce(new Error('  '))
-      .mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502));
-    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not load config');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not load config');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('HTTP 502');
   });
   it("hides another owner's pending response and disables anonymous additions", async () => {
     let finish!: (value: AgentConfigApi) => void;

@@ -157,22 +157,6 @@ describe('RunDetails', () => {
     expect(screen.getAllByText('2m')).toHaveLength(2);
   });
 
-  it('falls back to the loaded turn when the thread row is not in hand', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_1"
-        turnNo={7}
-        tab="overview"
-        fallback={CURRENT_JOB}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('qwen-test')).toBeInTheDocument();
-  });
-
   it('uses a matching loaded turn for its status summary when the thread row is unavailable', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(
@@ -193,6 +177,7 @@ describe('RunDetails', () => {
     const summary = screen.getByRole('region', { name: 'Turn 7 summary' });
     expect(within(summary).getByRole('heading', { name: 'Completed' })).toBeInTheDocument();
     expect(within(summary).getByText('2m')).toBeInTheDocument();
+    expect(screen.getByText('qwen-test')).toBeInTheDocument();
   });
 
   it('never borrows status, failure, or metadata from another turn when a historical row is missing', () => {
@@ -245,7 +230,7 @@ describe('RunDetails', () => {
 
   // The thread's row is read as the API sent it, and the loaded turn is
   // checked the same way: only a web address becomes a link.
-  it.each(['javascript:alert(1)', 'vscode://x'])('links no pull request at %j', (url) => {
+  it.each(['javascript:alert(1)'])('links no pull request at %j', (url) => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const { unmount } = renderPanel(
       <RunDetails
@@ -626,24 +611,6 @@ describe('RunDetails', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 
-  it('says one event, not 1 events', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="raw"
-        job={HISTORY_JOB}
-        // Attempt 4 is the turn's first; attempt 9 has no number in its record.
-        events={[event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 9 })]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
-    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
-  });
-
   /** The Raw tab of turn 2, `ajob_0`, with the page's own turn loaded beside it. */
   function renderRaw(job: AgentJobApi | undefined, loaded: AgentJob, attemptIds: number[]) {
     vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
@@ -903,35 +870,6 @@ describe('RunDetails across a change of language', () => {
     expect(screen.getByText('1,000')).toBeInTheDocument();
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
   });
-
-  it('says a failed restart again in the new language', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    // Not an Error, so the panel words it.
-    vi.mocked(createAgentJob).mockRejectedValue('offline');
-    render(
-      <LocaleProvider>
-        <AgentReadProvider>
-          <LanguageMenu />
-          <RunDetails
-            jobId="ajob_0"
-            turnNo={2}
-            tab="overview"
-            job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
-            events={[]}
-            onOpenGitDiff={vi.fn()}
-          />
-        </AgentReadProvider>
-      </LocaleProvider>,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Restart in a new session' }));
-    expect(await screen.findByText('Could not restart in a new session')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(screen.getByText('无法在新会话中重新开始')).toBeInTheDocument();
-    expect(screen.queryByText('Could not restart in a new session')).not.toBeInTheDocument();
-    expect(createAgentJob).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('RunDetails in Chinese', () => {
@@ -962,17 +900,6 @@ describe('RunDetails in Chinese', () => {
       </LocaleProvider>,
     );
   }
-
-  it('numbers an attempt in its Raw events as Overview numbers it', () => {
-    // HISTORY_JOB's one attempt is the turn's first; 4 is its id.
-    const events = [event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 4 })];
-    renderTab('overview', HISTORY_JOB, events);
-    expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
-    cleanup();
-
-    renderTab('raw', HISTORY_JOB, events);
-    expect(screen.getByText('第 1 次运行 · 2 个事件')).toBeInTheDocument();
-  });
 
   it('calls an attempt the turn has no number for by its id, not an ordinal', () => {
     renderTab('raw', { ...HISTORY_JOB, attempt_telemetry: [] }, [

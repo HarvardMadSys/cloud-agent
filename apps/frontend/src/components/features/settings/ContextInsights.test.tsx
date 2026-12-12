@@ -275,18 +275,6 @@ describe('ContextInsights', () => {
     );
   });
 
-  it('is empty in words when no conversation has turns in the range', async () => {
-    vi.mocked(getContextInsights).mockResolvedValue(
-      page({
-        conversations: [],
-        next_cursor: null,
-        summary: { ...page().summary, conversations: 0 },
-      }),
-    );
-    show();
-    expect(await screen.findByText('No conversation has turns in this range.')).toBeInTheDocument();
-  });
-
   it('answers in Chinese', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     show();

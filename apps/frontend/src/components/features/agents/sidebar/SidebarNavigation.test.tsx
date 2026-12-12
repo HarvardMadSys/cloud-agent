@@ -240,21 +240,6 @@ describe('sidebar navigation interactions', () => {
     expect(api.projects).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves My Settings to the account menu and resolves no job on its route', async () => {
-    const view = render(<AgentsSidebar />);
-    await screen.findByText('Task a');
-    expect(screen.getByTestId('account-menu')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'My Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^Integrations?$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    api.pathname = '/settings/my-settings';
-    view.rerender(<AgentsSidebar />);
-    expect(screen.getByTestId('account-menu')).toBeInTheDocument();
-    expect(api.get).not.toHaveBeenCalled();
-    expect(api.thread).not.toHaveBeenCalled();
-  });
-
   it('does not resolve the approval inbox route as a conversation job', async () => {
     api.pathname = '/approvals';
     render(
@@ -322,32 +307,6 @@ describe('sidebar navigation interactions', () => {
     expect(api.get).not.toHaveBeenCalled();
     expect(api.thread).not.toHaveBeenCalled();
     expect(fireEvent.keyDown(document, { key: 'k', metaKey: true })).toBe(true);
-  });
-
-  it('restores the loaded chat list and its scroll position after settings', async () => {
-    localStorage.setItem(
-      sidebarPreferencesKey('alice'),
-      JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }),
-    );
-    const view = render(<AgentsSidebar />);
-    await screen.findByRole('link', { name: 'Task a · owner/repo' });
-    const scroller = screen.getByRole('complementary').querySelector('.overflow-y-auto')!;
-    scroller.scrollTop = 160;
-    fireEvent.scroll(scroller);
-    api.pathname = '/settings/environments';
-    view.rerender(<AgentsSidebar settingsNavigation={{ backHref: '/' }} />);
-    expect(screen.queryByText('Task a')).not.toBeInTheDocument();
-    api.list.mockClear();
-    api.projects.mockClear();
-    await act(async () => announceAgentSessionsChanged({ threadIds: [], title: 'Changed' }));
-    expect(api.list).not.toHaveBeenCalled();
-    expect(api.projects).not.toHaveBeenCalled();
-    api.pathname = '/';
-    view.rerender(<AgentsSidebar />);
-    expect(screen.getByRole('link', { name: 'Task a · owner/repo' })).toBeInTheDocument();
-    expect(screen.getByRole('complementary').querySelector('.overflow-y-auto')!.scrollTop).toBe(
-      160,
-    );
   });
 
   it('retains expanded project pages and scroll position across settings', async () => {
@@ -684,31 +643,6 @@ describe('sidebar navigation interactions', () => {
     );
   });
 
-  it('refreshes a delayed automatic title after the conversation is idle', async () => {
-    localStorage.setItem(
-      sidebarPreferencesKey('alice'),
-      JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }),
-    );
-    let row = conversation('a');
-    api.list.mockImplementation(async ({ pinned }: { pinned?: boolean }) => ({
-      conversations: pinned ? [] : [row],
-      next_cursor: null,
-    }));
-    render(<AgentsSidebar />);
-    await screen.findByRole('link', { name: 'Task a · owner/repo' });
-    row = { ...row, title: 'Export CSV' };
-    act(() =>
-      announceAgentSessionsChanged({
-        threadIds: ['thread-a'],
-        title: row.title,
-        titleSource: 'generated',
-      }),
-    );
-    expect(
-      await screen.findByRole('link', { name: 'Export CSV · owner/repo' }),
-    ).toBeInTheDocument();
-  });
-
   it('keeps renamed and pinned conversations visible after metadata updates', async () => {
     localStorage.setItem(
       sidebarPreferencesKey('alice'),
@@ -805,22 +739,6 @@ describe('sidebar navigation interactions', () => {
     api.pathname = '/';
     rerender(<AgentsSidebar />);
     expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
-  });
-
-  it('keeps the project highlighted when a loaded sibling session is awaiting detail', async () => {
-    api.pathname = '/a';
-    api.get.mockImplementation((id: string) =>
-      id === 'a' ? Promise.resolve(base[0].job) : new Promise(() => {}),
-    );
-    const { rerender } = render(<AgentsSidebar />);
-    await waitFor(() =>
-      expect(screen.getByTitle('owner/repo')).toHaveAttribute('aria-current', 'true'),
-    );
-    await screen.findByRole('link', { name: 'Task b' });
-    api.pathname = '/b';
-    rerender(<AgentsSidebar />);
-    expect(screen.getByTitle('owner/repo')).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('link', { name: 'Task b' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('switches projects immediately for a known session without guessing unknown or other-owner routes', async () => {

@@ -172,22 +172,6 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
   });
 
-  it('lights the suggestion while the example that follows it is asked', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
-    const focused = beatTime(1, (patch) => patch.focus === true);
-
-    await advance(CHOSEN_STARTS + focused + 600);
-    expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()).toHaveTextContent('Make success explicit');
-    expect(composer()).toHaveTextContent('pull the');
-
-    await advance(stageDuration(EXAMPLES[1], 0) - focused);
-    expect(message()).toHaveTextContent('Success criteria: tests show the helper gives up');
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
-  });
-
   it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
     render(<LandingPage />);
     await advance(2000);

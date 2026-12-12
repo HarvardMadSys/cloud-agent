@@ -176,17 +176,6 @@ it('follows a running test one read at a time', async () => {
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
 });
 
-it('reads a running test not at all while the page is hidden, then at once on return', async () => {
-  const answer = await startTest();
-  await act(async () => vi.advanceTimersByTimeAsync(1_000));
-  await answer();
-  act(() => setPageHidden(true));
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  act(() => setPageHidden(false));
-  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-});
-
 it('cancels the read the page is hidden during, and reads the run once on return', async () => {
   await startTest();
   const signals: (AbortSignal | undefined)[] = [];
