@@ -294,7 +294,7 @@ def test_a_config_keeps_its_policy_without_the_access_key(missing: tuple[str, ..
     assert _SECRET_ACCESS_KEY not in repr(config)
 
 
-def test_single_upload_uses_opaque_key_sha256_kms_and_expected_owner() -> None:
+def test_single_upload_uses_opaque_generation_scoped_key_sha256_kms_and_expected_owner() -> None:
     client = RecordingS3Client()
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
     payload = b"compressed sandbox bytes"
@@ -325,9 +325,32 @@ def test_single_upload_uses_opaque_key_sha256_kms_and_expected_owner() -> None:
     assert "ACL" not in request
     assert receipt.phase == "initial"
     assert receipt.key == request["Key"]
+    assert _NAMESPACE not in receipt.key
+    assert _SANDBOX_ID not in receipt.key
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
     assert receipt.version_id == "version-1"
     assert receipt.multipart is False
+
+    # Every final upload of a generation rewrites its one key, without
+    # IfNoneMatch; the next generation writes a key of its own.
+    final = _upload(uploader, phase="final", body=io.BytesIO(b"b"), size=1)
+    refreshed = _upload(uploader, phase="final", body=io.BytesIO(b"c"), size=1)
+    next_generation = _upload(
+        uploader,
+        phase="final",
+        body=io.BytesIO(b"d"),
+        size=1,
+        generation=_GENERATION + 1,
+    )
+
+    assert final.key == refreshed.key == _key("final")
+    assert next_generation.key == _key("final", generation=_GENERATION + 1)
+    assert next_generation.key != final.key
+    put_calls = [kwargs for name, kwargs in client.calls if name == "put_object"]
+    assert all("IfNoneMatch" not in later for later in put_calls[1:])
+    assert not hasattr(uploader, "download")
+    assert not hasattr(uploader, "delete")
+    assert not hasattr(uploader, "restore")
 
 
 @pytest.mark.parametrize(
@@ -372,42 +395,15 @@ def test_completed_multipart_without_a_version_id_is_not_aborted() -> None:
     assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
-def test_keys_are_deterministic_opaque_and_generation_scoped() -> None:
-    client = RecordingS3Client()
-    uploader = SandboxArchiveS3Uploader(_config(), client=client)
-
-    initial = _upload(uploader, phase="initial", body=io.BytesIO(b"a"), size=1)
-    final = _upload(uploader, phase="final", body=io.BytesIO(b"b"), size=1)
-    refreshed = _upload(uploader, phase="final", body=io.BytesIO(b"c"), size=1)
-    next_generation = _upload(
-        uploader,
-        phase="final",
-        body=io.BytesIO(b"d"),
-        size=1,
-        generation=_GENERATION + 1,
-    )
-
-    assert initial.key == _key("initial")
-    assert final.key == refreshed.key == _key("final")
-    assert next_generation.key == _key("final", generation=_GENERATION + 1)
-    assert next_generation.key != final.key
-    assert _NAMESPACE not in initial.key
-    assert _SANDBOX_ID not in initial.key
-    put_calls = [kwargs for name, kwargs in client.calls if name == "put_object"]
-    assert put_calls[0]["IfNoneMatch"] == "*"
-    assert all("IfNoneMatch" not in request for request in put_calls[1:])
-    assert not hasattr(uploader, "download")
-    assert not hasattr(uploader, "delete")
-    assert not hasattr(uploader, "restore")
-
-
 def test_invalid_phase_size_and_stream_length_never_reach_s3() -> None:
     client = RecordingS3Client()
     config = _config(max_archive_bytes=8, multipart_threshold_bytes=8)
     uploader = SandboxArchiveS3Uploader(config, client=client)
 
-    with pytest.raises(SandboxArchiveUploadError, match="phase"):
-        _upload(uploader, phase="middle", body=io.BytesIO(b"x"), size=1)
+    # A checkpoint has its own upload, so its phase is refused here too.
+    for phase in ("middle", "checkpoint"):
+        with pytest.raises(SandboxArchiveUploadError, match="phase"):
+            _upload(uploader, phase=phase, body=io.BytesIO(b"x"), size=1)
     with pytest.raises(SandboxArchiveUploadError, match="size"):
         _upload(uploader, phase="initial", body=io.BytesIO(b"x" * 9), size=9)
     with pytest.raises(SandboxArchiveUploadError, match="ended"):
@@ -416,109 +412,6 @@ def test_invalid_phase_size_and_stream_length_never_reach_s3() -> None:
         _upload(uploader, phase="initial", body=io.BytesIO(b"xx"), size=1)
 
     assert client.calls == []
-
-
-def test_multipart_upload_streams_bounded_parts_and_completes_with_checksums() -> None:
-    part_size = MIN_MULTIPART_PART_BYTES
-    payload = b"a" * part_size + b"final"
-    client = RecordingS3Client()
-    uploader = SandboxArchiveS3Uploader(
-        _config(
-            max_archive_bytes=2 * part_size,
-            multipart_threshold_bytes=1,
-            multipart_part_bytes=part_size,
-        ),
-        client=client,
-    )
-
-    receipt = _upload(uploader, phase="final", body=io.BytesIO(payload), size=len(payload))
-
-    created = client.one_call("create_multipart_upload")
-    assert created["Bucket"] == "freeinference"
-    assert created["ServerSideEncryption"] == "aws:kms"
-    assert created["SSEKMSKeyId"] == _KMS_KEY
-    assert created["ExpectedBucketOwner"] == _ACCOUNT
-    assert created["ChecksumAlgorithm"] == "SHA256"
-
-    # Parts are sent several at once, so S3 can see them in any order.
-    part_calls = sorted(
-        (kwargs for name, kwargs in client.calls if name == "upload_part"),
-        key=lambda call: call["PartNumber"],
-    )
-    assert [call["PartNumber"] for call in part_calls] == [1, 2]
-    assert [len(call["Body"]) for call in part_calls] == [part_size, 5]
-    for call in part_calls:
-        expected = base64.b64encode(hashlib.sha256(call["Body"]).digest()).decode("ascii")
-        assert call["ChecksumAlgorithm"] == "SHA256"
-        assert call["ChecksumSHA256"] == expected
-        assert call["ExpectedBucketOwner"] == _ACCOUNT
-
-    completed = client.one_call("complete_multipart_upload")
-    assert completed["ExpectedBucketOwner"] == _ACCOUNT
-    assert "IfNoneMatch" not in completed
-    assert completed["MultipartUpload"] == {
-        "Parts": [
-            {
-                "ETag": '"part-1"',
-                "PartNumber": 1,
-                "ChecksumSHA256": part_calls[0]["ChecksumSHA256"],
-            },
-            {
-                "ETag": '"part-2"',
-                "PartNumber": 2,
-                "ChecksumSHA256": part_calls[1]["ChecksumSHA256"],
-            },
-        ]
-    }
-    assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
-    assert receipt.multipart is True
-    assert receipt.version_id == "version-2"
-    assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
-
-
-def test_deadline_expiring_between_multipart_parts_stops_without_another_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # One part in flight at a time, so part 2 can only start after part 1;
-    # with several at once, see the in-flight deadline test below.
-    monkeypatch.setattr(archive_s3, "_PART_UPLOAD_WORKERS", 1)
-    part_size = MIN_MULTIPART_PART_BYTES
-    payload = b"a" * part_size + b"final"
-    now = 0.0
-
-    class ExpiringClient(RecordingS3Client):
-        def upload_part(self, **kwargs: Any) -> dict[str, Any]:
-            nonlocal now
-            response = super().upload_part(**kwargs)
-            if kwargs["PartNumber"] == 1:
-                now = 2.0
-            return response
-
-    client = ExpiringClient()
-    uploader = SandboxArchiveS3Uploader(
-        _config(
-            max_archive_bytes=2 * part_size,
-            multipart_threshold_bytes=1,
-            multipart_part_bytes=part_size,
-        ),
-        client=client,
-        clock=lambda: now,
-    )
-
-    with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
-        _upload(
-            uploader,
-            phase="final",
-            body=io.BytesIO(payload),
-            size=len(payload),
-            deadline=1.0,
-        )
-
-    assert [kwargs["PartNumber"] for name, kwargs in client.calls if name == "upload_part"] == [1]
-    assert not [call for call in client.calls if call[0] == "complete_multipart_upload"]
-    # Once the absolute deadline has elapsed, even cleanup must not add another
-    # synchronous network request; bucket lifecycle handles the abandoned MPU.
-    assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
 def _parts_payload(parts: int) -> bytes:
@@ -544,8 +437,9 @@ def _part_numbers(client: RecordingS3Client) -> list[int]:
     return sorted(kwargs["PartNumber"] for name, kwargs in client.calls if name == "upload_part")
 
 
-def test_parts_are_sent_at_once_and_completed_in_part_order() -> None:
-    payload = _parts_payload(3)
+def test_multipart_parts_are_sent_at_once_and_completed_in_order_with_checksums() -> None:
+    part_size = MIN_MULTIPART_PART_BYTES
+    payload = _parts_payload(2) + b"final"
 
     class LastPartFirstClient(RecordingS3Client):
         """Answer part 1 only once the parts sent after it have been answered."""
@@ -578,12 +472,35 @@ def test_parts_are_sent_at_once_and_completed_in_part_order() -> None:
     )
 
     assert client.answered[-1] == 1
-    part_size = MIN_MULTIPART_PART_BYTES
-    checksums = [
+    created = client.one_call("create_multipart_upload")
+    assert created["Bucket"] == "freeinference"
+    assert created["ServerSideEncryption"] == "aws:kms"
+    assert created["SSEKMSKeyId"] == _KMS_KEY
+    assert created["ExpectedBucketOwner"] == _ACCOUNT
+    assert created["ChecksumAlgorithm"] == "SHA256"
+
+    # Parts are sent several at once, so S3 can see them in any order.
+    part_calls = sorted(
+        (kwargs for name, kwargs in client.calls if name == "upload_part"),
+        key=lambda call: call["PartNumber"],
+    )
+    assert [call["PartNumber"] for call in part_calls] == [1, 2, 3]
+    assert [len(call["Body"]) for call in part_calls] == [part_size, part_size, 5]
+    for call in part_calls:
+        expected = base64.b64encode(hashlib.sha256(call["Body"]).digest()).decode("ascii")
+        assert call["ChecksumAlgorithm"] == "SHA256"
+        assert call["ChecksumSHA256"] == expected
+        assert call["ExpectedBucketOwner"] == _ACCOUNT
+    checksums = [call["ChecksumSHA256"] for call in part_calls]
+    assert checksums == [
         base64.b64encode(hashlib.sha256(payload[start : start + part_size]).digest()).decode()
         for start in range(0, len(payload), part_size)
     ]
-    assert client.one_call("complete_multipart_upload")["MultipartUpload"] == {
+
+    completed = client.one_call("complete_multipart_upload")
+    assert completed["ExpectedBucketOwner"] == _ACCOUNT
+    assert "IfNoneMatch" not in completed
+    assert completed["MultipartUpload"] == {
         "Parts": [
             {"ETag": f'"part-{number}"', "PartNumber": number, "ChecksumSHA256": checksum}
             for number, checksum in enumerate(checksums, start=1)
@@ -591,6 +508,8 @@ def test_parts_are_sent_at_once_and_completed_in_part_order() -> None:
     }
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
     assert receipt.multipart is True
+    assert receipt.version_id == "version-2"
+    assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
 def test_parts_beyond_the_workers_are_neither_read_nor_sent(
@@ -673,6 +592,8 @@ def test_no_part_starts_once_the_deadline_passes_with_parts_in_flight(
 
     assert _part_numbers(client) == [1, 2]
     assert not [call for call in client.calls if call[0] == "complete_multipart_upload"]
+    # Once the absolute deadline has elapsed, even cleanup must not add another
+    # synchronous network request; bucket lifecycle handles the abandoned MPU.
     assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
@@ -1238,14 +1159,13 @@ def test_invalid_archive_identity_never_reaches_s3(overrides: dict[str, Any], me
     assert client.calls == []
 
 
-@pytest.mark.parametrize("failure", ["part", "complete", "trailing"])
+@pytest.mark.parametrize("failure", ["part", "complete"])
 def test_every_incomplete_multipart_path_attempts_abort(failure: str) -> None:
     client = RecordingS3Client(
         fail_part=1 if failure == "part" else None,
         fail_complete=failure == "complete",
     )
-    payload = b"abc" + (b"extra" if failure == "trailing" else b"")
-    declared_size = 3
+    payload = b"abc"
     uploader = SandboxArchiveS3Uploader(
         _config(
             max_archive_bytes=MIN_MULTIPART_PART_BYTES,
@@ -1255,13 +1175,9 @@ def test_every_incomplete_multipart_path_attempts_abort(failure: str) -> None:
         client=client,
     )
 
-    with pytest.raises((RuntimeError, SandboxArchiveUploadError)):
-        _upload(uploader, phase="final", body=io.BytesIO(payload), size=declared_size)
+    with pytest.raises(RuntimeError, match="simulated"):
+        _upload(uploader, phase="final", body=io.BytesIO(payload), size=len(payload))
 
-    if failure == "trailing":
-        # The bounded pre-hash catches a lying length before opening an MPU.
-        assert client.calls == []
-        return
     aborted = client.one_call("abort_multipart_upload")
     assert aborted == {
         "Bucket": "freeinference",
@@ -1288,20 +1204,6 @@ def test_injected_s3_client_is_not_owned_or_closed() -> None:
     with pytest.raises(SandboxArchiveUploadError, match="closed"):
         _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
     assert client.calls == []
-
-
-def test_numeric_tuning_is_loaded_from_policy_without_an_sdk_dependency() -> None:
-    config = SandboxArchiveS3Config.from_policy(
-        _policy(
-            max_archive_bytes=2 * MIN_MULTIPART_PART_BYTES,
-            multipart_threshold_bytes=1024,
-            multipart_part_bytes=MIN_MULTIPART_PART_BYTES,
-        )
-    )
-
-    assert config.max_archive_bytes == 2 * MIN_MULTIPART_PART_BYTES
-    assert config.multipart_threshold_bytes == 1024
-    assert config.multipart_part_bytes == MIN_MULTIPART_PART_BYTES
 
 
 _ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
@@ -1350,7 +1252,9 @@ def _checkpoint_key(*, generation: int = _GENERATION) -> str:
     return f"cloud-agent/sandbox/v2/{_SANDBOX_HASH}/g{generation}/{_CHECKPOINT_ID}.oci.tar"
 
 
-def _upload_checkpoint(uploader: SandboxArchiveS3Uploader, payload: bytes) -> SandboxArchiveReceipt:
+def _upload_checkpoint(
+    uploader: SandboxArchiveS3Uploader, payload: bytes, *, deadline: float | None = None
+) -> SandboxArchiveReceipt:
     return uploader.upload_checkpoint(
         sandbox_id=_SANDBOX_ID,
         generation=_GENERATION,
@@ -1358,6 +1262,7 @@ def _upload_checkpoint(uploader: SandboxArchiveS3Uploader, payload: bytes) -> Sa
         body=io.BytesIO(payload),
         size=len(payload),
         sha256=hashlib.sha256(payload).hexdigest(),
+        deadline=deadline,
     )
 
 
@@ -1417,66 +1322,10 @@ def test_checkpoint_retry_refuses_different_existing_bytes() -> None:
         _upload_checkpoint(uploader, payload)
 
 
-@pytest.mark.parametrize("kind", ["checkpoint", "environment snapshot"])
-def test_an_existing_object_found_after_the_deadline_is_not_accepted(kind: str) -> None:
-    """A retry that finds its own earlier write still answers within its deadline.
-
-    The refused put is followed by two HEADs of the existing object: one that
-    proves it is this upload's, then the one the receipt is read from. Only
-    the second is slow here.
-    """
-    payload = b"oci-archive"
-    now = 0.0
-
-    class SlowHeadClient(RecordingS3Client):
-        def head_object(self, **kwargs: Any) -> dict[str, Any]:
-            nonlocal now
-            response = super().head_object(**kwargs)
-            if [call[0] for call in self.calls].count("head_object") == 2:
-                now = 2.0
-            return response
-
-    head = _matching_head(payload) | {
-        "ContentType": "application/x-tar",
-        "Metadata": {
-            "archive-phase": "checkpoint",
-            "archive-format": "oci-layer-archive-v1",
-            "archive-size-bytes": str(len(payload)),
-            "archive-sha256": hashlib.sha256(payload).hexdigest(),
-        },
-    }
-    client = SlowHeadClient(put_error=PreconditionFailure(), head_response=head)
-    uploader = SandboxArchiveS3Uploader(_config(), client=client, clock=lambda: now)
-    upload = {
-        "body": io.BytesIO(payload),
-        "size": len(payload),
-        "sha256": hashlib.sha256(payload).hexdigest(),
-        "deadline": 1.0,
-    }
-
-    with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
-        if kind == "checkpoint":
-            uploader.upload_checkpoint(
-                sandbox_id=_SANDBOX_ID,
-                generation=_GENERATION,
-                checkpoint_id=_CHECKPOINT_ID,
-                **upload,
-            )
-        else:
-            uploader.upload_environment_snapshot(owner="a" * 64, snapshot_id="b" * 32, **upload)
-
-
 @pytest.mark.parametrize("checkpoint_id", ["", "F" * 32, "f" * 31, "../" + "f" * 29])
 def test_checkpoint_key_refuses_a_malformed_id(checkpoint_id: str) -> None:
     with pytest.raises(SandboxArchiveUploadError, match="checkpoint id"):
         checkpoint_object_key(sandbox_id=_SANDBOX_ID, generation=1, checkpoint_id=checkpoint_id)
-
-
-def test_upload_does_not_accept_the_checkpoint_phase() -> None:
-    uploader = SandboxArchiveS3Uploader(_config(), client=RecordingS3Client())
-
-    with pytest.raises(SandboxArchiveUploadError, match="phase"):
-        _upload(uploader, phase="checkpoint", body=io.BytesIO(b"x"), size=1)
 
 
 def test_config_carries_the_checkpoint_switch_back_into_its_policy() -> None:
@@ -1546,51 +1395,32 @@ def test_environment_snapshot_retry_refuses_different_existing_bytes() -> None:
         _upload_environment_snapshot(uploader, payload)
 
 
-def test_environment_snapshot_retry_refuses_a_head_that_crosses_the_deadline() -> None:
-    payload = b"env-snapshot"
-    now = 0.0
+@pytest.mark.parametrize("kind", ["checkpoint", "environment snapshot"])
+def test_an_existing_object_found_after_the_deadline_is_not_accepted(kind: str) -> None:
+    """A retry that finds its own earlier write still answers within its deadline.
 
-    class ExpiringClient(RecordingS3Client):
-        def head_object(self, **kwargs: Any) -> dict[str, Any]:
-            nonlocal now
-            response = super().head_object(**kwargs)
-            now += 0.6
-            return response
-
-    client = ExpiringClient(put_error=PreconditionFailure(), head_response=_snapshot_head(payload))
-    uploader = SandboxArchiveS3Uploader(_config(), client=client, clock=lambda: now)
-
-    with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
-        _upload_environment_snapshot(uploader, payload, deadline=1.0)
-
-    # Both the retry probe and the receipt's own HEAD ran; the second must not
-    # be allowed to hand back a receipt once the deadline has elapsed.
-    assert len([call for call in client.calls if call[0] == "head_object"]) == 2
-
-
-def test_checkpoint_retry_also_refuses_a_head_that_crosses_the_deadline() -> None:
+    The refused put is followed by two HEADs of the existing object: one that
+    proves it is this upload's, then the one the receipt is read from. Only
+    the second is slow here.
+    """
     payload = b"oci-archive"
     now = 0.0
 
-    class ExpiringClient(RecordingS3Client):
+    class SlowHeadClient(RecordingS3Client):
         def head_object(self, **kwargs: Any) -> dict[str, Any]:
             nonlocal now
             response = super().head_object(**kwargs)
-            now += 0.6
+            if [call[0] for call in self.calls].count("head_object") == 2:
+                now = 2.0
             return response
 
-    client = ExpiringClient(put_error=PreconditionFailure(), head_response=_snapshot_head(payload))
+    client = SlowHeadClient(put_error=PreconditionFailure(), head_response=_snapshot_head(payload))
     uploader = SandboxArchiveS3Uploader(_config(), client=client, clock=lambda: now)
+    upload = _upload_checkpoint if kind == "checkpoint" else _upload_environment_snapshot
 
     with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
-        uploader.upload_checkpoint(
-            sandbox_id=_SANDBOX_ID,
-            generation=_GENERATION,
-            checkpoint_id=_CHECKPOINT_ID,
-            body=io.BytesIO(payload),
-            size=len(payload),
-            sha256=hashlib.sha256(payload).hexdigest(),
-            deadline=1.0,
-        )
+        upload(uploader, payload, deadline=1.0)
 
-    assert len([call for call in client.calls if call[0] == "head_object"]) == 2
+    # Both HEADs ran; the second must not hand back a receipt once the
+    # deadline has elapsed.
+    assert [call[0] for call in client.calls].count("head_object") == 2

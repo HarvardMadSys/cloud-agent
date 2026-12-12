@@ -287,17 +287,6 @@ async def test_unknown_scope_and_malformed_receipt_uri_are_rejected_before_s3(ke
     client.head_object.assert_not_called()
 
 
-async def test_persisted_receipt_keeps_original_bucket_and_key_when_settings_change():
-    archives, client = store(prefix="replacement-prefix")
-    old_key = "previous-prefix/sandbox-one/request-one/archive.tar"
-    receipt = await archives.verify_archive(f"s3://original-bucket/{old_key}", DIGEST, SIZE)
-    client.head_object.assert_called_once_with(
-        Bucket="original-bucket", Key=old_key, ChecksumMode="ENABLED"
-    )
-    assert receipt.archive_uri == f"s3://original-bucket/{old_key}"
-    assert receipt.bucket == "original-bucket"
-
-
 async def test_the_policy_bucket_owner_is_asserted_on_its_own_bucket_only():
     archives, client = store(expected_bucket_owner="123456789012")
     await archives.verify_archive(KEY, DIGEST, SIZE)
@@ -308,8 +297,12 @@ async def test_the_policy_bucket_owner_is_asserted_on_its_own_bucket_only():
         ExpectedBucketOwner="123456789012",
     )
     client.head_object.reset_mock()
+    # A persisted receipt keeps the bucket and key it was written to, whatever
+    # the settings name now.
     old_key = "sandbox-archives/sandbox-one/request-one/archive.tar"
-    await archives.verify_archive(f"s3://original-bucket/{old_key}", DIGEST, SIZE)
+    receipt = await archives.verify_archive(f"s3://original-bucket/{old_key}", DIGEST, SIZE)
     client.head_object.assert_called_once_with(
         Bucket="original-bucket", Key=old_key, ChecksumMode="ENABLED"
     )
+    assert receipt.archive_uri == f"s3://original-bucket/{old_key}"
+    assert receipt.bucket == "original-bucket"
