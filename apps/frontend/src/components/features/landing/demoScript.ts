@@ -261,7 +261,10 @@ export interface DemoFrame {
   status: 'none' | 'running' | 'ready' | 'pr';
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
-  /** Automatic prompt optimization: pressed, rewriting, then the draft replaced by the full prompt. */
+  /**
+   * Automatic prompt optimization: pressed, optimizing, then the draft replaced by
+   * the full prompt.
+   */
   rewrite: 'idle' | 'pressed' | 'busy' | 'done';
   /** The suggestion on the new-task screen is the one being followed. */
   suggestion: boolean;

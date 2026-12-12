@@ -126,14 +126,14 @@ describe('a refusal the client words itself', () => {
     expect(message).toEqual({ key: 'rewrite.refused.limit' });
     expect(say((key) => translate('en', key), message)).toBe(service);
     expect(say((key) => translate('zh-CN', key), message)).toBe(
-      '过去一小时内改写次数过多，请稍后再试。',
+      '过去一小时内优化次数过多，请稍后再试。',
     );
 
     await page('zh-CN');
-    expect(getErrorMessage(refused)).toBe('过去一小时内改写次数过多，请稍后再试。');
-    expect(ownWords(refused)).toBe('过去一小时内改写次数过多，请稍后再试。');
+    expect(getErrorMessage(refused)).toBe('过去一小时内优化次数过多，请稍后再试。');
+    expect(ownWords(refused)).toBe('过去一小时内优化次数过多，请稍后再试。');
     expect(failureText(refused, 'Could not rewrite.')).toBe(
-      '过去一小时内改写次数过多，请稍后再试。',
+      '过去一小时内优化次数过多，请稍后再试。',
     );
   });
 

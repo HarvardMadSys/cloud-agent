@@ -180,7 +180,8 @@ describe('the signed-out home page', () => {
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
-    // The draft is typed in full, under the lit suggestion; Automatic prompt optimization is not pressed yet.
+    // The draft is typed in full, under the lit suggestion; Automatic prompt optimization
+    // is not pressed yet.
     await advance(CHOSEN_STARTS + pressed - 150);
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');

@@ -29,11 +29,12 @@ export const composerEn = {
   'rewrite.refused.limit': 'Too many optimizations in the last hour. Try again later.',
   'rewrite.refused.quota':
     "The model's quota or request limit was reached. Please try again later.",
-  'rewrite.refused.unavailable': 'Prompt optimization is temporarily unavailable. Please try again.',
-  'rewrite.refused.model': 
+  'rewrite.refused.unavailable':
+    'Prompt optimization is temporarily unavailable. Please try again.',
+  'rewrite.refused.model':
     'The selected model cannot be used for prompt optimization. Choose another model.',
   'rewrite.refused.starting': 'The selected model is starting up. Please try again shortly.',
-  'rewrite.refused.incomplete': 
+  'rewrite.refused.incomplete':
     'The model did not return a complete optimized prompt. Please try again.',
   'rewrite.refused.request': 'Check the draft, the model and the answers.',
   'jobPage.views': 'Run views',

@@ -37,13 +37,13 @@ describe('a refused rewrite', () => {
       409,
       'rewrite_in_progress',
       'An optimization of yours is still running. Wait for it or cancel it.',
-      '你还有一次改写正在进行，请等它完成或将其取消。',
+      '你还有一次优化正在进行，请等它完成或将其取消。',
     ],
     [
       429,
       'rewrite_limit',
       'Too many optimizations in the last hour. Try again later.',
-      '过去一小时内改写次数过多，请稍后再试。',
+      '过去一小时内优化次数过多，请稍后再试。',
     ],
     [
       429,
@@ -55,13 +55,13 @@ describe('a refused rewrite', () => {
       503,
       'rewrite_unavailable',
       'Prompt optimization is temporarily unavailable. Please try again.',
-      '提示词改写暂时不可用，请重试。',
+      '提示词优化暂时不可用，请重试。',
     ],
     [
       409,
       'model_not_available',
       'The selected model cannot be used for prompt optimization. Choose another model.',
-      '所选模型无法用于改写，请选择其他模型。',
+      '所选模型无法用于优化提示词，请选择其他模型。',
     ],
     [
       503,
