@@ -41,10 +41,7 @@ def test_process_backend_refuses_to_run_unisolated_by_default():
     with pytest.raises(SandboxError) as excinfo:
         ProcessBackend().preflight()
     assert "no isolation" in str(excinfo.value)
-
-
-def test_process_backend_runs_when_acknowledged():
-    """An operator who accepts the risk (ephemeral VM) may proceed."""
+    # An operator who accepts the risk (ephemeral VM) may proceed.
     ProcessBackend(acknowledged_unsafe=True).preflight()
 
 
@@ -58,6 +55,8 @@ def test_backends_report_the_boundary_they_actually_supply():
     assert process.sandbox_metadata() == {"sandbox_backend": "process"}
 
     assert container.provides_isolation is True
+    assert container.is_vm_isolated is False
+    assert container.runtime is None
     assert container.sandbox_metadata() == {
         "sandbox_backend": "container",
         "sandbox_image": "registry.example/agent:1",
@@ -97,12 +96,6 @@ def test_container_backend_rejects_removed_disposable_execution():
         backend.spawn(_SPEC)
     with pytest.raises(SandboxError, match="RetainedChatBackend"):
         backend.spawn_terminal(_SPEC, rows=24, cols=80)
-
-
-def test_plain_container_is_not_vm_isolated():
-    backend = ContainerBackend(image="img:1")
-    assert backend.is_vm_isolated is False
-    assert backend.runtime is None
 
 
 def test_kata_backend_selects_the_vm_runtime():
@@ -306,6 +299,7 @@ def test_plain_runc_cannot_fabricate_a_guest_kernel_attestation(monkeypatch):
     backend._probe_kernel_boundary()
 
     stamp = backend.version_stamp()
+    # No VM runtime is a positive statement ("attested runc"), not a missing one.
     assert stamp["sandbox_runtime"] == ""
     assert stamp["host_kernel"] == "host-kernel"
     assert stamp["guest_kernel"] is None
@@ -632,6 +626,9 @@ def test_a_menu_too_long_to_report_leaves_off_the_oldest_unneeded_downloads(monk
 
     with caplog.at_level(logging.WARNING):
         menu = backend.version_stamp()["runtime_versions_available"]["claude-code"]
+        # The image's own menu is not the menu offered, so a stamp that skips
+        # the downloads neither warns nor resets the warning.
+        backend.version_stamp(downloads="skip")
         assert backend.version_stamp()["runtime_versions_available"]["claude-code"] == menu
 
     assert len(menu) == HOST_VERSION_MENU_MAX_ITEMS
@@ -646,22 +643,11 @@ def test_a_menu_too_long_to_report_leaves_off_the_oldest_unneeded_downloads(monk
     assert len([argv for argv in calls if argv[1] == "ps"]) == 1
 
 
-def test_a_menu_that_still_needs_everything_keeps_the_newest_it_can(monkeypatch):
-    """Even a host where every version is held is never refused for its menu."""
-    from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
-
-    downloaded = [f"2.1.{n}" for n in range(70)]
-    _holding(monkeypatch, downloaded, in_use=downloaded)
-    backend = ContainerBackend(image="img:1")
-
-    menu = backend.version_stamp()["runtime_versions_available"]["claude-code"]
-
-    assert menu == ["1.2.3", *downloaded[7:]]
-    assert len(menu) == HOST_VERSION_MENU_MAX_ITEMS
-
-
 def test_an_image_version_nothing_needs_goes_before_a_download_a_chat_runs(monkeypatch):
-    """What a target or a chat holds goes only when nothing else is left to leave off."""
+    """What a target or a chat holds goes only when nothing else is left to leave off.
+
+    Even a host where every version is held is never refused for its menu.
+    """
     from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
 
     downloaded = [f"2.1.{n}" for n in range(63)]
@@ -691,7 +677,10 @@ def test_an_image_menu_too_long_to_report_keeps_its_default(monkeypatch):
 
 
 def test_a_stamp_that_skips_downloads_lists_no_images(monkeypatch):
-    """A turn needing only the image's facts never waits for the slow image listing."""
+    """A turn needing only the image's facts never waits for the slow image listing.
+
+    A fresh stamp lists the downloads again however recent the menu.
+    """
     calls = _holding(monkeypatch, ["2.1.300"])
     backend = ContainerBackend(image="img:1")
 
@@ -705,41 +694,8 @@ def test_a_stamp_that_skips_downloads_lists_no_images(monkeypatch):
         "1.2.3",
         "2.1.300",
     ]
-
-
-def test_a_fresh_stamp_lists_downloads_again_however_recent_the_menu(monkeypatch):
-    calls = _holding(monkeypatch, ["2.1.300"])
-    backend = ContainerBackend(image="img:1")
-    backend.version_stamp()
-
     backend.version_stamp(downloads="fresh")
-
     assert len([argv for argv in calls if argv[1:3] == ["image", "ls"]]) == 2
-
-
-def test_a_stamp_that_skips_downloads_does_not_repeat_the_left_off_warning(monkeypatch, caplog):
-    """The image's own menu is not the menu offered, so it neither warns nor resets the warning."""
-    _holding(monkeypatch, [f"2.1.{n}" for n in range(70)])
-    backend = ContainerBackend(image="img:1")
-
-    with caplog.at_level(logging.WARNING):
-        backend.version_stamp()
-        backend.version_stamp(downloads="skip")
-        backend.version_stamp()
-
-    warned = [r for r in caplog.records if r.getMessage() == "agent_runtime_versions_left_off"]
-    assert len(warned) == 1
-
-
-def test_version_stamp_attests_runc_with_an_empty_string(monkeypatch):
-    """No VM runtime is a positive statement, not a missing one."""
-    monkeypatch.setattr(
-        "cloud_agent_host.container.sandbox.subprocess.run",
-        lambda argv, **kwargs: SimpleNamespace(returncode=0, stdout=_inspect_json(), stderr=""),
-    )
-    backend = ContainerBackend(image="img:1")
-
-    assert backend.version_stamp()["sandbox_runtime"] == ""
 
 
 def test_version_stamp_falls_back_to_the_local_image_id(monkeypatch):

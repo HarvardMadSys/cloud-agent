@@ -20,13 +20,9 @@ _DOCS = '[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n'
 _WIKI = '[mcp_servers.wiki]\ncommand = "npx"\n'
 _ARGS = 'args = ["-y", "@scope/wiki@1.0.0"]\n'
 
-#: Each way TOML spells an integer it reads at any length, past the 4,300
-#: decimal digits Python writes out.
-NUMBERS = [
-    pytest.param("0x" + "f" * 4_000, id="hexadecimal"),
-    pytest.param("0o" + "7" * 5_000, id="octal"),
-    pytest.param("0b" + "1" * 15_000, id="binary"),
-]
+#: An integer TOML reads at any length (as it does octal and binary ones), past
+#: the 4,300 decimal digits Python writes out. The import sees only the integer.
+_NUMBER = "0x" + "f" * 4_000
 
 #: Each place a server's entry holds such a number, written ``NUMBER``, and the
 #: field its rejection names.
@@ -49,13 +45,12 @@ def _key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
-@pytest.mark.parametrize("number", NUMBERS)
 @pytest.mark.parametrize(("server", "field"), PLACES)
 def test_a_server_holding_a_number_too_long_to_write_out_is_rejected(
-    server: str, field: str, number: str, save: bool
+    server: str, field: str, save: bool
 ) -> None:
     store = FakeStore()
-    text = _DOCS + server.replace("NUMBER", number)
+    text = _DOCS + server.replace("NUMBER", _NUMBER)
 
     response = _post(_client(store), {"text": text, "save": save})
 
@@ -67,12 +62,12 @@ def test_a_server_holding_a_number_too_long_to_write_out_is_rejected(
     assert [row["label"] for row in store.connections.values()] == (["docs"] if save else [])
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
-def test_an_input_holding_a_number_too_long_to_write_out_refuses_the_paste(save: bool) -> None:
+def test_an_input_holding_a_number_too_long_to_write_out_refuses_the_paste() -> None:
+    """The paste is refused while it is parsed, before a save is considered."""
     store = FakeStore()
-    text = "[[inputs]]\nid = 0x" + "f" * 4_000 + '\nvalue = "fast"\n' + _DOCS
+    text = "[[inputs]]\nid = " + _NUMBER + '\nvalue = "fast"\n' + _DOCS
 
-    response = _post(_client(store), {"text": text, "save": save})
+    response = _post(_client(store), {"text": text, "save": True})
 
     assert response.status_code == 400
     assert _message(response) == "a number in inputs is too long to read"

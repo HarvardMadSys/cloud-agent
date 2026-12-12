@@ -11,6 +11,7 @@ tested directly rather than through a server.
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -22,6 +23,9 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestNetPolicy:
@@ -124,23 +128,14 @@ class TestNetPolicy:
 
     @pytest.mark.parametrize(
         "address",
-        ["127.0.0.1", "10.1.2.3", "192.168.1.10", "::1", "fd00::1", "169.254.169.254"],
-    )
-    def test_refuses_private_and_link_local_addresses(self, address: str) -> None:
-        """The metadata service and the platform's own network are not reachable."""
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy())
-
-    def test_refuses_an_ipv4_mapped_loopback(self) -> None:
-        """``::ffff:127.0.0.1`` is the classic way past an IPv4-only check."""
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.check_addresses(
-                "example.com", ["::ffff:127.0.0.1"], net_policy.EgressPolicy()
-            )
-
-    @pytest.mark.parametrize(
-        "address",
         [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.10",
+            "::1",
+            "fd00::1",
+            "169.254.169.254",
+            "::ffff:127.0.0.1",  # IPv4-mapped: the classic way past an IPv4-only check
             "64:ff9b::7f00:1",  # NAT64, delivering to 127.0.0.1
             "64:ff9b::a01:203",  # NAT64, delivering to 10.1.2.3
             "::7f00:1",  # IPv4-compatible, delivering to 127.0.0.1
@@ -158,19 +153,25 @@ class TestNetPolicy:
             "203.0.113.9",
         ],
     )
-    def test_refuses_private_space_an_address_carries_or_reserves(self, address: str) -> None:
-        """An IPv6 form that a translator or tunnel delivers to IPv4 is checked as that IPv4.
+    def test_refuses_private_and_link_local_addresses(self, address: str) -> None:
+        """The metadata service and the platform's own network are not reachable.
 
-        Reserved IPv4 ranges with no public server in them are private too.
+        An IPv6 form that a translator or tunnel delivers to IPv4 is checked as
+        that IPv4, and reserved IPv4 ranges with no public server in them are
+        private too.
         """
         with pytest.raises(net_policy.EndpointRejected):
             net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy())
 
     @pytest.mark.parametrize(
-        "address", ["64:ff9b::5db8:d822", "2002:5db8:d822::1", "::5db8:d822", "2606:4700::1"]
+        "address",
+        ["93.184.216.34", "64:ff9b::5db8:d822", "2002:5db8:d822::1", "::5db8:d822", "2606:4700::1"],
     )
-    def test_a_translated_public_address_is_still_public(self, address: str) -> None:
-        """A DNS64 deployment reaches public IPv4 servers only through NAT64."""
+    def test_allows_a_public_address(self, address: str) -> None:
+        """The ordinary case still works, translated or not.
+
+        A DNS64 deployment reaches public IPv4 servers only through NAT64.
+        """
         assert net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy()) == (
             address,
         )
@@ -256,12 +257,6 @@ class TestNetPolicy:
                 "example.com", ["93.184.216.34", "127.0.0.1"], net_policy.EgressPolicy()
             )
 
-    def test_allows_a_public_address(self) -> None:
-        """The ordinary case still works."""
-        assert net_policy.check_addresses(
-            "example.com", ["93.184.216.34"], net_policy.EgressPolicy()
-        ) == ("93.184.216.34",)
-
     def test_a_private_address_is_allowed_only_by_an_explicit_host_entry(self) -> None:
         """An operator may trust one host without opening private space."""
         policy = net_policy.EgressPolicy(allowed_hosts=frozenset({"bridge.internal"}))
@@ -301,7 +296,10 @@ class TestConfigImport:
     """The dialects a paste can arrive in, and what it turns into."""
 
     def test_reads_a_remote_server_with_a_bearer_header(self) -> None:
-        """An ``Authorization`` header is a secret, and its scheme is split off."""
+        """An ``Authorization`` header is a secret, and its scheme is split off.
+
+        The confirmation step shows a mask, never the whole credential.
+        """
         result = config_import.parse_import(
             """
             {"mcpServers": {"gh": {
@@ -315,16 +313,9 @@ class TestConfigImport:
         assert draft.auth_kind.value == "static"
         assert draft.header_auth.scheme == "Bearer"
         assert [secret.value for secret in draft.secrets] == ["ghp_example"]
-        assert draft.summary()["secrets"][0]["value"].startswith("gh")
-
-    def test_a_pasted_secret_is_never_the_whole_display(self) -> None:
-        """The confirmation step shows a mask, not the credential."""
-        result = config_import.parse_import(
-            '{"mcpServers": {"s": {"url": "https://x.example/mcp",'
-            ' "headers": {"Authorization": "Bearer supersecrettoken"}}}}'
-        )
-        shown = result.drafts[0].summary()["secrets"][0]["value"]
-        assert "supersecrettoken" not in shown
+        shown = draft.summary()["secrets"][0]["value"]
+        assert shown.startswith("gh")
+        assert "ghp_example" not in shown
 
     def test_a_stdio_entry_defaults_to_the_chats_sandbox(self) -> None:
         """A pasted command is a program, and a program runs where the agent does."""
@@ -463,13 +454,14 @@ class TestConfigImport:
         with pytest.raises(config_import.ImportError_):
             config_import.parse_import('{"unrelated": 1}')
 
-    def test_an_imported_stdio_spec_is_not_executed(self) -> None:
+    def test_an_imported_stdio_spec_is_not_executed(self, tmp_path: Path) -> None:
         """Parsing produces data; nothing here starts a process or reads a file."""
-        result = config_import.parse_import(
-            '{"mcpServers": {"s": {"command": "rm", "args": ["-rf", "/"]}}}'
-        )
+        marker = tmp_path / "ran"
+        entry = {"command": "touch", "args": [str(marker)]}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"s": entry}}))
         assert result.drafts[0].launch is not None
-        assert result.drafts[0].launch.command == "rm"
+        assert result.drafts[0].launch.command == "touch"
+        assert not marker.exists()
 
 
 class TestLaunchSpec:

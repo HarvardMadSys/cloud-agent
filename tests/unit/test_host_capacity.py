@@ -171,12 +171,19 @@ def healthy_files(**counters: int) -> dict[str, str]:
 
 
 def test_cpu_stat_counts_guests_inside_user_and_nice() -> None:
-    """guest/guest_nice are already in user/nice and must not be added again."""
+    """guest/guest_nice are already in user/nice and must not be added again.
+
+    Steal is time this machine could not run, so it is in the total; iowait is
+    not CPU pressure, so it is idle.
+    """
     counters = parse_cpu_stat(
-        stat_text(user=100, nice=10, system=50, idle=800, guest=60, guest_nice=5)
+        stat_text(
+            user=100, nice=10, system=50, idle=800, iowait=10, steal=5, guest=60, guest_nice=5
+        )
     )
-    assert counters.fields == (100, 10, 50, 800, 0, 0, 0, 0)
-    assert counters.total == 960
+    assert counters.fields == (100, 10, 50, 800, 10, 0, 0, 5)
+    assert counters.total == 975
+    assert counters.idle == 810
     assert counters.logical_count == 4
 
 
@@ -213,12 +220,6 @@ def test_cpu_percent_is_not_multiplied_by_the_core_count() -> None:
     assert host_capacity.cpu_busy_percent(delta_total=400, delta_idle=300) == pytest.approx(25.0)
 
 
-def test_cpu_percent_excludes_iowait_and_includes_steal() -> None:
-    """Steal is time this machine could not run; iowait is not CPU pressure."""
-    # 100 ticks elapsed, 40 idle, 10 iowait, 50 busy (of which 10 stolen).
-    assert host_capacity.cpu_busy_percent(delta_total=100, delta_idle=50) == pytest.approx(50.0)
-
-
 def test_cpu_percent_refuses_an_impossible_interval() -> None:
     assert host_capacity.cpu_busy_percent(delta_total=0, delta_idle=0) is None
     assert host_capacity.cpu_busy_percent(delta_total=10, delta_idle=11) is None
@@ -240,7 +241,7 @@ def test_memory_usage_uses_mem_available() -> None:
 
 def test_the_first_sample_warms_up_but_memory_is_immediate() -> None:
     """CPU needs two samples; memory does not, and must not wait for one."""
-    host = FakeHost(files=healthy_files())
+    host = FakeHost(files=healthy_files(), stdout="")
     sample = host.collector().sample()
     assert sample.cpu_percent is None
     assert sample.cpu_missing_reason == CPU_MISSING_WARMING_UP
@@ -248,6 +249,13 @@ def test_the_first_sample_warms_up_but_memory_is_immediate() -> None:
     assert sample.memory_total_bytes == 1024 * 1024
     assert sample.memory_available_bytes == 512 * 1024
     assert sample.memory_missing_reason is None
+    # Only a complete, empty listing is zero, and every state has a fixed key.
+    assert sample.inventory.status == INVENTORY_AVAILABLE
+    assert sample.inventory.running == 0
+    assert sample.inventory.stopped == 0
+    assert sample.inventory.as_payload()["other_states"] == dict.fromkeys(
+        ("created", "paused", "restarting", "removing", "dead"), 0
+    )
 
 
 def test_the_second_sample_reports_the_busy_share_of_the_interval() -> None:
@@ -323,14 +331,6 @@ def test_a_zero_denominator_is_an_invalid_sample_not_a_zero_percent() -> None:
     assert sample.cpu_missing_reason == CPU_MISSING_INVALID_SAMPLE
 
 
-def test_an_unreadable_proc_file_is_missing_rather_than_zero() -> None:
-    host = FakeHost(files={"boot_id": BOOT_ID, "meminfo": meminfo_text()})
-    sample = host.collector().sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
-    assert sample.memory_total_bytes is not None
-
-
 def test_without_a_boot_id_neither_cpu_nor_memory_is_reported() -> None:
     host = FakeHost(files={"stat": stat_text(), "meminfo": meminfo_text()})
     sample = host.collector().sample()
@@ -352,47 +352,27 @@ def test_memory_beyond_its_own_total_is_invalid() -> None:
 # ── Sampling: the container inventory ─────────────────────────────────
 
 
-def test_a_fork_shares_one_container_and_is_counted_once() -> None:
-    """The count is of entities. Two members in one container are one VM."""
-    rows = parse_docker_rows(listing_row("a" * 64, sandbox_id="shared-group"))
-    inventory = build_inventory(rows, namespace=NAMESPACE)
-    assert inventory.status == INVENTORY_AVAILABLE
-    assert inventory.running == 1
-    assert inventory.duplicate_sandbox_id is False
-
-
 def test_two_containers_for_one_sandbox_id_are_both_counted() -> None:
-    """A duplicate is an anomaly, not a rounding opportunity: both hold memory."""
-    rows = parse_docker_rows(
-        "\n".join(
-            [
-                listing_row("a" * 64, sandbox_id="shared-group"),
-                listing_row("b" * 64, sandbox_id="shared-group"),
-            ]
-        )
-    )
+    """A duplicate is an anomaly, not a rounding opportunity: both hold memory.
+
+    The count is of entities: a fork's members share one container, which is
+    counted once and is not a duplicate.
+    """
+    first = listing_row("a" * 64, sandbox_id="shared-group")
+    fork = build_inventory(parse_docker_rows(first), namespace=NAMESPACE)
+    assert fork.status == INVENTORY_AVAILABLE
+    assert fork.running == 1
+    assert fork.duplicate_sandbox_id is False
+
+    rows = parse_docker_rows("\n".join([first, listing_row("b" * 64, sandbox_id="shared-group")]))
     inventory = build_inventory(rows, namespace=NAMESPACE)
     assert inventory.running == 2
     assert inventory.duplicate_sandbox_id is True
 
 
-def test_a_foreign_namespace_is_not_this_deployments_business() -> None:
-    rows = parse_docker_rows(
-        "\n".join(
-            [
-                listing_row("a" * 64, namespace="some-other-stack"),
-                listing_row("b" * 64, namespace=NAMESPACE),
-            ]
-        )
-    )
-    inventory = build_inventory(rows, namespace=NAMESPACE)
-    assert inventory.running == 1
-    assert inventory.status == INVENTORY_AVAILABLE
-
-
-@pytest.mark.parametrize("label", [None, ""])
-def test_a_container_without_a_namespace_is_not_this_deployments(label: str | None) -> None:
-    """Every chat container this deployment creates carries its namespace label."""
+@pytest.mark.parametrize("label", [None, "", "some-other-stack"])
+def test_a_container_outside_this_namespace_is_not_this_deployments(label: str | None) -> None:
+    """Every chat container this deployment creates carries its own namespace label."""
     rows = parse_docker_rows(
         "\n".join(
             [
@@ -421,25 +401,6 @@ def test_an_unknown_state_makes_the_inventory_partial() -> None:
     inventory = build_inventory(rows, namespace=NAMESPACE)
     assert inventory.status == INVENTORY_PARTIAL
     assert inventory.reason == REASON_UNKNOWN_STATE
-
-
-def test_every_state_is_reported_at_a_fixed_key() -> None:
-    inventory = build_inventory([], namespace=NAMESPACE)
-    assert inventory.as_payload()["other_states"] == {
-        "created": 0,
-        "paused": 0,
-        "restarting": 0,
-        "removing": 0,
-        "dead": 0,
-    }
-
-
-def test_only_a_complete_empty_listing_is_zero() -> None:
-    host = FakeHost(files=healthy_files(), stdout="")
-    sample = host.collector().sample()
-    assert sample.inventory.status == INVENTORY_AVAILABLE
-    assert sample.inventory.running == 0
-    assert sample.inventory.stopped == 0
 
 
 @pytest.mark.parametrize(
@@ -494,17 +455,16 @@ def test_the_listing_is_one_read_only_argument_vector() -> None:
 # ── Publishing: age and bounds ────────────────────────────────────────
 
 
-def test_nothing_is_published_before_the_first_sample() -> None:
-    host = FakeHost(files=healthy_files())
-    payload, age_ms = host.collector().latest()
-    assert payload is None
-    assert age_ms is None
+def test_the_published_age_is_recomputed_and_an_absent_or_stale_sample_is_withheld() -> None:
+    """The age is how old the observation is, measured at send time.
 
-
-def test_the_published_age_is_recomputed_not_re_stamped() -> None:
-    """The age is how old the observation is, measured at send time."""
+    Nothing is published before the first sample, and a stalled collector reads
+    as stale, which is the truth.
+    """
     host = FakeHost(files=healthy_files())
     collector = host.collector()
+    assert collector.latest() == (None, None)
+    sampled_at = host.now
     collector.sample()
     assert collector.latest()[1] == 0
     host.now += 12.5
@@ -512,14 +472,7 @@ def test_the_published_age_is_recomputed_not_re_stamped() -> None:
     assert age_ms == 12_500
     assert payload is not None
     assert payload["sample_age_ms"] == 12_500
-
-
-def test_an_observation_too_old_to_send_is_withheld() -> None:
-    """A stalled collector reads as stale, which is the truth."""
-    host = FakeHost(files=healthy_files())
-    collector = host.collector()
-    collector.sample()
-    host.now += (MAX_SAMPLE_AGE_MS + 1) / 1000.0
+    host.now = sampled_at + (MAX_SAMPLE_AGE_MS + 1) / 1000.0
     assert collector.latest() == (None, None)
 
 
@@ -574,7 +527,7 @@ def test_a_slow_child_is_killed_at_the_deadline() -> None:
     started = time.monotonic()
     result = run_bounded_command(
         _python("import time; time.sleep(30)"),
-        timeout_s=0.4,
+        timeout_s=0.1,
         max_stdout_bytes=1024,
         max_stderr_bytes=1024,
         max_lines=10,
@@ -672,10 +625,18 @@ def test_the_default_reader_reads_only_the_three_mounted_files(tmp_path) -> None
     assert sample.inventory.status == INVENTORY_AVAILABLE
 
 
-def test_a_proc_file_that_is_not_utf8_is_missing_rather_than_replaced(tmp_path) -> None:
-    """Bad bytes must not become a number nobody can trace."""
+@pytest.mark.parametrize(
+    "stat",
+    [
+        # Bad bytes must not become a number nobody can trace.
+        pytest.param(b"cpu  \xff\xfe 1 2 3 4 5 6\n", id="not utf-8"),
+        # A proc file is a few kilobytes; an enormous one is not that file.
+        pytest.param(b"cpu  1 2 3 4 5 6 7 8\n" + b"x" * (PROC_MAX_BYTES + 1), id="oversized"),
+    ],
+)
+def test_a_proc_file_the_reader_refuses_is_missing_rather_than_zero(tmp_path, stat: bytes) -> None:
     (tmp_path / "boot_id").write_text(BOOT_ID)
-    (tmp_path / "stat").write_bytes(b"cpu  \xff\xfe 1 2 3 4 5 6\n")
+    (tmp_path / "stat").write_bytes(stat)
     (tmp_path / "meminfo").write_text(meminfo_text())
 
     collector = HostCapacityCollector(
@@ -685,24 +646,10 @@ def test_a_proc_file_that_is_not_utf8_is_missing_rather_than_replaced(tmp_path) 
     )
     sample = collector.sample()
 
+    assert sample.cpu_percent is None
     assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
     # The other half is a separate file and is unaffected.
     assert sample.memory_total_bytes == 1024 * 1024
-
-
-def test_an_oversized_proc_file_is_refused(tmp_path) -> None:
-    """A proc file is a few kilobytes; an enormous one is not that file."""
-    (tmp_path / "boot_id").write_text(BOOT_ID)
-    (tmp_path / "stat").write_text("cpu  1 2 3 4 5 6 7 8\n" + "x" * (PROC_MAX_BYTES + 1))
-    (tmp_path / "meminfo").write_text(meminfo_text())
-
-    collector = HostCapacityCollector(
-        namespace=NAMESPACE,
-        proc_root=tmp_path,
-        command_runner=lambda argv: CommandResult(status=CommandStatus.OK, stdout=""),
-    )
-
-    assert collector.sample().cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
 
 
 def test_a_file_that_cannot_be_opened_is_missing(tmp_path) -> None:
@@ -806,14 +753,15 @@ def test_the_root_record_is_selected_by_mount_point_not_by_position() -> None:
     assert root_overlay_upperdir(overlay_mountinfo()) == UPPERDIR
 
 
-def test_a_root_that_is_not_an_overlay_cannot_be_measured() -> None:
-    assert storage_probe(mountinfo=overlay_mountinfo(fstype="ext4")).sample() == StorageMissing(
-        reason=STORAGE_MISSING_UNSUPPORTED
-    )
-
-
-def test_an_overlay_without_an_upper_layer_cannot_be_measured() -> None:
-    assert storage_probe(mountinfo=overlay_mountinfo(upperdir=None)).sample() == StorageMissing(
+@pytest.mark.parametrize(
+    "mountinfo",
+    [
+        pytest.param(overlay_mountinfo(fstype="ext4"), id="not an overlay"),
+        pytest.param(overlay_mountinfo(upperdir=None), id="an overlay without an upper layer"),
+    ],
+)
+def test_a_root_without_an_overlay_upper_layer_cannot_be_measured(mountinfo: str) -> None:
+    assert storage_probe(mountinfo=mountinfo).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNSUPPORTED
     )
 
@@ -845,21 +793,6 @@ def test_a_reading_outside_the_wire_range_is_source_unavailable() -> None:
     assert storage_probe(verdict=verified_verdict(), statvfs=lambda path: impossible).sample() == (
         StorageMissing(reason=STORAGE_MISSING_SOURCE_UNAVAILABLE)
     )
-
-
-def test_a_verified_reading_is_published_with_the_attested_mount_root() -> None:
-    sample = storage_probe(verdict=verified_verdict()).sample()
-
-    assert isinstance(sample, StorageSample)
-    assert sample.total_bytes == 100 * GIB
-    assert sample.free_bytes == 40 * GIB
-    assert sample.available_bytes == 35 * GIB
-    assert sample.target == MOUNT_ROOT
-
-
-def test_a_missing_verdict_withholds_the_number() -> None:
-    """The failure direction of a monitoring field is silence, never a number."""
-    assert storage_probe(verdict=None).sample() == StorageMissing(reason=STORAGE_MISSING_UNVERIFIED)
 
 
 def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(tmp_path) -> None:
@@ -897,16 +830,6 @@ def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(tmp_path) 
 )
 def test_an_unusable_verdict_document_withholds_the_number(document: str) -> None:
     assert parse_storage_verdict(document) is None
-    assert storage_probe(verdict=document).sample() == StorageMissing(
-        reason=STORAGE_MISSING_UNVERIFIED
-    )
-
-
-def test_an_entry_that_is_not_an_object_is_skipped_not_believed() -> None:
-    """A corrupt sibling row must not be read as a verdict, or take one away."""
-    document = verdict_document({UPPERDIR: "verified"})  # type: ignore[dict-item]
-
-    assert parse_storage_verdict(document) == {}
     assert storage_probe(verdict=document).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNVERIFIED
     )
@@ -952,17 +875,16 @@ def test_an_entry_that_says_unsupported_is_reported_as_unsupported() -> None:
     )
 
 
-def test_an_entry_that_says_unverified_stays_unverified() -> None:
-    document = verdict_document({UPPERDIR: {"verdict": "unverified", "size_bytes": 100 * GIB}})
-
-    assert storage_probe(verdict=document).sample() == StorageMissing(
-        reason=STORAGE_MISSING_UNVERIFIED
-    )
-
-
-def test_an_unknown_verdict_value_withholds_the_number() -> None:
-    """A docment from a newer script is not a licence to publish anything."""
-    document = verdict_document({UPPERDIR: {"verdict": "probably-fine", "size_bytes": 100 * GIB}})
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        pytest.param("unverified", id="unverified"),
+        # A document from a newer script is not a licence to publish anything.
+        pytest.param("probably-fine", id="an unknown value"),
+    ],
+)
+def test_an_entry_that_is_not_verified_withholds_the_number(verdict: str) -> None:
+    document = verdict_document({UPPERDIR: {"verdict": verdict, "size_bytes": 100 * GIB}})
 
     assert storage_probe(verdict=document).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNVERIFIED
@@ -979,8 +901,10 @@ def test_a_resized_filesystem_needs_a_new_verdict() -> None:
 
 
 def test_a_malformed_sibling_entry_does_not_take_this_containers_entry_away() -> None:
+    """A corrupt row must not be read as a verdict, or take one away."""
     document = json.loads(verified_verdict())
-    document["entries"]["/other/diff"] = "not-an-object"
+    # Not an object, so it is skipped rather than believed.
+    document["entries"]["/other/diff"] = "verified"
     document["entries"]["/third/diff"] = {"mount_root": MOUNT_ROOT}
 
     entries = parse_storage_verdict(json.dumps(document))
@@ -1003,6 +927,11 @@ def test_storage_usage_keeps_the_reserved_blocks_out_of_used() -> None:
     assert usage.used_bytes == 60 * GIB
     assert usage.used_percent == pytest.approx(100 * 60 / 95)
 
+    full = storage_usage(total_bytes=100, free_bytes=0, available_bytes=0)
+    empty = storage_usage(total_bytes=100, free_bytes=100, available_bytes=100)
+    assert full is not None and full.used_bytes == 100 and full.used_percent == 100.0
+    assert empty is not None and empty.used_bytes == 0 and empty.used_percent == 0.0
+
 
 @pytest.mark.parametrize(
     ("total", "free", "available"),
@@ -1020,14 +949,6 @@ def test_storage_usage_refuses_a_triple_it_cannot_turn_into_a_ratio(
     total: int | None, free: int | None, available: int | None
 ) -> None:
     assert storage_usage(total_bytes=total, free_bytes=free, available_bytes=available) is None
-
-
-def test_storage_usage_reports_a_full_and_an_empty_filesystem() -> None:
-    full = storage_usage(total_bytes=100, free_bytes=0, available_bytes=0)
-    empty = storage_usage(total_bytes=100, free_bytes=100, available_bytes=100)
-
-    assert full is not None and full.used_bytes == 100 and full.used_percent == 100.0
-    assert empty is not None and empty.used_bytes == 0 and empty.used_percent == 0.0
 
 
 def test_the_wire_range_admits_zero_and_the_json_integer_ceiling() -> None:

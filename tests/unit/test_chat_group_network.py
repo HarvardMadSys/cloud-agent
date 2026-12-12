@@ -49,7 +49,11 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
-from cloud_agent_host.network.network_guard import HostNetworkGuard
+from cloud_agent_host.network.network_guard import (
+    GUARD_RECHECK_S,
+    GUARD_RENEW_S,
+    HostNetworkGuard,
+)
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 
 _NAMESPACE = "this-stack"
@@ -466,14 +470,9 @@ def _group_bridge(manager, docker, spec, *, age_s: float = 0, subnet: str = "10.
 # ── naming ─────────────────────────────────────────────────────────────
 
 
-def test_manager_exposes_its_network_lifecycle(monkeypatch):
-    manager, _, _ = _world(monkeypatch)
-
-    assert manager.network is manager._network_lifecycle
-
-
 def test_each_group_gets_one_bridge_named_from_its_identity(monkeypatch):
     manager, _, _ = _world(monkeypatch)
+    assert manager.network is manager._network_lifecycle
     first = _spec()
     name = manager.network.network_for(first)
     assert name.startswith("freeinference-chat-net-")
@@ -525,14 +524,8 @@ def test_a_new_bridge_is_routable_named_for_the_host_rules_and_holds_only_its_re
         (endpoints["relay-mcp"]["ip"], 8000),
     }
     assert guard.events[0] == "ensure", "rules are proved before any bridge exists"
-
-
-def test_relays_join_a_group_bridge_that_can_never_become_their_way_out(monkeypatch):
-    """Their SSH upstream stays on the stack's own network, not the sandbox rules."""
-    manager, docker, _ = _world(monkeypatch)
-
-    name = manager._network_lifecycle._ensure_group_network(_spec())
-
+    # Relays join a group bridge that can never become their way out: their SSH
+    # upstream stays on the stack's own network, not the sandbox rules.
     connects = [argv for argv in docker.calls if argv[1:3] == ["network", "connect"]]
     assert connects and all(
         argv[argv.index("--gw-priority") + 1] == str(RELAY_GATEWAY_PRIORITY) for argv in connects
@@ -624,36 +617,12 @@ def test_an_unexpected_peer_on_a_group_bridge_fails_closed(monkeypatch):
 
 
 def test_a_relay_rollout_swaps_the_endpoint_and_the_host_exception(monkeypatch):
+    """A detach changes the bridge, so its result is read back; no detach, no second read."""
     manager, docker, guard = _world(monkeypatch)
     spec = _spec()
     name = manager._network_lifecycle._ensure_group_network(spec)
     bridge = manager._network_lifecycle._network().bridge_name(name)
     old_ip = docker.network(name)["endpoints"]["relay-mcp"]["ip"]
-
-    # Compose replaces the gateway relay: the old container leaves the relay
-    # network and a new one answers to the same alias.
-    relays = docker.network("agent-relays")
-    relays["endpoints"].pop("relay-mcp")
-    docker.containers["relay-mcp"]["running"] = False
-    docker.add_container("relay-mcp-2", running=True)
-    docker.connect(relays["Id"], "relay-mcp-2", ["agent-mcp"])
-
-    manager._network_lifecycle._ensure_group_network(spec)
-
-    endpoints = docker.network(name)["endpoints"]
-    assert "relay-mcp" not in endpoints and "relay-mcp-2" in endpoints
-    new_ip = endpoints["relay-mcp-2"]["ip"]
-    assert (new_ip, 8000) in guard.relays[bridge]
-    assert (old_ip, 8000) not in guard.relays[bridge] or old_ip == new_ip
-
-
-def test_reconciliation_reads_the_bridge_again_only_after_detaching_a_stale_relay(
-    monkeypatch,
-):
-    """A detach changes the bridge, so its result is read back; no detach, no second read."""
-    manager, docker, _ = _world(monkeypatch)
-    spec = _spec()
-    name = manager._network_lifecycle._ensure_group_network(spec)
 
     def bridge_reads() -> int:
         return sum(argv[1:] == ["network", "inspect", name] for argv in docker.calls)
@@ -662,7 +631,9 @@ def test_reconciliation_reads_the_bridge_again_only_after_detaching_a_stale_rela
     manager._network_lifecycle._ensure_group_network(spec)
     assert bridge_reads() == 2, "its shape, then its members: nothing to detach"
 
-    # Compose replaced the gateway relay; the old one is still on the bridge.
+    # Compose replaces the gateway relay: the old container leaves the relay
+    # network and a new one answers to the same alias; the old one is still on
+    # the bridge.
     relays = docker.network("agent-relays")
     relays["endpoints"].pop("relay-mcp")
     docker.containers["relay-mcp"]["running"] = False
@@ -673,7 +644,11 @@ def test_reconciliation_reads_the_bridge_again_only_after_detaching_a_stale_rela
 
     assert ["docker", "network", "disconnect", name, "relay-mcp"] in docker.calls
     assert bridge_reads() == 3, "the membership is checked on a reading taken after the detach"
-    assert set(docker.network(name)["endpoints"]) == {"relay-mcp-2"}
+    endpoints = docker.network(name)["endpoints"]
+    assert set(endpoints) == {"relay-mcp-2"}
+    new_ip = endpoints["relay-mcp-2"]["ip"]
+    assert (new_ip, 8000) in guard.relays[bridge]
+    assert (old_ip, 8000) not in guard.relays[bridge] or old_ip == new_ip
 
 
 def test_relay_owners_are_read_in_one_inspect_and_must_be_unambiguous(monkeypatch):
@@ -800,7 +775,9 @@ def test_a_new_sandbox_meets_its_bridge_only_when_it_first_starts(monkeypatch):
 
     Creation used to reconcile the bridge three times and the start a fourth,
     each pass reading the host's relay exceptions through a helper container.
-    The host's rules are still checked before anything is created.
+    The host's rules are still checked before anything is created, and the
+    create warms the helper; the start's read-back reads the kernel, while
+    renewing the verification is the sweep's.
     """
     manager, docker, guard = _world(monkeypatch)
     docker.add_network(CHAT_BOOTSTRAP_NETWORK, subnet="172.17.0.0/16")
@@ -825,6 +802,7 @@ def test_a_new_sandbox_meets_its_bridge_only_when_it_first_starts(monkeypatch):
     ]
     assert docker.network(name) is None
     assert guard.events == ["ensure"]
+    assert guard.warmed == 1, "the create did not start the helper ahead of the relay update"
 
     started = manager.start(spec)
 
@@ -841,6 +819,12 @@ def test_a_new_sandbox_meets_its_bridge_only_when_it_first_starts(monkeypatch):
         (endpoints["relay-mcp"]["ip"], 8000),
     }
     assert checked == [spec.sandbox_id]
+    assert guard.events[-1] == "recheck", "the read-back did not come last"
+    assert guard.renew_after == [GUARD_RECHECK_S]
+
+    manager.network.verify_host_rules([spec])
+
+    assert guard.renew_after == [GUARD_RECHECK_S, GUARD_RENEW_S], "the sweep's renewal moved"
 
 
 def test_a_wake_writes_the_relay_exceptions_once_the_sandbox_has_rejoined(monkeypatch):
@@ -921,32 +905,6 @@ def test_cold_start_rechecks_host_rules_after_guest_proof(monkeypatch):
     assert errors[0].inspection.running is False
     assert docker.containers["sandbox-container"]["running"] is False
     assert guard.rechecks == 1
-
-
-def test_a_create_warms_the_helper_and_its_start_leaves_renewal_to_the_sweep(monkeypatch):
-    """The start's read-back reads the kernel; renewing the verification is the sweep's."""
-    from cloud_agent_host.network.network_guard import GUARD_RECHECK_S, GUARD_RENEW_S
-
-    manager, docker, guard = _world(monkeypatch)
-    docker.add_network(CHAT_BOOTSTRAP_NETWORK, subnet="172.17.0.0/16")
-    spec = _spec()
-    monkeypatch.setattr(
-        manager._network_lifecycle, "_verify_guest_network", lambda *_args, **_kwargs: None
-    )
-
-    manager.create(spec)
-
-    assert guard.events == ["ensure"]
-    assert guard.warmed == 1, "the create did not start the helper ahead of the relay update"
-
-    manager.start(spec)
-
-    assert guard.events[-1] == "recheck", "the read-back did not come last"
-    assert guard.renew_after == [GUARD_RECHECK_S]
-
-    manager.network.verify_host_rules([spec])
-
-    assert guard.renew_after == [GUARD_RECHECK_S, GUARD_RENEW_S], "the sweep's renewal moved"
 
 
 def test_cold_start_raw_stops_when_structured_stop_inspection_breaks(monkeypatch):
@@ -1049,10 +1007,10 @@ def test_a_guest_that_could_not_be_stopped_is_proved_before_it_is_reused(monkeyp
 
 
 def test_the_guest_check_expects_the_resolver_each_runtime_really_uses(monkeypatch):
-    seen: list[list[str]] = []
+    seen: list[tuple[list[str], dict[str, Any]]] = []
 
-    def capture(_spec, argv, **_kwargs):
-        seen.append(argv)
+    def capture(_spec, argv, **kwargs):
+        seen.append((argv, kwargs))
         return subprocess.CompletedProcess(argv, 0, b"[]", b"")
 
     for runtime, resolver in ((None, "127.0.0.11"), (KATA_RUNTIME, "1.1.1.1")):
@@ -1061,28 +1019,14 @@ def test_the_guest_check_expects_the_resolver_each_runtime_really_uses(monkeypat
         seen.clear()
         monkeypatch.setattr(manager, "exec_capture", capture)
         manager._network_lifecycle._verify_guest_network(_spec())
-        assert seen[0][4] == resolver
-        assert json.loads(seen[0][5]) == [["agent-mcp", 8000]]
-
-
-def test_the_guest_check_never_imports_modules_from_the_workspace(monkeypatch):
-    # The workspace is writable by the repository and the agent: a planted
-    # socket.py or json.py there must not replace the standard library and
-    # spoof or stall the check.
-    seen: list[tuple[list[str], dict[str, Any]]] = []
-
-    def capture(_spec, argv, **kwargs):
-        seen.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0, b"[]", b"")
-
-    manager, docker, _ = _world(monkeypatch)
-    docker.add_sandbox(_spec(), running=True)
-    monkeypatch.setattr(manager, "exec_capture", capture)
-    manager._network_lifecycle._verify_guest_network(_spec())
-
-    argv, kwargs = seen[0]
-    assert argv[:4] == ["/usr/bin/python3", "-I", "-c", _GUEST_NETWORK_CHECK]
-    assert kwargs.get("workdir") == "/"
+        argv, kwargs = seen[0]
+        assert argv[4] == resolver
+        assert json.loads(argv[5]) == [["agent-mcp", 8000]]
+        # The check never imports modules from the workspace: it is writable by
+        # the repository and the agent, and a planted socket.py or json.py there
+        # must not replace the standard library and spoof or stall the check.
+        assert argv[:4] == ["/usr/bin/python3", "-I", "-c", _GUEST_NETWORK_CHECK]
+        assert kwargs.get("workdir") == "/"
 
 
 def test_a_kata_guest_is_given_its_relays_and_the_one_resolver(monkeypatch):

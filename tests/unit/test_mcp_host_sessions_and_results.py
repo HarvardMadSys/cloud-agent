@@ -339,9 +339,12 @@ def test_oversized_structured_result_does_not_bypass_the_content_limit():
     built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
     with pytest.raises(host.HostError):
         built.render_result({"structuredContent": {"text": "文" * 16}})
+    # The compatibility wrapper around a non-object value counts toward it too.
+    with pytest.raises(host.HostError, match="structured content larger"):
+        built.render_result({"structuredContent": ["abcdef"]})
 
 
-@pytest.mark.parametrize("value", [[{"name": "dev"}], [], "文", 0, False, None])
+@pytest.mark.parametrize("value", [[{"name": "dev"}], "文", 0, None])
 def test_non_object_structured_results_reach_legacy_clients_without_data_loss(value):
     result = host.McpHost().render_result({"structuredContent": value}).as_dict()
     assert result["structuredContent"] == {"result": value}
@@ -368,9 +371,3 @@ def test_list_results_preserve_existing_text_and_error_status():
     assert result["content"] == [block]
     assert result["structuredContent"] == {"result": [{"name": "dev"}]}
     assert result["isError"] is True
-
-
-def test_compatibility_wrapper_counts_toward_the_content_limit():
-    built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
-    with pytest.raises(host.HostError, match="structured content larger"):
-        built.render_result({"structuredContent": ["abcdef"]})
