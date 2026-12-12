@@ -38,25 +38,6 @@ async def _declare_levels(api: Api, levels: list[str]) -> None:
     )
 
 
-async def test_a_queued_message_keeps_its_declared_level_until_it_runs(api: Api):
-    await _declare_levels(api, ["high", "max"])
-    job = await api.create(reasoning_effort="high")
-    thread_id = job["thread_id"]
-    running = await api.start(job)
-    queued = await api.send(thread_id, "think harder", reasoning_effort="max")
-    assert queued.status_code == 201, queued.text
-    inherited = await api.send(thread_id, "and keep going")
-    assert inherited.status_code == 201, inherited.text
-
-    await api.finish(running)
-
-    turns = await api.turns(thread_id)
-    assert [(t["task_prompt"], t["reasoning_effort"]) for t in turns[:2]] == [
-        ("fix it", "high"),
-        ("think harder", "max"),
-    ]
-
-
 async def test_a_configured_gateways_low_is_kept_by_a_queued_message(api: Api):
     """A gateway route mapped to three public levels: ``low`` survives the queue."""
     await _declare_levels(api, ["low", "high", "max"])

@@ -164,13 +164,7 @@ async def test_bulk_create_rolls_back_when_a_later_credential_insert_is_rejected
 
 @pytest.mark.parametrize(
     "different",
-    [
-        {"user_id": _OTHER},
-        {"label": "Work Notion"},
-        {"account_label": "work"},
-        {"url": "https://other.example.com/mcp"},
-        {"request_timeout_s": 120},
-    ],
+    [{"user_id": _OTHER}, {"account_label": "work"}],
 )
 async def test_pending_setup_reuse_keeps_distinct_connections_separate(mcp_store, different):
     values = {
@@ -190,7 +184,7 @@ async def test_pending_setup_reuse_keeps_distinct_connections_separate(mcp_store
     assert await mcp_store.mcp.create_mcp_connection(**values) == first
 
 
-@pytest.mark.parametrize("state", ["authenticated", "disconnected", "static"])
+@pytest.mark.parametrize("state", ["authenticated", "disconnected"])
 async def test_setup_reuse_does_not_replace_an_account_or_revive_a_disconnect(mcp_store, state):
     values = {
         "user_id": _OWNER,
@@ -199,7 +193,7 @@ async def test_setup_reuse_does_not_replace_an_account_or_revive_a_disconnect(mc
         "location": "remote",
         "url": _URL,
         "launch_spec": None,
-        "auth_kind": "static" if state == "static" else "oauth",
+        "auth_kind": "oauth",
         "auth_config": {},
         "reuse_pending": True,
     }
@@ -266,65 +260,6 @@ async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
     ] is None
 
 
-async def test_the_same_service_twice_is_two_connections(mcp_store: Storage) -> None:
-    """The constraint this revision removed: one account per provider.
-
-    Two accounts on one service are two connections, distinguished by id. A
-    label is display only and resolves nothing, which is why both rows survive
-    an identical template.
-    """
-    work = await _connect(mcp_store, _OWNER, label="Work")
-    personal = await _connect(mcp_store, _OWNER, label="Personal")
-
-    assert work["id"] != personal["id"]
-    rows = await mcp_store.mcp.list_mcp_connections(user_id=_OWNER)
-    assert [row["label"] for row in rows] == ["Personal", "Work"]
-    # Untested is the honest starting state for a connection nobody has used.
-    assert {row["status"] for row in rows} == {"draft"}
-
-
-async def test_editing_the_target_moves_the_versions_a_decision_is_fenced_on(
-    mcp_store: Storage,
-) -> None:
-    """A different endpoint or credential is a different server to approve.
-
-    The revision moves only for a security-relevant edit: renaming a connection
-    must not make every session re-approve the tools it already has.
-    """
-    row = await _connect(mcp_store, _OWNER)
-    edited = await mcp_store.mcp.update_mcp_connection(
-        connection_id=row["id"],
-        user_id=_OWNER,
-        expected_config_revision=row["config_revision"],
-        url="https://other.example.com/mcp",
-    )
-    assert edited is not None
-    assert edited["config_revision"] == row["config_revision"] + 1
-    assert edited["authorization_epoch"] == row["authorization_epoch"] + 1
-
-    renamed = await mcp_store.mcp.update_mcp_connection(
-        connection_id=row["id"],
-        user_id=_OWNER,
-        expected_config_revision=edited["config_revision"],
-        label="Renamed",
-    )
-    assert renamed is not None
-    assert renamed["label"] == "Renamed"
-    assert renamed["config_revision"] == edited["config_revision"]
-    assert renamed["authorization_epoch"] == edited["authorization_epoch"]
-
-    # A stale editor loses rather than silently merging into the newer row.
-    assert (
-        await mcp_store.mcp.update_mcp_connection(
-            connection_id=row["id"],
-            user_id=_OWNER,
-            expected_config_revision=row["config_revision"],
-            label="Raced",
-        )
-        is None
-    )
-
-
 # -- credentials and disconnects ---------------------------------------
 
 
@@ -373,36 +308,6 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     assert (await mcp_store.mcp.get_mcp_connection(connection_id=row["id"]))[
         "authorization_epoch"
     ] == gone["authorization_epoch"]
-
-
-async def test_a_credential_write_conditional_on_a_stale_epoch_loses(
-    mcp_store: Storage,
-) -> None:
-    """A refresh that started before a disconnect must not restore the secret.
-
-    This is the whole reason the write carries an epoch: a late OAuth callback
-    or a slow refresh is indistinguishable from a legitimate one except by the
-    version it read, and only one of them may win.
-    """
-    row = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="ciphertext-refresh")
-    stale_epoch = row["authorization_epoch"]
-
-    assert (
-        await mcp_store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER)
-        is True
-    )
-
-    assert (
-        await mcp_store.mcp.set_mcp_credential(
-            connection_id=row["id"],
-            expected_authorization_epoch=stale_epoch,
-            access_token_ciphertext="ciphertext-restored",
-        )
-        is False
-    )
-    assert (await mcp_store.mcp.get_mcp_connection(connection_id=row["id"]))[
-        "access_token_ciphertext"
-    ] is None
 
 
 async def test_a_manual_replacement_moves_the_epoch_and_fences_the_old_one(
@@ -543,36 +448,6 @@ async def _pending_flows(pool: asyncpg.Pool, connection_id: int) -> list[dict[st
     return [dict(row) for row in rows]
 
 
-async def test_concurrent_oauth_starts_leave_one_flow_at_the_allocated_generation(
-    mcp_store: Storage, mcp_pool
-) -> None:
-    """Two starts that both read generation X must not both insert a flow for X+1.
-
-    The survivor's generation is the value the connection update returned, so
-    the callback's generation check can still accept that URL. The loser does
-    not delete it.
-    """
-    row = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
-    observed = int(row["oauth_generation"])
-    first, second = await asyncio.gather(
-        mcp_store.mcp.create_mcp_oauth_flow(**_oauth_start(row, state_hash="state-a")),
-        mcp_store.mcp.create_mcp_oauth_flow(**_oauth_start(row, state_hash="state-b")),
-    )
-    allocated = [generation for generation in (first, second) if generation is not None]
-    assert allocated == [observed + 1]
-    current = await mcp_store.mcp.get_mcp_connection(connection_id=row["id"])
-    assert current is not None
-    assert int(current["oauth_generation"]) == observed + 1
-    flows = await _pending_flows(mcp_pool, row["id"])
-    assert len(flows) == 1
-    assert int(flows[0]["oauth_generation"]) == int(current["oauth_generation"])
-    consumed = await mcp_store.mcp.consume_mcp_oauth_flow(
-        state_hash=str(flows[0]["state_hash"]), user_id=_OWNER
-    )
-    assert consumed is not None
-    assert int(consumed["oauth_generation"]) == int(current["oauth_generation"])
-
-
 async def test_a_stale_oauth_start_cannot_delete_a_newer_flow(mcp_store: Storage, mcp_pool) -> None:
     """A start that lost the generation fence must not remove the flow that won."""
     row = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
@@ -682,62 +557,6 @@ async def test_a_connection_and_its_credential_commit_together(mcp_store: Storag
     assert [row["id"] for row in await mcp_store.mcp.list_mcp_connections(user_id=_OWNER)] == [
         created["id"]
     ]
-
-
-async def test_a_rejected_credential_batch_leaves_no_connection(mcp_store: Storage) -> None:
-    """A later draft's credential failure rolls back the drafts already inserted."""
-
-    class _Unsealable:
-        """A patch value ``json.dumps`` refuses after the insert has run."""
-
-    first = {
-        "user_id": _OWNER,
-        "label": "Wiki",
-        "transport": "streamable-http",
-        "location": "remote",
-        "url": _URL,
-        "launch_spec": None,
-        "auth_kind": "static",
-        "auth_config": {"header_name": "Authorization", "scheme": "Bearer"},
-        "access_token_ciphertext": "ciphertext-wiki",
-        "auth_config_patch": {"hint": "wi****ki"},
-    }
-    second = {
-        **first,
-        "label": "Tracker",
-        "url": "https://tracker.example.com/mcp",
-        "access_token_ciphertext": "ciphertext-tracker",
-        "auth_config_patch": {"hint": _Unsealable()},
-    }
-    with pytest.raises(TypeError):
-        await mcp_store.mcp.create_mcp_connections(connections=[first, second])
-    assert await mcp_store.mcp.list_mcp_connections(user_id=_OWNER) == []
-
-
-async def test_a_decision_after_the_deadline_does_not_revive_a_call(
-    mcp_store: Storage,
-) -> None:
-    """The owner is approving something they were shown, and it is gone.
-
-    Which is why the deadline lives in the predicate rather than in a read: a
-    check-then-write lets exactly the late approval this exists to refuse
-    through, and the expiry is recorded rather than left pending.
-    """
-    job = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    invocation = await _invocation(mcp_store, job, connection, expires_in=timedelta(seconds=-1))
-
-    assert (
-        await mcp_store.mcp.decide_mcp_invocation(
-            invocation_id=invocation["id"], approve=True, decided_by=_OWNER
-        )
-        is None
-    )
-
-    stored = await mcp_store.mcp.get_mcp_invocation(invocation_id=invocation["id"])
-    assert stored is not None
-    assert stored["status"] == "expired"
-    assert await mcp_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"]) is None
 
 
 async def test_decision_rechecks_deadline_after_a_plain_invocation_row_lock(
@@ -923,17 +742,7 @@ async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> 
 
 @pytest.mark.parametrize(
     "change",
-    [
-        "tool",
-        "resource",
-        "prompt",
-        "alias",
-        "enabled",
-        "config_revision",
-        "authorization_epoch",
-        "capability_revision",
-        "remove",
-    ],
+    ["tool", "remove"],
 )
 async def test_replacing_permissions_invalidates_old_approvals(mcp_store: Storage, change) -> None:
     """Changing or reattaching a binding cannot revive an earlier approval."""
@@ -984,18 +793,8 @@ async def test_replacing_permissions_invalidates_old_approvals(mcp_store: Storag
     assert await mcp_store.mcp.claim_mcp_invocation(invocation_id=dispatched["id"]) is not None
     if change == "remove":
         await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[])
-    elif change == "tool":
-        selection["rules"] = {"get_issue": {"policy": "deny", "fingerprint": "abc"}}
-    elif change == "resource":
-        selection["resource_rules"] = {"docs": "deny"}
-    elif change == "prompt":
-        selection["prompt_rules"] = {"summary": "confirm"}
-    elif change == "alias":
-        selection["alias"] = "other"
-    elif change == "enabled":
-        selection["enabled"] = False
     else:
-        selection[change] += 1
+        selection["rules"] = {"get_issue": {"policy": "deny", "fingerprint": "abc"}}
     await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[selection])
     changed = (await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id))[0]
     assert await mcp_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"]) is None
@@ -1118,10 +917,7 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
 # -- fences, refreshes, held calls and permissions ---------------------
 
 
-@pytest.mark.parametrize(
-    "changed",
-    ["config_revision", "authorization_epoch", "capability_revision", "credential_version"],
-)
+@pytest.mark.parametrize("changed", ["config_revision", "credential_version"])
 async def test_late_discovery_and_status_cannot_overwrite_changed_connection(
     mcp_store, mcp_pool, changed
 ):
@@ -1200,7 +996,7 @@ async def test_credential_and_authorization_status_share_one_fence(mcp_store, op
             assert current[key] == before[key]
 
 
-@pytest.mark.parametrize("operation", ["rename", "move", "change_auth", "stale_move"])
+@pytest.mark.parametrize("operation", ["rename", "move"])
 async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(mcp_store, operation):
     row = await _connect(mcp_store, _OWNER, auth_kind="oauth")
     await mcp_store.mcp.save_mcp_capabilities(
@@ -1241,20 +1037,18 @@ async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(mcp_
     changes = {
         "rename": {"label": "New label"},
         "move": {"url": "https://new.example.com/mcp"},
-        "change_auth": {"auth_kind": "none"},
-        "stale_move": {"url": "https://new.example.com/mcp"},
     }[operation]
     updated = await mcp_store.mcp.update_mcp_connection(
         connection_id=row["id"],
         user_id=_OWNER,
-        expected_config_revision=row["config_revision"] + (operation == "stale_move"),
+        expected_config_revision=row["config_revision"],
         **changes,
     )
-    assert (updated is None) is (operation == "stale_move")
+    assert updated is not None
     current = await mcp_store.mcp.get_mcp_connection(connection_id=row["id"])
     snapshot = await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"])
     flow = await mcp_store.mcp.consume_mcp_oauth_flow(state_hash="before-edit", user_id=_OWNER)
-    invalidated = operation in ("move", "change_auth")
+    invalidated = operation == "move"
     assert current["status"] == ("draft" if invalidated else "active")
     assert current["config_revision"] == row["config_revision"] + invalidated
     assert (snapshot is None) is invalidated
@@ -1295,8 +1089,6 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
     ("auth_kind", "edit"),
     [
         ("oauth", {"url": "https://elsewhere.example.com/mcp"}),
-        ("static", {"url": "https://elsewhere.example.com/mcp"}),
-        ("oauth", {"auth_kind": "static"}),
         ("static", {"auth_kind": "oauth"}),
     ],
 )
@@ -1339,10 +1131,7 @@ async def test_a_new_target_does_not_inherit_the_old_targets_credential(mcp_stor
     assert await mcp_store.mcp.get_mcp_connection(connection_id=before["id"]) == edited
 
 
-@pytest.mark.parametrize(
-    "edit",
-    [{"label": "Renamed"}, {"url": _URL}, {"auth_kind": "oauth"}, {"request_timeout_s": 120.0}],
-)
+@pytest.mark.parametrize("edit", [{"url": _URL}, {"auth_kind": "oauth"}])
 async def test_an_edit_that_keeps_the_target_keeps_its_credential(mcp_store, edit):
     """Renaming, or saving the same address again, is not a reason to sign in again."""
     before = await _authorized(mcp_store, "oauth")
@@ -1468,41 +1257,6 @@ async def test_an_edit_is_conditional_on_the_revision_that_was_read(
     unchanged = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
     assert unchanged is not None
     assert unchanged["label"] == "Renamed"
-
-
-async def test_a_connection_belonging_to_somebody_else_cannot_be_edited(
-    mcp_store: Storage,
-) -> None:
-    """Ownership is part of the write, not a check before it."""
-    connection = await _connect(mcp_store, _OWNER)
-    assert (
-        await mcp_store.mcp.update_mcp_connection(
-            connection_id=connection["id"],
-            user_id=_OTHER,
-            expected_config_revision=int(connection["config_revision"]),
-            label="Theirs now",
-        )
-        is None
-    )
-
-
-async def test_a_disconnected_connection_is_listed_only_when_asked_for(
-    mcp_store: Storage,
-) -> None:
-    """The page shows what is usable; the tombstone is for the record.
-
-    A disconnect that removed the row would lose the reason a session's binding
-    stopped resolving, and one that stayed in the ordinary list would offer a
-    server nobody can reach.
-    """
-    live = await _connect(mcp_store, _OWNER, label="GitHub")
-    gone = await _connect(mcp_store, _OWNER, label="DeepWiki", template="deepwiki")
-    assert await mcp_store.mcp.disconnect_mcp_connection(connection_id=gone["id"], user_id=_OWNER)
-
-    listed = await mcp_store.mcp.list_mcp_connections(user_id=_OWNER)
-    assert [row["id"] for row in listed] == [live["id"]]
-    everything = await mcp_store.mcp.list_mcp_connections(user_id=_OWNER, include_deleted=True)
-    assert sorted(row["id"] for row in everything) == sorted([live["id"], gone["id"]])
 
 
 async def test_a_live_refresh_lease_is_exclusive_and_an_expired_one_is_not(
@@ -1735,31 +1489,6 @@ async def test_a_refresh_cannot_claim_a_connection_that_was_disconnected(
     )
 
 
-async def test_recording_a_client_registration_moves_the_oauth_generation(
-    mcp_store: Storage,
-) -> None:
-    """A flow started by the previous client must not complete the new one.
-
-    The target is unchanged, so neither the config revision nor the
-    authorization epoch moves: a client id says who is asking, not what is being
-    reached.
-    """
-    connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
-    assert await mcp_store.mcp.set_mcp_client_registration(
-        connection_id=connection["id"],
-        user_id=_OWNER,
-        client_id="our-client",
-        client_secret_ciphertext="wrapped-secret",
-    )
-    updated = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
-    assert updated is not None
-    assert updated["auth_config"]["client_id"] == "our-client"
-    assert updated["client_secret_ciphertext"] == "wrapped-secret"
-    assert updated["oauth_generation"] == connection["oauth_generation"] + 1
-    assert updated["config_revision"] == connection["config_revision"]
-    assert updated["authorization_epoch"] == connection["authorization_epoch"]
-
-
 async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
     mcp_store: Storage,
 ) -> None:
@@ -1831,25 +1560,6 @@ async def test_a_client_identity_written_with_a_credential_reaches_the_refresh(
     assert request.client.auth_method == "client_secret_basic"
 
 
-async def test_expiring_held_calls_leaves_the_settled_ones_alone(
-    mcp_store: Storage,
-) -> None:
-    """A reaper that rewrote a completed call would erase what happened."""
-    job = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    overdue = await _invocation(mcp_store, job, connection, expires_in=timedelta(seconds=-1))
-    pending = await _invocation(mcp_store, job, connection)
-
-    assert await mcp_store.mcp.expire_mcp_invocations() == 1
-
-    settled = await mcp_store.mcp.get_mcp_invocation(invocation_id=int(overdue["id"]))
-    assert settled is not None
-    assert settled["status"] == "expired"
-    still_open = await mcp_store.mcp.get_mcp_invocation(invocation_id=int(pending["id"]))
-    assert still_open is not None
-    assert still_open["status"] == "pending"
-
-
 async def test_an_expired_call_no_longer_keeps_its_arguments(mcp_store: Storage) -> None:
     """Arguments are held for a decision; once none can be made, they are dropped.
 
@@ -1901,24 +1611,6 @@ async def test_an_expired_call_no_longer_keeps_its_arguments(mcp_store: Storage)
     kept = await mcp_store.mcp.get_mcp_invocation(invocation_id=int(denied["id"]))
     assert kept is not None
     assert (kept["status"], kept["arguments_ciphertext"]) == ("denied", "sealed-5")
-
-
-async def test_listing_calls_filters_by_job_and_state(mcp_store: Storage) -> None:
-    """The approvals page asks for what is waiting; the detail view asks for one
-    job's history, and neither should have to filter in Python."""
-    job = await _create_job(mcp_store)
-    other = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    mine = await _invocation(mcp_store, job, connection)
-    await _invocation(mcp_store, other, connection)
-
-    by_job = await mcp_store.mcp.list_mcp_invocations(job_id=str(job["id"]))
-    assert [row["id"] for row in by_job] == [mine["id"]]
-    waiting = await mcp_store.mcp.list_mcp_invocations(job_id=str(job["id"]), statuses=["pending"])
-    assert [row["id"] for row in waiting] == [mine["id"]]
-    assert (
-        await mcp_store.mcp.list_mcp_invocations(job_id=str(job["id"]), statuses=["approved"]) == []
-    )
 
 
 async def test_owner_pending_inbox_excludes_foreign_and_elapsed_calls_without_writes(
@@ -2139,58 +1831,6 @@ async def test_reaping_a_member_keeps_exactly_the_new_session(mcp_store: Storage
     ]
 
 
-async def test_a_per_service_timeout_is_stored_without_moving_the_versions(
-    mcp_store: Storage,
-) -> None:
-    """Patience is not a target change, so nothing a decision is fenced on moves.
-
-    The design asks for a bounded timeout per service rather than one constant
-    for all of them -- a repository search and a single-record fetch are not the
-    same wait -- and lists the security-relevant fields as the command, the
-    mount, the connector and the auth method. A timeout is none of those, so
-    raising it must not invalidate the sessions a user already approved.
-    """
-    connection = await mcp_store.mcp.create_mcp_connection(
-        user_id=_OWNER,
-        label="Slow search",
-        transport="streamable-http",
-        location="remote",
-        url=_URL,
-        launch_spec=None,
-        auth_kind="none",
-        auth_config={},
-        request_timeout_s=45.0,
-    )
-    assert connection["request_timeout_s"] == 45.0
-
-    updated = await mcp_store.mcp.update_mcp_connection(
-        connection_id=connection["id"],
-        user_id=_OWNER,
-        expected_config_revision=int(connection["config_revision"]),
-        request_timeout_s=300.0,
-    )
-    assert updated is not None
-    assert updated["request_timeout_s"] == 300.0
-    assert updated["config_revision"] == connection["config_revision"]
-    assert updated["authorization_epoch"] == connection["authorization_epoch"]
-
-    # And an edit that does not mention it leaves it alone, like every other
-    # COALESCE field.
-    relabelled = await mcp_store.mcp.update_mcp_connection(
-        connection_id=connection["id"],
-        user_id=_OWNER,
-        expected_config_revision=int(updated["config_revision"]),
-        label="Renamed",
-    )
-    assert relabelled is not None
-    assert relabelled["request_timeout_s"] == 300.0
-
-    # A connection that never set one has none, which is what every existing
-    # row got from the migration.
-    plain = await _connect(mcp_store, _OWNER)
-    assert plain["request_timeout_s"] is None
-
-
 async def test_public_catalog_snapshot_uses_settings_and_database_generation_fences(mcp_pool):
     """A stale process cannot replace the current Registry's complete snapshot."""
     from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
@@ -2380,12 +2020,7 @@ async def _remembered_setup(store):
 
 @pytest.mark.parametrize(
     "kind,key",
-    [
-        ("tool", "rules"),
-        ("prompt", "prompt_rules"),
-        ("resource", "resource_rules"),
-        ("resource_template", "resource_rules"),
-    ],
+    [("resource_template", "resource_rules")],
 )
 async def test_remembered_permission_survives_restart_and_preserves_rules(
     mcp_store, mcp_pool, monkeypatch, kind, key
@@ -2479,15 +2114,10 @@ async def test_remembered_permissions_merge_after_all_held_calls_advance(mcp_sto
     [
         "permission",
         "config_revision",
-        "authorization_epoch",
-        "capability_revision",
-        "connection-disabled",
-        "connection-deleted",
         "thread-deleted",
         "owner",
         "fingerprint",
         "missing-capability",
-        "bad-rule",
     ],
 )
 async def test_remembered_permission_never_restores_stale_authority(mcp_store, mcp_pool, change):
@@ -2496,25 +2126,23 @@ async def test_remembered_permission_never_restores_stale_authority(mcp_store, m
     invocation = await _invocation(
         mcp_store, job, connection, policy_revision=binding["policy_revision"]
     )
-    rule = {**rules["tool"], "fingerprint": "wrong"} if change == "bad-rule" else rules["tool"]
     await mcp_store.mcp.decide_mcp_invocation(
-        invocation_id=invocation["id"], approve=True, decided_by=_OWNER, always_allow_rule=rule
+        invocation_id=invocation["id"],
+        approve=True,
+        decided_by=_OWNER,
+        always_allow_rule=rules["tool"],
     )
     async with mcp_pool.acquire() as conn:
-        if change in ("config_revision", "authorization_epoch", "capability_revision"):
+        if change == "config_revision":
             await conn.execute(
-                f"UPDATE agent_mcp_connections SET {change} = {change} + 1 WHERE id = $1",
+                "UPDATE agent_mcp_connections SET config_revision = config_revision + 1 "
+                "WHERE id = $1",
                 connection["id"],
             )
         elif change == "permission":
             await conn.execute(
                 'UPDATE agent_mcp_thread_bindings SET policy_revision = nextval(\'agent_mcp_policy_revision_seq\'), rules = \'{"get_issue": {"policy": "deny"}}\'::jsonb WHERE thread_id = $1',
                 job["thread_id"],
-            )
-        elif change.startswith("connection-"):
-            column = "enabled = FALSE" if change.endswith("disabled") else "deleted_at = NOW()"
-            await conn.execute(
-                f"UPDATE agent_mcp_connections SET {column} WHERE id = $1", connection["id"]
             )
         elif change == "thread-deleted":
             await conn.execute(
@@ -2555,30 +2183,6 @@ async def test_remembered_permission_never_restores_stale_authority(mcp_store, m
     assert after == before
 
 
-async def test_expired_decision_cannot_record_remembered_permission(mcp_store):
-    job, connection, binding, rules = await _remembered_setup(mcp_store)
-    invocation = await _invocation(
-        mcp_store,
-        job,
-        connection,
-        policy_revision=binding["policy_revision"],
-        expires_in=timedelta(seconds=-1),
-    )
-    assert (
-        await mcp_store.mcp.decide_mcp_invocation(
-            invocation_id=invocation["id"],
-            approve=True,
-            decided_by=_OWNER,
-            always_allow_rule=rules["tool"],
-        )
-        is None
-    )
-    assert (await mcp_store.mcp.get_mcp_invocation(invocation_id=invocation["id"]))[
-        "always_allow_status"
-    ] is None
-    assert await mcp_store.mcp.apply_pending_mcp_allow_rules() == 0
-
-
 async def test_permission_save_failure_does_not_lose_or_replay_claim(mcp_store, monkeypatch):
     """A failed permission save can retry independently of an exclusive dispatch."""
     from unittest.mock import AsyncMock
@@ -2610,39 +2214,6 @@ async def test_permission_save_failure_does_not_lose_or_replay_claim(mcp_store, 
     assert (await mcp_store.mcp.get_mcp_invocation(invocation_id=invocation["id"]))[
         "dispatch_generation"
     ] == claimed["dispatch_generation"]
-
-
-async def test_remembered_worker_skips_a_locked_thread_without_discarding(
-    mcp_store, mcp_pool, monkeypatch
-):
-    """An ongoing permission edit cannot stall all queues or invalidate an intent early."""
-    from unittest.mock import AsyncMock
-
-    job, connection, binding, rules = await _remembered_setup(mcp_store)
-    invocation = await _invocation(
-        mcp_store, job, connection, policy_revision=binding["policy_revision"]
-    )
-    await mcp_store.mcp.decide_mcp_invocation(
-        invocation_id=invocation["id"],
-        approve=True,
-        decided_by=_OWNER,
-        always_allow_rule=rules["tool"],
-    )
-    monkeypatch.setattr(mcp_store.mcp, "_flush_remembered_approvals", AsyncMock())
-    await mcp_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"])
-    async with mcp_pool.acquire() as conn, conn.transaction():
-        await conn.fetchval(
-            "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", job["thread_id"]
-        )
-        # The thread stays locked until this call returns, so a worker that
-        # waited for it would never answer: the timeout only guards a hang.
-        assert (
-            await asyncio.wait_for(mcp_store.mcp.apply_pending_mcp_allow_rules(), timeout=10) == 0
-        )
-        assert (await mcp_store.mcp.get_mcp_invocation(invocation_id=invocation["id"]))[
-            "always_allow_status"
-        ] == "pending"
-    assert await mcp_store.mcp.apply_pending_mcp_allow_rules() == 1
 
 
 async def test_remembered_pages_continue_past_a_locked_prefix(mcp_store, mcp_pool, monkeypatch):

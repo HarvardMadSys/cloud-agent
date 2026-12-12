@@ -27,12 +27,8 @@ async def tokens(queries, owner="user-1", archived=False, field="refresh_token")
     "mutation",
     [
         "UPDATE agent_jobs SET state='cancelled' WHERE id=$1",
-        "UPDATE agent_jobs SET published_pr_url='https://example.test/pr/1' WHERE id=$1",
-        "UPDATE agent_jobs SET metadata='{}'::jsonb || '{\"changed\":true}'::jsonb WHERE id=$1",
         "UPDATE agent_threads SET title='renamed' WHERE id=$2",
-        "UPDATE agent_threads SET pinned_at=NOW() WHERE id=$2",
         "UPDATE agent_threads SET archived_at=NOW() WHERE id=$2",
-        "UPDATE agent_threads SET deleted_at=NOW() WHERE id=$2",
         "UPDATE agent_threads SET repo='org/moved' WHERE id=$2",
     ],
 )

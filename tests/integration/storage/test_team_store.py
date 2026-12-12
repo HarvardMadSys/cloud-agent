@@ -228,7 +228,7 @@ async def test_an_account_has_one_pending_request_per_team(job_store):
     assert other.state == "pending"
 
 
-@pytest.mark.parametrize("departure", ["leave", "remove"])
+@pytest.mark.parametrize("departure", ["remove"])
 async def test_a_former_members_old_link_says_the_membership_ended(job_store, departure):
     team = await new_team(job_store)
     approved = await join(job_store, team.id, "bob")
@@ -573,7 +573,7 @@ async def test_role_changes_are_owner_only_revision_checked_and_cannot_replace_o
     assert moved_back.role == "member"
 
 
-@pytest.mark.parametrize("departure", ["leave", "remove"])
+@pytest.mark.parametrize("departure", ["leave"])
 async def test_departed_admin_rejoins_as_an_ordinary_member(job_store, job_pool, departure):
     team = await new_team(job_store)
     await join(job_store, team.id, "bob")

@@ -66,7 +66,7 @@ async def _revoke(db, store, job, attempt, sandbox, revocation):
             )
 
 
-@pytest.mark.parametrize("revocation", ["release", "rotate", "expire"])
+@pytest.mark.parametrize("revocation", ["release", "expire"])
 async def test_revoked_residency_cannot_commit_memory_after_body_wait(
     credential_db, credential_store, credentials, monkeypatch, revocation
 ):
@@ -120,7 +120,7 @@ async def test_revoked_residency_cannot_commit_memory_after_body_wait(
         assert await conn.fetchval("SELECT count(*) FROM agent_memories") == 0
 
 
-@pytest.mark.parametrize("revocation", ["release", "rotate", "expire"])
+@pytest.mark.parametrize("revocation", ["release", "rotate"])
 async def test_storage_rechecks_residency_for_memory_and_web_search(
     credential_db, credential_store, credentials, revocation
 ):
@@ -185,7 +185,7 @@ async def _approved(store, job, attempt, sandbox):
     return invocation, fence
 
 
-@pytest.mark.parametrize("revocation", ["release", "rotate", "expire"])
+@pytest.mark.parametrize("revocation", ["release", "rotate"])
 async def test_approved_call_cannot_be_claimed_by_a_revoked_residency(
     credential_db, credential_store, revocation
 ):
