@@ -53,6 +53,10 @@ async def test_import_preview_exposes_only_names_and_no_store(client):
     assert "demo-private-token" not in response.text
     assert "east" not in response.text
     assert [v["name"] for v in response.json()["variables"]] == ["TOKEN", "REGION"]
+    token, region = response.json()["variables"]
+    assert token["secret"] is True and token["secret_allowed"] is True
+    # A short value needs review before it may be kept as a secret.
+    assert region["secret"] is True and region["secret_allowed"] is False
     repo.get_environment.assert_awaited_once_with("alice", "env")
 
 
@@ -339,23 +343,6 @@ async def test_action_status_recovers_the_persisted_terminal_exit(monkeypatch):
         "run", user={"user_id": "alice"}, store=SimpleNamespace(environments=repo), credentials=None
     )
     assert result["state"] == "succeeded" and result["exit_code"] == 0
-
-
-async def test_dotenv_preview_requires_review_of_short_values_without_echoing_them(client):
-    http, _ = client
-    response = await http.post(
-        "/v1/agent/environment-import/preview",
-        json={
-            "environment_id": "env",
-            "revision": 1,
-            "text": "DEBUG=1\nTOKEN=example-private-token",
-        },
-    )
-    assert response.status_code == 200
-    debug, token = response.json()["variables"]
-    assert debug["secret"] is True and debug["secret_allowed"] is False
-    assert token["secret"] is True and token["secret_allowed"] is True
-    assert "example-private-token" not in response.text
 
 
 async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_turn(monkeypatch):

@@ -117,25 +117,13 @@ async def test_a_conversation_that_is_not_the_callers_is_absent(app):
     app.state.queries.thread_context.assert_awaited_once_with(job_id="ajob_x", user_id="owner-1")
 
 
-async def test_the_view_is_assembled_for_its_owner_and_not_cached(app):
-    app.state.queries.thread_context.return_value = {
-        "thread_id": "athr_1",
-        "jobs": [{"job_id": "j1", "turn_no": 1, "runtime": "pi", "state": "succeeded"}],
-        "attempts": [],
-    }
-    response = await _get(app, "/v1/agent/jobs/j1/thread/context")
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    body = response.json()
-    assert body["thread_id"] == "athr_1" and body["latest"] is None
-    assert body["capabilities"][0]["live_occupancy"] == "not_collected"
-
-
-async def test_the_view_is_assembled_off_the_event_loop(app, monkeypatch):
+async def test_the_view_is_assembled_for_its_owner_off_the_event_loop_and_not_cached(
+    app, monkeypatch
+):
     """A long conversation's walk must not hold up every other request on the loop."""
     app.state.queries.thread_context.return_value = {
         "thread_id": "athr_1",
-        "jobs": [{"job_id": "j1", "turn_no": 1, "runtime": "pi", "state": "running"}],
+        "jobs": [{"job_id": "j1", "turn_no": 1, "runtime": "pi", "state": "succeeded"}],
         "attempts": [],
     }
     threads: list[threading.Thread] = []
@@ -146,7 +134,12 @@ async def test_the_view_is_assembled_off_the_event_loop(app, monkeypatch):
         return assemble(**kwargs)
 
     monkeypatch.setattr(context, "assemble_thread_context", recorded)
-    assert (await _get(app, "/v1/agent/jobs/j1/thread/context")).status_code == 200
+    response = await _get(app, "/v1/agent/jobs/j1/thread/context")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["thread_id"] == "athr_1" and body["latest"] is None
+    assert body["capabilities"][0]["live_occupancy"] == "not_collected"
     assert threads and threading.main_thread() not in threads
 
 
