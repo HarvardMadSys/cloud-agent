@@ -1,4 +1,4 @@
-# HybridInference Cloud Agent
+# Cloud Agent
 
 <p>
   <a href="https://seas.harvard.edu/"><img src=".github/readme/supporters/seas.svg" height="52" alt="Harvard John A. Paulson School of Engineering and Applied Sciences (SEAS)"></a><a href="https://madsys.seas.harvard.edu/"><img src=".github/readme/madsys.svg" height="52" alt="MaDSys: Measurement and Design of Computer Systems"></a>
@@ -10,13 +10,13 @@
 
 [Documentation](https://doc.agent.hybridinference.org/) | [中文文档](https://doc.agent.hybridinference.org/zh_CN/) | [Join Slack](https://join.slack.com/t/hybridinference/shared_invite/zt-4a6csrbu8-JgrTHo_CgcK6G0FnejGwfw)
 
-Self-hosted coding agents for your repositories. Each task runs in its own
-sandbox. The agents get better at working for you, and you get better at
-directing them.
+**Self-hosted coding agents that learn how you work, and teach you to direct
+them better.**
 
-Start a task in the web app. Pick Claude Code, Codex, pi, OpenCode, Kilo, Grok
-Build, Muse Code, or Antigravity. It runs on an enrolled host, in a sandbox
-that survives between turns. Ask, and it opens a pull request as you.
+Start a task in the web app and pick an agent: Claude Code, Codex, pi,
+OpenCode, Kilo, Grok Build, Muse Code, or Antigravity. Each task runs on your
+own hosts, in a sandbox that survives between turns. Ask, and the agent opens
+a pull request as you.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
