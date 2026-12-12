@@ -9,9 +9,9 @@ here runs against both packages' ``logging_utils``. That parametrisation keeps
 the two entrypoints from producing different logs without anyone noticing.
 The formatter cases run once against the shared class both packages re-export.
 
-The format exists because the text format renders ``%(message)s`` and nothing
-else, so the ``extra={"event": ..., "job_id": ...}`` fields that call sites
-across both packages already pass were discarded before reaching a log.
+The format exists so that the ``extra={"event": ..., "job_id": ...}`` fields
+call sites across both packages pass can be selected with ``jq``. The text
+format appends the same fields as ``key=value`` (``test_log_text_formatter.py``).
 """
 
 from __future__ import annotations

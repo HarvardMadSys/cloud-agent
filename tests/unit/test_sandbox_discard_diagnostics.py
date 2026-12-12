@@ -29,7 +29,7 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 from cloud_agent_host.archive.sandbox_deletion_diagnostics import KNOWN_REASONS
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
-from cloud_agent_host.logging_utils import _FORMAT
+from cloud_agent_host.logging_utils import TextLogFormatter
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
@@ -88,7 +88,7 @@ def _refusal(caplog) -> logging.LogRecord:
 
 
 def _as_text(record: logging.LogRecord) -> str:
-    return logging.Formatter(_FORMAT).format(record)
+    return TextLogFormatter().format(record)
 
 
 def _as_json(record: logging.LogRecord) -> dict[str, Any]:
@@ -126,7 +126,8 @@ def test_a_pending_final_archive_is_named_in_both_log_formats(tmp_path, caplog):
     assert record.getMessage() == f"sandbox discard refused: {summary}"
     assert _as_text(record).endswith(
         " - cloud_agent_host.sandbox_deletion_diagnostics - WARNING - "
-        f"sandbox discard refused: {summary}"
+        # The text format adds the one field the summary does not name.
+        f"sandbox discard refused: {summary} event={_EVENT}"
     )
     rendered = _as_json(record)
     assert rendered["event"] == _EVENT
