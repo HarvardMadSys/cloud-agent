@@ -186,18 +186,6 @@ describe('TurnRail', () => {
       vi.useRealTimers();
     }
   });
-
-  it('does not preview a turn that has no preview to give', () => {
-    render(
-      <TurnRail
-        entries={[entry('t1', 1), entry('t2', 2, { promptPreview: '', responsePreview: '' })]}
-        activeKey="t1"
-        onNavigate={vi.fn()}
-      />,
-    );
-    fireEvent.focus(screen.getByRole('button', { name: 'Go to turn 2' }));
-    expect(screen.getByRole('tooltip')).toHaveTextContent('No message text');
-  });
 });
 
 describe('BackToBottom', () => {

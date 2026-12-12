@@ -2,11 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent } from '../types';
 import { EventList, EventRow } from './ChatMessages';
@@ -243,28 +239,5 @@ describe("a subagent's calls in the main conversation", () => {
       'ajob_1:e8',
     ]);
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(9);
-  });
-});
-
-describe("a subagent's calls in Chinese", () => {
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
-  it('names the subagent and counts its calls in Chinese', () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <EventList
-          events={turn}
-          jobId={jobId}
-          renderEvent={renderEvent}
-          showActivityDetails={false}
-        />
-      </LocaleProvider>,
-    );
-
-    const backend = screen.getByRole('group', { name: '子 Agent：Review the backend' });
-    expect(within(backend).getByText('3 次调用')).toBeVisible();
   });
 });

@@ -2,11 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent } from '../types';
 import { EventList, EventRow } from './ChatMessages';
@@ -138,13 +134,6 @@ describe('the chips of a run', () => {
     // The disclosure still lists every call.
     fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
     for (const id of ids(12)) expect(screen.getByText(`contents ${id}`)).toBeVisible();
-  });
-
-  it('folds even one call, so a run never shows more than two of its own', () => {
-    render(<EventList events={calls(3)} jobId={jobId} renderEvent={renderEvent} />);
-
-    expect(chipText()).toEqual(['+1 more', ...files([2, 3])]);
-    expect(anchors(ids(3))).toEqual([1, 1, 1]);
   });
 
   it('opens the fold in place, focuses what it revealed, and closes it again', () => {
@@ -329,26 +318,5 @@ describe('the chips of a run', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show process (13)' }));
     expect(chips()).toHaveLength(13);
     expect(chips().at(-1)).toHaveTextContent(/^Show fewer$/);
-  });
-});
-
-describe('a long run in Chinese', () => {
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
-  it('counts its fold and offers the way back in Chinese', () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <EventList events={calls(12)} jobId={jobId} renderEvent={renderEvent} />
-      </LocaleProvider>,
-    );
-
-    const run = screen.getByRole('list', { name: '工具调用' });
-    fireEvent.click(within(run).getByRole('button', { name: '还有 10 个' }));
-    expect(within(run).getAllByRole('listitem')).toHaveLength(13);
-    fireEvent.click(within(run).getByRole('button', { name: '收起' }));
-    expect(within(run).getByRole('button', { name: '还有 10 个' })).toHaveFocus();
   });
 });

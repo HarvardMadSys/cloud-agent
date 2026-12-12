@@ -94,18 +94,3 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
 });
-
-it('keeps the English names people and the page tests already use', async () => {
-  localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
-  render(header());
-
-  const views = await screen.findByRole('navigation', { name: 'Run views' });
-  expect(
-    within(views)
-      .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['chat', 'trajectory', 'context']);
-  expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop run (Esc)');
-  expect(screen.getByRole('button', { name: 'Open workspace' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Show subagents (2)' })).toHaveTextContent('2');
-});

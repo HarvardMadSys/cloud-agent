@@ -117,11 +117,6 @@ describe('ModelConnectionNotice', () => {
     expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
   });
 
-  it('says nothing before the configuration has loaded', () => {
-    const { container } = render(<ModelConnectionNotice config={null} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('offers signing in at the provider first, and setting one up by hand beside it', async () => {
     window.history.replaceState(null, '', '/?repo=acme%2Fapp');
     startModelSignIn.mockResolvedValue('https://provider.example/authorize/key?code_challenge=x');

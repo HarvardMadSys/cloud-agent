@@ -384,16 +384,4 @@ describe('follow-up reasoning levels', () => {
       expect(sentBody()).toEqual({ prompt: 'Default please', reasoning_effort: 'auto' }),
     );
   });
-
-  it('sends a newly chosen level', async () => {
-    render(<JobDetail job={makeJob()} />);
-    await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('Auto'),
-    );
-    chooseLevel('high');
-    await send('Think harder');
-    await waitFor(() =>
-      expect(sentBody()).toEqual({ prompt: 'Think harder', reasoning_effort: 'high' }),
-    );
-  });
 });

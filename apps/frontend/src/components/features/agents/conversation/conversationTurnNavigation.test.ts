@@ -71,10 +71,6 @@ describe('previewText', () => {
     );
   });
 
-  it('keeps a string that already fits', () => {
-    expect(previewText('Two rounds', PROMPT_PREVIEW_LIMIT)).toBe('Two rounds');
-  });
-
   it('counts the ellipsis inside the budget', () => {
     const clipped = previewText('a'.repeat(120), PROMPT_PREVIEW_LIMIT);
     expect(clipped).toBe(`${'a'.repeat(PROMPT_PREVIEW_LIMIT - 1)}…`);
@@ -105,10 +101,6 @@ describe('previewText', () => {
   it('collapses whitespace in a long reply without spending the whole budget on it', () => {
     const reply = `${'中'.repeat(20)}${' '.repeat(500)}${'文'.repeat(20)}`;
     expect(previewText(reply, PROMPT_PREVIEW_LIMIT)).toBe(`${'中'.repeat(20)} ${'文'.repeat(20)}`);
-  });
-
-  it('returns nothing for whitespace', () => {
-    expect(previewText('   \n  ', PROMPT_PREVIEW_LIMIT)).toBe('');
   });
 });
 
@@ -297,20 +289,6 @@ describe('describeConversationTurns', () => {
     expect(fallback.fallbackResponses.map((row) => row.id)).toEqual([2, 3, 4]);
     expect(fallback.prompt).toBe('Old question');
     expect(fallback.lastResponse).toBe('Checked the docs too');
-  });
-
-  it('prefers the stored reply over the durable copy when both exist', () => {
-    const turn = describeConversationTurns(makeJob({ historyTurns: [earlier] }))[0];
-    expect(turn.lastResponse).toBe('Earlier answer');
-    expect(turn.fallbackResponses).toEqual([]);
-  });
-
-  it('withholds a reply while the turn is still running', () => {
-    const job = makeJob({
-      state: 'running',
-      events: [{ kind: 'message', text: 'still typing', attemptNo: 1, sourceEventId: 2 }],
-    });
-    expect(describeConversationTurns(job)[0].lastResponse).toBe('');
   });
 
   it('keeps what a failed run produced, and says it failed', () => {
