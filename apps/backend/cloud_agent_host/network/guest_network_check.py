@@ -31,16 +31,28 @@ if TYPE_CHECKING:
 # address), which the host rules must refuse at once with their own ICMP
 # "administratively prohibited". A host without the rules would answer "port
 # unreachable" for itself instead, and route the others onwards.
+#
+# The default route is waited for, up to ten seconds, before it is called
+# missing. Kata adds the interface Docker attached, and its routes, to a guest
+# that is already booting, and the check runs as soon as `docker start`
+# returns: a guest can be read before its route lands. One start on a Host
+# failed "no default route" that way, and the same container on the same
+# bridge passed when it was started again seconds later.
 
 _GUEST_NETWORK_CHECK = """
-import errno, json, socket, struct, sys
+import errno, json, socket, struct, sys, time
 resolver, relays = sys.argv[1], json.loads(sys.argv[2])
 problems = []
-gateway = None
-for row in [line.split() for line in open('/proc/net/route').read().splitlines()[1:]]:
-    if len(row) > 2 and row[1] == '00000000':
-        gateway = socket.inet_ntoa(struct.pack('<L', int(row[2], 16)))
-        break
+def default_gateway():
+    for row in [line.split() for line in open('/proc/net/route').read().splitlines()[1:]]:
+        if len(row) > 2 and row[1] == '00000000':
+            return socket.inet_ntoa(struct.pack('<L', int(row[2], 16)))
+    return None
+deadline = time.monotonic() + 10
+gateway = default_gateway()
+while gateway is None and time.monotonic() < deadline:
+    time.sleep(0.2)
+    gateway = default_gateway()
 if gateway is None:
     problems.append('no default route')
 servers = [line.split()[1] for line in open('/etc/resolv.conf')
