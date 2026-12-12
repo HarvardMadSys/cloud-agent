@@ -52,7 +52,8 @@ letter or digit in its path with `-`).
   still holds the member's lease and no turn runs on it. A turn that ends
   without settling (cancelled, timed out or lost) reads nothing, and a job
   stopped while it settled imports nothing; their notes are read again at the
-  next settled turn.
+  next settled turn. Settlement waits for the read, bounded at 5 seconds (10
+  for the sandbox manager's answer), and for the import, bounded at 10.
 - **How.** The sandbox manager runs one `python3 -I` step as the member, from
   `/`. It opens each directory on the path without following a link, and each
   note without following a link and without blocking, and reads it only if it
@@ -95,7 +96,7 @@ For each memory, in order:
 | imported into this repository before, under any name, whatever has happened to it since | nothing |
 | the same as an active memory of the repository (case and final punctuation aside) | that memory gains the job as a source, and the note's own earlier import, if it is still an active `native` memory, is archived with `superseded_by` naming it |
 | a new version of a note this repository imported under the same name, whose memory is still an active `native` one | it replaces that memory, which is archived with `superseded_by`, as `memory_update` does |
-| anything else | a new `native` memory; a full scope archives its least recently used memory that the owner did not write, and a scope full of the owner's refuses it |
+| anything else | a new `native` memory, in free room or in that of the least recently used imported memory that none of this turn's notes stands for; never in that of a memory an agent saved or the owner wrote, and without such room it is refused |
 
 `agent_native_memory_imports` records each imported text by the SHA-256 of
 its comparison key, per owner and repository, with the note's name and the
@@ -104,7 +105,16 @@ makes the owner's choices stick: a memory the owner edited, removed, cleared
 or let archive is not imported again while the sandbox still holds the note,
 and the same text written by another chat is not imported a second time. A
 refused memory is not recorded, so a later turn tries it again. Each
-repository keeps the newest 512 records.
+repository keeps the 512 records its sandboxes sent most recently: a turn that
+sends a recorded text again marks it sent, at most once an hour. A record goes
+only once its text has stopped coming while 512 others came, so what the owner
+did to a memory stands while any chat still holds its note.
+
+Imported memories give way first. An import never archives a memory an agent
+saved or the owner wrote, and when an agent or the owner adds a memory to a
+full scope, the least recently used imported memory is archived before any
+memory an agent saved: notes that no one chose to keep never push out
+memories that someone did.
 
 A note's changed text that the owner already edited away from is imported as
 a new memory: the owner's edit is never overwritten. A note deleted in the

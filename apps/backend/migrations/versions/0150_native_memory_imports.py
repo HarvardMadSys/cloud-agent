@@ -9,10 +9,11 @@ now imports each note as a memory of that repository
   ``manual``: a memory made from such a note.
 - ``agent_native_memory_imports`` records each text imported into a
   repository's memory, by the SHA-256 of its comparison key, with the note's
-  name and the memory it became (``NULL`` once that memory is deleted). A text
-  recorded there is never imported again, so what the owner did to its memory
-  stands; the newest record under a note's name finds the memory a changed
-  note replaces.
+  name, the memory it became (``NULL`` once that memory is deleted), when it
+  was imported and when a turn last sent it. A text recorded there is never
+  imported again, so what the owner did to its memory stands; the newest
+  record under a note's name finds the memory a changed note replaces, and a
+  repository keeps the records its sandboxes sent most recently.
 
 Replacing the ``CHECK`` takes the memory table's ``ACCESS EXCLUSIVE`` lock and
 reads the table once to validate it. A scope keeps 30 active memories and
@@ -66,6 +67,7 @@ def upgrade() -> None:
             name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 128),
             memory_id TEXT REFERENCES agent_memories (id) ON DELETE SET NULL,
             imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             PRIMARY KEY (user_id, repo, content_digest)
         )
         """

@@ -753,12 +753,16 @@ class SandboxManagerClient:
         )
 
     def capture_native_memories(self, thread_id: str, *, token: str) -> dict[str, Any]:
-        """The notes the member's CLI keeps in the sandbox: ``{"notes": [{name, content}]}``."""
+        """The notes the member's CLI keeps in the sandbox: ``{"notes": [{name, content}]}``.
+
+        Settlement waits for it: the read itself is bounded at
+        :data:`~cloud_agent_host.native_memories.NATIVE_MEMORY_STEP_TIMEOUT_S`.
+        """
         return self._shared_request(
             "POST",
             thread_id,
             "native-memories",
-            timeout=30.0,
+            timeout=10.0,
             payload=_body(SharedNativeMemoriesRequest.model_construct(token=token)),
         )
 

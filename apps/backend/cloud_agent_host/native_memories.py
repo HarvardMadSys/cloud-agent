@@ -55,8 +55,9 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.runner")
 
-#: How long the read may take: a few dozen small files on the sandbox's disk.
-NATIVE_MEMORY_STEP_TIMEOUT_S = 20.0
+#: How long the read may take: a few dozen small files on the sandbox's disk,
+#: read in a few milliseconds. Every settled Claude Code turn waits for it.
+NATIVE_MEMORY_STEP_TIMEOUT_S = 5.0
 
 
 def claude_project_name(path: str) -> str:
@@ -164,7 +165,7 @@ def _notes(stdout: bytes) -> list[NativeMemoryNote]:
         if len(content) > NATIVE_MEMORY_MAX_NOTE_BYTES:
             continue
         if total + len(content) > NATIVE_MEMORY_MAX_TOTAL_BYTES:
-            break
+            continue
         try:
             notes.append(NativeMemoryNote(name=name, content=text))
         except ValidationError:

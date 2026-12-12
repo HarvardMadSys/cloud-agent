@@ -106,7 +106,7 @@ by hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
 | **Learned from the agent's own notes** | Claude Code also keeps notes of its own in a chat's sandbox. At the end of each turn, Cloud Agent imports them into the chat's repository memory, where you see them marked as imported. A memory you edit or delete stays that way. |
 | **Scoped** | Project memory covers one repository and takes precedence. User memory covers every project. An agent saves to the task's repository unless you say the rule applies everywhere. |
 | **Kept current** | An agent updates a memory instead of adding a near-duplicate. It replaces or deletes one that proves wrong. It refuses credentials and instructions meant only for the current task. |
-| **Bounded** | A scope holds 30 memories of at most 240 characters. When it is full, the least recently used memory an agent saved or imported is archived. Memories you wrote or edited are never archived for you. |
+| **Bounded** | A scope holds 30 memories of at most 240 characters. When it is full, an imported memory is archived first, then the least recently used one an agent saved. Memories you wrote or edited are never archived for you. |
 | **Reversible** | Replaced, deleted, and retired memories stay archived for 90 days. You can restore them. |
 
 You stay in control under **Settings > Memory**. Add, edit, or delete any

@@ -185,6 +185,18 @@ def test_what_the_step_prints_is_held_to_the_protocol_again() -> None:
         _read(_Sandbox(returncode=1))
 
 
+def test_a_printed_note_past_the_total_bound_is_skipped_as_the_step_skips_it() -> None:
+    # The step leaves out a note that would pass the total and goes on to the
+    # next; so does the check of what it printed.
+    size = 16_000
+    fit = NATIVE_MEMORY_MAX_TOTAL_BYTES // size
+    filled = [_item(f"f{n:02}.md", b"x" * size) for n in range(fit)]
+    printed = _printed([*filled, _item("big.md", b"y" * size), _item("small.md", b"Use tabs.\n")])
+    read = _read(_Sandbox(returncode=0, stdout=printed))
+    assert [note.name for note in read] == [f"f{n:02}.md" for n in range(fit)] + ["small.md"]
+    assert sum(len(note.content) for note in read) <= NATIVE_MEMORY_MAX_TOTAL_BYTES
+
+
 class _State:
     def __init__(self, member: SimpleNamespace) -> None:
         self.lock = nullcontext()

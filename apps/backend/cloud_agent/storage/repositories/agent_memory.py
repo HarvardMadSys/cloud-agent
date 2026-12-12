@@ -22,13 +22,17 @@ from cloud_agent.memory.agent_memory import (
     memory_key,
     normalize_memory,
 )
-from cloud_agent.memory.native_memory import IMPORT_RECORD_LIMIT, native_memory_digest
+from cloud_agent.memory.native_memory import (
+    IMPORT_RECORD_LIMIT,
+    IMPORT_SEEN_REFRESH_S,
+    native_memory_digest,
+)
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     import asyncpg
 
@@ -90,10 +94,22 @@ async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Rec
     )
 
 
-async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> bool:
-    """Archive the least recently used automatic memory when the scope is full.
+async def _make_room(
+    conn: Any,
+    user_id: str,
+    repo: str | None,
+    active: int,
+    *,
+    origins: tuple[str, ...] = ("agent", "native"),
+    keep: Collection[str] = (),
+) -> bool:
+    """Archive one automatic memory when the scope is full: an imported one first.
 
-    Memories the owner wrote or edited are never archived to make room.
+    Memories the owner wrote or edited are never archived to make room. Of
+    the others, one imported from a sandbox's notes goes before any an agent
+    saved, the least recently used first. An import passes ``origins`` with
+    ``native`` alone, so a note never takes the place of a memory an agent
+    saved, and ``keep``, the memories its own notes stand for.
     """
     if active < ACTIVE_LIMIT:
         return True
@@ -105,14 +121,17 @@ async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> 
         WHERE id = (
             SELECT id FROM agent_memories
             WHERE user_id = $1 AND repo IS NOT DISTINCT FROM $2
-              AND status = 'active' AND origin <> 'manual'
-            ORDER BY COALESCE(last_used_at, updated_at), created_at, id
+              AND status = 'active' AND origin = ANY($3::text[])
+              AND id <> ALL($4::text[])
+            ORDER BY origin = 'native' DESC, COALESCE(last_used_at, updated_at), created_at, id
             LIMIT 1
         )
         RETURNING id
         """,
         user_id,
         repo,
+        list(origins),
+        list(keep),
     )
     return archived is not None
 
@@ -240,16 +259,31 @@ async def _leased_job(
     )
 
 
-async def _imported_digests(conn: Any, user_id: str, repo: str, digests: list[str]) -> set[str]:
-    """Which of these texts the repository imported before."""
+async def _import_records(
+    conn: Any, user_id: str, repo: str, digests: list[str]
+) -> dict[str, str | None]:
+    """Which of these texts the repository imported before, each with the memory it became.
+
+    Marks each as sent again, at most once per :data:`IMPORT_SEEN_REFRESH_S`:
+    trimming keeps the records the repository's sandboxes still send, so what
+    the owner did to such a memory stands however long its note stays.
+    """
     rows = await conn.fetch(
-        "SELECT content_digest FROM agent_native_memory_imports "
-        "WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])",
+        """
+        WITH seen AS (
+            UPDATE agent_native_memory_imports SET seen_at = clock_timestamp()
+            WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])
+              AND seen_at < clock_timestamp() - make_interval(secs => $4::double precision)
+        )
+        SELECT content_digest, memory_id FROM agent_native_memory_imports
+        WHERE user_id = $1 AND repo = $2 AND content_digest = ANY($3::text[])
+        """,
         user_id,
         repo,
         digests,
+        IMPORT_SEEN_REFRESH_S,
     )
-    return {row["content_digest"] for row in rows}
+    return {row["content_digest"]: row["memory_id"] for row in rows}
 
 
 async def _previous_native(conn: Any, user_id: str, repo: str, memory: NativeMemory) -> str | None:
@@ -278,8 +312,8 @@ async def _record_import(
     await conn.execute(
         """
         INSERT INTO agent_native_memory_imports
-            (user_id, repo, content_digest, runtime, name, memory_id, imported_at)
-        VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
+            (user_id, repo, content_digest, runtime, name, memory_id, imported_at, seen_at)
+        VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(), clock_timestamp())
         ON CONFLICT (user_id, repo, content_digest) DO NOTHING
         """,
         user_id,
@@ -292,14 +326,14 @@ async def _record_import(
 
 
 async def _trim_imports(conn: Any, user_id: str, repo: str) -> None:
-    """Keep the repository's newest import records."""
+    """Keep the import records the repository's sandboxes sent most recently."""
     await conn.execute(
         """
         DELETE FROM agent_native_memory_imports
         WHERE user_id = $1 AND repo = $2 AND content_digest IN (
             SELECT content_digest FROM agent_native_memory_imports
             WHERE user_id = $1 AND repo = $2
-            ORDER BY imported_at DESC, content_digest DESC
+            ORDER BY seen_at DESC, content_digest DESC
             OFFSET $3
         )
         """,
@@ -312,10 +346,17 @@ async def _trim_imports(conn: Any, user_id: str, repo: str) -> None:
 async def _import_native(
     conn: Any, user_id: str, repo: str, job_id: str, memories: list[NativeMemory]
 ) -> dict[str, int]:
-    """Import each memory not imported before into the repository; the counts by outcome."""
+    """Import each memory not imported before into the repository; the counts by outcome.
+
+    A new memory takes free room, or the room of an imported memory that none
+    of this turn's notes stands for: never that of a memory an agent saved or
+    the owner wrote. Without room it waits, unrecorded, for a later turn.
+    """
     counts = dict.fromkeys(("imported", "replaced", "linked", "known", "full"), 0)
     digests = [native_memory_digest(memory.content) for memory in memories]
-    known = await _imported_digests(conn, user_id, repo, digests)
+    known = await _import_records(conn, user_id, repo, digests)
+    # The memories this turn's notes stand for: none makes room for another.
+    keep = {memory_id for memory_id in known.values() if memory_id is not None}
     active = await _active(conn, user_id, repo)
     for memory, digest in zip(memories, digests, strict=True):
         if digest in known:
@@ -326,7 +367,9 @@ async def _import_native(
         match = next((row for row in active if memory_key(row["content"]) == key), None)
         if match is not None:
             memory_id, outcome = (await _add_source(conn, match["id"], job_id))["id"], "linked"
-        elif previous is None and not await _make_room(conn, user_id, repo, len(active)):
+        elif previous is None and not await _make_room(
+            conn, user_id, repo, len(active), origins=("native",), keep=keep
+        ):
             counts["full"] += 1
             continue
         else:
@@ -337,7 +380,8 @@ async def _import_native(
         if previous is not None and previous != memory_id:
             await _archive(conn, previous, superseded_by=memory_id)
         await _record_import(conn, user_id, repo, digest, memory, memory_id)
-        known.add(digest)
+        known[digest] = memory_id
+        keep.add(memory_id)
         counts[outcome] += 1
         active = await _active(conn, user_id, repo)
     if counts["imported"] + counts["replaced"] + counts["linked"]:

@@ -411,9 +411,10 @@ When a task starts, the control plane adds the repository's and the user's
 active memories ahead of the request, up to 12,000 characters, repository
 memories and the most recently edited first. Each scope has its own switch.
 A scope holds up to 30 active memories of at most 240 characters. When it is
-full, the least recently used memory an agent saved or imported is archived;
-owner-written or edited ones never are, so a scope full of them refuses a new
-one. Archived memories can be restored for 90 days.
+full, an imported memory is archived first, the least recently used, and then
+the least recently used one an agent saved; owner-written or edited ones never
+are, so a scope full of them refuses a new one. Archived memories can be
+restored for 90 days.
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
 At the end of each settled turn of a Claude Code chat with a repository, the
@@ -424,9 +425,11 @@ note's first paragraph, or else its first sentence or its description, when
 that is a valid memory. A note with a credential in it is skipped whole. Each
 text is imported once, so a memory the owner edited or removed does not come
 back while the sandbox still holds its note, and a note's new version replaces
-only its own earlier import, while that is unchanged. Nothing is imported into
-user memory, from a chat without a repository, or while the repository's memory
-is off ([design](../agents/specs/2026-12-12-sandbox-memory-import.md)).
+only its own earlier import, while that is unchanged. An imported memory takes
+only free room, or that of an imported memory whose note is no longer sent;
+otherwise it waits for a later turn. Nothing is imported into user memory, from
+a chat without a repository, or while the repository's memory is off
+([design](../agents/specs/2026-12-12-sandbox-memory-import.md)).
 
 | Request | What it does |
 | --- | --- |
