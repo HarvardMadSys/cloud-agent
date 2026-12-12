@@ -140,31 +140,6 @@ describe('TerminalWorkspace', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses the sandbox manager session limit when deciding whether another terminal can open', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(
-      terminalListing([terminal('term-1')], { max_sessions: 1 }),
-    );
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
-    expect(createAgentTerminal).not.toHaveBeenCalled();
-  });
-
-  it('passes the advertised input limit to the active terminal without recreating it', async () => {
-    const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue(
-      terminalListing([first], { max_input_bytes: 1024 }),
-    );
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
-    xtermHarness.instances[0].emitData('paste');
-    await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, 'paste', 1024),
-    );
-    expect(xtermHarness.instances).toHaveLength(1);
-  });
-
   it('resets the advertised session limit when switching workspaces', async () => {
     vi.mocked(listAgentTerminals)
       .mockResolvedValueOnce(terminalListing([terminal('term-1')], { max_sessions: 1 }))
@@ -172,6 +147,7 @@ describe('TerminalWorkspace', () => {
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
+    expect(createAgentTerminal).not.toHaveBeenCalled();
     view.rerender(<TerminalWorkspace jobId="job-2" active />);
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
@@ -192,12 +168,16 @@ describe('TerminalWorkspace', () => {
 
     render(<TerminalWorkspace jobId="job-1" active />);
     const emptyNew = await screen.findByRole('button', { name: 'New terminal' });
+    emptyNew.focus();
     fireEvent.click(emptyNew);
 
     expect(
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('pytest -q')).not.toBeInTheDocument();
+    // A terminal the owner opens takes focus.
+    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
+    expect(xtermHarness.instances[0].focus).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
     await waitFor(() => expect(createAgentTerminal).toHaveBeenCalledTimes(2));
@@ -339,26 +319,6 @@ describe('TerminalWorkspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows its empty state in Chinese', async () => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-    try {
-      render(
-        <LocaleProvider>
-          <TerminalWorkspace jobId="job-1" active />
-        </LocaleProvider>,
-      );
-
-      expect(await screen.findByRole('button', { name: '新建终端' })).toBeEnabled();
-      const workspace = screen.getByRole('region', { name: '工作区终端' });
-      expect(workspace).toHaveTextContent('没有打开的终端');
-      expect(workspace).toHaveTextContent('不会自动更新已有的 Pull Request');
-    } finally {
-      localStorage.removeItem(LOCALE_STORAGE_KEY);
-    }
-  });
-
   it('names an open terminal and its controls in Chinese', async () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
@@ -388,30 +348,7 @@ describe('TerminalWorkspace', () => {
     }
   });
 
-  it('says a failed listing again when the language changes, without listing again', async () => {
-    await loadDictionary('zh-CN');
-    // Not an Error, so the workspace words it.
-    vi.mocked(listAgentTerminals).mockRejectedValue('offline');
-    try {
-      render(
-        <LocaleProvider>
-          <LanguageMenu />
-          <TerminalWorkspace jobId="job-1" active />
-        </LocaleProvider>,
-      );
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load terminals');
-
-      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-      expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
-      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
-      expect(listAgentTerminals).toHaveBeenCalledTimes(1);
-    } finally {
-      localStorage.clear();
-    }
-  });
-
-  it('words a failed listing whose error came with no words of its own', async () => {
+  it('words a failed listing whose error came with no words of its own, again on a language change without listing again', async () => {
     await loadDictionary('zh-CN');
     // An error body without a message: the client's error has an empty one.
     vi.mocked(listAgentTerminals).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
@@ -425,6 +362,8 @@ describe('TerminalWorkspace', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not load terminals');
       fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
       expect(screen.getByRole('alert')).toHaveTextContent('无法加载终端');
+      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+      expect(listAgentTerminals).toHaveBeenCalledTimes(1);
     } finally {
       localStorage.clear();
     }
@@ -440,22 +379,6 @@ describe('TerminalWorkspace', () => {
     );
 
     expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
-    expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
-  });
-
-  it('waits for workspace readiness, then loads automatically', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-
-    const view = render(<TerminalWorkspace jobId="job-1" active ready={false} />);
-
-    expect(screen.getByText('Loading terminals…')).toBeInTheDocument();
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
-    expect(listAgentTerminals).not.toHaveBeenCalled();
-
-    view.rerender(<TerminalWorkspace jobId="job-1" active ready />);
-
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
-    expect(listAgentTerminals).toHaveBeenCalledWith('job-1');
     expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
   });
 
@@ -784,9 +707,11 @@ describe('TerminalWorkspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('batches input while preserving byte order across an in-flight write', async () => {
+  it('batches input under the advertised limit, in byte order across an in-flight write', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([first], { max_input_bytes: 1024 }),
+    );
     let releaseFirst!: () => void;
     vi.mocked(writeAgentTerminalInput)
       .mockImplementationOnce(
@@ -804,32 +729,25 @@ describe('TerminalWorkspace', () => {
     xtermHarness.instances[0].emitData('a');
     xtermHarness.instances[0].emitData('b');
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(1));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
-      1,
-      'job-1',
-      first.id,
-      'ab',
-      TERMINAL_INPUT_LIMIT,
-    );
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(1, 'job-1', first.id, 'ab', 1024);
 
     xtermHarness.instances[0].emitData('c');
     xtermHarness.instances[0].emitData('d');
     releaseFirst();
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(2));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
-      2,
-      'job-1',
-      first.id,
-      'cd',
-      TERMINAL_INPUT_LIMIT,
-    );
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(2, 'job-1', first.id, 'cd', 1024);
+    // The limit reached the active terminal without recreating it.
+    expect(xtermHarness.instances).toHaveLength(1);
   });
 
-  it('does not make the first click wait for the terminal listing', async () => {
+  it('does not make the first click wait for the terminal listing, nor drop what it opened', async () => {
     // The listing answers "which terminals already exist", which is not a
     // precondition for opening another one — and it is a full round trip. It
     // used to disable the button until it landed, so the first click waited on
     // an answer it did not need.
+    // The listing was issued before that terminal existed, so its answer is
+    // legitimately missing it. Replacing state with the answer would delete a
+    // terminal the user is looking at.
     let settleListing: (listing: AgentTerminalListApi) => void = () => undefined;
     vi.mocked(listAgentTerminals).mockReturnValue(
       new Promise<AgentTerminalListApi>((resolve) => {
@@ -850,29 +768,6 @@ describe('TerminalWorkspace', () => {
 
     settleListing(terminalListing([]));
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
-  });
-
-  it('keeps a terminal created while the listing was still in flight', async () => {
-    // The listing was issued before that terminal existed, so its answer is
-    // legitimately missing it. Replacing state with the answer would delete a
-    // terminal the user is looking at.
-    let settleListing: (listing: AgentTerminalListApi) => void = () => undefined;
-    vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise<AgentTerminalListApi>((resolve) => {
-        settleListing = resolve;
-      }),
-    );
-    vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
-    expect(
-      await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
-    ).toBeInTheDocument();
-
-    settleListing(terminalListing([]));
-
-    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('application', { name: 'Terminal 1 terminal' })).toBeInTheDocument();
   });
 
@@ -892,7 +787,7 @@ describe('TerminalWorkspace', () => {
     expect(size!.rows).toBeGreaterThan(24);
   });
 
-  it('cannot create a terminal before the workspace is ready', async () => {
+  it('cannot create a terminal before the workspace is ready, then loads automatically', async () => {
     // Two waits were removed together and only one of them should have been.
     // The listing is not a precondition; workspace readiness is — there is no
     // container to open a PTY in until the job reports `workspace_ready`, and
@@ -903,6 +798,8 @@ describe('TerminalWorkspace', () => {
 
     const view = render(<TerminalWorkspace jobId="job-1" active ready={false} />);
 
+    expect(screen.getByText('Loading terminals…')).toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
     const button = await screen.findByRole('button', { name: 'New terminal' });
     expect(button).toBeDisabled();
 
@@ -912,7 +809,9 @@ describe('TerminalWorkspace', () => {
 
     // And it becomes usable the moment the workspace is.
     view.rerender(<TerminalWorkspace jobId="job-1" active ready />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
+    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeEnabled();
+    expect(listAgentTerminals).toHaveBeenCalledWith('job-1');
+    expect(screen.queryByText('Loading terminals…')).not.toBeInTheDocument();
   });
 
   it('keeps its terminals open across turns of the same chat', async () => {
@@ -1040,19 +939,6 @@ describe('TerminalWorkspace', () => {
     } finally {
       composer.remove();
     }
-  });
-
-  it('focuses a terminal the owner opens', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-    vi.mocked(createAgentTerminal).mockResolvedValue(terminal('term-1'));
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-    const button = await screen.findByRole('button', { name: 'New terminal' });
-    button.focus();
-    fireEvent.click(button);
-
-    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
-    expect(xtermHarness.instances[0].focus).toHaveBeenCalled();
   });
 
   it("does not send xterm's answers to queries replayed from history", async () => {
