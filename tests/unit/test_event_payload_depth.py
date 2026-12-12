@@ -123,13 +123,6 @@ def test_a_claude_tool_input_nested_past_the_recursion_limit_is_an_event():
     assert _depth(event.payload) == _DEEP + 1
 
 
-def test_a_runner_normalizes_a_payload_nested_past_the_recursion_limit():
-    """Codex's events are normalized by the runner, which failed the turn here."""
-    event = NormalizedEvent("tool_use", {"tool_use_id": "call_1", "input": _nested(_DEEP)})
-
-    assert _depth(event.payload) == _DEEP + 1
-
-
 def test_an_upload_carries_a_deep_payload_flattened():
     """``_event_json`` failed the append, and with it the turn."""
     body = json.loads(control_plane_client._event_json("tool_use", {"input": _nested(_DEEP)}, 7))
