@@ -129,17 +129,6 @@ async def test_a_bad_container_page_request_is_refused_before_any_read(app, para
     app.state.queries.containers.assert_not_awaited()
 
 
-async def test_resources_read_one_bucket_per_utc_day(app):
-    response = await _get(app, "/v1/agent/usage/resources", range="30d")
-    assert response.status_code == 200
-    call = app.state.queries.resource_history.await_args
-    assert call.args == ("owner-1",)
-    buckets = call.kwargs["buckets"]
-    assert len(buckets) == 30
-    assert buckets[0][0].hour == 0 and buckets[0][0].tzinfo is not None
-    assert all(earlier[1] == later[0] for earlier, later in pairwise(buckets))
-
-
 async def test_tokens_select_only_the_owners_runs(app):
     response = await _get(app, "/v1/agent/usage/tokens", range="7d")
     assert response.status_code == 200
@@ -180,7 +169,16 @@ async def test_each_preset_reads_its_utc_days(app, path, preset, count):
     period = response.json()["period"]
     assert period["preset"] == preset and period["day_timezone"] == "UTC"
     assert period["bucket"] == "day"
-    assert len(response.json()["days"]) == count or path == "resources"
+    if path == "resources":
+        # The owner's history is read as one contiguous bucket per UTC day.
+        call = app.state.queries.resource_history.await_args
+        assert call.args == ("owner-1",)
+        buckets = call.kwargs["buckets"]
+        assert len(buckets) == count
+        assert buckets[0][0].hour == 0 and buckets[0][0].tzinfo is not None
+        assert all(earlier[1] == later[0] for earlier, later in pairwise(buckets))
+    else:
+        assert len(response.json()["days"]) == count
     since = datetime.fromisoformat(period["since"])
     assert (since.hour, since.minute, since.tzinfo is not None) == (0, 0, True)
     app.state.queries.first_record_at.assert_not_awaited()
