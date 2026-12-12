@@ -330,20 +330,6 @@ def test_parallel_tool_calls_count_overlap_once() -> None:
     assert stats.model_seconds == 0.0
 
 
-def test_unfinished_tool_call_contributes_no_window() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(seq=1, event_type="tool_use", payload={"id": "a"}, offset=1),
-            _event(seq=2, event_type="message", payload={"text": "still going"}, offset=9),
-        ],
-    )
-
-    assert stats.tool_calls == 1
-    assert stats.tool_seconds == 0.0
-
-
 def test_claude_usage_shape_is_summed() -> None:
     stats = summarize_thread(
         job_ids=["job-1"],
@@ -640,6 +626,8 @@ def test_a_retry_cannot_finish_the_previous_attempts_tool_call() -> None:
         ],
     )
 
+    # The unfinished call still counts as a call, but contributes no window.
+    assert stats.tool_calls == 1
     assert stats.tool_seconds == 0.0
     assert stats.wall_seconds == 19.0  # 9 s + 10 s
     assert stats.model_seconds == 19.0

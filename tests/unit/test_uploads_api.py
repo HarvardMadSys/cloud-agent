@@ -23,7 +23,7 @@ ROW = {
     "user_id": "owner",
     "job_id": None,
     "thread_id": None,
-    "path": "specs/api.md",
+    "path": "specs/diagrams/flow.svg",
     "content_type": "text/markdown",
     "size_bytes": 12,
 }
@@ -52,25 +52,23 @@ def _body(content: bytes = b"hello world!", path: str = "specs/api.md") -> dict:
 
 
 def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
-    """The id is what the create request will name; the bytes never come back."""
+    """The id is what the create request will name; the bytes never come back.
+
+    A folder upload keeps its shape under /uploads.
+    """
     client, repository = api
-    response = client.post("/v1/agent/uploads", json=_body())
+    response = client.post("/v1/agent/uploads", json=_body(path="specs/diagrams/flow.svg"))
     assert response.status_code == 201
     assert response.json() == {
         "id": 7,
-        "path": "specs/api.md",
+        "path": "specs/diagrams/flow.svg",
         "size_bytes": 12,
         "content_type": "text/markdown",
     }
-    assert repository.create_attachment.await_args.kwargs["content"] == b"hello world!"
-    assert repository.create_attachment.await_args.kwargs["user_id"] == "owner"
-
-
-def test_the_directory_structure_of_the_upload_is_what_is_stored(api) -> None:
-    """A folder upload keeps its shape under /uploads."""
-    client, repository = api
-    client.post("/v1/agent/uploads", json=_body(path="specs/diagrams/flow.svg"))
-    assert repository.create_attachment.await_args.kwargs["path"] == "specs/diagrams/flow.svg"
+    stored = repository.create_attachment.await_args.kwargs
+    assert stored["content"] == b"hello world!"
+    assert stored["user_id"] == "owner"
+    assert stored["path"] == "specs/diagrams/flow.svg"
 
 
 @pytest.mark.parametrize("path", ["../escape.md", "/abs.md", ".git/config"])
