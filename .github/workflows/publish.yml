@@ -23,16 +23,16 @@ name: Publish
 #
 # A pull request cannot reach this file: there is no `pull_request` trigger, and
 # a `push` runs dev's own copy for a commit on dev. A `workflow_run` executes
-# the copy on the default branch, which is main: sync-main.yml advances it by
-# hand, so that copy can lag dev's. Both are merged code, never a pull
-# request's copy, which keeps the publishing credentials out of the path that
-# runs unreviewed code. A `workflow_dispatch` executes the copy on the ref it is
-# dispatched from, so dispatch from dev. The steps below vet the commit, not
-# the file running them, and no job binds these credentials to a protected
-# environment: an edited copy on another branch, dispatched by someone with
-# write access, runs with them. Keeping that out is repository configuration
-# (who may push and dispatch, and environment rules for the Docker Hub
-# secrets), which this file cannot enforce.
+# the copy on the default branch, which is dev: the copy at dev's head when the
+# CI run finishes, which may be newer than the commit it publishes. Both are
+# merged code, never a pull request's copy, which keeps the publishing
+# credentials out of the path that runs unreviewed code. A `workflow_dispatch`
+# executes the copy on the ref it is dispatched from, so dispatch from dev. The
+# steps below vet the commit, not the file running them, and no job binds these
+# credentials to a protected environment: an edited copy on another branch,
+# dispatched by someone with write access, runs with them. Keeping that out is
+# repository configuration (who may push and dispatch, and environment rules
+# for the Docker Hub secrets), which this file cannot enforce.
 #
 # Every job runs on a GitHub-hosted VM, never on the self-hosted pools CI
 # prefers. Each one holds a publishing credential (the registry token, the
@@ -113,8 +113,8 @@ jobs:
       existing: ${{ steps.existing.outputs.existing }}
     steps:
       # dev, whatever branch the dispatch form was left on: the check below is
-      # against dev's history, and a `workflow_run` job is filed under the
-      # default branch, which is main and lags dev by weeks.
+      # against dev's history. A `workflow_run` job is filed under the default
+      # branch, which is dev as well.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
@@ -514,7 +514,8 @@ jobs:
       # Only dev's own copy of this file, and only when the run's commit is
       # the one these bytes were built from: the certificate names the commit
       # the run was started for, which for a `workflow_run` is the head of the
-      # default branch and for a dispatch the head of the branch it ran on.
+      # default branch, dev, and for a dispatch the head of the branch it ran
+      # on.
       # A release published without an attestation has no sandbox a Host will
       # pull; its Hosts are refused rather than given the tag, and the next
       # push to dev publishes one they will. Before the tag, so a tag written
