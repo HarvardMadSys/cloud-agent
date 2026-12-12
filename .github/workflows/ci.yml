@@ -542,6 +542,17 @@ jobs:
       # 173s. Nodes share nothing but the image they are built from, so `-n 4
       # --dist load` hands the tests to four workers (loadfile would keep each
       # file on one).
+      #
+      # Each worker builds that image as its first test begins. Left to the
+      # workers, four builds created it at once with no copy yet, and one
+      # failed while the other workers' tests passed. Built here, the image
+      # exists before any worker starts, the workers' builds take every layer
+      # from the cache, and a broken build fails under this step's name with
+      # Docker's output.
+      - name: Build the node image for releasing a node
+        timeout-minutes: 10
+        run: docker build -t cloud-agent-test-node:local tests/external/host_node
+
       - name: A released node stops its runner and inventories clean
         timeout-minutes: 8
         env:

@@ -273,6 +273,10 @@ class NodeTransport:
 def node_image() -> str:
     if shutil.which("docker") is None or _docker("image", "inspect", BASE, check=False).returncode:
         pytest.skip(f"needs Docker and the local image {BASE}")
+    # Built even though CI builds it in a step of its own first, which keeps
+    # the four workers from creating it at once: there it is a cached rebuild,
+    # and an edited Dockerfile is never run from a stale image that happens to
+    # carry the tag.
     _docker("build", "-q", "-t", NODE_IMAGE, str(NODE_CONTEXT))
     return NODE_IMAGE
 
