@@ -15,18 +15,6 @@ function event(over: Partial<AgentJobEventApi> & { id: number }): AgentJobEventA
 }
 
 describe('toTrajectory', () => {
-  it('keeps the rows the chat view folds away', () => {
-    // The chat adapter merges a tool_result into its call and drops the
-    // result row. The trajectory is the stored stream, so both survive —
-    // that difference is the entire reason this view exists.
-    const rows = toTrajectory([
-      event({ id: 1, event_type: 'tool_use', payload: { id: 't1', name: 'Bash' } }),
-      event({ id: 2, event_type: 'tool_result', payload: { tool_use_id: 't1', content: 'ok' } }),
-    ]);
-
-    expect(rows.map((row) => row.eventType)).toEqual(['tool_use', 'tool_result']);
-  });
-
   it('keeps the turn label supplied by a whole-thread read', () => {
     const [row] = toTrajectory([{ ...event({ id: 1 }), job_id: 'ajob_2', turn_no: 2 }]);
 
@@ -80,14 +68,10 @@ describe('toTrajectory', () => {
 
     expect(rows[0].durationMs).toBeUndefined();
     expect(rows[1].durationMs).toBe(2000);
-  });
-
-  it('leaves a call that never returned without a duration', () => {
-    const [row] = toTrajectory([
-      event({ id: 1, event_type: 'tool_use', payload: { id: 't1', name: 'Read' } }),
-    ]);
-
-    expect(row.durationMs).toBeUndefined();
+    // The chat adapter merges a tool_result into its call and drops the
+    // result row. The trajectory is the stored stream, so both survive —
+    // that difference is the entire reason this view exists.
+    expect(rows.map((row) => row.eventType)).toEqual(['tool_use', 'tool_use', 'tool_result']);
   });
 
   it('sorts events into lanes so a long turn has a shape', () => {
