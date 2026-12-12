@@ -48,16 +48,18 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, store: FakeStorage):
-    """The footer's numbers, end to end: runner posts, owner reads."""
+    """The footer's numbers, end to end: runner posts, owner reads.
+
+    Retrying the post must not double a turn's numbers: a rollup is the same
+    window said twice, not two windows.
+    """
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
+    endpoint = f"/v1/agent/worker/jobs/{job_id}/resources"
+    body = {"sampler_version": "shared-member-v1", "tool_time_ms": 18_200}
 
-    ack = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={"sampler_version": "shared-member-v1", "tool_time_ms": 18_200},
-        headers=auth,
-    )
+    ack = await client.post(endpoint, json=body, headers=auth)
     assert ack.status_code == 200
 
     job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
@@ -66,6 +68,10 @@ async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, stor
     assert job["resources"]["cpu_usec"] is None
     assert job["resources"]["mem_peak_bytes"] is None
     assert job["resources"]["coverage"] == 0.0
+
+    await client.post(endpoint, json=body, headers=auth)
+    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    assert job["resources"]["tool_time_ms"] == 18_200, "a retried post doubled the turn's tool time"
 
 
 async def test_shared_member_accounting_refuses_container_attribution(
@@ -166,6 +172,13 @@ async def test_resource_sequences_and_process_references_are_consistent(
         },
         {**base, "tool_calls": [call], "processes": [{**process, "tool_call_seqs": [2]}]},
         {**base, "tool_calls": [{**call, "process_count": 1}]},
+        # The runner caps and flags; the server must not quietly cap a second time.
+        {
+            "sampler_version": "shared-member-v1",
+            "tool_calls": [
+                {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(501)
+            ],
+        },
     ]
 
     for payload in invalid:
@@ -303,43 +316,6 @@ async def test_a_turn_with_no_per_call_rows_reads_as_an_empty_list(
     assert resources["tool_time_ms"] is None
 
 
-async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_side(
-    client: AsyncClient, store: FakeStorage
-):
-    """The runner caps and flags; the server must not quietly cap a second time."""
-    job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={
-            "sampler_version": "shared-member-v1",
-            "tool_calls": [
-                {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(501)
-            ],
-        },
-        headers=auth,
-    )
-    assert response.status_code == 422
-
-
-async def test_a_rollup_is_the_same_window_said_twice_not_two_windows(
-    client: AsyncClient, store: FakeStorage
-):
-    """Retrying the post must not double a turn's numbers."""
-    job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-    body = {"sampler_version": "shared-member-v1", "tool_time_ms": 1_000}
-
-    await client.post(f"/v1/agent/worker/jobs/{job_id}/resources", json=body, headers=auth)
-    await client.post(f"/v1/agent/worker/jobs/{job_id}/resources", json=body, headers=auth)
-
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["resources"]["tool_time_ms"] == 1_000, "a retried post doubled the turn's tool time"
-
-
 async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
     client: AsyncClient, store: FakeStorage
 ):
@@ -413,20 +389,28 @@ def _turn_resources_body(
 async def test_a_turn_resource_snapshot_is_acknowledged_and_its_retry_too(
     client: AsyncClient, store: FakeStorage
 ):
-    """An acknowledged checkpoint whose response was lost must be safe to resend."""
+    """An acknowledged checkpoint whose response was lost must be safe to resend.
+
+    Identity comes from the signed claims, so the body cannot name anything.
+    A body that tries to select another attempt must be stored against the
+    caller's own fenced attempt and answered with no identity at all.
+    """
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     endpoint = f"/v1/agent/worker/jobs/{job_id}/turn-resources"
     body = _turn_resources_body(report_seq=2)
+    body.update({"attempt_id": 999, "lease_generation": 7, "job_id": "ajob_someone_else"})
 
     first = await client.post(endpoint, json=body, headers=auth)
     retry = await client.post(endpoint, json=body, headers=auth)
 
-    assert first.status_code == 200
-    assert first.json()["ok"] is True
-    assert retry.status_code == 200
-    assert retry.json()["ok"] is True
+    for response in (first, retry):
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        assert "job_id" not in response.text
+        assert "attempt_id" not in response.text
+    assert set(store.turn_summaries) == {claim["attempt_id"]}
     assert store.turn_summaries[claim["attempt_id"]]["seq"] == 2
 
 
@@ -498,31 +482,6 @@ async def test_an_oversized_turn_resource_snapshot_is_refused_before_parsing(
     assert store.turn_summaries == {}
 
 
-async def test_a_turn_resource_response_never_echoes_body_identity(
-    client: AsyncClient, store: FakeStorage
-):
-    """Identity comes from the signed claims, so the body cannot name anything.
-
-    A body that tries to select another attempt must be stored against the
-    caller's own fenced attempt and answered with no identity at all.
-    """
-    job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-    body = _turn_resources_body()
-    body.update({"attempt_id": 999, "lease_generation": 7, "job_id": "ajob_someone_else"})
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/turn-resources", json=body, headers=auth
-    )
-
-    assert response.status_code == 200
-    assert response.json()["ok"] is True
-    assert set(store.turn_summaries) == {claim["attempt_id"]}
-    assert "job_id" not in response.text
-    assert "attempt_id" not in response.text
-
-
 async def test_an_unmeasured_turn_reports_nothing_rather_than_zero(
     client: AsyncClient, store: FakeStorage
 ):
@@ -533,15 +492,24 @@ async def test_an_unmeasured_turn_reports_nothing_rather_than_zero(
     and the reader would have no way to tell which they were looking at.
     """
     job_id = await _create_job(client)
+    # The turn's own result is kept beside the conversation's activity.
+    store.jobs[job_id].update(state="cancelled", conversation_state="running")
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    response = await client.get(f"/v1/agent/jobs/{job_id}")
 
+    assert response.status_code == 200
+    job = response.json()
+    assert job["state"] == "cancelled"
+    assert job["conversation_state"] == "running"
     assert job["telemetry_attempt_id"] is None
     assert job["resources"] is None
     assert job["continuity_mode"] is None
     assert job["started_at"] is None
     assert job["finished_at"] is None
     assert job["duration_ms"] is None
+    # A turn without an effort is Auto: null, which every turn before that
+    # control reports.
+    assert job["reasoning_effort"] is None
 
 
 @pytest.mark.parametrize("state", ["running", "failed"])
@@ -727,17 +695,8 @@ async def test_attempt_telemetry_is_fenced_to_the_owned_job(
 # ── Reasoning effort ───────────────────────────────────────────────────
 
 
-async def test_a_turn_without_an_effort_is_auto(client: AsyncClient):
-    """Auto is null, and null is what every turn before this control reports."""
-    job_id = await _create_job(client)
-
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-
-    assert job["reasoning_effort"] is None
-
-
 async def test_every_runtime_still_takes_ordinary_turns(client: AsyncClient):
-    """And nothing else about them changed: Auto is every turn they ever ran."""
+    """Nothing else about them changed: Auto (null) is every turn they ever ran."""
     for runtime in ("pi", "opencode", "kilo", "codex"):
         response = await client.post(
             "/v1/agent/jobs",
@@ -847,17 +806,6 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
         include_summary=True,
         temporary=False,
     )
-
-
-async def test_job_response_preserves_turn_result_beside_conversation_activity(
-    client: AsyncClient, store: FakeStorage
-):
-    job_id = await _create_job(client)
-    store.jobs[job_id].update(state="cancelled", conversation_state="running")
-    response = await client.get(f"/v1/agent/jobs/{job_id}")
-    assert response.status_code == 200
-    assert response.json()["state"] == "cancelled"
-    assert response.json()["conversation_state"] == "running"
 
 
 async def test_session_list_can_omit_summary(client: AsyncClient, store: FakeStorage, monkeypatch):
@@ -1262,11 +1210,10 @@ async def test_a_submission_key_reaches_the_store_with_a_fingerprint(
     key, fingerprint = waiting["client_request_id"], waiting["client_request_fingerprint"]
     assert key == "turn-2" and isinstance(fingerprint, str) and len(fingerprint) == 64
 
-
-async def test_a_submission_without_a_key_carries_none(client: AsyncClient, store: FakeStorage):
-    job_id = await _create_job(client)
-    assert store.jobs[job_id]["client_request_id"] is None
-    assert store.jobs[job_id]["client_request_fingerprint"] is None
+    # A submission without the header carries neither.
+    unkeyed = await _create_job(client)
+    assert store.jobs[unkeyed]["client_request_id"] is None
+    assert store.jobs[unkeyed]["client_request_fingerprint"] is None
 
 
 async def test_idle_guards_preserve_ordinary_message_fingerprints_and_bind_the_newest_turn(
@@ -1326,12 +1273,13 @@ async def test_a_reused_key_under_different_content_is_a_409(
 async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
     client: AsyncClient, store: FakeStorage
 ):
-    """The replay wins over a check that changed after the first send.
+    """The replay wins over the checks that changed after the first send.
 
     The first send succeeded and its response was lost; the session was then
-    archived. A retry under the same key and content is that same submission,
-    so it must return the turn the first send made rather than the 409 the
-    archive would give a genuinely new turn.
+    archived and its sandbox lost. A retry under the same key and content is
+    that same submission, so it must return the turn the first send made rather
+    than the 409 either advisory check the handler runs before the store would
+    give a genuinely new turn.
     """
     parent_id = await _create_job(client)
     store.jobs[parent_id]["state"] = "succeeded"
@@ -1344,6 +1292,7 @@ async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
     await store.conversation_commands.set_thread_archived(
         job_id=parent_id, user_id=_OWNER, archived=True
     )
+    store.jobs[parent_id]["thread_sandbox"] = {"context_status": "lost"}
 
     again = await _send(client, store, parent_id, body, headers=headers)
     assert again.status_code == 201, again.text
@@ -1351,29 +1300,15 @@ async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
     assert len(store.jobs) == 2
 
 
-async def test_a_follow_up_resend_after_the_sandbox_is_lost_returns_the_first_turn(
-    client: AsyncClient, store: FakeStorage
-):
-    """Same rule for the other advisory check the handler runs before the store."""
-    parent_id = await _create_job(client)
-    store.jobs[parent_id]["state"] = "succeeded"
-    body = {"prompt": "and then"}
-    headers = {"Idempotency-Key": "turn-2"}
-
-    first = await _send(client, store, parent_id, body, headers=headers)
-    assert first.status_code == 201, first.text
-
-    store.jobs[parent_id]["thread_sandbox"] = {"context_status": "lost"}
-
-    again = await _send(client, store, parent_id, body, headers=headers)
-    assert again.status_code == 201, again.text
-    assert again.json()["job"]["id"] == first.json()["job"]["id"]
-
-
 async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_job(
     client: AsyncClient, store: FakeStorage
 ):
-    """A tool the first send was allowed to use is not re-authorised on a resend."""
+    """A tool the first send was allowed to use is not re-authorised on a resend.
+
+    Answering the resend first must not turn the mutable checks off. A
+    different key is a different submission: the disconnected connection that
+    a replay may ignore still refuses a job that has not been created.
+    """
     row = store.connect_mcp(user_id=_OWNER)
     body = _job_body(mcp_bindings=[_binding(row["id"])])
     headers = {"Idempotency-Key": "submit-1"}
@@ -1389,25 +1324,6 @@ async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_
     assert again.status_code == 201, again.text
     assert again.json()["id"] == first.json()["id"]
     assert len(store.jobs) == 1
-
-
-async def test_a_new_key_still_runs_the_checks_that_can_refuse_it(
-    client: AsyncClient, store: FakeStorage
-):
-    """Answering the resend first must not turn the mutable checks off.
-
-    A different key is a different submission: the disconnected connection
-    that a replay may ignore still refuses a job that has not been created.
-    """
-    row = store.connect_mcp(user_id=_OWNER)
-    body = _job_body(mcp_bindings=[_binding(row["id"])])
-
-    first = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-1"})
-    assert first.status_code == 201, first.text
-
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
-    )
 
     fresh = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-2"})
     assert fresh.status_code == 400, fresh.text
