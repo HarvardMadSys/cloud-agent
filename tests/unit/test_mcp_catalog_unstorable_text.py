@@ -103,13 +103,11 @@ async def test_a_name_holding_refused_text_drops_its_record_and_keeps_the_others
 
 
 @pytest.mark.parametrize("character", _REFUSED.values(), ids=_REFUSED)
-@pytest.mark.parametrize(
-    ("field", "key"), [("title", "label"), ("description", "description"), ("version", "version")]
-)
-async def test_display_text_keeps_its_record_with_refused_text_replaced(field, key, character):
-    entry = await _one(remotes=[_REMOTE], **{field: f"bad {character} text"})
+async def test_display_text_keeps_its_record_with_refused_text_replaced(character):
+    bad = f"bad {character} text"
+    entry = await _one(remotes=[_REMOTE], title=bad, description=bad, version=bad)
 
-    assert entry[key] == _REPLACED
+    assert (entry["label"], entry["description"], entry["version"]) == (_REPLACED,) * 3
     # The label also names the server in each configuration's document.
     documents = [json.loads(item["json"]) for item in entry["configurations"]]
     assert [list(document["mcpServers"]) for document in documents] == [[entry["label"]]]

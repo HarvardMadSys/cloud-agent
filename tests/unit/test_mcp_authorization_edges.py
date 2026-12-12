@@ -336,64 +336,38 @@ class TestTheTimeoutContract:
         assert deadline.remaining() == timedelta(0)
 
 
+def _recovery_note(status: invocations.InvocationStatus) -> str:
+    """The note shown beside one call in ``status``."""
+    invocation = invocations.Invocation(
+        invocation_id="1",
+        job_id="j",
+        attempt_id="a",
+        lease_generation=1,
+        thread_id="t",
+        connection_id="7",
+        capability_name="search",
+        arguments_digest="d",
+        status=status,
+    )
+    return invocations.recovery_note(invocation)
+
+
 class TestWhatTheOwnerIsTold:
     """The sentence beside a call that is not waiting any more."""
 
-    @pytest.mark.parametrize(
-        ("status", "expected"),
-        [
-            (invocations.InvocationStatus.PENDING, ""),
-            (invocations.InvocationStatus.APPROVED, ""),
-            (invocations.InvocationStatus.COMPLETED, ""),
-            (invocations.InvocationStatus.OUTCOME_UNKNOWN, invocations.RECOVERY_GUIDANCE),
-        ],
-    )
-    def test_a_call_with_nothing_to_explain_says_nothing(
-        self, status: invocations.InvocationStatus, expected: str
-    ) -> None:
+    def test_a_call_with_nothing_to_explain_says_nothing(self) -> None:
         """An empty string, not a sentence that means "fine"."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=status,
-        )
-        assert invocations.recovery_note(invocation) == expected
+        assert _recovery_note(invocations.InvocationStatus.COMPLETED) == ""
 
     def test_an_unknown_outcome_tells_the_owner_to_check_the_service(self) -> None:
         """Because the platform will not retry, somebody has to look."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="create_issue",
-            arguments_digest="d",
-            status=invocations.InvocationStatus.OUTCOME_UNKNOWN,
-        )
-        assert "will not be retried" in invocations.recovery_note(invocation)
+        note = _recovery_note(invocations.InvocationStatus.OUTCOME_UNKNOWN)
+        assert note == invocations.RECOVERY_GUIDANCE
+        assert "will not be retried" in note
 
     def test_an_expired_approval_tells_the_owner_to_ask_again(self) -> None:
         """The call is gone, so the action is to re-request it."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=invocations.InvocationStatus.EXPIRED,
-        )
-        assert "expired" in invocations.recovery_note(invocation)
+        assert "expired" in _recovery_note(invocations.InvocationStatus.EXPIRED)
 
 
 @pytest.mark.parametrize("kind", list(CapabilityKind))

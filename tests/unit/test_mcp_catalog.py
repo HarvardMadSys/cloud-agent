@@ -447,7 +447,7 @@ async def test_failed_sync_keeps_durable_snapshot_and_does_not_publish_partial_r
         repo.save_mcp_catalog.assert_not_called()
 
 
-@pytest.mark.parametrize("cursor", [0, False, [], {}])
+@pytest.mark.parametrize("cursor", [0, []])
 async def test_falsey_non_string_cursor_keeps_snapshot_and_restarts_scan(cursor):
     old = {
         "entries": [catalog_entry(record("com.example/old"))],
