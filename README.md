@@ -33,31 +33,17 @@ that survives between turns. Ask, and it opens a pull request as you.
 - **It manages its own memory.** Tell an agent a rule once, and every later
   task follows it. Cloud Agent scopes, deduplicates, and retires memories for
   you. See [Automatic memory management](#automatic-memory-management).
-- **Bring your own subscription.** Run Claude Code on your Claude plan, Codex
-  on ChatGPT, Grok Build on Grok, Muse Code on your Meta account, or
-  Antigravity on your Google account. The last three run on nothing else. Sign
-  in from the chat's **Terminal** tab with the agent's own login. The login
-  lives in the sandbox's memory. It never touches the disk or the control
-  plane, so you sign in again after the sandbox stops (30 idle minutes by
-  default). An administrator can keep sign-ins for Codex, Grok Build, and Muse
-  Code; they are then stored encrypted and reused in later chats. This is off
-  by default. The deployment never pays for your turns. Each agent stays off
-  until an administrator turns it on, since the vendor's terms decide whether
-  a deployment may offer it. See
+- **Bring your own subscription.** Run Claude Code, Codex, Grok Build, Muse
+  Code, or Antigravity on your own plan. Sign in from the chat's **Terminal**
+  tab. The deployment never pays for your turns. See
   [Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription).
-- **A sandbox you can return to from anywhere.** A chat keeps its container,
-  workspace, and the agent's own session. No timeout deletes them. An idle
-  sandbox stops after 30 minutes by default, and your next turn starts it
-  again. Close the tab and continue later from any browser. A follow-up
-  resumes the same session; nothing is replayed. With sandbox archives on,
-  each clean stop saves a checkpoint to S3 by default. If a host leaves, your
-  next turn restores the sandbox on another host. See
+- **Pick up from anywhere.** A chat keeps its sandbox and agent session. Close
+  the tab and continue from any browser. Checkpoints let a chat resume on
+  another host. See
   [Restorable checkpoints](docs/developer/operations.md#restorable-checkpoints).
-- **Every task is isolated.** In production, each sandbox group runs under
-  Kata Containers with its own guest kernel. Only a host that attests Kata can
-  claim work. The local stack uses plain Docker, which is for trusted
-  repositories only. No sandbox holds your GitHub token or a platform
-  credential.
+- **Every task is isolated.** In production, sandboxes run under Kata
+  Containers with their own kernel. No sandbox holds your GitHub token. Use
+  the local Docker stack for trusted repositories only.
 
 ## Agentability
 
