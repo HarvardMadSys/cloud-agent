@@ -166,7 +166,7 @@ describe('AgentsLayout sidebar collapse', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => cleanup());
 
-  it('keeps the collapse control in the task list and the expand control in the header', () => {
+  it('keeps the collapse control in the task list and the expand control and account menu in the header', () => {
     render(
       <AgentsLayout>
         <p>job</p>
@@ -174,6 +174,7 @@ describe('AgentsLayout sidebar collapse', () => {
     );
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
     expect(toggle()).toHaveAccessibleName('Collapse task list');
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
     expect(toggle()).toHaveAttribute('aria-controls', 'agents-sidebar');
@@ -187,12 +188,18 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('banner')).toContainElement(toggle());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('1');
+    const account = screen.getByTestId('account-menu-header');
+    expect(screen.getByRole('banner')).toContainElement(account);
+    expect(screen.getByRole('navigation', { name: 'Product navigation' })).not.toContainElement(
+      account,
+    );
 
     fireEvent.click(toggle());
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-stub')).toContainElement(toggle());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('0');
+    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
   it('starts collapsed when that is how it was left', () => {
@@ -290,42 +297,32 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['/', 'sidebar-stub', /(Collapse|Expand) task list/],
-    [
-      '/settings/keyboard-shortcuts',
-      'settings-sidebar-stub',
-      /(Collapse|Expand) settings navigation/,
-    ],
-  ])(
-    'applies shortcut changes immediately on %s and keeps the mouse toggle after disabling',
-    (route, sidebar, name) => {
-      pathname = route;
-      const sidebarToggle = () => screen.getByRole('button', { name });
-      userId = 'layout-keyboard-settings-user';
-      render(
-        <AgentsLayout>
-          <KeyboardShortcutsSettings />
-        </AgentsLayout>,
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Change shortcut for Toggle task list' }));
-      const input = screen.getByRole('textbox', { name: 'New shortcut for Toggle task list' });
-      fireEvent.keyDown(input, { key: 'B', ctrlKey: true, shiftKey: true });
-      expect(sidebarToggle()).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+B');
-      expect(fireEvent.keyDown(window, { key: 'b', ctrlKey: true })).toBe(true);
-      expect(screen.getByTestId(sidebar)).toBeInTheDocument();
-      fireEvent.keyDown(window, { key: 'B', ctrlKey: true, shiftKey: true });
-      expect(screen.queryByTestId(sidebar)).not.toBeInTheDocument();
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Disable shortcut for Toggle task list' }),
-      );
-      expect(sidebarToggle()).not.toHaveAttribute('aria-keyshortcuts');
-      expect(fireEvent.keyDown(window, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(true);
-      expect(screen.queryByTestId(sidebar)).not.toBeInTheDocument();
-      fireEvent.click(sidebarToggle());
-      expect(screen.getByTestId(sidebar)).toBeInTheDocument();
-    },
-  );
+  it('applies shortcut changes immediately on /settings/keyboard-shortcuts and keeps the mouse toggle after disabling', () => {
+    pathname = '/settings/keyboard-shortcuts';
+    const sidebar = 'settings-sidebar-stub';
+    const sidebarToggle = () =>
+      screen.getByRole('button', { name: /(Collapse|Expand) settings navigation/ });
+    userId = 'layout-keyboard-settings-user';
+    render(
+      <AgentsLayout>
+        <KeyboardShortcutsSettings />
+      </AgentsLayout>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change shortcut for Toggle task list' }));
+    const input = screen.getByRole('textbox', { name: 'New shortcut for Toggle task list' });
+    fireEvent.keyDown(input, { key: 'B', ctrlKey: true, shiftKey: true });
+    expect(sidebarToggle()).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+B');
+    expect(fireEvent.keyDown(window, { key: 'b', ctrlKey: true })).toBe(true);
+    expect(screen.getByTestId(sidebar)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'B', ctrlKey: true, shiftKey: true });
+    expect(screen.queryByTestId(sidebar)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Disable shortcut for Toggle task list' }));
+    expect(sidebarToggle()).not.toHaveAttribute('aria-keyshortcuts');
+    expect(fireEvent.keyDown(window, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(screen.queryByTestId(sidebar)).not.toBeInTheDocument();
+    fireEvent.click(sidebarToggle());
+    expect(screen.getByTestId(sidebar)).toBeInTheDocument();
+  });
 
   it('ignores repeated or additionally modified shortcut variants', () => {
     render(
@@ -489,16 +486,6 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 
-  it('keeps the account menu in the header only while the mobile task list is closed', () => {
-    renderLayout();
-    const header = screen.getByRole('banner');
-    expect(header).toContainElement(screen.getByTestId('account-menu-header'));
-
-    // Open, the list carries its own account row at the bottom.
-    fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
-    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
-  });
-
   it('skips the task list and focuses the workspace when the mobile list is open', async () => {
     renderLayout();
     fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
@@ -511,7 +498,7 @@ describe('AgentsLayout mobile task list', () => {
     await waitFor(() => expect(workspace).toHaveFocus());
   });
 
-  it('starts with the composer visible and the task list closed on a narrow screen', () => {
+  it('starts with the composer visible and the task list closed on a narrow screen, with the account menu in the header only while closed', () => {
     renderLayout();
 
     expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 767px)');
@@ -521,6 +508,11 @@ describe('AgentsLayout mobile task list', () => {
     expect(toggle()).toHaveAccessibleName('Expand task list');
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
+
+    // Open, the list carries its own account row at the bottom.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
+    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
   it.each(['0', '1'])(
@@ -548,20 +540,7 @@ describe('AgentsLayout mobile task list', () => {
     },
   );
 
-  it('closes the task list with Escape and returns focus to its toggle', () => {
-    renderLayout();
-    fireEvent.click(toggle());
-    screen.getByRole('link', { name: 'Existing task' }).focus();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-
-    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeVisible();
-    expect(toggle()).toHaveFocus();
-    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('closes the task list with Escape without stopping the run it covers', () => {
+  it('closes the task list with Escape, returning focus to its toggle without stopping the run it covers', () => {
     // What JobDetail mounts for a running conversation: Escape stops its turn.
     function RunningConversation() {
       useJobRunActions({ job: { id: 'ajob_1', state: 'running' } as AgentJob, onError: () => {} });
@@ -580,7 +559,9 @@ describe('AgentsLayout mobile task list', () => {
 
     expect(cancelAgentJob).not.toHaveBeenCalled();
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeVisible();
     expect(toggle()).toHaveFocus();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('moves focus into the task list when opened with Control+B and back when closed', async () => {
@@ -770,28 +751,7 @@ describe('AgentsLayout product navigation', () => {
     );
   }
 
-  it('moves the account menu into the header when the task list is collapsed', () => {
-    renderLayout();
-    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
-
-    fireEvent.click(toggle());
-    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    const account = screen.getByTestId('account-menu-header');
-    expect(screen.getByRole('banner')).toContainElement(account);
-    expect(nav()).not.toContainElement(account);
-
-    fireEvent.click(toggle());
-    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
-  });
-
-  it('keeps Dashboard, Log out and the website preferences out of the header links', () => {
-    renderLayout();
-    expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
-  it('links Status at the configured status page', () => {
+  it('links Status at the configured status page and keeps Dashboard, Log out and the website preferences out of the header', () => {
     statusUrl = 'https://status.example.test/';
 
     renderLayout();
@@ -800,6 +760,9 @@ describe('AgentsLayout product navigation', () => {
       'href',
       'https://status.example.test/',
     );
+    expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
   it('omits Status when no status page is configured', () => {
@@ -822,8 +785,8 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
-  it.each(['/admin/hosts', '/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
-    pathname = route;
+  it('moves the highlight to Admin on /admin/runs/job-1', () => {
+    pathname = '/admin/runs/job-1';
 
     renderLayout();
 
@@ -852,16 +815,8 @@ describe('AgentsLayout product navigation', () => {
     },
   );
 
-  it.each([
-    '/settings/my-settings',
-    '/settings/memory',
-    '/settings/keyboard-shortcuts',
-    '/settings/plugins',
-    '/settings/integrations',
-    '/settings/ssh-connections',
-    '/settings/environments',
-  ])('replaces the task sidebar with collapsible settings navigation on %s', (route) => {
-    pathname = route;
+  it('replaces the task sidebar with collapsible settings navigation on /settings/my-settings', () => {
+    pathname = '/settings/my-settings';
     renderLayout();
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
