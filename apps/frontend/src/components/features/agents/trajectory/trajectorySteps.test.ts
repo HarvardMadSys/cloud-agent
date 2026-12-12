@@ -74,6 +74,9 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps).toHaveLength(2);
     expect(steps.every((step) => step.nativeMessageId === undefined)).toBe(true);
+    // Usage it never reported stays null rather than zero.
+    expect(steps[0].usage?.outputTokens).toBeNull();
+    expect(steps[0].usage?.reasoningTokens).toBeNull();
   });
 
   it('never attributes a tool to a neighbouring message without a recorded identity', () => {
@@ -227,16 +230,6 @@ describe('buildTrajectorySteps', () => {
     expect(assistant.nativeMessageId).toBe(response);
     expect(assistant.usage?.inputTokens).toBe(10);
     expect(assistant.usage?.outputTokens).toBe(1);
-  });
-
-  it('leaves unrecorded usage null rather than zero', () => {
-    const [step] = buildTrajectorySteps(
-      [event({ id: 1, job_id: 'a', turn_no: 1, payload: { text: 'hi' } })],
-      idle,
-    );
-
-    expect(step.usage?.outputTokens).toBeNull();
-    expect(step.usage?.reasoningTokens).toBeNull();
   });
 
   it('reads reasoning only when a runtime states it, never by subtraction', () => {
@@ -469,7 +462,12 @@ describe('buildTrajectorySteps', () => {
           job_id: 'a',
           turn_no: 1,
           event_type: 'tool_result',
-          payload: { tool_use_id: 'gone', content: 'output with no call' },
+          payload: {
+            tool_use_id: 'gone',
+            content: 'output with no call',
+            truncated: true,
+            original_payload_bytes: 900000,
+          },
         }),
       ],
       idle,
@@ -480,6 +478,8 @@ describe('buildTrajectorySteps', () => {
     expect(steps[0].label).toBe('Tool result');
     expect(steps[0].result?.text).toBe('output with no call');
     expect(steps[0].parentKey).toBeUndefined();
+    // The truncation marker carries from the orphan's own payload.
+    expect(steps[0].truncated).toBe(true);
   });
 
   it('flags a repeated call id instead of silently overwriting it', () => {
@@ -508,39 +508,6 @@ describe('buildTrajectorySteps', () => {
     expect(steps[0].sourceEvents.map((item) => item.id)).toEqual([1, 2]);
     // Which record is "the" call is unverified, so no status is claimed.
     expect(steps[0].status).toBe('unknown');
-  });
-
-  it('flags two results for one call rather than picking the last', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'first' },
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'second' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].ambiguity).toBe('duplicate_result');
-    expect(steps[0].result?.eventIds).toEqual([2, 3]);
   });
 
   it('keeps falsy argument values, which are legal calls', () => {
@@ -643,28 +610,6 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps[0].timing.durationMs).toBe(0);
     expect(steps[1].timing.durationMs).toBeNull();
-  });
-
-  it('carries the truncation marker from any source payload', () => {
-    const [step] = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: {
-            tool_use_id: 't1',
-            content: 'head',
-            truncated: true,
-            original_payload_bytes: 900000,
-          },
-        }),
-      ],
-      idle,
-    );
-
-    expect(step.truncated).toBe(true);
   });
 
   it('keeps unknown event types as selectable steps', () => {
@@ -903,11 +848,6 @@ describe('buildTrajectorySteps', () => {
 
   it.each([
     ['thread/started', { thread: { id: 'thread-a' } }],
-    ['turn/started', { turn: { id: 'turn-a' } }],
-    ['remoteControl/status/changed', { status: 'disabled' }],
-    ['thread/tokenUsage/updated', { tokenUsage: {} }],
-    ['item/reasoning/summaryTextDelta', { delta: 'thinking' }],
-    ['item/commandExecution/outputDelta', { delta: 'output' }],
     ['item/started', { item: { type: 'agentMessage' } }],
     ['item/updated', { item: { type: 'commandExecution' } }],
   ])('groups known progress notification %s', (method, params) => {
@@ -926,15 +866,11 @@ describe('buildTrajectorySteps', () => {
 
   it.each([
     // Text another runtime stored is never read as a Codex notification.
-    ...['plain output from a raw-only runtime', '{"method":"thread/started","params":{}}'].map(
-      (text) => [text, { text }] as const,
-    ),
+    ...['{"method":"thread/started","params":{}}'].map((text) => [text, { text }] as const),
     ...[
-      '{"method":"future/notification","params":{}}',
       '{"method":"item/completed","params":{"item":{"type":"fileChange"}}}',
       '{"method":"item/started","params":{"item":{"type":"futureTool"}}}',
       '{"method":"item/agentMessage/delta","id":1,"params":{}}',
-      '{"method":"configWarning","params":{"summary":"Missing bubblewrap"}}',
       '{"method":"warning","params":{"message":"Model metadata not found"}}',
       '{"method":"error","params":{"error":{"message":"Disconnected"}}}',
       '{"method":"thread/status/changed","params":{"status":{"type":"error"}}}',

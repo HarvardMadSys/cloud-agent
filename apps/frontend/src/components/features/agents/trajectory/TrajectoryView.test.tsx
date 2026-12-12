@@ -184,7 +184,7 @@ describe('TrajectoryView', () => {
     expect(screen.getByText('the build passes')).toBeInTheDocument();
   });
 
-  it('lists every stored event as a step, including the one chat folds away', () => {
+  it('lists every stored event as a step with one minimap mark each, and the measured call duration', () => {
     render(<Harness events={EVENTS} />);
 
     expect(screen.getByText('2 steps')).toBeInTheDocument();
@@ -196,6 +196,14 @@ describe('TrajectoryView', () => {
     );
     expect(screen.getByText('Bash')).toBeInTheDocument();
     expect(screen.getByText('the build passes')).toBeInTheDocument();
+    // One mark per step, so a long turn has a shape.
+    expect(screen.getAllByRole('button', { name: /, step \d+\)$/ })).toHaveLength(2);
+    // The call's measured duration, on the row and on its mark.
+    const row = screen.getByText('Bash').closest('button') as HTMLElement;
+    expect(within(row).getByText('15s')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bash (tool, step 1)' }).getAttribute('title')).toBe(
+      'Bash (tool) · 15s',
+    );
   });
 
   it('selects a step without opening an inline panel', () => {
@@ -210,17 +218,13 @@ describe('TrajectoryView', () => {
     expect(screen.getByText('Bash').closest('button')).toHaveAttribute('aria-current', 'true');
   });
 
-  it('filters to the steps a query matches, and says so', () => {
+  it('filters to the steps a query matches, says so, and says plainly when nothing matches', () => {
     render(<Harness events={EVENTS} />);
 
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'cargo' } });
 
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
     expect(screen.queryByText('the build passes')).toBeNull();
-  });
-
-  it('says plainly when a query matches nothing', () => {
-    render(<Harness events={EVENTS} />);
 
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'zzz' } });
 
@@ -243,14 +247,6 @@ describe('TrajectoryView', () => {
     vi.unstubAllGlobals();
   });
 
-  it('gives the minimap one mark per step, so a long turn has a shape', () => {
-    render(<Harness events={EVENTS} />);
-
-    const marks = screen.getAllByRole('button', { name: /, step \d+\)$/ });
-
-    expect(marks).toHaveLength(2);
-  });
-
   it('selects a step when its minimap mark is clicked', () => {
     render(<Harness events={EVENTS} />);
 
@@ -265,26 +261,18 @@ describe('TrajectoryView', () => {
     ).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('shows the measured call duration on the row without inventing one', () => {
-    render(<Harness events={EVENTS} />);
-
-    const row = screen.getByText('Bash').closest('button') as HTMLElement;
-    expect(within(row).getByText('15s')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bash (tool, step 1)' }).getAttribute('title')).toBe(
-      'Bash (tool) · 15s',
-    );
-  });
-
-  it('offers Run details for each turn and reports which turn it belongs to', () => {
+  it('offers Run details for each turn, reports which turn it belongs to, and marks where it starts', () => {
     const onOpenRun = vi.fn();
     const stored = [
       event({ id: 1, job_id: 'ajob_0', turn_no: 1, payload: { text: 'first turn' } }),
       event({ id: 2, job_id: 'ajob_1', turn_no: 2, payload: { text: 'second turn' } }),
     ];
-    render(<Harness events={stored} onOpenRun={onOpenRun} />);
+    const { container } = render(<Harness events={stored} onOpenRun={onOpenRun} />);
 
     const buttons = screen.getAllByRole('button', { name: 'Run details ›' });
     expect(buttons).toHaveLength(2);
+    // The overview draws a boundary where each turn starts.
+    expect(container.querySelectorAll('[data-turn-boundary]')).toHaveLength(2);
 
     fireEvent.click(buttons[0]);
 
@@ -414,17 +402,17 @@ describe('TrajectoryView overview', () => {
     pointer('pointerup', { pointerId: 1, clientX: toX, clientY: 10 });
   }
 
-  it('projects the whole run into the track while nothing is zoomed', () => {
-    render(<Harness events={EVENTS} />);
-
-    expect(domain().style.left).toBe('0%');
-    expect(domain().style.width).toBe('100%');
-  });
-
-  it('gives every step its own slot, so marks meet and zoom widens them', () => {
+  it('zooms in around the pointer, widening every slot, and back out to the whole run', () => {
     render(<Harness events={MANY} />);
     withTrackWidth();
     const mark = screen.getByRole('button', { name: 'Assistant message (assistant, step 1)' });
+
+    // Nothing zoomed: the whole run fills the track, and with nothing left to
+    // zoom out to, the wheel stays the page's.
+    expect(domain().style.left).toBe('0%');
+    expect(domain().style.width).toBe('100%');
+    expect(wheel(100)).toBe(false);
+    expect(domain().style.width).toBe('100%');
 
     // One operation out of eight: the mark owns its whole slot, and the hairline
     // against its neighbour is the transparent border, not a gap in the layout.
@@ -432,48 +420,25 @@ describe('TrajectoryView overview', () => {
     expect(mark.style.minWidth).toBe('2px');
     expect(mark.className).toContain('bg-clip-padding');
 
-    wheel(-100);
+    expect(wheel(-100)).toBe(true);
 
     // The projection scales, and the mark keeps its share of it, so the mark
     // itself gets wider rather than being left behind at a fixed size.
     expect(Number.parseFloat(domain().style.width)).toBeGreaterThan(100);
     expect(mark.style.width).toBe('12.5%');
-  });
-
-  it('gives the wheel to the page when there is nothing left to zoom out to', () => {
-    render(<Harness events={MANY} />);
-
-    expect(wheel(100)).toBe(false);
-    expect(domain().style.width).toBe('100%');
-  });
-
-  it('zooms in around the pointer, and back out to the whole run', () => {
-    render(<Harness events={MANY} />);
-
-    expect(wheel(-100)).toBe(true);
-    expect(Number.parseFloat(domain().style.width)).toBeGreaterThan(100);
 
     expect(wheel(100)).toBe(true);
     expect(domain().style.width).toBe('100%');
   });
 
-  it('selects an interval on a drag and steps the rows outside it back', () => {
+  it('selects an interval on a drag, steps the rows outside it back, and clears it on Escape and from its control', () => {
     const { container } = render(<Harness events={MANY} />);
     withTrackWidth();
 
     drag(0, 100);
-
     expect(container.querySelectorAll('[data-timeline-focus="inside"]').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('[data-timeline-focus="outside"]').length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /of 8 · Clear/ })).toBeInTheDocument();
-  });
-
-  it('clears the interval on Escape, and from the control that counts it', () => {
-    const { container } = render(<Harness events={MANY} />);
-    withTrackWidth();
-
-    drag(0, 100);
     expect(container.querySelector('[data-timeline-focus="outside"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /of 8 · Clear/ })).toBeInTheDocument();
 
     fireEvent.keyDown(track(), { key: 'Escape' });
     expect(container.querySelector('[data-timeline-focus="outside"]')).toBeNull();
@@ -481,16 +446,6 @@ describe('TrajectoryView overview', () => {
     drag(0, 100);
     fireEvent.click(screen.getByRole('button', { name: /of 8 · Clear/ }));
     expect(container.querySelector('[data-timeline-focus="outside"]')).toBeNull();
-  });
-
-  it('draws a boundary where a turn starts', () => {
-    const twoTurns = [
-      event({ id: 1, job_id: 'ajob_0', turn_no: 1, payload: { text: 'first turn' } }),
-      event({ id: 2, job_id: 'ajob_1', turn_no: 2, payload: { text: 'second turn' } }),
-    ];
-    const { container } = render(<Harness events={twoTurns} />);
-
-    expect(container.querySelectorAll('[data-turn-boundary]')).toHaveLength(2);
   });
 
   it('projects recorded time when the reader asks for it', () => {
@@ -526,22 +481,6 @@ describe('TrajectoryView overview', () => {
     wheel(-100);
 
     expect(mark).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('pans from the window at pointer-down, never from the last move', () => {
-    render(<Harness events={MANY} />);
-    withTrackWidth();
-    wheel(-100);
-
-    pointer('pointerdown', { button: 2, pointerId: 1, clientX: 200, clientY: 10 });
-    pointer('pointermove', { pointerId: 1, clientX: 220, clientY: 10 });
-    const panned = domain().style.left;
-    // The same coordinate again is no further movement, not the same
-    // displacement applied a second time.
-    pointer('pointermove', { pointerId: 1, clientX: 220, clientY: 10 });
-
-    expect(panned).not.toBe('-0%');
-    expect(domain().style.left).toBe(panned);
   });
 
   it('does not carry an interval from one projection into the other', () => {
@@ -591,13 +530,21 @@ describe('TrajectoryView overview', () => {
     expect(reply.style.transform).toBe('translateX(-100%)');
   });
 
-  it('does not pull an unchanged selection back when a step arrives', () => {
+  it('pans from the window at pointer-down, and does not pull an unchanged selection back when a step arrives', () => {
     const { rerender } = render(<Harness events={MANY} />);
     withTrackWidth();
     wheel(-100);
     fireEvent.click(document.querySelectorAll<HTMLElement>('[data-step-key]')[0]);
     // The reader then pans somewhere else entirely.
     pointer('pointerdown', { button: 2, pointerId: 1, clientX: 200, clientY: 10 });
+    pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
+    const panned = domain().style.left;
+    // The same coordinate again is no further movement, not the same
+    // displacement applied a second time. (A short pan, so a repeat would not
+    // hide behind the clamp at the end of the run.)
+    pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
+    expect(panned).not.toBe('0%');
+    expect(domain().style.left).toBe(panned);
     pointer('pointermove', { pointerId: 1, clientX: 60, clientY: 10 });
     pointer('pointerup', { pointerId: 1, clientX: 60, clientY: 10 });
     const parked = domain().style.left;
@@ -621,22 +568,6 @@ describe('TrajectoryView overview', () => {
     rerender(<Harness events={[...MANY, event({ id: 99, payload: { text: 'new step' } })]} />);
 
     expect(scroll).not.toHaveBeenCalled();
-  });
-
-  it('keeps walking the window while the pointer is held past an edge', () => {
-    vi.useFakeTimers();
-    render(<Harness events={MANY} />);
-    withTrackWidth();
-    wheel(-100);
-
-    pointer('pointerdown', { button: 0, pointerId: 1, clientX: 200, clientY: 10 });
-    pointer('pointermove', { pointerId: 1, clientX: 410, clientY: 10 });
-    const first = domain().style.left;
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(domain().style.left).not.toBe(first);
   });
 
   it('brings the interval into view once the search stops hiding its first row', () => {
@@ -703,7 +634,7 @@ describe('TrajectoryView overview', () => {
     expect(fireEvent.keyDown(track(), { key: 'Escape' })).toBe(false);
   });
 
-  it('walks into steps appended while the pointer is held at an edge', () => {
+  it('keeps walking the window while the pointer is held past an edge, into steps appended meanwhile', () => {
     vi.useFakeTimers();
     const { rerender } = render(<Harness events={MANY} />);
     withTrackWidth();
@@ -711,9 +642,12 @@ describe('TrajectoryView overview', () => {
 
     pointer('pointerdown', { button: 0, pointerId: 1, clientX: 200, clientY: 10 });
     pointer('pointermove', { pointerId: 1, clientX: 410, clientY: 10 });
+    const first = domain().style.left;
     act(() => {
       vi.advanceTimersByTime(100);
     });
+    // No further pointermove arrives, and the window still walks.
+    expect(domain().style.left).not.toBe(first);
 
     const grown = [
       ...MANY,
@@ -794,7 +728,7 @@ describe('TrajectoryView in Chinese', () => {
     event({ id: 8, payload: { text: 'the build passes' } }),
   ];
 
-  it('names every step and its mark in Chinese, and a recorded name as recorded', async () => {
+  it('names every step and its mark in Chinese, a recorded name as recorded, and searches those names', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
@@ -838,17 +772,9 @@ describe('TrajectoryView in Chinese', () => {
     expect(
       within(screen.getByText('Host failed').closest('button')!).getByText('error'),
     ).toBeInTheDocument();
-  });
 
-  it('searches the names a reader of Chinese sees, not the English ones', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <Harness events={NAMED} />
-      </LocaleProvider>,
-    );
-    const search = await screen.findByRole('searchbox', { name: '搜索步骤' });
-
+    // The search reads the names a reader of Chinese sees, not the English ones.
+    const search = screen.getByRole('searchbox', { name: '搜索步骤' });
     fireEvent.change(search, { target: { value: '助手消息' } });
     expect(screen.getByText('1/7')).toBeInTheDocument();
     expect(screen.getByText('the build passes')).toBeInTheDocument();

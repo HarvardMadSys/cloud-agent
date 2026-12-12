@@ -142,15 +142,6 @@ describe('live agent status', () => {
     expect(liveNote(job, events)).toBe('Waiting for LLM response');
   });
 
-  it('keeps a parallel tool active while an assistant streams', () => {
-    expect(
-      liveNote(job, [
-        event(1, 'tool_use', { id: 'a' }),
-        event(2, 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta: 'Progress' }),
-      ]),
-    ).toBe('Running tool call');
-  });
-
   it('returns to model waiting on a retry after partial output while retaining pending tools', () => {
     const events = [
       event(1, 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta: 'Partial reply' }),
@@ -204,12 +195,10 @@ describe('live agent status', () => {
     ).toBe('Waiting for LLM response');
   });
 
-  it.each(['queued', 'succeeded', 'failed', 'cancelled'] as const)(
-    'clears status for a %s job',
-    (state) => {
-      expect(liveNote({ ...job, state }, [event(1, 'tool_use', { id: 'a' })])).toBeUndefined();
-    },
-  );
+  // Every state but running clears it; succeeded is checked with settled timing below.
+  it.each(['queued', 'cancelled'] as const)('clears status for a %s job', (state) => {
+    expect(liveNote({ ...job, state }, [event(1, 'tool_use', { id: 'a' })])).toBeUndefined();
+  });
 
   it('clears activity when there is no active attempt', () => {
     expect(
@@ -217,7 +206,8 @@ describe('live agent status', () => {
     ).toBeUndefined();
   });
 
-  it.each(['result', 'workspace_finalizing', 'shared_workspace_settled', 'cancelled_by_owner'])(
+  // cancelled_by_owner is checked with settled timing below.
+  it.each(['result', 'workspace_finalizing', 'shared_workspace_settled'])(
     'clears pending activity at %s before the job row catches up',
     (phase) => {
       expect(

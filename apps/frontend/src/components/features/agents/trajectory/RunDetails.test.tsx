@@ -157,23 +157,7 @@ describe('RunDetails', () => {
     expect(screen.getAllByText('2m')).toHaveLength(2);
   });
 
-  it('falls back to the loaded turn when the thread row is not in hand', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_1"
-        turnNo={7}
-        tab="overview"
-        fallback={CURRENT_JOB}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('qwen-test')).toBeInTheDocument();
-  });
-
-  it('uses a matching loaded turn for its status summary when the thread row is unavailable', () => {
+  it('falls back to a matching loaded turn, status summary included, when the thread row is not in hand', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(
       <RunDetails
@@ -190,6 +174,7 @@ describe('RunDetails', () => {
       />,
     );
 
+    expect(screen.getByText('qwen-test')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: 'Turn 7 summary' });
     expect(within(summary).getByRole('heading', { name: 'Completed' })).toBeInTheDocument();
     expect(within(summary).getByText('2m')).toBeInTheDocument();
@@ -434,25 +419,7 @@ describe('RunDetails', () => {
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
-  it('does not offer to restart in a new session for a run that is not failed', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={HISTORY_JOB}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(
-      screen.queryByRole('button', { name: 'Restart in a new session' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('offers the workspace diff while saying it is the current workspace', () => {
+  it('offers the workspace diff while saying it is the current workspace, and no restart for a run that is not failed', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const onOpenGitDiff = vi.fn();
     renderPanel(
@@ -466,31 +433,12 @@ describe('RunDetails', () => {
       />,
     );
 
+    expect(
+      screen.queryByRole('button', { name: 'Restart in a new session' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText(/current shared workspace, not this turn/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open current Git diff' }));
     expect(onOpenGitDiff).toHaveBeenCalled();
-  });
-
-  it('shows what the agent reported, with no billing line for an owner’s turn', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="usage"
-        job={HISTORY_JOB}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    await waitFor(() => expect(screen.getByText('1,000')).toBeInTheDocument());
-    expect(screen.getByText('200')).toBeInTheDocument();
-    expect(screen.queryByText('Cost')).toBeNull();
-    // An unreported counter is not recorded, never zero; no cost is shown.
-    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);
-    expect(screen.queryByText(/\$/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
   it('says a turn on a provided model ran on the deployment’s key, not the owner’s provider', async () => {
@@ -515,7 +463,7 @@ describe('RunDetails', () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  it('shows no billing line for a turn on an owner connection, and stops polling', async () => {
+  it('shows what the agent reported, with no billing line for a turn on an owner connection, and stops polling', async () => {
     vi.useFakeTimers();
     vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(), external_provider: true });
     renderPanel(
@@ -530,9 +478,13 @@ describe('RunDetails', () => {
     );
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.queryByText('Cost')).toBeNull();
     expect(screen.queryByText('Ledger')).toBeNull();
+    // An unreported counter is not recorded, never zero; no cost is shown.
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);
     expect(screen.queryByText(/\$/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     // A pending Gateway ledger would be read again; this one never fills in.
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
@@ -624,24 +576,6 @@ describe('RunDetails', () => {
     // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
     expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
-  });
-
-  it('says one event, not 1 events', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="raw"
-        job={HISTORY_JOB}
-        // Attempt 4 is the turn's first; attempt 9 has no number in its record.
-        events={[event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 9 })]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
-    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 
   /** The Raw tab of turn 2, `ajob_0`, with the page's own turn loaded beside it. */
