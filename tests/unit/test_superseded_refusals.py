@@ -197,9 +197,7 @@ async def test_a_changed_container_identity_is_reported_as_gone_and_blocks(monke
 @pytest.mark.parametrize("log_format", ["text", "json"])
 @pytest.mark.asyncio
 async def test_refusal_evidence_survives_the_process_formatter(monkeypatch, caplog, log_format):
-    import logging
-
-    from cloud_agent.logging_utils import _FORMAT
+    from cloud_agent.logging_utils import TextLogFormatter
     from cloud_agent_shared.logging_utils import JsonLogFormatter
 
     h = harness(monkeypatch, kind="retire", identified=True)
@@ -209,7 +207,7 @@ async def test_refusal_evidence_survives_the_process_formatter(monkeypatch, capl
     await h.reconciler.execute(h.operation)
 
     (record,) = [r for r in caplog.records if r.message.startswith("superseded_container_refused")]
-    formatter = JsonLogFormatter() if log_format == "json" else logging.Formatter(_FORMAT)
+    formatter = JsonLogFormatter() if log_format == "json" else TextLogFormatter()
     emitted = formatter.format(record)
     for value in (detail, str(h.operation["id"]), "superseded-recorded", "asbx_moved", "409"):
         assert value in emitted

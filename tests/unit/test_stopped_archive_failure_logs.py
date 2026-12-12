@@ -114,7 +114,15 @@ def test_a_failed_final_archive_names_its_phase_and_provider_code(tmp_path, capl
         "error=SyntheticClientError code=AccessDenied status=403"
     )
     assert record.getMessage() == f"stopped sandbox final archive failed: {summary}"
-    assert _as_text(record).endswith(f" - ERROR - stopped sandbox final archive failed: {summary}")
+    detail = (
+        "archive failure (phase=fail_stop_final, type=SyntheticClientError, "
+        "code=AccessDenied, status=403)"
+    )
+    # The text format adds what the summary leaves out: the event and the detail.
+    assert _as_text(record).endswith(
+        f" - ERROR - stopped sandbox final archive failed: {summary} "
+        f'event={_FINAL} detail="{detail}"'
+    )
     rendered = _as_json(record)
     assert (rendered["phase"], rendered["code"], rendered["status"]) == (
         "final_archive",
