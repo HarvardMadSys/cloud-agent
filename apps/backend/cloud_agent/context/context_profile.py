@@ -61,7 +61,7 @@ from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: Rollups name their reducer; a semantic change bumps it so every stored
 #: profile is rebuilt from the ledger instead of being served stale.
-CONTEXT_PROFILE_VERSION = 6
+CONTEXT_PROFILE_VERSION = 7
 #: Request points one attempt keeps. Past it, the first and last halves are
 #: kept and the number left out is recorded; peaks and counts still see every
 #: request.
@@ -468,17 +468,17 @@ class ContextProfileAccumulator:
         read = _count(last.get("cachedInputTokens"))
         write = _count(last.get("cacheWriteInputTokens"))
         window = _count(usage.get("modelContextWindow")) or None
-        # OpenAI's input already counts cached input; cache writes are
-        # reported beside it, not inside.
+        # Codex's input already includes cache reads and writes.
+        cache_parts = (read or 0) + (write or 0)
         self._record(
             _Request(
                 meta[0],
                 meta[1],
                 meta[2],
-                prompt + (write or 0),
+                prompt,
                 read,
                 write,
-                prompt - (read or 0) if read is not None and read <= prompt else None,
+                prompt - cache_parts if read is not None and cache_parts <= prompt else None,
                 _count(last.get("outputTokens")),
                 window=window,
             ),

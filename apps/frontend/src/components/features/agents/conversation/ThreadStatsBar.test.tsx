@@ -44,6 +44,8 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     input_tokens: 5_800_000,
     output_tokens: 89_700,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    uncached_input_tokens: 5_800_000,
     cache_hit_ratio: 0,
     output_tokens_per_second: 135,
     tokens_source: 'runtime',
@@ -64,8 +66,35 @@ describe('statSegments', () => {
 
     expect(text).toBe(
       '3 turns · 56 tool calls | Model 12m 58s · Tools 19.7s | ' +
-        '135 tok/s | Cache hit 0% | Input 5.8M tok · Output 89.7k tok',
+        '135 tok/s | Cache hit 0% | ' +
+        'Input 5.8M tok (0 cache read) · Output 89.7k tok',
     );
+  });
+
+  it('shows input as a total with its cache parts, and a cache write only above 0', () => {
+    const tokens = (cache_write_tokens: number | null) =>
+      statSegments(
+        makeStats({ uncached_input_tokens: 1000, cache_read_tokens: 9000, cache_write_tokens }),
+        t,
+      ).find((segment) => segment.key === 'tokens');
+
+    expect(tokens(500)?.text).toBe(
+      'Input 10.5k tok (9k cache read, 500 cache write) · Output 89.7k tok',
+    );
+    expect(tokens(0)?.text).toBe('Input 10k tok (9k cache read) · Output 89.7k tok');
+    expect(tokens(null)?.text).toBe('Input 10k tok (9k cache read) · Output 89.7k tok');
+    expect(tokens(0)?.title).toMatch(/Cache reads and writes are part of input/);
+  });
+
+  it('falls back to the raw input when the server could not split it', () => {
+    const tokens = statSegments(
+      makeStats({ uncached_input_tokens: null, cache_hit_ratio: null }),
+      t,
+    ).find((segment) => segment.key === 'tokens');
+
+    expect(tokens?.text).toBe('Input 5.8M tok · Output 89.7k tok');
+    // The raw counter of Claude Code and pi leaves the cache out.
+    expect(tokens?.title).not.toMatch(/cache/i);
   });
 
   it('shows a measured zero instead of treating it as missing', () => {
@@ -81,6 +110,7 @@ describe('statSegments', () => {
         input_tokens: null,
         output_tokens: null,
         cache_read_tokens: null,
+        uncached_input_tokens: null,
         cache_hit_ratio: null,
         output_tokens_per_second: null,
         tokens_source: 'unavailable',
@@ -385,6 +415,9 @@ describe('ThreadStatsBar live totals', () => {
           tool_seconds: 0,
           input_tokens: null,
           output_tokens: null,
+          cache_read_tokens: null,
+          uncached_input_tokens: null,
+          cache_hit_ratio: null,
           tokens_source: 'unavailable',
         }),
       )
@@ -395,6 +428,7 @@ describe('ThreadStatsBar live totals', () => {
           model_seconds: 30,
           tool_seconds: 5,
           input_tokens: 384_800,
+          uncached_input_tokens: 384_800,
           output_tokens: 1500,
         }),
       );
@@ -408,7 +442,7 @@ describe('ThreadStatsBar live totals', () => {
 
     expect(screen.getByText('1 turn · 15 tool calls')).toBeInTheDocument();
     expect(screen.getByText('Model 30s · Tools 5s')).toBeInTheDocument();
-    expect(screen.getByText('Input 385k tok · Output 1.5k tok')).toBeInTheDocument();
+    expect(screen.getByText('Input 385k tok (0 cache read) · Output 1.5k tok')).toBeInTheDocument();
   });
 
   it('refreshes while the job is queued', async () => {
@@ -614,12 +648,17 @@ describe('ThreadStatsBar in Chinese', () => {
 
     expect(segments.map((segment) => segment.text).join(' | ')).toBe(
       '3 轮 · 56 次工具调用 | 模型 12m 58s · 工具 19.7s | ' +
-        '135 tok/s | 缓存命中 0% | 输入 5.8M tok · 输出 89.7k tok',
+        '135 tok/s | 缓存命中 0% | 输入 5.8M tok（缓存读取 0） · 输出 89.7k tok',
     );
     expect(segments[0].title).toBe('2 次工具调用返回了错误。');
     expect(
       statSegments(
-        makeStats({ input_tokens: null, output_tokens: null, tokens_source: 'unavailable' }),
+        makeStats({
+          input_tokens: null,
+          uncached_input_tokens: null,
+          output_tokens: null,
+          tokens_source: 'unavailable',
+        }),
         zh,
       ).find((segment) => segment.key === 'tokens')?.title,
     ).toBe('此对话的运行时不报告 token 数，因此不显示。');
