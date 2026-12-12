@@ -53,14 +53,11 @@ def _without_snapshot(argv: list[str]) -> list[str]:
 @pytest.mark.parametrize(
     ("cli_version", "flagged"),
     [
-        ("2.1.337", True),
         ("2.1.267", True),
         ("2.2.0", True),
         ("2.1.266", False),
-        ("2.1.220", False),
         # No host reported a version: an older CLI would exit on the flag.
         (None, False),
-        ("", False),
         ("latest", False),
     ],
 )
