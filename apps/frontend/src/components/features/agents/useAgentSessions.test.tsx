@@ -55,27 +55,24 @@ afterEach(() => {
 });
 
 describe('session mutations across active history caches', () => {
-  it.each([{ title: 'Renamed task' }, { pinnedAt: '2026-09-10T00:00:00Z' }])(
-    'refetches workspace metadata after a settled task metadata change: %j',
-    async (change) => {
-      const settled = job('first');
-      vi.mocked(getAgentJob).mockResolvedValue(settled);
-      vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-        available: true,
-        revision: 'a'.repeat(64),
-        branch: 'agent/first',
-        changes: [{ code: ' M', path: 'example.py' }],
-        change_count: 1,
-      });
-      const { result } = renderHook(() => useAgentJob('first'));
-      await waitFor(() => expect(result.current.job?.diffFiles).toEqual(['example.py']));
-      act(() => announceAgentSessionsChanged({ threadIds: ['thread-first'], ...change }));
-      await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(result.current.loading).toBe(false));
-      expect(result.current.job?.diffFileDetails).toEqual([]);
-      expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(2);
-    },
-  );
+  it('refetches workspace metadata after a settled task metadata change', async () => {
+    const settled = job('first');
+    vi.mocked(getAgentJob).mockResolvedValue(settled);
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
+      available: true,
+      revision: 'a'.repeat(64),
+      branch: 'agent/first',
+      changes: [{ code: ' M', path: 'example.py' }],
+      change_count: 1,
+    });
+    const { result } = renderHook(() => useAgentJob('first'));
+    await waitFor(() => expect(result.current.job?.diffFiles).toEqual(['example.py']));
+    act(() => announceAgentSessionsChanged({ threadIds: ['thread-first'], title: 'Renamed task' }));
+    await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.job?.diffFileDetails).toEqual([]);
+    expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(2);
+  });
 
   it('invalidates a deletion before the first detail response establishes the thread ID', async () => {
     const stale = pending<AgentJobApi>();

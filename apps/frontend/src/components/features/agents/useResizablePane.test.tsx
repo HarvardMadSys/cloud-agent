@@ -169,8 +169,9 @@ describe('useResizablePane', () => {
     expect(widthOf()).toBe('316px');
   });
 
-  it('resets to the default width on double-click', () => {
+  it('resets to the default width on double-click, as its tooltip says', () => {
     render(<Harness />);
+    expect(handle()).toHaveAttribute('title', 'Resize pane (double-click to reset)');
     drag(300, 460);
     expect(widthOf()).toBe('460px');
 
@@ -212,18 +213,6 @@ describe('useResizablePane', () => {
     expect(widthOf()).toBe('460px');
   });
 
-  it('stops the drag where the pane across the seam hits its floor', () => {
-    // Container 900 wide with a 400 floor for the other pane: 500 is the ceiling
-    // even though maxWidth would allow 500+ and the window would allow 840.
-    render(<ContainerHarness width={() => 900} siblingMinWidth={400} />);
-
-    drag(400, 900);
-
-    expect(widthOf()).toBe('500px');
-    // The announced maximum is the one the drag honours, not the configured 800.
-    expect(handle()).toHaveAttribute('aria-valuemax', '500');
-  });
-
   it('announces the maximum the layout allows, and End reaches exactly it', () => {
     window.innerWidth = 1000; // 0.6 share caps this pane at 600, under maxWidth
     render(<Harness options={{ maxWidth: 900 }} />);
@@ -244,12 +233,16 @@ describe('useResizablePane', () => {
     expect(widthOf()).toBe('800px');
   });
 
-  it('re-measures when another pane announces that it took more room', () => {
+  it('stops the drag where the pane across the seam hits its floor, and re-measures when that pane takes more room', () => {
+    // Container 900 wide with a 400 floor for the other pane: 500 is the ceiling
+    // even though maxWidth would allow 500+ and the window would allow 840.
     let containerWidth = 900;
     render(<ContainerHarness width={() => containerWidth} siblingMinWidth={400} />);
 
     drag(300, 800);
     expect(widthOf()).toBe('500px');
+    // The announced maximum is the one the drag honours, not the configured 800.
+    expect(handle()).toHaveAttribute('aria-valuemax', '500');
 
     // The task list widened: 200 less container, so this pane gives up 200 too.
     containerWidth = 700;
@@ -278,12 +271,7 @@ describe('PaneResizer', () => {
     window.localStorage.clear();
   });
 
-  it('says in its tooltip that a double-click resets the width', () => {
-    render(<Harness />);
-    expect(handle()).toHaveAttribute('title', 'Resize pane (double-click to reset)');
-  });
-
-  it('says it in Chinese', () => {
+  it('says in its tooltip, in Chinese, that a double-click resets the width', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
