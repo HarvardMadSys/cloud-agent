@@ -8,7 +8,9 @@ import type { MailPreview } from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { ActionEditor, actionsFor } from './AccountActions';
@@ -251,21 +253,31 @@ describe('sign-in history', () => {
     expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
   });
 
-  it('follows the administrator’s language', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  it('says when each attempt was made in the administrator’s language, not the browser’s', async () => {
+    // Noon UTC is the same calendar day in every time zone the tests may run in.
+    const noon = { ...attempt('phone', null, '192.0.2.2'), created_at: '2026-12-10T12:00:00Z' };
+    // Chinese loads on demand, and this test reads it synchronously.
+    await loadDictionary('zh-CN');
+    setBrowserLocale('zh-CN');
     try {
-      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: events.slice(0, 2) });
+      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: [noon] });
       render(
         <LocaleProvider>
+          <LanguageMenu />
           <SignInHistory accountId={base.id} />
         </LocaleProvider>,
       );
-      fireEvent.click(await screen.findByRole('button', { name: '显示登录记录' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
       expect(
-        await screen.findByText(/ · 密码 · 登录被拒（密码错误） · 192\.0\.2\.1$/),
+        await screen.findByText(/^12\/10\/2026, .+ · Phone code · Signed in · 192\.0\.2\.2$/),
       ).toBeVisible();
-      expect(screen.getByText(/ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/)).toBeVisible();
+
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      expect(
+        screen.getByText(/^2026\/12\/10 .+ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/),
+      ).toBeVisible();
     } finally {
+      vi.restoreAllMocks();
       window.localStorage.clear();
     }
   });
@@ -659,11 +671,6 @@ describe('mail to accounts', () => {
       );
     });
     it.each([
-      [
-        '9999-12-31T23:00',
-        /later than the server can store/,
-        '这个时间太晚，服务器无法保存。请选择更早的时间。',
-      ],
       [
         '2020-01-01T10:00',
         /That time has passed/,

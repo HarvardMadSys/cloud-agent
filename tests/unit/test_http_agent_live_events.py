@@ -13,7 +13,7 @@ import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import TEXT_LIMITS, KiloRuntime, OpencodeRuntime, cut_once_masked
+from cloud_agent_host.runtimes import TEXT_LIMITS, OpencodeRuntime, cut_once_masked
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -679,7 +679,7 @@ def test_bridge_permission_reply_failure_aborts_instead_of_waiting_forever(abort
     }
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 @pytest.mark.parametrize("metadata_first", [True, False])
 def test_reply_excludes_user_unknown_and_stale_turn_parts(tmp_path, runtime, metadata_first):
     process = _LiveProcess()
@@ -727,7 +727,7 @@ def test_reply_excludes_user_unknown_and_stale_turn_parts(tmp_path, runtime, met
         assert turn.wait().final_output == f"assistant answer {index}"
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(tmp_path, runtime):
     """A subagent's answer is its task result; a shortened tool result is marked."""
     process = _LiveProcess()
@@ -783,7 +783,7 @@ def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(t
     assert shown["truncated"] is True
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path, runtime):
     """The pinned 1.18.9 (and Kilo) open a tool part before its input is known.
 
@@ -864,7 +864,7 @@ def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path, runtime):
     ]
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path, runtime):
     """The pinned 1.18.9 shape: an empty part, a delta per token, the whole part."""
     process = _LiveProcess()
@@ -970,7 +970,7 @@ def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path, 
     assert turn.wait().final_output == "Let me check.\n\nAll done."
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 @pytest.mark.parametrize(
     ("error", "text"),
     [

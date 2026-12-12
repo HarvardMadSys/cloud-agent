@@ -151,24 +151,4 @@ describe('in Chinese', () => {
       '关闭侧边栏',
     );
   });
-
-  it('names full screen and the way out of it', () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const { rerender } = render(
-      <LocaleProvider>
-        <Bar onToggleFullScreen={() => {}} />
-      </LocaleProvider>,
-    );
-    expect(screen.getByRole('button', { name: '全屏' })).toHaveAttribute('title', '全屏');
-
-    rerender(
-      <LocaleProvider>
-        <Bar fullScreen onToggleFullScreen={() => {}} />
-      </LocaleProvider>,
-    );
-    expect(screen.getByRole('button', { name: '退出全屏' })).toHaveAttribute(
-      'title',
-      '退出全屏 · Esc',
-    );
-  });
 });

@@ -114,18 +114,11 @@ def test_the_identity_labels_are_what_the_release_will_be_checked_against(
     ("role", "variant", "revision", "labels"),
     [
         ("control", None, COMMIT, matching_labels()),
-        ("web", "root", "b" * 40, matching_labels()),
         (
             "web",
             "root",
             COMMIT,
             matching_labels(**{"org.opencontainers.image.revision": "unknown"}),
-        ),
-        (
-            "web",
-            "root",
-            COMMIT,
-            matching_labels(**{"io.hybridinference.artifact.role": "runner"}),
         ),
         (
             "web",

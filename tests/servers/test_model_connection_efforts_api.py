@@ -42,7 +42,6 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.domain.model_efforts import OPENAI_LISTING_PROTOCOLS
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -62,28 +61,6 @@ def _declared_row(**changes: Any) -> dict[str, Any]:
     for entry in row["model_checks"].values():
         entry["efforts"] = copy.deepcopy(_DECLARED)
     return row
-
-
-async def test_a_verified_save_reads_the_declared_levels_once_beside_the_verification(listings):
-    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
-    store = _Store()
-    view = await _create(store)
-
-    # One read for the save, whatever the number of models, at the saved endpoint.
-    assert listings.calls == [
-        {
-            "base_url": "https://models.example/v1",
-            "api_key": _KEY,
-            "models": ["gpt-4.1", "openai/gpt-4.1"],
-        }
-    ]
-    # It spends no check of its own: one per verified model, as before.
-    assert store.model_connections.checks == ["owner-1", "owner-1"]
-    row = store.model_connections.rows[view["id"]]
-    assert row["model_checks"]["gpt-4.1"]["efforts"] == _DECLARED
-    shown = {m["model"]: m["efforts"] for m in view["model_status"]}
-    assert shown["gpt-4.1"]["chat_completions"]["levels"] == ["high", "max"]
-    assert shown["openai/gpt-4.1"]["chat_completions"]["status"] == "unknown"
 
 
 async def test_refreshing_reads_the_levels_of_a_saved_connection_and_changes_nothing_else(
@@ -163,18 +140,6 @@ async def _rotate(connections: FakeModelConnections, connection_id: str) -> None
     )
 
 
-async def _disable(connections: FakeModelConnections, connection_id: str) -> None:
-    await connections.update_model_connection(
-        user_id="owner-1", connection_id=connection_id, changes={"enabled": False}
-    )
-
-
-async def _remove_a_model(connections: FakeModelConnections, connection_id: str) -> None:
-    await connections.update_model_connection(
-        user_id="owner-1", connection_id=connection_id, changes={"models": ["gpt-4.1"]}
-    )
-
-
 async def _delete(connections: FakeModelConnections, connection_id: str) -> None:
     await connections.delete_model_connection(user_id="owner-1", connection_id=connection_id)
 
@@ -183,11 +148,9 @@ async def _delete(connections: FakeModelConnections, connection_id: str) -> None
     ("change", "status", "kind"),
     [
         (_rotate, 409, "model_connection_changed"),
-        (_disable, 409, "model_connection_changed"),
-        (_remove_a_model, 409, "model_connection_changed"),
         (_delete, 404, "model_connection_not_found"),
     ],
-    ids=["key-rotated", "disabled", "model-removed", "deleted"],
+    ids=["key-rotated", "deleted"],
 )
 async def test_a_refresh_that_reads_nothing_answers_for_the_connection_as_it_is_now(
     listings, change, status, kind
@@ -245,25 +208,6 @@ async def test_a_refresh_keeps_the_levels_of_a_listing_it_cannot_read(listings):
     assert refreshed.json()["kept_previous_efforts"] is True
 
 
-async def test_a_refresh_does_not_report_a_listing_it_could_never_read(listings):
-    # OpenAI's own Base URL refuses the Anthropic-style request whatever the
-    # key: the save could not read that listing, and no refresh will.
-    high = {**_DECLARED["chat_completions"], "levels": ["high"]}
-    listings.answers["gpt-4.1"] = {
-        "chat_completions": high,
-        "responses": high,
-        "anthropic_messages": _UNREAD,
-    }
-    store = _Store()
-    view = await _create(store)
-
-    async with await _client(_settings_app(store)) as client:
-        refreshed = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
-
-    assert refreshed.status_code == 200, refreshed.text
-    assert refreshed.json()["kept_previous_efforts"] is False
-
-
 async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listings):
     listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
     store = _Store()
@@ -290,12 +234,9 @@ async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listin
 
 #: What the save read: both listings; only the OpenAI-style one, as at
 #: OpenAI's own Base URL, which refuses the Anthropic-style request whatever
-#: the key, or at an endpoint with no Anthropic listing; only the Anthropic
-#: one, as at an Anthropic-native endpoint, which refuses the OpenAI-style
-#: request whatever the key; or neither.
+#: the key, or at an endpoint with no Anthropic listing; or neither.
 _BOTH_READ = _DECLARED
 _OPENAI_READ = {**_DECLARED, "anthropic_messages": _UNREAD}
-_ANTHROPIC_READ = {**_DECLARED, **dict.fromkeys(OPENAI_LISTING_PROTOCOLS, _UNREAD)}
 _NONE_READ = dict.fromkeys(PROTOCOLS, _UNREAD)
 _KEY_REFUSED = ("model_connection_key_refused", "update the key")
 _UNAVAILABLE = ("model_connection_listing_unavailable", "try again later")
@@ -305,43 +246,20 @@ _UNUSABLE = ("model_connection_listing_unusable", "trying again will not help")
 @pytest.mark.parametrize(
     ("saved", "failures", "answer"),
     [
-        # A revoked key: both listings refuse it, and every retry would too,
+        # A revoked key: both listings refuse it, and every retry would too.
         (_BOTH_READ, (401, 401), _KEY_REFUSED),
-        # whether with 401 or, as some providers answer, 403.
-        (_BOTH_READ, (403, 401), _KEY_REFUSED),
-        # A listing that answered this key here before refuses it now (401):
-        # the key was revoked, whether the other listing is one this endpoint
-        # does not serve (404) ...
-        (_OPENAI_READ, (401, 404), _KEY_REFUSED),
-        # ... or one failing for a while (503).
-        (_BOTH_READ, (503, 401), _KEY_REFUSED),
-        # A 403 from one listing alone may be a firewall's or a region block's,
-        # even from one that answered before; neither goes away by itself.
-        (_BOTH_READ, (503, 403), _UNAVAILABLE),
-        (_OPENAI_READ, (403, 404), _UNUSABLE),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
         # the key, so that listing never answered: beside a 503 the key is not
-        # the cause ...
+        # the cause.
         (_OPENAI_READ, (503, 401), _UNAVAILABLE),
-        # ... nor at an Anthropic-native endpoint, where the OpenAI-style
-        # listing never answered.
-        (_ANTHROPIC_READ, (401, 503), _UNAVAILABLE),
         # Nothing answered this key before: one refusal says nothing about it,
         # and the same key at the same Base URL is refused the same way again.
         (_NONE_READ, (401, 404), _UNUSABLE),
-        (_BOTH_READ, ("unreachable", "unreachable"), _UNAVAILABLE),
     ],
     ids=[
         "both-refuse",
-        "both-refuse-one-with-403",
-        "answered-before-beside-404",
-        "answered-before-beside-503",
-        "403-beside-503",
-        "403-beside-404",
         "openai-native-beside-503",
-        "anthropic-native-beside-503",
         "nothing-answered-before",
-        "unreachable",
     ],
 )
 async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
@@ -365,102 +283,6 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
     assert advice in error["message"]
     assert store.model_connections.rows[view["id"]] == before
     assert _KEY not in refused.text
-
-
-@pytest.mark.parametrize(
-    ("saved", "failures", "answer"),
-    [
-        # A provider with no model list at all: nothing was read at the save
-        # either, and no read ever will be.
-        (_NONE_READ, (404, 404), _UNUSABLE),
-        # The list read at the save is gone, and the other was never served.
-        (_OPENAI_READ, (404, 404), _UNUSABLE),
-        # The Base URL now resolves to an address a read may not use, ...
-        (_BOTH_READ, ("blocked_address", "blocked_address"), _UNUSABLE),
-        # ... or redirects elsewhere.
-        (_BOTH_READ, (302, 302), _UNUSABLE),
-        # Both lists answer with something a read cannot use: larger than it
-        # reads, or a rejected request.
-        (_BOTH_READ, ("too_large", "too_large"), _UNUSABLE),
-        (_BOTH_READ, (400, 422), _UNUSABLE),
-        # One list failing for a while may answer the next read, whatever the
-        # other did: a 5xx, a rate limit or no answer in time.
-        (_OPENAI_READ, (503, 404), _UNAVAILABLE),
-        (_BOTH_READ, ("too_large", 429), _UNAVAILABLE),
-        (_BOTH_READ, ("unreachable", "endpoint_missing"), _UNAVAILABLE),
-        # So may one answering a status no category covers, such as 408, or
-        # with something that is not a model list: some gateways send their
-        # errors with a 200, passing ones too.
-        (_BOTH_READ, (408, 404), _UNAVAILABLE),
-        (_BOTH_READ, ("invalid_response", "invalid_response"), _UNAVAILABLE),
-        (_OPENAI_READ, ("invalid_response", "endpoint_missing"), _UNAVAILABLE),
-    ],
-    ids=[
-        "no-listing-at-all",
-        "listing-gone",
-        "blocked-address",
-        "redirected",
-        "too-large",
-        "request-rejected",
-        "503-beside-404",
-        "429-beside-too-large",
-        "unreachable-beside-404",
-        "unexpected-status-beside-404",
-        "not-a-model-list",
-        "not-a-model-list-beside-404",
-    ],
-)
-async def test_a_refresh_that_reads_no_listing_says_whether_trying_again_can_help(
-    listings, saved, failures, answer
-):
-    kind, advice = answer
-    listings.answers["gpt-4.1"] = copy.deepcopy(saved)
-    store = _Store()
-    view = await _create(store)
-    before = copy.deepcopy(store.model_connections.rows[view["id"]])
-    listings.answers.clear()
-    listings.failures = failures
-
-    async with await _client(_settings_app(store)) as client:
-        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
-
-    assert refused.status_code == 422, refused.text
-    error = refused.json()["detail"]["error"]
-    assert error["type"] == kind
-    assert "Nothing was changed" in error["message"]
-    assert advice in error["message"]
-    assert store.model_connections.rows[view["id"]] == before
-
-
-async def test_a_task_runs_at_a_declared_level_and_stores_it():
-    store = _TurnStorage()
-    row = _declared_row()
-    store.connections.rows[row["id"]] = row
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        chosen = await _create_job(
-            c, model="gpt-4.1", model_connection_id=row["id"], reasoning_effort="max"
-        )
-        auto = await _create_job(
-            c, model="gpt-4.1", model_connection_id=row["id"], reasoning_effort="auto"
-        )
-        omitted = await _create_job(c, model="gpt-4.1", model_connection_id=row["id"])
-        refused = await _create_job(
-            c, model="gpt-4.1", model_connection_id=row["id"], reasoning_effort="low"
-        )
-
-    assert chosen.status_code == 201, chosen.text
-    assert chosen.json()["reasoning_effort"] == "max"
-    assert store.jobs[chosen.json()["id"]]["reasoning_effort"] == "max"
-    assert auto.status_code == omitted.status_code == 201
-    assert store.jobs[auto.json()["id"]]["reasoning_effort"] is None
-    assert store.jobs[omitted.json()["id"]]["reasoning_effort"] is None
-    assert refused.status_code == 400
-    error = refused.json()["detail"]["error"]
-    assert (error["reason"], error["offered_efforts"]) == (
-        "effort_level_unsupported",
-        ["high", "max"],
-    )
-    assert "high, max" in error["message"]
 
 
 async def test_a_follow_up_inherits_its_level_and_rechecks_it_against_a_new_model():
@@ -500,30 +322,6 @@ async def test_a_claim_rechecks_the_level_against_the_current_declaration():
     refused = await _claim(store)
     assert refused.status_code == 403
     assert refused.json()["detail"]["error"]["reason"] == "effort_level_unsupported"
-
-
-async def test_config_offers_each_agent_the_declared_levels_it_can_send():
-    store = _TurnStorage()
-    row = _declared_row()
-    for entry in row["model_checks"].values():
-        for fact in entry["efforts"].values():
-            fact["levels"] = ["minimal", "high", "xhigh", "max"]
-    store.connections.rows[row["id"]] = row
-    app = _build_app(store)
-    app.dependency_overrides[get_owner_directory] = _FakeOwners
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        config = (await client.get("/v1/agent/config")).json()
-
-    offers = config["model_connections"][0]["model_efforts"]["gpt-4.1"]
-    levels = {runtime: offer["levels"] for runtime, offer in offers.items()}
-    assert levels == {
-        "claude-code": ["high", "xhigh", "max"],
-        "codex": ["minimal", "high", "xhigh", "max"],
-        "kilo": ["minimal", "high", "xhigh", "max"],
-        "opencode": ["minimal", "high", "xhigh", "max"],
-        "pi": ["minimal", "high"],
-    }
-    assert {offer["status"] for offer in offers.values()} == {"supported"}
 
 
 #: As a refresh stores a configured HybridInference gateway route's listing

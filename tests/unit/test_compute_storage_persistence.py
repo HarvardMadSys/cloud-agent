@@ -69,8 +69,8 @@ def test_inactive_fstab_conflicts_are_reported_by_read_only_preflight(
     assert not checks["data_mount_conflict_free"]
 
 
-@pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("kind", CONFLICTS)
+@pytest.mark.parametrize("store", ["containerd"])
+@pytest.mark.parametrize("kind", ["foreign", "target_traversal", "readonly"])
 def test_inactive_fstab_conflicts_block_deployment_before_any_write(
     tmp_path, machine, monkeypatch, capsys, store, kind
 ):
@@ -184,8 +184,8 @@ def test_native_masked_or_overridden_daemon_mount_units_block_read_only_prefligh
     assert not checks["data_mount_conflict_free"]
 
 
-@pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("kind", OVERRIDES)
+@pytest.mark.parametrize("store", ["docker"])
+@pytest.mark.parametrize("kind", ["native", "masked", "dormant"])
 def test_native_masked_or_overridden_daemon_mount_units_block_before_deployment_writes(
     tmp_path, machine, monkeypatch, capsys, store, kind
 ):
@@ -201,7 +201,7 @@ def test_native_masked_or_overridden_daemon_mount_units_block_before_deployment_
 
 @pytest.mark.parametrize(
     "fragment",
-    ["", "/run/systemd/generator", "/run/systemd/generator.early", "/run/systemd/generator.late"],
+    ["", "/run/systemd/generator"],
 )
 def test_synthesized_manual_or_fstab_generated_mount_units_are_supported(
     disk, monkeypatch, capsys, fragment

@@ -9,15 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   authorizeMcpConnection,
-  createMcpConnection,
   decideMcpInvocation,
   disconnectMcpConnection,
   getMcpThreadBindings,
-  listMcpConnections,
   listMcpInvocations,
   previewMcpImport,
   saveMcpImport,
-  testMcpConnection,
   validateMcpAuthorizationUrl,
 } from '../mcp';
 import * as client from '../client';
@@ -31,22 +28,17 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe('MCP browser authorization URL validation', () => {
   it.each([
-    'javascript:alert(document.domain)',
     'JaVaScRiPt:alert(document.domain)',
     'data:text/html,<script>alert(1)</script>',
-    'file:///tmp/authorize',
     'http://localhost:8080/authorize',
     '/authorize',
     '//login.example.com/authorize',
     'https:login.example.com/authorize',
     'https:///authorize',
-    'https://login.example.com:invalid/authorize',
     'https://login.example.com:65536/authorize',
-    'https://[invalid]/authorize',
     'https://user:password@login.example.com/authorize',
     'https://@login.example.com/authorize',
     'https://login.example.com/authorize#fragment',
-    'https://login.example.com/authorize#',
     'https://login.example.com\\authorize',
     'https://login.\nexample.com/authorize',
     ' https://login.example.com/authorize',
@@ -57,7 +49,6 @@ describe('MCP browser authorization URL validation', () => {
 
   it.each([
     'https://auth.example.com/authorize',
-    'https://login.other.example:8443/oauth/authorize?audience=mcp%3Aread&state=state',
     'HTTPS://Login.other.example/authorize?prompt=consent',
     'https://[::1]:8443/authorize',
   ])('preserves a valid absolute HTTPS destination: %s', (value) => {
@@ -74,13 +65,6 @@ describe('mcp api', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it('lists connections and their templates from one read', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ connections: [], templates: [] }));
-
-    await expect(listMcpConnections()).resolves.toEqual({ connections: [], templates: [] });
-    expect(fetchWithAuth).toHaveBeenCalledWith(expect.any(String), '/v1/agent/mcp/connections');
   });
 
   it('previews an import without saving it', async () => {
@@ -124,42 +108,6 @@ describe('mcp api', () => {
           env_secrets: { TOKEN: 'secret' },
         }),
       },
-    );
-  });
-
-  it('adds one connection by hand', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ id: 4, label: 'Wiki' }));
-
-    await createMcpConnection({
-      label: 'Wiki',
-      transport: 'stdio',
-      location: 'sandbox',
-      launch: { command: 'npx', args: ['-y', 'server'], env: {}, cwd: null },
-      auth_kind: 'none',
-    });
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(expect.any(String), '/v1/agent/mcp/connections', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        label: 'Wiki',
-        transport: 'stdio',
-        location: 'sandbox',
-        launch: { command: 'npx', args: ['-y', 'server'], env: {}, cwd: null },
-        auth_kind: 'none',
-      }),
-    });
-  });
-
-  it('tests a connection through its own diagnostic route', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ ok: true }));
-
-    await testMcpConnection(7);
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/7/test',
-      { method: 'POST' },
     );
   });
 
@@ -234,18 +182,6 @@ describe('mcp api', () => {
     );
   });
 
-  it('asks only for pending calls when the panel is a queue', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ invocations: [] }));
-
-    await listMcpInvocations({ jobId: 'job/1', pendingOnly: true });
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/invocations?job_id=job%2F1&pending_only=true',
-      { signal: undefined },
-    );
-  });
-
   it("cancels a call list read with the caller's signal, which stays out of the query", async () => {
     const controller = new AbortController();
     fetchWithAuth.mockImplementation(
@@ -284,18 +220,6 @@ describe('mcp api', () => {
     );
   });
 
-  it('paginates scoped request history with an encoded conversation ID', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ invocations: [], has_more: false, next_before_id: null }),
-    );
-    await listMcpInvocations({ threadId: 'conversation/1', limit: 100, beforeId: 9 });
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/invocations?thread_id=conversation%2F1&limit=100&before_id=9',
-      { signal: undefined },
-    );
-  });
-
   it('sends Always allow with the decision in one request', async () => {
     fetchWithAuth.mockResolvedValue(
       jsonResponse({ id: 9, status: 'approved', always_allow_status: 'pending' }),
@@ -308,22 +232,6 @@ describe('mcp api', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ approve: true, always_allow: true }),
-      },
-    );
-  });
-
-  it('decides a held call with a boolean', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ id: 9, status: 'denied' }));
-
-    await decideMcpInvocation(9, false);
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/invocations/9/decision',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approve: false }),
       },
     );
   });

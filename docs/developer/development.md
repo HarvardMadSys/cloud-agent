@@ -253,7 +253,18 @@ Depending on the paths, CI adds Ruff and mypy, the PostgreSQL tier, frontend
 checks, Compose rendering, image builds and smoke tests, and selected real CLI,
 session and MCP flows. Pull-request image jobs build and smoke-test without
 publishing. Real-Kata qualification runs only for trusted `dev` events, after
-review. [Releases](releases.md) cover publication.
+review; for a push, only when the runner or sandbox image or CI changed since
+the newest release. [Releases](releases.md) cover publication.
+
+A new commit on a pull request cancels that pull request's run in progress. A
+push to `dev` waits for the run in progress instead, and only the newest
+waiting push is kept, so a run that starts finishes, and a burst of merges
+makes at most two runs. Every job has a time limit, but no limit covers a job
+still waiting for a runner. While no `chameleon` runner is online, the Kata job
+and the image jobs that use that pool wait, and GitHub fails them only after 24
+hours. Later pushes need the same jobs, so nothing is released meanwhile
+either way, but a push that fixes CI itself waits too: cancel the waiting run
+with `gh run cancel <run-id>`, and the newest push's run starts.
 
 Every run splits the default tier, the PostgreSQL tier and the frontend unit
 tests over two hosted VMs each (`Tests (1/2)` and so on).
@@ -265,12 +276,13 @@ uv run pytest -m "not external and not dbtest" \
   $(uv run python scripts/ci_shard.py --shard 1/2 -- -m "not external and not dbtest")
 ```
 
-Of the 15 real-CLI MCP cases, a pull request runs Kilo's three as separate
-`MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job;
-trusted events run all 15 there. Pull requests only read the Actions cache.
+Of the 15 real-CLI MCP cases, Kilo's three run as separate
+`MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
+on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
-npm and sandbox-image layer caches under the `dev` scope; it runs apart from CI
-and never changes CI's result.
+npm and sandbox-image layer caches under the `dev` scope. It runs apart from CI
+and cannot fail it, but CI's sandbox builds import its layers on every event,
+`dev` pushes included, and without them build from scratch, more slowly.
 
 #### Runners and forks
 
@@ -282,8 +294,12 @@ dispatches and synchronization prefer the self-hosted pools: the first job of
 each workflow asks the API whether a `chameleon` or `image-verify-arm64`
 runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
 when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
-(Administration: read); without it every such job runs hosted. CI's x64 image
-cells and Real-Kata qualification use `chameleon` only. CI holds no
+(Administration: read); without it the general jobs use `chameleon` without
+asking and the ARM64 jobs run hosted. CI's runner and
+tunnel image cells and Real-Kata qualification use `chameleon` only. The
+sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
+every event: the sandbox build, the image loaded uncompressed and the copies
+its tests make outgrow the pool's smaller machines. CI holds no
 publishing credential: its token is read-only, and its one secret on those
 runners is the Docker Hub login it pulls with.
 

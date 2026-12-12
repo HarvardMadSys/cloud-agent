@@ -292,7 +292,7 @@ export default function GitHubAppSetupPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return (
-      <section className={ADMIN_PAGE}>
+      <section lang="en" className={ADMIN_PAGE}>
         <p role="alert" className="mt-6 text-sm text-muted">
           Only administrators can set up the GitHub App.
         </p>
@@ -300,7 +300,7 @@ export default function GitHubAppSetupPage() {
     );
   }
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="GitHub App"

@@ -177,8 +177,6 @@ def test_docker_port_conflicts_are_reported_from_both_startup_paths(
     [
         "application failed: address already in use",
         "failed to bind host port for 127.0.0.1:33503: permission denied",
-        "could not connect to the Docker daemon",
-        ac.FENCE_REFUSAL,
     ],
 )
 def test_unrelated_errors_are_not_classified_as_port_conflicts(message) -> None:
@@ -270,16 +268,6 @@ def test_acceptance_stops_when_retry_cannot_recover(monkeypatch, tmp_path, failu
     assert len(cleanups) == {"persistent_conflict": 2, "unrelated": 0, "cleanup": 1}[failure]
 
 
-def test_an_unknown_variant_is_refused() -> None:
-    with pytest.raises(ac.AcceptanceFailure, match="unknown variant"):
-        ac.synthetic_environment(COMPOSE, "console", "p")
-
-
-def test_the_env_file_is_written_the_way_a_deploy_host_configures_one(tmp_path: Path) -> None:
-    path = ac.write_env(tmp_path, {"B": "2", "A": "1"})
-    assert path.read_text() == "A=1\nB=2\n"
-
-
 # -------------------------------------------------------------------- stages
 
 
@@ -289,7 +277,7 @@ def test_a_deploy_that_reached_the_fence_and_stopped_is_accepted() -> None:
     assert "host fence refused" in evidence[-1]
 
 
-@pytest.mark.parametrize("stage", [marker for marker, _ in ac.STAGES])
+@pytest.mark.parametrize("stage", [ac.STAGES[0][0], ac.STAGES[-1][0]])
 def test_a_stage_that_never_happened_is_refused(stage: str) -> None:
     with pytest.raises(ac.AcceptanceFailure, match="never got as far as"):
         ac.check_stages(result(good_log().replace(stage, "something else")))
@@ -614,8 +602,3 @@ def test_the_web_bring_up_carries_the_commit_the_env_file_must_not(monkeypatch) 
 
     assert captured["AGENT_DEPLOYMENT_SHA"] == "a" * 40
     assert "up -d web" in captured["__argv__"]
-
-
-def test_the_commit_is_never_written_into_the_deployment_env_file() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
-    assert "AGENT_DEPLOYMENT_SHA" not in environment

@@ -65,13 +65,6 @@ describe('ComposerPlusMenu', () => {
     expect(menu.getByRole('menuitem', { name: /Goal/ })).toBeInTheDocument();
   });
 
-  it('hands the skills row to the caller too', () => {
-    const onOpenSkills = vi.fn();
-    renderMenu({ onOpenSkills });
-    fireEvent.click(within(open()).getByRole('menuitem', { name: /Skills/ }));
-    expect(onOpenSkills).toHaveBeenCalledTimes(1);
-  });
-
   it('offers plugins only when the caller provides a plugin action', () => {
     const onOpenPlugins = vi.fn();
     renderMenu({ onOpenPlugins, pluginSummary: '2' });

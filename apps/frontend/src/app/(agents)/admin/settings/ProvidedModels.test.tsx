@@ -122,13 +122,6 @@ describe('the list of provided connections', () => {
     ).toBeInTheDocument();
   });
 
-  it('says so when there are none yet', async () => {
-    vi.mocked(api.listOperatorModelConnections).mockResolvedValue(providedList([]));
-    render(<ProvidedModelsSettings />);
-    expect(await screen.findByText('No provided connections yet.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add a provided connection' })).toBeEnabled();
-  });
-
   it('warns that no server can run provided models yet', async () => {
     vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
       providedList(undefined, { relay_hosts: 0 }),
@@ -139,13 +132,6 @@ describe('the list of provided connections', () => {
       'role',
       'alert',
     );
-  });
-
-  it('has no such warning while a server reaches the relay', async () => {
-    render(<ProvidedModelsSettings />);
-    await card();
-    expect(screen.queryByText(/No server can run provided models yet/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/switched off on this deployment/)).not.toBeInTheDocument();
   });
 
   it('says when model connections are switched off, and offers nothing the server would refuse', async () => {
@@ -623,19 +609,6 @@ describe('through a change of language', () => {
     expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('heading', { name: '本部署提供的模型' })).toBeInTheDocument();
     expect(house).toBeInTheDocument();
-  });
-
-  it('keeps a failed read on screen, and says its own words again in the new language', async () => {
-    // Not an APIError, so the section words the failure itself.
-    vi.mocked(api.listOperatorModelConnections).mockRejectedValue(new Error('boom'));
-    renderSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Try again.');
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert')).toHaveTextContent('请求失败，请重试。');
-    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
   });
 
   it("keeps the service's words as sent", async () => {

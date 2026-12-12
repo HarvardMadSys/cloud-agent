@@ -32,7 +32,7 @@ import { ContextActivityHeatmap } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
-import { Card, LoadError, RangeNote, Tile, errorKey } from './UsageParts';
+import { Card, LoadError, RangeNote, Tile, errorKey, useFocusAdded } from './UsageParts';
 import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
 
 /** How soon to ask again while runs are still being read. */
@@ -94,17 +94,20 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     return () => window.clearTimeout(timer);
   }, [incomplete, page]);
 
-  const showMore = async () => {
-    if (!cursor || loadingMore) return;
+  /** Reads the next page; once the last is read, says its first row. */
+  const showMore = async (): Promise<string | undefined> => {
+    if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
     const request = latest.current;
     try {
       const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
-      if (request !== latest.current) return;
+      if (request !== latest.current) return undefined;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
+      return next.next_cursor ? undefined : next.conversations[0]?.thread_id;
     } catch (cause) {
       if (request === latest.current) setError(errorKey(cause));
+      return undefined;
     } finally {
       setLoadingMore(false);
     }
@@ -139,6 +142,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
     sort,
     filters,
   );
+  const rowList = useRef<HTMLUListElement>(null);
+  const focusAdded = useFocusAdded(rowList);
   // Only the first page is kept as `page`; later pages add rows, not charts.
   const projects = page?.projects ?? [];
   const nowMs = page ? Date.parse(page.generated_at) : 0;
@@ -192,7 +197,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
           }}
         />
       ) : rows.length > 0 ? (
-        <ul className="mt-3 divide-y divide-border rounded-lg border border-border">
+        <ul ref={rowList} className="mt-3 divide-y divide-border rounded-lg border border-border">
           <ColumnHeads />
           {rows.map((row) => (
             <ConversationRow key={row.thread_id} row={row} widest={widest} nowMs={nowMs} />
@@ -202,9 +207,9 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
       {cursor && !grouped ? (
         <button
           type="button"
-          onClick={() => void showMore()}
-          disabled={loadingMore}
-          className="ui-button ui-button-secondary mt-3 min-h-11 disabled:opacity-60"
+          onClick={() => void showMore().then((first) => focusAdded(first ?? null))}
+          aria-disabled={loadingMore}
+          className="ui-button ui-button-secondary mt-3 min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t(loadingMore ? 'settings.usage.loadingMore' : 'contextInsights.showMore')}
         </button>
@@ -307,7 +312,11 @@ function ConversationRow({
   // Nothing recorded is not zero requests: without an observation, both counts are unknown.
   const observed = row.peak_prompt_tokens !== null || row.compactions > 0 || row.main_requests > 0;
   return (
-    <li className={`grid gap-2 px-3 py-2.5 text-sm ${ROW_GRID}`}>
+    <li
+      tabIndex={-1}
+      data-row={row.thread_id}
+      className={`grid gap-2 px-3 py-2.5 text-sm ${ROW_GRID}`}
+    >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link

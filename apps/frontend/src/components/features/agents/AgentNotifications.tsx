@@ -132,6 +132,8 @@ export function useAgentNotifications(
     const receipts = new Set(readReceipts(userId));
     const pendingNotices = new Set<string>();
     const readingQuestions = new Set<string>();
+    /** Threads whose hinted refresh hit an in-flight read and must re-read once it settles. */
+    const rereadQuestions = new Set<string>();
     /** The conversations whose questions this watcher reads, and how to stop. */
     const watchedQuestions = new Map<string, () => void>();
     let refreshing = false;
@@ -322,7 +324,10 @@ export function useAgentNotifications(
       // conversation not yet watched has its questions read at once; one
       // already watched is read on its clock's next tick. A turn it found
       // deleted no longer keeps its conversation watched.
-      if (settled) watchQuestions();
+      if (settled) {
+        watchQuestions();
+        drainDeferredQuestionReads();
+      }
     }
 
     async function retryUnconfirmed(retried: Set<string>): Promise<void> {
@@ -376,17 +381,26 @@ export function useAgentNotifications(
       );
     }
 
-    async function readQuestions(threadId: string): Promise<void> {
+    async function readQuestions(threadId: string, hinted = false): Promise<void> {
       const job = latestForThread(threadId);
+      if (!preferences.questions || !current() || !asking(job)) {
+        rereadQuestions.delete(threadId);
+        return;
+      }
       if (
-        !preferences.questions ||
-        !current() ||
-        !asking(job) ||
         readingQuestions.has(threadId) ||
         pendingReads.has(job.id) ||
         unconfirmedChanges.has(job.id)
-      )
+      ) {
+        // Only invalidation hints create immediate follow-up work. Clock ticks
+        // that overlap a slow or failed read keep the established poll cadence.
+        if (hinted) rereadQuestions.add(threadId);
         return;
+      }
+      // This read satisfies hints parked before it began. Keep this after all
+      // blockers so a hint waiting on reconciliation is not lost; hints that
+      // arrive once the read is active can still enqueue one follow-up.
+      rereadQuestions.delete(threadId);
       readingQuestions.add(threadId);
       const readVersion = reads.get(job.id) ?? 0;
       try {
@@ -416,6 +430,9 @@ export function useAgentNotifications(
         // Hosts can be temporarily unavailable; keep the next poll alive.
       } finally {
         readingQuestions.delete(threadId);
+        // A hint that arrived while this read was in flight asked for a fresh
+        // read; run one now, and only one, so a burst of hints cannot loop.
+        if (rereadQuestions.delete(threadId)) void readQuestions(threadId, true);
       }
     }
 
@@ -437,6 +454,7 @@ export function useAgentNotifications(
       for (const [threadId, leave] of watchedQuestions) {
         if (running.has(threadId)) continue;
         watchedQuestions.delete(threadId);
+        rereadQuestions.delete(threadId);
         leave();
       }
       for (const threadId of running) {
@@ -446,9 +464,21 @@ export function useAgentNotifications(
           questionReads.watch(
             threadId,
             { intervalMs: NOTIFICATION_QUESTION_POLL_MS, whileHidden: true },
-            () => void readQuestions(threadId),
+            (hinted) => void readQuestions(threadId, hinted),
           ),
         );
+      }
+    }
+
+    function drainDeferredQuestionReads(): void {
+      for (const threadId of [...rereadQuestions]) {
+        const job = latestForThread(threadId);
+        if (!watchedQuestions.has(threadId) || !asking(job)) {
+          rereadQuestions.delete(threadId);
+          continue;
+        }
+        if (pendingReads.has(job.id) || unconfirmedChanges.has(job.id)) continue;
+        void readQuestions(threadId, true);
       }
     }
 
@@ -508,6 +538,7 @@ export function useAgentNotifications(
           if (!current()) return;
           lastRefresh = Date.now();
           watchQuestions();
+          drainDeferredQuestionReads();
           void publishProgress();
           break;
         }
@@ -572,6 +603,7 @@ export function useAgentNotifications(
       unsubscribe();
       for (const leave of watchedQuestions.values()) leave();
       watchedQuestions.clear();
+      rereadQuestions.clear();
       clearInterval(stateTimer);
     };
   }, [

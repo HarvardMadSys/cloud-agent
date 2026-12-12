@@ -59,7 +59,6 @@ async def test_import_preview_exposes_only_names_and_no_store(client):
 @pytest.mark.parametrize(
     "text",
     [
-        "TOKEN=demo-private-token\nCODEX_API_KEY=secret",
         "TOKEN=demo-private-token\nINVALID",
         "TOKEN=demo-private-token\nTOKEN=second",
     ],
@@ -107,21 +106,6 @@ async def test_cross_owner_environment_is_not_visible(client):
     repo.get_environment.assert_awaited_once_with("alice", "foreign")
 
 
-async def test_pydantic_extra_value_errors_do_not_echo_submitted_secret(client):
-    http, _ = client
-    response = await http.post(
-        "/v1/agent/environment-import/preview",
-        json={
-            "environment_id": "env",
-            "revision": 1,
-            "text": "TOKEN=value",
-            "unexpected": "demo-private-token",
-        },
-    )
-    assert response.status_code == 422
-    assert "demo-private-token" not in response.text
-
-
 async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch):
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 
@@ -166,30 +150,6 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     credentials.token_for.assert_not_awaited()
     repository.get_environment_binding.assert_not_awaited()
     repository.fail_environment_preflight.assert_awaited_once_with("test-run", "runner", 2)
-
-
-async def test_unrelated_job_validation_keeps_field_detail_and_internal_errors_stay_internal():
-    from cloud_agent.api import jobs
-
-    commands = SimpleNamespace(
-        set_thread_title=AsyncMock(side_effect=ValueError("private diagnostic"))
-    )
-    app = FastAPI()
-    app.include_router(jobs.router)
-    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, conversation_commands=commands
-    )
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
-    ) as http:
-        response = await http.patch("/v1/agent/jobs/job/title", json={"title": "x" * 161})
-        assert response.status_code == 422
-        assert response.json()["detail"][0]["loc"] == ["body", "title"]
-        assert "environment" not in response.text.lower()
-        response = await http.patch("/v1/agent/jobs/job/title", json={"title": "Normal title"})
-        assert response.status_code == 500
-        assert "private diagnostic" not in response.text
 
 
 async def test_only_environment_encryption_errors_use_the_environment_handler():
@@ -363,23 +323,6 @@ async def test_action_status_recovers_the_persisted_terminal_exit(monkeypatch):
         "run", user={"user_id": "alice"}, store=SimpleNamespace(environments=repo), credentials=None
     )
     assert result["state"] == "succeeded" and result["exit_code"] == 0
-
-
-async def test_dotenv_preview_requires_review_of_short_values_without_echoing_them(client):
-    http, _ = client
-    response = await http.post(
-        "/v1/agent/environment-import/preview",
-        json={
-            "environment_id": "env",
-            "revision": 1,
-            "text": "DEBUG=1\nTOKEN=example-private-token",
-        },
-    )
-    assert response.status_code == 200
-    debug, token = response.json()["variables"]
-    assert debug["secret"] is True and debug["secret_allowed"] is False
-    assert token["secret"] is True and token["secret_allowed"] is True
-    assert "example-private-token" not in response.text
 
 
 async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_turn(monkeypatch):

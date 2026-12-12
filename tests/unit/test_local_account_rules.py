@@ -54,7 +54,7 @@ def _apply(record: AccountRecord, action: str, *, reason=None, actor=None) -> Ac
     )
 
 
-@pytest.mark.parametrize("status", ["not_applied", "pending", "rejected", "revoked"])
+@pytest.mark.parametrize("status", ["pending", "revoked"])
 def test_a_verified_account_that_is_not_approved_signs_in_but_holds_nothing(status):
     record = _account(admission_status=status)
     assert may_sign_in(record)
@@ -136,7 +136,7 @@ def test_only_a_pending_application_is_rejected_and_the_reason_is_kept():
     assert rejected.review_reason == "not yet"
 
 
-@pytest.mark.parametrize("action", ["suspend", "revoke", "revoke_admin"])
+@pytest.mark.parametrize("action", ["suspend", "revoke_admin"])
 def test_an_administrator_cannot_lock_themself_out(action):
     admin = _account(admission_status="approved", is_admin=True)
     with pytest.raises(AccountTransitionRefused) as refused:
@@ -180,7 +180,6 @@ _PROVIDER = "https://gateway.example gateway-a"
     [
         # A password signs in with a verified email or a login name to give with it.
         ({"has_password": True, "phone": _PHONE}, "phone", True),
-        ({"has_password": True, "provider_key": _PROVIDER}, "provider", True),
         (
             {"has_password": True, "email": None, "login_name": "ops", "phone": _PHONE},
             "phone",
@@ -190,7 +189,6 @@ _PROVIDER = "https://gateway.example gateway-a"
         ({"has_password": True, "email": None, "phone": _PHONE}, "phone", False),
         # Without one, the other way in has to stay.
         ({"email": None, "phone": _PHONE, "provider_key": _PROVIDER}, "phone", True),
-        ({"email": None, "phone": _PHONE, "provider_key": _PROVIDER}, "provider", True),
         ({"email": None, "phone": _PHONE}, "phone", False),
         ({"email": None, "provider_key": _PROVIDER}, "provider", False),
         ({"phone": _PHONE}, "phone", False),

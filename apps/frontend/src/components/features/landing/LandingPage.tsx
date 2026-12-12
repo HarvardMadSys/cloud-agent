@@ -11,6 +11,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
+import { HeaderCredit } from '@/components/ProjectCredit';
 import { LandingHero } from './LandingHero';
 import {
   AcknowledgementsSection,
@@ -82,13 +83,16 @@ export function LandingPage() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-surface text-foreground">
       <header className="relative z-[3] mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between gap-4 px-[18px] sm:px-7">
-        <Link
-          href="/"
-          className="ui-focus-ring inline-flex min-w-0 items-center gap-2.5 rounded-md text-sm font-semibold tracking-tight"
-        >
-          <BrandMark />
-          <span className="truncate">{branding.appName}</span>
-        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/"
+            className="ui-focus-ring inline-flex min-w-0 items-center gap-2.5 rounded-md text-sm font-semibold tracking-tight"
+          >
+            <BrandMark />
+            <span className="truncate">{branding.appName}</span>
+          </Link>
+          <HeaderCredit />
+        </div>
         <nav aria-label={t('landing.nav')} className="flex shrink-0 items-center gap-1.5">
           <Link
             href="/login"

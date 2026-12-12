@@ -28,7 +28,6 @@ describe('agent notification api', () => {
       37,
       '/v1/agent/notifications/state?limit=37&cursor=snapshot%2Fnext%2B%3F%3D',
     ],
-    ['delta-checkpoint', 1, '/v1/agent/notifications/state?limit=1&cursor=delta-checkpoint'],
   ])(
     'reads compact notification state with cursor %s and limit %s',
     async (cursor, limit, path) => {

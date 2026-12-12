@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
-import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
+import {
+  saveComputeConnection,
+  type ComputeConnection,
+  type ComputeProvider,
+} from '@/lib/api/compute';
 
-import { ErrorNotice, Field, initialFields, inputClass, ProviderFields } from './compute-ui';
+import {
+  ErrorNotice,
+  Field,
+  initialFields,
+  inputClass,
+  parseFields,
+  ProviderFields,
+} from './compute-ui';
 
 export const NEW_CREDENTIAL = '__new__';
 
@@ -29,6 +40,21 @@ export function initialCredential(
     values: initialFields(provider?.connection_fields ?? []),
     secret: '',
   };
+}
+
+/** Save the account or SSH key a draft adds. The service keeps it unverified. */
+export async function saveNewCredential(
+  provider: ComputeProvider,
+  draft: CredentialDraft,
+  defaultName: string,
+): Promise<ComputeConnection> {
+  const { connection } = await saveComputeConnection({
+    name: draft.name.trim() || defaultName,
+    provider_id: provider.id,
+    configuration: parseFields(provider.connection_fields, draft.values),
+    secret: draft.secret,
+  });
+  return connection;
 }
 
 export function CredentialFields({

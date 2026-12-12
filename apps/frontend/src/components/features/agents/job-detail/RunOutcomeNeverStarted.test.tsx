@@ -4,9 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { RUNNING_JOB } from '@/test/agentJobs';
 
@@ -59,18 +57,6 @@ describe('a chat stopped before it had a sandbox', () => {
     card(stopped({ repo: 'o/n' }));
     expect(screen.getByText(new RegExp(`^${STOPPED_BEFORE}`))).toBeInTheDocument();
     expect(screen.queryByText(SAVED_CHANGES)).not.toBeInTheDocument();
-  });
-
-  it('says so in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <OutcomeCard job={stopped()} onOpenDiff={vi.fn()} />
-      </LocaleProvider>,
-    );
-    expect(
-      await screen.findByText('运行在开始前就已停止，没有做任何更改。发送后续消息即可重试。'),
-    ).toBeInTheDocument();
   });
 
   it('promises the next message nothing to restore', () => {

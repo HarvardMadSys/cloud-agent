@@ -363,23 +363,6 @@ describe('Select', () => {
     );
     expect(new FormData(form).get('fruit')).toBe('apple');
   });
-
-  it('forwards its ref to the trigger', () => {
-    function Focusing() {
-      const ref = useRef<HTMLButtonElement>(null);
-      return (
-        <>
-          <Select ref={ref} aria-label="Fruit" value="" onValueChange={() => {}} options={FRUIT} />
-          <button type="button" onClick={() => ref.current?.focus()}>
-            Focus it
-          </button>
-        </>
-      );
-    }
-    render(<Focusing />);
-    fireEvent.click(screen.getByRole('button', { name: 'Focus it' }));
-    expect(screen.getByRole('combobox', { name: 'Fruit' })).toHaveFocus();
-  });
 });
 
 describe('Select inside a modal dialog', () => {

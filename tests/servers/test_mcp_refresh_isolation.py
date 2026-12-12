@@ -86,9 +86,18 @@ async def test_a_healthy_tool_does_not_wait_for_another_connections_refresh(
 
 
 @pytest.mark.parametrize(
-    "change", ["lease", "binding", "policy", "connection", "capability", "alias"]
+    ("change", "surface"),
+    [
+        *(
+            (change, "tool")
+            for change in ("lease", "binding", "policy", "connection", "capability", "alias")
+        ),
+        ("lease", "prompt"),
+        ("capability", "prompt"),
+        ("binding", "resource"),
+        ("capability", "resource"),
+    ],
 )
-@pytest.mark.parametrize("surface", ["tool", "prompt", "resource"])
 async def test_changes_during_refresh_prevent_dispatch(
     client, store, host, monkeypatch, change, surface
 ):

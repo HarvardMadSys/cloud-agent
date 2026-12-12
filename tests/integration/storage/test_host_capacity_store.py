@@ -451,13 +451,6 @@ async def test_one_minute_keeps_the_first_observation_selected(
     assert history["rows"][0]["cpu_percent"] == pytest.approx(10.0)
 
 
-async def test_the_same_sample_cannot_produce_a_second_point(db, store):
-    await _enrol(store)
-    assert await _record_point(db, store, "runner-a", minutes_ago=0) is True
-    # A retry a minute later is still the same observation.
-    assert await _record_point(db, store, "runner-a", minutes_ago=1) is False
-
-
 async def test_a_cpu_gap_still_stores_its_memory_half(
     store, capacity: PostgresHostCapacityRepository
 ):

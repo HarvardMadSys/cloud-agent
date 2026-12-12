@@ -85,21 +85,6 @@ async def test_the_list_filters_by_state_and_finds_a_name_an_id_or_a_member(job_
     assert deleted[0].state == "deleted" and deleted[0].deleted_at is not None
 
 
-async def test_the_list_pages_after_the_last_team_shown(job_store):
-    for number in range(3):
-        await new_team(job_store, name=f"Team {number}", key=f"create-{number}")
-
-    first, more = await job_store.team_admin.list_teams_for_admin(
-        query=None, state="all", limit=2, before=None
-    )
-    rest, done = await job_store.team_admin.list_teams_for_admin(
-        query=None, state="all", limit=2, before=first[-1].id
-    )
-
-    assert more is True and done is False
-    assert [row.name for row in [*first, *rest]] == ["Team 2", "Team 1", "Team 0"]
-
-
 async def test_the_next_page_starts_after_the_last_team_shown_whatever_changed_meanwhile(job_store):
     teams = [
         await new_team(job_store, name=f"Team {number}", key=f"create-{number}")

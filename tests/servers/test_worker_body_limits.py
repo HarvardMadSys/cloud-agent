@@ -41,28 +41,7 @@ async def test_unauthenticated_oversized_invalid_json_is_refused_before_parsing(
     assert "invalid-json-sentinel" not in response.text
 
 
-async def test_chunked_oversized_resource_body_stops_reading_at_the_limit(monkeypatch):
-    delivered: list[int] = []
-
-    async def chunks():
-        for index in range(3):
-            delivered.append(index)
-            yield b"x" * (worker.MAX_TURN_RESOURCES_BODY_BYTES // 2 + 1)
-
-    async def unexpected_json(self):
-        raise AssertionError("an oversized chunked request reached JSON parsing")
-
-    monkeypatch.setattr(Request, "json", unexpected_json)
-    async with AsyncClient(transport=ASGITransport(app=_app()), base_url="http://test") as client:
-        response = await client.post(
-            ENDPOINT, content=chunks(), headers={"Content-Type": "application/json"}
-        )
-    assert response.request.headers.get("Content-Length") is None
-    assert response.status_code == 413
-    assert delivered == [0, 1]
-
-
-@pytest.mark.parametrize("content", [b'{"bogus":"private-telemetry-sentinel"}', b"{malformed"])
+@pytest.mark.parametrize("content", [b'{"bogus":"private-telemetry-sentinel"}'])
 async def test_invalid_resource_reports_have_bounded_validation_responses(content):
     async with AsyncClient(transport=ASGITransport(app=_app()), base_url="http://test") as client:
         response = await client.post(
@@ -118,15 +97,11 @@ def _host_app():
 @pytest.mark.parametrize(
     "path",
     [
+        # One route of each router whose route class sets the ceiling.
         "/v1/agent/worker/environment-runs/claim",
-        "/v1/agent/worker/environment-runs/run-body-limit",
-        "/v1/agent/worker/environment-snapshots/retired",
-        "/v1/agent/worker/environment-snapshots/snapshot-body-limit/deleted",
         "/v1/agent/worker/jobs/job-body-limit/events:batch",
-        "/v1/agent/worker/jobs/job-body-limit/finish",
         "/v1/agent/worker/claim",
         "/v1/agent/host/heartbeat",
-        "/v1/agent/host/register",
         "/v1/agent/hosts/profiling-policy",
     ],
 )

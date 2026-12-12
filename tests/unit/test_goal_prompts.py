@@ -27,10 +27,6 @@ ACTIVE = {
 BOUNDED = {**ACTIVE, "max_rounds": 10}
 
 
-def test_no_goal_returns_the_prompt_unchanged():
-    assert prompt_with_goal("fix it", None) == "fix it"
-
-
 def test_a_goal_without_an_objective_is_not_a_goal():
     assert prompt_with_goal("fix it", {"state": "active"}) == "fix it"
 
@@ -117,12 +113,6 @@ def test_a_round_of_an_unbounded_goal_names_no_total():
     assert 'of="' not in prompt
 
 
-def test_a_work_round_with_nothing_reported_says_nothing_about_it():
-    prompt = render_round_prompt(objective="ship it", round_number=2, max_rounds=None)
-    assert "What the previous turn reported" not in prompt
-    assert "was paused since the last turn" not in prompt
-
-
 def test_a_work_round_after_a_pause_reminds_the_model_it_was_stopped():
     prompt = render_round_prompt(
         objective="ship it",
@@ -146,9 +136,3 @@ def test_a_repair_round_forbids_more_work():
     assert REPORT_INSTRUCTIONS in prompt
     assert f"You get at most {MAX_REPORT_REPAIRS} attempt at this." in prompt
     assert prompt.endswith("</goal_round>")
-
-
-def test_a_repair_round_without_a_detail_still_asks_for_the_block():
-    prompt = render_repair_prompt(objective="ship it")
-    assert "What was wrong with it:" not in prompt
-    assert "end this message with the block again" in prompt

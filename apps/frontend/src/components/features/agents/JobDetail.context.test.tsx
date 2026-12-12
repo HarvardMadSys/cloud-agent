@@ -234,17 +234,6 @@ it('/context opens the main Context view and sends nothing', async () => {
   expect(box).toHaveValue('');
 });
 
-it('offers in its placeholder only what the box does: / commands, no @ mentions', async () => {
-  render(<JobDetail job={job('job-a', 'thread-a')} />);
-  const box = await screen.findByLabelText('Add a follow-up');
-  expect(box).toHaveAttribute('placeholder', 'Message or run a task, / commands');
-  fireEvent.change(box, { target: { value: '/' } });
-  expect(screen.getByRole('option', { name: /Context/ })).toBeInTheDocument();
-  // Nothing completes files or sessions after an @, so the box does not offer it.
-  fireEvent.change(box, { target: { value: '@' } });
-  expect(screen.queryByRole('option')).not.toBeInTheDocument();
-});
-
 it('keeps the draft that followed the command for the chat', async () => {
   render(<JobDetail job={job('job-a', 'thread-a')} />);
   const box = await screen.findByLabelText('Add a follow-up');

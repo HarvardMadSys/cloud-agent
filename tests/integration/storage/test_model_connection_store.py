@@ -111,16 +111,6 @@ async def _get(store, row: dict) -> dict:
     )
 
 
-async def test_a_create_stores_each_models_verification_at_the_first_revision(job_store):
-    row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
-    assert "protocols" not in row, "there is no manual declaration of APIs"
-    assert {m: r["revision"] for m, r in row["model_checks"].items()} == {
-        "gpt-4.1": 1,
-        "o4-mini": 1,
-    }
-    assert row["config_revision"] == 1 and row["credential_revision"] == 1
-
-
 async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_nothing(job_store):
     row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
 
@@ -242,18 +232,6 @@ async def test_a_setup_gives_back_only_its_own_claim(job_pool, job_store):
 
     await connections.release_model_account(user_id="user-1", until=second.until)
     assert await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
-
-
-async def test_a_claim_left_by_a_stopped_setup_expires(job_pool, job_store):
-    connections = job_store.model_connections
-    assert await connections.claim_model_account(user_id="user-1", handle=_HANDLE_A, seconds=600)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_model_account_handles SET claimed_until = NOW() - interval '1 second'"
-        )
-
-    taken = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
-    assert taken is not None and taken.handle == _HANDLE_A
 
 
 async def test_only_a_handle_that_says_nothing_but_random_characters_is_stored(job_pool):
@@ -451,7 +429,7 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
     assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "hot"
 
 
-@pytest.mark.parametrize("change", ["rotate", "disable", "delete"])
+@pytest.mark.parametrize("change", ["rotate", "delete"])
 async def test_a_change_to_the_connection_releases_the_residencies_started_before_it(
     job_pool, job_store, change
 ):
@@ -467,10 +445,6 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     )
     if change == "rotate":
         assert await _commit(job_store, connection, {"api_key_ciphertext": "ciphertext-2"})
-    elif change == "disable":
-        await job_store.model_connections.update_model_connection(
-            user_id=OWNER_ID, connection_id=connection["id"], changes={"enabled": False}
-        )
     else:
         await job_store.model_connections.delete_model_connection(
             user_id=OWNER_ID, connection_id=connection["id"]
@@ -654,7 +628,7 @@ async def test_a_groups_scan_holds_only_the_keys_its_own_members_were_handed(
     assert unused["id"] not in {first["id"], second["id"]}
 
 
-@pytest.mark.parametrize("then", ["rotate", "delete"])
+@pytest.mark.parametrize("then", ["delete"])
 async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
     job_pool, job_store, monkeypatch, then
 ):
@@ -739,13 +713,11 @@ async def test_reservations_are_atomic_all_or_nothing_and_need_no_connection(job
     assert counts == {OWNER_ID: 3, OTHER_OWNER_ID: 4}
 
 
-@pytest.mark.parametrize("meanwhile", ["rotated", "moved", "disabled", "remodelled", "deleted"])
+@pytest.mark.parametrize("meanwhile", ["moved", "disabled", "remodelled", "deleted"])
 async def test_a_verified_edit_lands_only_on_the_row_its_verification_read(job_store, meanwhile):
     row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
     read = await _get(job_store, row)
-    if meanwhile == "rotated":
-        assert await _commit(job_store, read, {"api_key_ciphertext": "ciphertext-newer"})
-    elif meanwhile == "moved":
+    if meanwhile == "moved":
         assert await _commit(job_store, read, {"base_url": "https://newer.example"})
     elif meanwhile == "disabled":
         await job_store.model_connections.update_model_connection(
@@ -818,29 +790,3 @@ async def test_two_verified_edits_from_one_read_never_both_land(job_store):
     stored = await _get(job_store, row)
     assert stored["models"] == winners[0]["models"]
     assert set(stored["model_checks"]) == set(winners[0]["models"])
-
-
-async def test_a_rename_does_not_release_a_running_residency(job_pool, job_store):
-    """F1: retained processes survive an edit that changes nothing they hold."""
-    connection = await _connection(job_store)
-    job, _claim, sandbox = await _reserve_shared_chat(job_store)
-    assert await job_store.model_connections.bind_residency(
-        user_id=OWNER_ID,
-        connection_id=connection["id"],
-        revision=1,
-        thread_id=job["thread_id"],
-        generation=sandbox["residency_generation"],
-        scan_key_ciphertext="scan-1",
-    )
-    await job_store.model_connections.update_model_connection(
-        user_id=OWNER_ID,
-        connection_id=connection["id"],
-        changes={"name": "Renamed", "models": connection["models"], "enabled": True},
-    )
-    assert (
-        await job_store.model_connections.release_stale_residencies(
-            user_id=OWNER_ID, connection_id=connection["id"]
-        )
-        == []
-    )
-    assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "hot"

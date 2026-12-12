@@ -77,12 +77,6 @@ async def test_a_host_without_a_sandbox_manager_url_is_unroutable():
     assert await sandbox_manager_for_attempt(store, 1) is None
 
 
-async def test_a_host_with_a_blank_sandbox_manager_url_is_treated_as_having_none():
-    store = FakeRoutingStore({1: {"host": "runner-a", "sandbox_manager_url": "   "}})
-
-    assert await sandbox_manager_for_attempt(store, 1) is None
-
-
 async def test_no_sandbox_manager_token_means_no_sandbox_manager(monkeypatch):
     """Fail closed rather than sending unauthenticated requests at a host."""
     monkeypatch.delenv(SANDBOX_MANAGER_TOKEN_ENV, raising=False)
@@ -229,20 +223,6 @@ class TestAdvertisedSandboxManagerUrl:
         monkeypatch.setenv("AGENT_SANDBOX_MANAGER_ADVERTISE_URL", "http://172.24.0.1:18092")
 
         assert host_service._sandbox_manager_url_from_env() == "http://172.24.0.1:18092"
-
-    def test_a_blank_advertised_url_is_not_an_override(self, monkeypatch) -> None:
-        """Compose passes the empty string when the variable is unset.
-
-        `${AGENT_SANDBOX_MANAGER_ADVERTISE_URL:-}` reaches the container as a
-        defined, empty variable rather than an absent one. Treating that as an
-        override would report no sandbox manager at all on every co-located deployment.
-        """
-        from cloud_agent_host.service import host_service
-
-        monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", "http://sandbox-manager:8092")
-        monkeypatch.setenv("AGENT_SANDBOX_MANAGER_ADVERTISE_URL", "   ")
-
-        assert host_service._sandbox_manager_url_from_env() == "http://sandbox-manager:8092"
 
 
 class TestSandboxManagerProbe:

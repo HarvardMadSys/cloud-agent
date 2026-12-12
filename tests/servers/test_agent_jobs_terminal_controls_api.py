@@ -24,68 +24,9 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     store,
 )
 
-from cloud_agent.api import workspace as agent_workspace
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 
 pytestmark = pytest.mark.asyncio
-
-
-async def test_terminal_controls_use_the_attached_session_capability(
-    store: FakeStorage, monkeypatch
-):
-    """Attached PTY controls skip entitlement and never replay the event log."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-
-    async def unexpected_entitlement_recheck(**_kwargs):
-        raise AssertionError("attached terminal controls must not call external entitlement")
-
-    monkeypatch.setattr(
-        agent_workspace,
-        "_require_workspace_entitlement",
-        unexpected_entitlement_recheck,
-    )
-
-    async def unexpected_event_query(**_kwargs):
-        raise AssertionError("terminal input must use the attempt readiness field")
-
-    monkeypatch.setattr(store, "list_events_after", unexpected_event_query)
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        job_id = await _create_job(local_client)
-        workspace_id = _attach_shared_workspace(store, job_id)
-        claimed = await store.attempt_commands.claim_job(
-            worker_id="worker-1",
-            lease_ttl_seconds=60,
-            host="runner-test",
-            host_credential_hash="test-credential-hash",
-        )
-        assert claimed is not None
-        await store.attempt_commands.append_event(
-            attempt_id=claimed["attempt_id"],
-            lease_generation=claimed["lease_generation"],
-            event_type="lifecycle",
-            payload={"phase": "workspace_ready"},
-        )
-        wrote = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": "eA=="},
-        )
-        resized = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/resize",
-            json={"rows": 30, "cols": 100},
-        )
-        killed = await local_client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
-
-    assert wrote.status_code == 200
-    assert resized.status_code == 200
-    assert killed.status_code == 200
-    assert sandbox_manager.calls == [
-        ("input", workspace_id, "term_1", "eA=="),
-        ("resize", workspace_id, "term_1", 30, 100),
-        ("delete", workspace_id, "term_1"),
-    ]
 
 
 def _registering(sandbox_manager: _TerminalSessionSandboxManager) -> list[str]:

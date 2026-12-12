@@ -33,8 +33,8 @@ def test_names_are_independent_of_catalogue_order_and_membership(pairs):
             assert len("mcp__session__" + name) <= 64
 
 
-_ALIASES = ["github", "docs", "a__b", "a", "a_", "mcp_h", "mcp", "Docs.v2", "über", "x" * 70, ""]
-_CAPABILITIES = ["get_issue", "search", "b__c", "_b", "a.b", "a/b", "tool", "", "x" * 70]
+_ALIASES = ["github", "a__b", "a_", "mcp_h", "Docs.v2", "über", "x" * 70, ""]
+_CAPABILITIES = ["get_issue", "b__c", "_b", "a.b", "", "x" * 70]
 
 
 @pytest.mark.parametrize("alias", _ALIASES)

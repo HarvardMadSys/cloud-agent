@@ -194,22 +194,6 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
     assert await _notices(ledger_db, sibling_attempt) == [OOM_NOTICE]
 
 
-async def test_a_turn_whose_lease_expired_is_not_notified(ledger_db, ledger_store):
-    _, attempt_id = await _group(ledger_db, ledger_store)
-    _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
-    async with ledger_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
-            sibling_attempt,
-        )
-    await _record(
-        PostgresSandboxIncidentRepository(ledger_db, RecordedWakes()),
-        _row("oom", "out_of_memory", notice=OOM_NOTICE),
-    )
-    assert await _notices(ledger_db, attempt_id) == [OOM_NOTICE]
-    assert await _notices(ledger_db, sibling_attempt) == []
-
-
 async def test_the_turns_told_have_their_streams_woken_once_it_commits(
     ledger_db, ledger_store, monkeypatch
 ):

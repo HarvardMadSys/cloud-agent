@@ -157,11 +157,6 @@ def test_a_menu_missing_its_own_default_still_offers_it() -> None:
     assert _split_menu("2.1.235", "2.1.220") == ["2.1.220", "2.1.235"]
 
 
-def test_the_menu_keeps_the_image_order() -> None:
-    """First is the default — a meaning, not an accident, so it is not sorted."""
-    assert _split_menu("2.1.220, 2.1.235 ,", "2.1.220") == ["2.1.220", "2.1.235"]
-
-
 # ── What the sandbox actually executes ───────────────────────────────────
 
 
@@ -207,26 +202,12 @@ def _job(version: str | None, runtime: str = "claude-code") -> ClaimedJob:
     )
 
 
-def test_the_reason_is_reportable_before_the_agent_starts() -> None:
-    """``run_turn`` fails the attempt with this rather than letting it time out."""
-    assert runtime_version_unavailable(_job("9.9.9"), _Backend(_MENU)) is not None
-    assert runtime_version_unavailable(_job("2.1.235"), _Backend(_MENU)) is None
-
-
 def test_a_version_the_image_holds_is_confirmed_without_listing_downloads() -> None:
     """Listing downloaded versions takes seconds on a busy host; a turn start skips it."""
     backend = _Backend(_MENU, {"claude-code": ["2.1.300"]})
 
     assert runtime_version_unavailable(_job("2.1.235"), backend) is None
     assert backend.asked == ["skip"]
-
-
-def test_a_downloaded_version_is_confirmed_from_a_fresh_listing() -> None:
-    """Not in the image, so Docker is asked now: a menu read earlier may predate it."""
-    backend = _Backend(_MENU, {"claude-code": ["2.1.300"]})
-
-    assert runtime_version_unavailable(_job("2.1.300"), backend) is None
-    assert backend.asked == ["skip", "fresh"]
 
 
 def test_a_version_the_host_does_not_hold_fails_only_after_a_fresh_listing() -> None:

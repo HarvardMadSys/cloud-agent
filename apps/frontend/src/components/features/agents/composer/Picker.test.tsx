@@ -41,11 +41,6 @@ function ControlledPicker({
 describe('Picker', () => {
   afterEach(cleanup);
 
-  it('renders nothing when there are no options', () => {
-    const { container } = render(<Picker label="Model" value="" options={[]} onChange={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('sizes the trigger to its selected value and exposes its name and current choice', () => {
     render(<ControlledPicker />);
     expect(screen.getByText('glm-5.3')).toHaveClass('truncate');

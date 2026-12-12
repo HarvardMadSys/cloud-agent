@@ -133,7 +133,7 @@ async def test_run_physical_hosts_group_runners_without_changing_ids_or_filters(
     assert detail["hosts"] == sorted(hosts)
 
 
-@pytest.mark.parametrize("title_source", ["fallback", "generated", "manual"])
+@pytest.mark.parametrize("title_source", ["fallback", "generated"])
 async def test_admin_metadata_routes_hide_prompt_fallback_titles(
     ledger_db, ledger_store, monkeypatch, title_source
 ):

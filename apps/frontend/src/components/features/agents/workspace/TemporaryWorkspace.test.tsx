@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { translate } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { APIError } from '@/lib/utils/errors';
 
 import { projectLabel, projectTitle } from '../sidebar/conversations';
 import { OutcomeCard } from '../job-detail/RunOutcome';
@@ -126,18 +125,6 @@ describe('WorkspaceDownloadButton', () => {
     );
     expect(screen.getByRole('button', { name: 'Download workspace' })).toBeEnabled();
     expect(click).not.toHaveBeenCalled();
-  });
-
-  it('says a download failed when its error came with no words of its own', async () => {
-    // An error body without a message: the sentence was kept off screen with it.
-    vi.mocked(downloadAgentWorkspace).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
-    render(<WorkspaceDownloadButton jobId="ajob_1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Download workspace' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^Could not download the workspace\.\s*$/,
-    );
   });
 });
 

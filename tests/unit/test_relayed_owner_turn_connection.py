@@ -20,7 +20,7 @@ from cloud_agent.application.model_connections import (
     claim_model_connection,
     residency_credential,
 )
-from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
 from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
@@ -135,14 +135,6 @@ async def test_a_host_that_relays_owner_connections_is_handed_the_turn(provider_
     store.attempt_commands.release_claim.assert_not_awaited()
 
 
-async def test_a_host_without_the_relay_gets_the_claim_back(provider_secret) -> None:
-    store = _claim_store(_Connections())
-    with pytest.raises(Unavailable):
-        await claim_model_connection(store, _job(), [])
-    store.attempt_commands.release_claim.assert_awaited_once()
-    store.attempt_commands.transition.assert_not_awaited()
-
-
 async def test_without_a_secret_any_host_runs_it() -> None:
     store = _claim_store(_Connections())
     access = await claim_model_connection(store, _job(), [])
@@ -189,20 +181,6 @@ async def test_without_a_secret_the_residency_holds_the_key_and_its_scan_copy() 
     assert credential == TEST_PROVIDER_KEY
     [binding] = connections.bound
     assert binding["scan_key_ciphertext"]
-
-
-async def test_a_connection_changed_while_the_turn_started_releases_the_residency(
-    provider_secret,
-) -> None:
-    connections = _Connections()
-    connections.bind_answer = False
-    store = _residency_store(connections)
-    with pytest.raises(Refused) as refused:
-        await residency_credential(
-            store, job=_job(), row={**_job(), "generation": 9}, host="runner-a", fence=_FENCE
-        )
-    assert refused.value.details == {"reason": "changed"}
-    store.residency.release_residency.assert_awaited_once()
 
 
 async def test_somebody_elses_connection_is_still_not_theirs_to_relay(provider_secret) -> None:

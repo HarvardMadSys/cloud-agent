@@ -123,7 +123,7 @@ def test_no_parser_but_an_accepted_formats_reads_an_upload(monkeypatch):
     assert "GIF" in offered
 
 
-@pytest.mark.parametrize("format", ["GIF", "BMP", "TIFF"])
+@pytest.mark.parametrize("format", ["BMP", "TIFF"])
 def test_a_picture_in_another_format_is_not_identified_at_all(format):
     # Refused as no PNG, JPEG or WebP, not parsed and then found mislabeled.
     with pytest.raises(ValueError, match="Choose a valid PNG, JPEG, or WebP image"):

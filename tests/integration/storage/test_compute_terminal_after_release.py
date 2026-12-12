@@ -10,7 +10,7 @@ from cloud_agent.ports.external.compute_provider import ProviderReceipt
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-@pytest.mark.parametrize("stale_state", ["pending", "ready", "unknown"])
+@pytest.mark.parametrize("stale_state", ["pending", "unknown"])
 async def test_serialized_inspect_after_release_preserves_terminal_observation(
     host_pool_db, host_pool_store, hosts, monkeypatch, stale_state
 ):

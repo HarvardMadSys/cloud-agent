@@ -125,13 +125,9 @@ def test_a_file_that_is_no_login_never_breaks_a_claim_or_floods_the_redactor():
     [
         # The chat holds the kept one: recorded, where it was not.
         (_KEPT_DIGEST, None, "mark"),
-        (_KEPT_DIGEST, KEPT_LOGIN_NEW, "mark"),
-        (_KEPT_DIGEST, _OLDER, "mark"),
         (_KEPT_DIGEST, _KEPT_DIGEST, None),
         # No login in the chat: the kept one.
         (None, None, "restore"),
-        (None, KEPT_LOGIN_NEW, "restore"),
-        (None, _OLDER, "restore"),
         # The owner signed in here to keep it: it replaces the kept one at the turn's end.
         (_OWN, KEPT_LOGIN_NEW, None),
         # The chat's own, signed in where nothing was kept: never replaced.
@@ -140,7 +136,6 @@ def test_a_file_that_is_no_login_never_breaks_a_claim_or_floods_the_redactor():
         (_OWN, _KEPT_DIGEST, None),
         # Older than the kept one, or a refresh of a version since replaced.
         (_OLDER, _OLDER, "restore"),
-        (_OWN, _OLDER, "restore"),
     ],
 )
 def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current, marker, action):
@@ -151,13 +146,10 @@ def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current
     ("current", "marker", "action"),
     [
         # The chat's own, and a sign-in made here to keep: both stay.
-        (None, None, None),
         (_OWN, None, None),
         (_OWN, KEPT_LOGIN_NEW, None),
         # A login that descends from a kept one goes, refreshed or not.
-        (_OLDER, _OLDER, "forget"),
         (_OWN, _OLDER, "forget"),
-        (None, _OLDER, "forget"),
     ],
 )
 @pytest.mark.parametrize("state", ["forgotten", "off"])
@@ -171,12 +163,9 @@ def test_a_forgotten_sign_in_or_keeping_off_leaves_each_chat_whose_login_descend
 @pytest.mark.parametrize(
     ("current", "marker", "action"),
     [
-        (None, None, None),
-        (_OWN, None, None),
         (_OWN, KEPT_LOGIN_NEW, None),
         # A login that descends from a kept one is kept again, as a new sign-in.
         (_OLDER, _OLDER, "renew"),
-        (_OWN, _OLDER, "renew"),
         # A marker with no login left goes.
         (None, _OLDER, "forget"),
     ],

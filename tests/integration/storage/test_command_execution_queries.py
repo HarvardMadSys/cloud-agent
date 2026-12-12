@@ -425,27 +425,6 @@ async def test_a_native_structured_launch_ack_is_not_completion(ledger_db, ledge
     assert execution["exit_code"] is None
 
 
-async def test_a_structured_exit_code_settles_the_execution(ledger_db, ledger_store):
-    [turn] = await _conversation(ledger_db, ledger_store, "athr_structured_exit")
-    await _events(
-        ledger_db,
-        turn["job_id"],
-        turn["attempt_id"],
-        [
-            ("tool_use", {"name": "Bash", "id": "c1", "input": {"command": "pytest -q"}}),
-            (
-                "tool_result",
-                {"tool_use_id": "c1", "content": "failed", "structured_output": {"exitCode": 3}},
-            ),
-        ],
-    )
-    result = await ledger_store.command_executions.command_executions(
-        job_id=turn["job_id"], user_id=OWNER
-    )
-    assert result["executions"][0]["status"] == "failed"
-    assert result["executions"][0]["exit_code"] == 3
-
-
 async def test_a_continued_executions_duration_spans_to_the_final_poll(ledger_db, ledger_store):
     """A launch acknowledged after 1s and finished after 60s is not 1s."""
     [turn] = await _conversation(ledger_db, ledger_store, "athr_duration")

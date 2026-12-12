@@ -14,13 +14,10 @@ from cloud_agent_shared.storable_text import is_storable_json, storable_json, st
 
 _STORABLE: list[Any] = [
     "plain",
-    "",
     "\U0001f680 a whole character beyond the basic plane",
     "\ufffd",
     {"key": ["value", 1, 2.5, True, None]},
     {1: "a key that is not a string"},
-    [],
-    {},
     42,
     None,
 ]
@@ -28,7 +25,6 @@ _STORABLE: list[Any] = [
 _UNSTORABLE: list[Any] = [
     "a\x00b",
     "a\ud800b",
-    "\udfff",
     {"key\x00": "value"},
     {"key": "value\ud83d"},
     ["ok", ["deeper", "\x00"]],

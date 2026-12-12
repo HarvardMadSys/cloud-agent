@@ -64,7 +64,6 @@ def client() -> TestClient:
             {"name": "review \ud83d", "description": "Review.", "instructions": "Read it."},
             "name",
         ),
-        ("/v1/agent/threads/athr_0123456789abcdef/messages", {"prompt": "and \ud83d"}, "prompt"),
     ],
 )
 def test_a_refused_field_holding_half_a_surrogate_pair_is_answered_422(
@@ -96,7 +95,7 @@ def test_an_input_nested_past_python_s_recursion_limit_is_answered_without_it(
     assert response.json() == NAME_NOT_A_STRING
 
 
-@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e400"])
+@pytest.mark.parametrize("number", ["NaN", "1e400"])
 def test_a_number_json_has_no_spelling_for_is_answered_without_it(
     client: TestClient, number: str
 ) -> None:

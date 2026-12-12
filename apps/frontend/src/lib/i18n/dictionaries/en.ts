@@ -627,7 +627,6 @@ export const en = {
     'Could not collect all matching sessions. No changes were made. Please try again.',
   'archive.deleteTitleOne': 'Permanently delete this session?',
   'archive.deleteTitle': 'Permanently delete {count} sessions?',
-  'archive.deleteSkipped': '{count} sessions preparing a fork are excluded.',
   'archive.noDeletableTitle': 'No sessions can be deleted yet',
   'archive.noDeletable': 'All matching sessions are preparing a fork. Try again after they finish.',
   'archive.bulkLimit':
@@ -638,7 +637,6 @@ export const en = {
   'archive.scopeProject': 'Scope: archived sessions in {project}',
   'archive.scopeProjectFiltered':
     'Scope: matching archived sessions in {project}, with the current search and status filters',
-  'archive.andMore': 'And {count} more sessions',
   'archive.deleteCountOne': 'Permanently delete 1 session',
   'archive.deleteCount': 'Permanently delete {count} sessions',
   'archive.deleting': 'Deleting…',

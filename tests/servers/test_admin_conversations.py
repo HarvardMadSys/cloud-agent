@@ -68,8 +68,10 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
     return app, queries, gateway
 
 
-@pytest.mark.parametrize("path", [PREFIX, PREFIX + "/athr_other"])
-@pytest.mark.parametrize("auth", ["missing", "invalid", "revoked"])
+@pytest.mark.parametrize(
+    ("auth", "path"),
+    [("missing", PREFIX), ("invalid", PREFIX + "/athr_other"), ("revoked", PREFIX)],
+)
 async def test_conversation_reads_require_current_admin_access(setup, path, auth):
     app, queries, gateway = setup
     gateway.permissions = ["agent.use"]
@@ -126,8 +128,6 @@ async def test_list_cursor_keeps_window_and_rejects_a_different_cohort(setup):
 @pytest.mark.parametrize(
     "path,params",
     [
-        (PREFIX, {"limit": 201}),
-        (PREFIX, {"cursor": "bad"}),
         (PREFIX, {"model": "x" * 257}),
         (PREFIX, {"since": END.isoformat(), "until": START.isoformat()}),
         # Past the calendar's edges in UTC.

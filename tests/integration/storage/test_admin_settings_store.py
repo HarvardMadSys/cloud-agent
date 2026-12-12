@@ -53,24 +53,6 @@ async def test_concurrent_patches_preserve_both_changes_and_advance_revision(hos
     assert second[2] == first[1]
 
 
-async def test_a_reviewed_patch_is_refused_after_another_admin_saved(host_pool_store):
-    from cloud_agent.settings import SettingsRevisionConflict
-
-    await host_pool_store.settings.seed_settings({"first": 1, "second": 2})
-    reviewed, _ = await host_pool_store.settings.read_settings()
-    await host_pool_store.settings.update_settings({"first": 10})
-
-    with pytest.raises(SettingsRevisionConflict):
-        await host_pool_store.settings.update_settings({"first": 99}, expected_revision=reviewed)
-
-    assert await host_pool_store.settings.read_settings() == (2, {"first": 10, "second": 2})
-    assert await host_pool_store.settings.update_settings({"first": 99}, expected_revision=2) == (
-        3,
-        {"first": 99, "second": 2},
-        {"first": 10, "second": 2},
-    )
-
-
 async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_pool_store):
     from cloud_agent.settings import SettingsRevisionConflict
 

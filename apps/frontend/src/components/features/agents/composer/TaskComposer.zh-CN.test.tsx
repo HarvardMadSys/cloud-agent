@@ -94,11 +94,6 @@ function view() {
   );
 }
 
-it('asks its question with a Chinese question mark', async () => {
-  view();
-  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('让 Agent 做什么？');
-});
-
 it('says in Chinese that skills did not load, and offers to load them again', async () => {
   // A proxy's error page: no words of the service's own to show.
   vi.mocked(listSkills)

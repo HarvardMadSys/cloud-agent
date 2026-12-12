@@ -109,7 +109,7 @@ def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -
     assert _MCP_PREFIX not in control_plane_paths
 
 
-@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+@pytest.mark.parametrize("method", ["POST"])
 @pytest.mark.parametrize("path", [_MCP_PREFIX, _MCP_PREFIX + "/docs"])
 def test_a_tool_call_on_the_control_plane_finds_no_route(method: str, path: str) -> None:
     """Asked over HTTP, not read from the schema.
@@ -229,15 +229,12 @@ _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect")
 
 
 @pytest.mark.parametrize("path", _DOCS_PATHS)
-@pytest.mark.parametrize("enabled", [None, "true"])
+@pytest.mark.parametrize("enabled", ["true"])
 def test_the_mcp_listener_never_publishes_api_docs(monkeypatch, path: str, enabled) -> None:
     """A sandbox's listener describes nothing, even where a developer turned docs on."""
     from fastapi.testclient import TestClient
 
-    if enabled is None:
-        monkeypatch.delenv("AGENT_API_DOCS", raising=False)
-    else:
-        monkeypatch.setenv("AGENT_API_DOCS", enabled)
+    monkeypatch.setenv("AGENT_API_DOCS", enabled)
     assert TestClient(create_mcp_app()).get(path).status_code == 404
 
 

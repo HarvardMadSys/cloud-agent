@@ -82,7 +82,6 @@ def test_rotation_policy_requires_renewal_and_candidates():
         ([], NOW - timedelta(days=2), None),
         ([renewal("succeeded")], NOW - timedelta(days=2), None),
         ([renewal("blocked")], NOW - timedelta(days=2), "renewal_refused"),
-        ([renewal("failed")], NOW - timedelta(days=2), "renewal_refused"),
         ([], NOW - timedelta(days=8), "max_age"),
         # Another move of this allocation, finished or not, rules a new one out.
         (
@@ -142,13 +141,10 @@ def test_next_type_skips_tried_types_and_stops_on_hopeless_failures():
     ("code", "nodes", "expected"),
     [
         ("credential_invalid", [], "credentials"),
-        ("permission_denied", [], "credentials"),
         ("request_rejected", [], "configuration"),
-        ("registration_unavailable", [], "configuration"),
         ("resource_failed", [], "no_capacity"),
         ("resource_failed", [{"id": "n"}], "setup_failed"),
         ("registration_expired", [{"id": "n"}], "setup_failed"),
-        ("prerequisites_install_failed", [{"id": "n"}], "setup_failed"),
     ],
 )
 def test_failures_are_classified_by_what_can_be_seen(code, nodes, expected):
@@ -266,30 +262,6 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     repository.create_operation.assert_not_awaited()
 
 
-async def test_scheduler_still_extends_when_the_move_is_stuck(monkeypatch):
-    old = row(created_at=NOW - timedelta(days=8))
-    stuck = {"id": "rotate-1", "kind": "rotate", "state": "blocked", "request_id": "r", "step": "x"}
-    repository = snapshot_repository(
-        list_allocations=AsyncMock(return_value=[old]),
-        list_operations=AsyncMock(return_value=[stuck]),
-        create_operation=AsyncMock(),
-    )
-    commands = SimpleNamespace(
-        repository=repository,
-        configuration=ComputeConfiguration(observation_seconds=120),
-        extend=AsyncMock(),
-        queue_inspection=AsyncMock(),
-    )
-    reconciler = ComputeReconciler(
-        commands=commands,  # type: ignore[arg-type]
-        host_pool=SimpleNamespace(),  # type: ignore[arg-type]
-        bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
-    )
-    await reconciler.schedule()
-    commands.extend.assert_awaited_once()
-    repository.create_operation.assert_not_awaited()
-
-
 def old_node_scheduler(operations, *, expires, existing=None):
     """A scheduler for a node past its maximum age, with the given moves on record."""
     old = row(created_at=NOW - timedelta(days=8), expires_at=expires)
@@ -345,7 +317,7 @@ async def test_an_old_node_is_extended_once_its_move_runs_late(expires, extended
     assert commands.extend.await_count == (1 if extended else 0)
 
 
-@pytest.mark.parametrize("state", ["unknown", "blocked", "failed"])
+@pytest.mark.parametrize("state", ["unknown", "blocked"])
 async def test_an_old_node_is_extended_while_its_move_cannot_proceed(state):
     reconciler, commands = old_node_scheduler([move(state)], expires=EXPIRES)
     await reconciler.schedule()

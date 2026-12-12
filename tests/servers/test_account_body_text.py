@@ -179,13 +179,14 @@ async def client(served: tuple[Any, list[str]]):
 
 
 def _spoiled_fields() -> list[Any]:
+    """Every text field gets a NUL; half a surrogate pair fails the one decoder all share."""
+    login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
     return [
-        pytest.param(method, path, body, field, spoiler, id=f"{method} {path} {field} {spoiler}")
+        pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
         for method, path, body in _BODIES
         for field, value in body.items()
         if isinstance(value, str)
-        for spoiler in _SPOILERS
-    ]
+    ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
 
 
 @pytest.mark.parametrize(("method", "path", "body", "field", "spoiler"), _spoiled_fields())

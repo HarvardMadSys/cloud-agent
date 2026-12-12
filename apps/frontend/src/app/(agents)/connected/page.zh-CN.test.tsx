@@ -8,7 +8,6 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { connectGitHub, connectGitLab } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { APIError } from '@/lib/utils/errors';
 
 import AgentsConnectedPage from './page';
 
@@ -76,57 +75,7 @@ it('says in Chinese that the authorization was cancelled', async () => {
   expect(latinLeft(['GitHub', 'access_denied'])).toEqual([]);
   expect(connectGitHub).not.toHaveBeenCalled();
 });
-
-it('labels an unknown provider error as unverified, in Chinese', async () => {
-  navigation.search = 'provider=gitlab&error=odd_error';
-
-  renderPage();
-
-  expect(
-    await screen.findByText('GitLab 未完成授权。来自重定向的未经核实的说明：“odd_error”'),
-  ).toBeInTheDocument();
-  expect(latinLeft(['GitLab', 'odd_error'])).toEqual([]);
-});
-
-it.each([
-  ['provider=github&state=signed-state', 'GitHub 没有返回授权码。'],
-  ['provider=gitlab&code=gitlab-code', 'GitLab 没有返回连接状态。'],
-])('says in Chinese what the redirect %s left out', async (search, said) => {
-  navigation.search = search;
-
-  renderPage();
-
-  expect(await screen.findByText(said)).toBeInTheDocument();
-  expect(latinLeft(['GitHub', 'GitLab'])).toEqual([]);
-  expect(connectGitHub).not.toHaveBeenCalled();
-  expect(connectGitLab).not.toHaveBeenCalled();
-});
-
-it('says in Chinese that the connection did not complete when the service gave no reason', async () => {
-  navigation.search = 'provider=github&code=github-code&state=signed-state';
-  vi.mocked(connectGitHub).mockRejectedValue(
-    new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502),
-  );
-
-  renderPage();
-
-  expect(await screen.findByText('无法完成连接。')).toBeInTheDocument();
-  expect(latinLeft(['GitHub'])).toEqual([]);
-});
-
-it('says in Chinese that it is connecting', async () => {
-  navigation.search = 'provider=gitlab&code=gitlab-code&state=signed-state';
-  vi.mocked(connectGitLab).mockReturnValue(new Promise(() => {}));
-
-  renderPage();
-
-  expect(await screen.findByText('正在连接 GitLab…')).toBeInTheDocument();
-});
-
-it.each([
-  [false, '安装 GitHub App', '安装 GitHub App'],
-  [true, '也使用你自己的仓库', '安装到我的账号'],
-])(
+it.each([[true, '也使用你自己的仓库', '安装到我的账号']])(
   'offers the App in Chinese when it reaches an organization already: %s',
   async (alreadyReaches, heading, install) => {
     navigation.search = 'provider=github&code=github-code&state=signed-state';

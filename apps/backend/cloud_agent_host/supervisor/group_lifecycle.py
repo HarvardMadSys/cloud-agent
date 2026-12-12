@@ -24,7 +24,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Final
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
-from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
 from cloud_agent_host.supervisor.group_lifecycle_state import COMBINATIONS
 
 if TYPE_CHECKING:
@@ -103,6 +103,20 @@ class Blocker(Enum):
     OPEN_MUTATIONS = "open_mutations"
 
 
+#: The blockers that are operations in progress, each over by itself. A
+#: check refused only by these raises :class:`SessionInTransition`, which a
+#: caller may simply make again; any other names something that lasts.
+_IN_PROGRESS: Final = frozenset(
+    {
+        Blocker.LIFECYCLE_CHECK,
+        Blocker.LIFECYCLE_CHECK_OUTSIDE_STOP,
+        Blocker.SNAPSHOTTING,
+        Blocker.STARTING,
+        Blocker.STOPPING,
+    }
+)
+
+
 @dataclass(frozen=True)
 class Refusal:
     """One admission check: any of ``blockers`` refuses with ``error(message)``."""
@@ -113,7 +127,12 @@ class Refusal:
 
 
 def _busy(*blockers: Blocker, message: str) -> Refusal:
-    return Refusal(blockers, message)
+    """A busy refusal, in transition when every one of ``blockers`` is in progress."""
+    return Refusal(
+        blockers,
+        message,
+        SessionInTransition if _IN_PROGRESS.issuperset(blockers) else SessionBusy,
+    )
 
 
 _CHECK_IN_PROGRESS: Final = "shared sandbox lifecycle check is in progress"

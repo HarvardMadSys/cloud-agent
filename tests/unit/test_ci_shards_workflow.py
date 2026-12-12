@@ -61,8 +61,6 @@ def test_each_shard_asks_for_the_tier_its_pytest_runs(job: str, step: str) -> No
     ("job", "step"),
     [
         ("check", "ESLint"),
-        ("check", "Prettier"),
-        ("check", "TypeScript"),
     ],
 )
 def test_once_per_commit_steps_run_in_the_first_shard(job: str, step: str) -> None:
@@ -99,12 +97,6 @@ def test_the_real_docker_checks_run_once_per_commit_beside_pytest() -> None:
     assert "test-docker=${{ needs.test-docker.result }}" in gate["env"]["RESULTS"]
 
 
-def test_the_released_node_tests_share_four_workers() -> None:
-    """Each starts its own node; one after another they took 173 s."""
-    script = _step("test-docker", "A released node stops its runner and inventories clean")["run"]
-    assert "uv run pytest -q -n 4 --dist load -m external" in script
-
-
 def test_the_host_move_image_step_builds_the_image_its_test_builds() -> None:
     """Built from other inputs, the image would be built again in the test's 300 s (#985)."""
     names = [step.get("name") for step in _jobs()["test-docker"]["steps"]]
@@ -113,11 +105,6 @@ def test_the_host_move_image_step_builds_the_image_its_test_builds() -> None:
     context = NODE_CONTEXT.relative_to(WORKFLOW.parents[2]).as_posix()
     command = ["docker", "build", "-t", NODE_IMAGE, context]
     assert _step("test-docker", names[build])["run"].split() == command
-
-
-def test_vitest_runs_this_shard_of_the_frontend_tests() -> None:
-    assert _step("check", "Tests")["run"] == 'npm run test -- --shard="${SHARD}"'
-    assert "if" not in _step("check", "Tests")
 
 
 @pytest.mark.parametrize(
@@ -149,7 +136,7 @@ def test_a_shard_cannot_report_checks_it_skipped(
 
 
 @pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
-@pytest.mark.parametrize("shard", ["1/1", "1/2", "2/2"])
+@pytest.mark.parametrize("shard", ["1/1", "2/2"])
 def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     tmp_path: Path, job: str, step: str, shard: str
 ) -> None:

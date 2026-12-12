@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import {
   listOperatorModelConnections,
   type OperatorModelConnection,
   type OperatorModelConnectionList,
 } from '@/lib/api/adminOperatorModels';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
 
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
@@ -139,7 +140,7 @@ export default function ProvidedModelsSettings({
 }: {
   onAccessDenied?: (cause: unknown) => void;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const { list, loading, error, load, changed, removed } = useProvidedConnections(onAccessDenied);
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -159,8 +160,13 @@ export default function ProvidedModelsSettings({
   // Loaded, with no form open: a connection can be added, and an empty list says so.
   const idle = list !== null && editing === null;
   const featureOff = list?.feature_enabled === false;
+  // In the administrator's language, on a Settings page that is English otherwise.
   return (
-    <section aria-labelledby={PROVIDED_MODELS_TARGET} className="ui-card mt-6 p-4 sm:p-6">
+    <section
+      lang={LOCALE_HTML_LANG[locale]}
+      aria-labelledby={PROVIDED_MODELS_TARGET}
+      className="ui-card mt-6 p-4 sm:p-6"
+    >
       <h2
         id={PROVIDED_MODELS_TARGET}
         tabIndex={-1}

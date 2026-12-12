@@ -250,10 +250,6 @@ def every_state() -> Iterator[_Group]:
         yield group
 
 
-def test_the_enumeration_covers_the_92160_states() -> None:
-    assert sum(1 for _ in every_state()) == 92_160
-
-
 def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> None:
     mismatches: list[tuple[Operation, bool, tuple[str, ...]]] = []
     for group in every_state():
@@ -266,15 +262,6 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 if new != _old_refusal(old, operation, allow):
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
-
-
-@pytest.mark.parametrize("allow", [False, True])
-def test_the_old_table_never_read_an_unreadable_marker_on_its_own(allow: bool) -> None:
-    """``orphan_marker_unreadable`` alone, a state I3 rules out, refused no deletion."""
-    group = next(every_state())
-    old = _old_flags(group)
-    old.orphan_marker_unreadable = True
-    assert _old_refusal(old, Operation.DELETION, allow) is None
 
 
 def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:

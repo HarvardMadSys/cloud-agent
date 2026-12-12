@@ -19,11 +19,14 @@ env:
   UV_VERSION: "0.9.7"
   NODE_VERSION: "22"
 
-# A hosted VM uses the image and cache paths that pull requests restore. The
-# caches trusted CI leaves behind are arm64 or use a persistent runner's own
-# paths, both of which are part of the cache key. Fill the uv and npm entries
-# under dev's scope once per push, and export the sandbox build's intermediate
-# layers; pull requests only import those layers.
+# A hosted VM uses the image and cache paths that pull requests restore. A
+# trusted job on a persistent runner caches under that runner's own paths, and
+# an arm64 job under its architecture, both of which are part of the cache
+# key. Fill the uv and npm entries under dev's scope once per push, and export
+# the sandbox build's intermediate layers. CI's sandbox builds, all on hosted
+# VMs, only import those layers, a dev push's as well as a pull request's.
+# Without them a build starts from scratch, which slows the run a release
+# waits for.
 #
 # No release consumes this workflow's result or layers. Publication builds on
 # hosted VMs, each cell through a builder of its own, and restores nothing

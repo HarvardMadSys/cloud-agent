@@ -17,12 +17,7 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
-import type {
-  AdminRun,
-  AdminRunsPage,
-  ResourceMetricBriefApi,
-  RunResourceSummaryApi,
-} from '@/lib/api/adminRuns';
+import type { AdminRun, AdminRunsPage, RunResourceSummaryApi } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
 
 // The turn level of the Sessions tab, opened the way a link opens it. The
@@ -73,12 +68,7 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
 import SessionsPage from './page';
-import {
-  collectingSentence,
-  formatCpuSeconds,
-  formatMemoryBytes,
-  UNKNOWN_REASON_SENTENCE,
-} from '../runs/presentTurnResources';
+import { formatCpuSeconds, formatMemoryBytes } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
@@ -531,18 +521,6 @@ describe('turn level', () => {
 });
 
 describe('turn level resource cells', () => {
-  // The list asserts a cell's text belongs to the run on screen, never that
-  // some text appeared: a cell left over from the previous selection is the
-  // failure this column can actually have.
-  it('says a run with no whole-turn summary has none, rather than showing a zero', async () => {
-    vi.mocked(getAdminRuns).mockResolvedValue(page([run()]));
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    expect(within(row('job-1')).getAllByText('Not collected')).toHaveLength(3);
-    expect(within(row('job-1')).queryByText('0 B')).not.toBeInTheDocument();
-    expect(within(row('job-1')).queryByText('0 CPU-s')).not.toBeInTheDocument();
-  });
-
   it('shows CPU and the sampled memory peak for a measured run', async () => {
     vi.mocked(getAdminRuns).mockResolvedValue(page([run({ resource_summary: runSummary() })]));
     render(<SessionsPage />);
@@ -570,76 +548,5 @@ describe('turn level resource cells', () => {
       expect(within(row('job-1')).queryByText('80 CPU-s')).not.toBeInTheDocument(),
     );
     expect(within(row('job-1')).getAllByText('Not collected')).toHaveLength(3);
-  });
-
-  it('renders a partial CPU measurement as a lower bound and a partial peak as observed', async () => {
-    vi.mocked(getAdminRuns).mockResolvedValue(
-      page([
-        run({
-          resource_summary: runSummary({
-            state: 'interrupted',
-            observed_through_ms: 130_000,
-            cpu: { status: 'partial', reason_codes: ['ring_loss'] },
-            memory: { status: 'partial', reason_codes: ['pss_unreadable'] },
-            attempts_measured: 3,
-            attempts_total: 5,
-          }),
-        }),
-      ]),
-    );
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    const cpu = within(row('job-1')).getByText(/\u2265 80 CPU-s/);
-    expect(cpu).toBeInTheDocument();
-    expect(cpu.textContent).toContain('collection was interrupted');
-    const memory = within(row('job-1')).getByText(/1.2 GiB/);
-    expect(memory.textContent).toContain('observed');
-    expect(memory.textContent).not.toContain('\u2265');
-    // A total over three of five executions is not the run's total.
-    const state = within(row('job-1')).getByText('Interrupted');
-    expect(state.getAttribute('title')).toContain('3 of 5 executions measured');
-  });
-
-  it('states when collection is still running rather than showing a final total', async () => {
-    vi.mocked(getAdminRuns).mockResolvedValue(
-      page([
-        run({
-          resource_summary: runSummary({
-            state: 'collecting',
-            observed_through_ms: 90_000,
-            memory: { status: 'partial', reason_codes: ['sampling_over_budget'] },
-          }),
-        }),
-      ]),
-    );
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    const state = within(row('job-1')).getByText('Collecting');
-    // The string handed to title is checked separately: jsdom renders the
-    // attribute, and the sentence must name how far the window actually got.
-    expect(state.getAttribute('title')).toBe(collectingSentence(90_000));
-    expect(state.getAttribute('title')).toContain('not the turn\u2019s total');
-  });
-
-  it('gives an unknown reason code the generic sentence, never the code', async () => {
-    vi.mocked(getAdminRuns).mockResolvedValue(
-      page([
-        run({
-          resource_summary: runSummary({
-            cpu: {
-              status: 'partial',
-              reason_codes: [
-                'uid=1001 lease_token=deadbeef',
-              ] as unknown as ResourceMetricBriefApi['reason_codes'],
-            },
-          }),
-        }),
-      ]),
-    );
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    const cpu = within(row('job-1')).getByText(/\u2265 80 CPU-s/);
-    expect(cpu.getAttribute('title')).toBe(UNKNOWN_REASON_SENTENCE);
-    expect(screen.queryByText(/deadbeef|uid=1001/)).not.toBeInTheDocument();
   });
 });

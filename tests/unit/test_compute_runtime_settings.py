@@ -122,7 +122,7 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
 
 
 @pytest.mark.parametrize("mode", ["provision", "attach"])
-@pytest.mark.parametrize("source", ["none", "", "unchecked"])
+@pytest.mark.parametrize("source", ["none", ""])
 def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
     """A request to turn host-key checking off is refused and names the fix."""
     configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")

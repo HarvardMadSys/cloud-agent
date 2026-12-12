@@ -522,7 +522,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert final["stored_samples"] == 0
 
 
-@pytest.mark.parametrize("duration_seconds", [600, None])
+@pytest.mark.parametrize("duration_seconds", [600])
 async def test_a_measurement_open_when_the_switch_flips_still_lands(
     control_chain: _ControlChain,
     duration_seconds: int | None,

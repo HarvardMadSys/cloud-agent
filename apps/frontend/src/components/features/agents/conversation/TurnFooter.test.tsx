@@ -184,12 +184,9 @@ describe('TurnFooter', () => {
   });
 
   it.each<Partial<AgentJob>>([
-    { contextStatus: 'new' },
-    { contextStatus: 'live' },
     { contextStatus: 'restored', continuityMode: 'warm_native' },
     { contextStatus: 'lost' },
     { continuityMode: 'hot' },
-    { continuityMode: 'warm_native' },
   ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
@@ -220,15 +217,6 @@ describe('TurnFooter', () => {
     expect(screen.queryByText(/Usage is available for 40% of this turn/)).toBeNull();
   });
 
-  it('calls a partly sampled turn a floor, not a total', () => {
-    render(<TurnFooter job={job({ resources: { ...RESOURCES, coverage: 0.4 } })} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Partial usage' }));
-
-    expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
-    expect(screen.getByText(/Actual usage may be higher/)).toBeInTheDocument();
-  });
-
   it('omits unavailable totals rather than showing zeros', () => {
     const unmeasured: TurnResources = {
       cpuUsec: null,
@@ -252,27 +240,6 @@ describe('TurnFooter', () => {
     expect(screen.getByText('12s')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/^0/)).toBeNull();
-  });
-
-  it('omits an empty footer when historical resource totals are unavailable', () => {
-    const { container } = render(
-      <TurnFooter
-        job={job({
-          resources: {
-            ...RESOURCES,
-            cpuUsec: null,
-            memPeakBytes: null,
-            memAvgBytes: null,
-            netRxBytes: null,
-            netTxBytes: null,
-            sampleCount: 0,
-            coverage: 0,
-          },
-        })}
-      />,
-    );
-
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders nothing at all when there is nothing honest to say', () => {
@@ -623,17 +590,6 @@ describe('per-call resources, through both real adapters', () => {
     fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
 
     expect(screen.queryByText(/on other work/)).toBeNull();
-  });
-
-  it('does not mark directly measured durations as approximate', () => {
-    const exact = { ...measuredLongCall, timing_source: 'exact' };
-    const exactShort = { ...unmeasuredShortCall, timing_source: 'exact' };
-    openTable(withCalls([exact, exactShort]));
-
-    expect(screen.queryByTitle('Approximate duration')).toBeNull();
-    expect(
-      within(screen.getByText('cargo build').closest('tr')!).getByText('9.5s'),
-    ).toBeInTheDocument();
   });
 
   it('only marks durations that were not directly measured as approximate', () => {

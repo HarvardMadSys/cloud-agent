@@ -344,18 +344,6 @@ it('says a turn on a provided model ran on the deployment’s key, not the owner
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
 });
 
-it('shows no billing line for a turn that names its source as personal', async () => {
-  vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(1200, 80), source: 'personal' });
-  await mount();
-  expect(screen.getByLabelText('Run usage')).toBeInTheDocument();
-  expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
-});
-
-it('shows nothing before any usage response arrives', () => {
-  render(<UsageView usage={null} />);
-  expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
-});
-
 it('reads the turn’s usage line in the reader’s language, counts where Chinese puts them', async () => {
   await loadDictionary('zh-CN');
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');

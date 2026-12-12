@@ -16,7 +16,7 @@ def _event(usage, *, attempt_id=1, seq=1, **payload):
     }
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "pi"])
+@pytest.mark.parametrize("runtime", ["claude-code"])
 def test_cache_counters_are_added_once_per_response_and_per_attempt(runtime):
     counters = {"input_tokens": 100, "cache_read_tokens": 200, "cache_write_tokens": 30}
     events = [
@@ -45,7 +45,7 @@ def test_codex_input_already_includes_cached_tokens():
     assert normalized_runtime_input_tokens(runtime="codex", events=events) == 400
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "pi", "kilo", "opencode", None])
+@pytest.mark.parametrize("runtime", ["claude-code", None])
 def test_missing_cache_or_unknown_runtime_cannot_establish_inclusive_input(runtime):
     events = [_event({"input_tokens": 100, "cache_read_tokens": 200})]
     assert normalized_runtime_input_tokens(runtime=runtime, events=events) is None

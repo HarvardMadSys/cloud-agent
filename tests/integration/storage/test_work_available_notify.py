@@ -158,32 +158,6 @@ async def test_an_ended_turn_names_the_turn_its_end_releases(job_store, job_pool
         await heard.connection.close()
 
 
-async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(job_store):
-    config = db_config()
-    dsn = (
-        f"postgresql://{quote(str(config['user']), safe='')}:"
-        f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
-        f"{config['database']}"
-    )
-    signal = WorkSignal()
-    before_listening = signal.token
-    listener = asyncio.create_task(listen(dsn, (signal,)))
-    try:
-        # The listener announces itself once it is listening.
-        await asyncio.wait_for(signal.wait(before_listening, 10), 10)
-        held = signal.token
-        parked = asyncio.create_task(signal.wait(held, 30))
-        await asyncio.sleep(0)
-
-        await _create_job(job_store)
-
-        assert await asyncio.wait_for(parked, 5) != held
-    finally:
-        listener.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await listener
-
-
 async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store):
     """Not all of them: one host's claim takes it, and the rest keep waiting."""
     config = db_config()

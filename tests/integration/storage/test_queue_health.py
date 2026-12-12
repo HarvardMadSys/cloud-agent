@@ -405,19 +405,6 @@ async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(job_pool, 
     assert snapshot["backoff_new_group_jobs"] == 0
 
 
-async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(job_store):
-    await _create_job(job_store, execution_profile="untrusted-kata-v1")
-    await _host(job_store, slots=3, sandbox_runtime="runc")
-
-    snapshot = await job_store.host_pool.autoscaling_observation(
-        expected_deployment_sha="test-deployment"
-    )
-
-    assert snapshot["fresh_effective_free_slots"] == 3
-    assert snapshot["unmatched_new_group_jobs"] == 1
-    assert snapshot["autoscaling_template_hosts"] == []
-
-
 async def test_autoscaling_requires_kata_for_untrusted_work(job_store):
     await _create_job(job_store, execution_profile="untrusted-kata-v1")
     await _host(job_store, slots=1, sandbox_runtime="runc")

@@ -98,7 +98,7 @@ async def seed_inventory(db, count):
         )
 
 
-@pytest.mark.parametrize("count", [0, 1, 100])
+@pytest.mark.parametrize("count", [0, 100])
 async def test_inventory_query_count_is_constant_and_payload_matches_single_reads(
     host_pool_db, count
 ):

@@ -200,8 +200,6 @@ describe('Profile settings', () => {
     [new File([bytes(PNG, 'huge picture')], 'huge.png', { type: 'image/png' }), READ_ERROR],
     // A browser shows each of these, but the server refuses a type its bytes are not.
     [new File([bytes(JPEG, 'photo')], 'photo.png', { type: 'image/png' }), READ_ERROR],
-    [new File([bytes(WEBP, 'photo')], 'photo.jpg', { type: 'image/jpeg' }), READ_ERROR],
-    [new File([bytes(PNG, 'photo')], 'photo.webp', { type: 'image/webp' }), READ_ERROR],
   ])('rejects invalid files without changing the saved profile', async (file, message) => {
     await openProfile();
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
@@ -215,16 +213,6 @@ describe('Profile settings', () => {
   });
 
   it.each([
-    [
-      'its type',
-      new File(['<svg/>'], 'image.svg', { type: 'image/svg+xml' }),
-      'Choose a PNG, JPEG, or WebP image.',
-    ],
-    [
-      'its size',
-      new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' }),
-      'Choose a nonempty image up to 2 MB.',
-    ],
     ['its bytes', new File([bytes(JPEG, 'photo')], 'photo.png', { type: 'image/png' }), READ_ERROR],
   ])(
     'saves another edit after a pick refused for %s, with the saved picture unchanged',

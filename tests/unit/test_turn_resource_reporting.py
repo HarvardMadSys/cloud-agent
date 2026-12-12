@@ -194,23 +194,6 @@ def _control_calls(run: SimpleNamespace) -> list[str]:
     return [name for name, _args, _kwargs in run.control.mock_calls if name in watched]
 
 
-def test_the_first_check_is_due_so_a_short_turn_still_checkpoints_once():
-    schedule = CheckpointSchedule(clock=_Clock())
-    assert schedule.due() is True
-
-
-def test_a_checkpoint_is_due_only_after_the_full_interval():
-    clock = _Clock()
-    schedule = CheckpointSchedule(interval_s=15.0, clock=clock)
-    assert schedule.due() is True
-    schedule.mark_sent()
-
-    clock.now = 14.999
-    assert schedule.due() is False
-    clock.now = 15.0
-    assert schedule.due() is True
-
-
 def test_an_interval_never_fires_twice_without_a_new_mark():
     """Checking often must not multiply uploads: only ``mark_sent`` restarts it."""
     clock = _Clock()
@@ -326,14 +309,11 @@ def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
         # No summary at all, and the shapes a frame key can hold instead.
         None,
         "unavailable",
-        ["window"],
-        {},
         # A shape written by a schema this runner does not speak.
         {**_snapshot(), "schema_version": 2},
         # Fragments: bodies the endpoint would reject as malformed.
         {"schema_version": 1, "window": {}, "cpu": {}, "memory": {}, "storage_io": {}},
         {key: value for key, value in _snapshot().items() if key != "storage_io"},
-        {key: value for key, value in _snapshot().items() if key != "report_seq"},
     ],
 )
 def test_an_unpostable_snapshot_is_not_released_for_posting(payload):

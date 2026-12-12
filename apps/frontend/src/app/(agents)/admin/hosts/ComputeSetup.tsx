@@ -8,9 +8,12 @@ import {
   createAutomaticComputeSetup,
   getComputeAutomaticSetup,
   saveComputeDeploymentProfile,
+  validateComputeConnection,
   type AutomaticComputeSetupRequest,
   type AutomaticComputeSetupStatus,
+  type ComputeCatalog,
   type ComputeConnection,
+  type ComputeProvider,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -21,6 +24,13 @@ import {
   primaryClass,
   revealInvalidControl,
 } from './compute-ui';
+
+import {
+  CredentialFields,
+  initialCredential,
+  NEW_CREDENTIAL,
+  saveNewCredential,
+} from './ComputeCredentials';
 
 const CREDENTIALS = [
   ['mcp.key', 'MCP tunnel private key'],
@@ -36,7 +46,13 @@ type SavedAutomaticSetup = {
   parameters: AutomaticSetupParameters;
 };
 
-function AutomaticSetupIntro({ hasConnections }: { hasConnections: boolean }) {
+function AutomaticSetupIntro({
+  hasConnections,
+  canAddKey,
+}: {
+  hasConnections: boolean;
+  canAddKey: boolean;
+}) {
   const machines = 'control-plane machine';
   return (
     <>
@@ -45,9 +61,9 @@ function AutomaticSetupIntro({ hasConnections }: { hasConnections: boolean }) {
         release, creates the Host environment and dedicated tunnel credentials, and configures the
         connections automatically.
       </p>
-      {!hasConnections && (
+      {!hasConnections && canAddKey && (
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          Add SSH connections for the {machines} under Connections first.
+          Add an SSH key for the {machines} below.
         </p>
       )}
       <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -133,6 +149,39 @@ function saveSetupIntent(saved: SavedAutomaticSetup | null) {
   }
 }
 
+const NEW_KEY_NAME = 'Control-plane key';
+
+// Automatic setup reaches the control-plane machine with a saved SSH key. Like
+// Add server, it adds one in the form when none is saved, and asks for its
+// verified host keys too: setup refuses a key without them.
+function setupKeyProvider(catalog?: ComputeCatalog | null): ComputeProvider | undefined {
+  const provider = catalog?.secret_store_configured
+    ? catalog.providers.find((item) => item.id === 'existing_ssh')
+    : undefined;
+  return (
+    provider && {
+      ...provider,
+      connection_fields: provider.connection_fields.map((field) => ({ ...field, required: true })),
+    }
+  );
+}
+
+/** The key chosen, or a new one while none is saved and the form can add it. */
+function keyChoice(
+  selection: string,
+  saved: ComputeConnection[],
+  provider: ComputeProvider | undefined,
+): string {
+  return selection || (provider && saved.length === 0 ? NEW_CREDENTIAL : '');
+}
+
+/** Whether the key chosen is to be saved or verified first: setup refuses one
+ * that is not verified, and a key starts unverified. */
+function keyNeedsSetup(choice: string, saved: ComputeConnection[]): boolean {
+  const key = saved.find((connection) => connection.id === choice);
+  return choice === NEW_CREDENTIAL || (key !== undefined && key.status !== 'verified');
+}
+
 async function encode(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = '';
@@ -144,10 +193,15 @@ async function encode(file: File): Promise<string> {
 }
 
 export default function ComputeSetup({
+  catalog,
   connections,
+  onConnectionSaved,
   onSaved,
 }: {
+  /** Lets automatic setup add the SSH key it needs. */
+  catalog?: ComputeCatalog | null;
   connections: ComputeConnection[];
+  onConnectionSaved?: (connection: ComputeConnection) => void;
   onSaved: () => void;
 }) {
   const [manual, setManual] = useState(false);
@@ -176,7 +230,13 @@ export default function ComputeSetup({
         </button>
       </div>
       <div hidden={manual}>
-        <AutomaticComputeSetup connections={connections} onSaved={onSaved} onBusy={setBusy} />
+        <AutomaticComputeSetup
+          connections={connections}
+          sshProvider={setupKeyProvider(catalog)}
+          onConnectionSaved={onConnectionSaved}
+          onSaved={onSaved}
+          onBusy={setBusy}
+        />
       </div>
       {manual && <ManualComputeSetup onSaved={onSaved} />}
     </div>
@@ -185,16 +245,21 @@ export default function ComputeSetup({
 
 function AutomaticComputeSetup({
   connections,
+  sshProvider,
+  onConnectionSaved,
   onSaved,
   onBusy,
 }: {
   connections: ComputeConnection[];
+  sshProvider?: ComputeProvider;
+  onConnectionSaved?: (connection: ComputeConnection) => void;
   onSaved: () => void;
   onBusy: (busy: boolean) => void;
 }) {
   const sshConnections = connections.filter(
     (connection) => connection.provider_id === 'existing_ssh',
   );
+  const [newKey, setNewKey] = useState(() => initialCredential(sshProvider, []));
   const [status, setStatus] = useState<AutomaticComputeSetupStatus | null>(null);
   const [control, setControl] = useState({
     connection_id: '',
@@ -247,15 +312,41 @@ function AutomaticComputeSetup({
     return () => controller.abort();
   }, []);
 
+  const choice = keyChoice(control.connection_id, sshConnections, sshProvider);
+  const keyOptions = sshConnections.map((connection) => ({
+    value: connection.id,
+    label: connection.name,
+  }));
+  if (sshProvider) keyOptions.push({ value: NEW_CREDENTIAL, label: 'Add a new SSH key…' });
+
+  // A new key is saved before the setup is sent, and then chosen in its place,
+  // so a retry sends the same key and no private key stays in the form.
+  async function setupKey(): Promise<string> {
+    let key = sshConnections.find((connection) => connection.id === choice);
+    if (choice === NEW_CREDENTIAL && sshProvider) {
+      const saved = await saveNewCredential(sshProvider, newKey, NEW_KEY_NAME);
+      key = saved;
+      setControl((current) => ({ ...current, connection_id: saved.id }));
+      setNewKey(initialCredential(sshProvider, []));
+      onConnectionSaved?.(saved);
+    }
+    if (key && key.status !== 'verified') {
+      key = (await validateComputeConnection(key.id)).connection;
+      onConnectionSaved?.(key);
+    }
+    return key?.id ?? choice;
+  }
+
   async function submit() {
     if (busy || !status?.available) return;
     setBusy(true);
     onBusy(true);
     setError(null);
     try {
+      const connectionId = keyNeedsSetup(choice, sshConnections) ? await setupKey() : choice;
       const parameters = {
         control: {
-          connection_id: control.connection_id,
+          connection_id: connectionId,
           address: control.address.trim(),
           port: Number(control.port),
           username: control.username.trim(),
@@ -299,7 +390,10 @@ function AutomaticComputeSetup({
         void submit();
       }}
     >
-      <AutomaticSetupIntro hasConnections={sshConnections.length > 0} />
+      <AutomaticSetupIntro
+        hasConnections={sshConnections.length > 0}
+        canAddKey={Boolean(sshProvider)}
+      />
       {!status && !error && <p role="status">Checking automatic setup availability…</p>}
       {status && !status.available && (
         <div role="alert" className="space-y-2 text-sm text-amber-700 dark:text-amber-300">
@@ -337,17 +431,22 @@ function AutomaticComputeSetup({
                 <Select
                   className={inputClass}
                   required
-                  value={value.connection_id}
+                  value={choice}
                   onValueChange={(next) => update({ ...value, connection_id: next })}
                   options={[
                     { value: '', label: 'Select an administrative SSH key' },
-                    ...sshConnections.map((connection) => ({
-                      value: connection.id,
-                      label: connection.name,
-                    })),
+                    ...keyOptions,
                   ]}
                 />
               </label>
+              {choice === NEW_CREDENTIAL && sshProvider && (
+                <CredentialFields
+                  provider={sshProvider}
+                  value={newKey}
+                  onChange={setNewKey}
+                  suggestedName={NEW_KEY_NAME}
+                />
+              )}
               <details>
                 <summary className="cursor-pointer text-sm">Custom SSH port</summary>
                 <label className="mt-3 block text-sm">
@@ -447,7 +546,7 @@ function AutomaticComputeSetup({
       <div className="flex justify-end border-t border-gray-200 pt-4 dark:border-white/10">
         <button
           className={primaryClass}
-          disabled={busy || !status?.available || sshConnections.length === 0}
+          disabled={busy || !status?.available || keyOptions.length === 0}
           type="submit"
         >
           {busy

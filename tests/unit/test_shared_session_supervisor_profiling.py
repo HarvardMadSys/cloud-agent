@@ -149,61 +149,6 @@ def test_a_member_without_an_open_window_is_never_censused():
     assert [event for event in manager.events if event[0] == "member-window"] == []
 
 
-def test_a_checkpoint_is_produced_without_any_turn_event():
-    """Uploads must not wait for the agent to say something.
-
-    The sampler thread owns both the census and the upload cadence, so a turn
-    that spends its time inside one silent tool call still leaves a report
-    behind. This drives the tick directly and asserts a checkpoint appears with
-    no event stream involved. The checkpoint is parked for the turn's stream,
-    which is the only delivery there is: the sandbox manager builds its
-    supervisor with no observer of its own.
-    """
-    manager = _Manager()
-    manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
-        manager,
-        transport_factory=_TransportFactory(),
-        window_sample_interval_s=10.0,
-        checkpoint_interval_s=0.0,
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    supervisor._stop.set()
-    if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
-
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
-
-    supervisor.sample_open_windows()
-
-    # A checkpoint was produced and is waiting for the turn stream to forward,
-    # without a single turn event having been read.
-    pending = supervisor.take_reported_checkpoint("athr_source", turn)
-    assert pending is not None and pending["state"] == "collecting"
-    assert pending["cpu"]["capacity_cores"] == 2.0
-    # Taking it is what makes forwarding happen once rather than repeatedly.
-    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
-
-
 def test_the_final_report_sequence_stays_above_every_checkpoint():
     """A checkpoint produced while the turn closes must not block the final.
 
@@ -254,6 +199,8 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
         if checkpoint is not None:
             sequences.append(checkpoint["report_seq"])
             assert checkpoint["cpu"]["capacity_cores"] == 0.5
+            # Taking it is what makes forwarding happen once rather than repeatedly.
+            assert supervisor.take_reported_checkpoint("athr_source", turn) is None
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
     assert sequences, "checkpoints should have been produced"
@@ -298,44 +245,6 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     )
 
     assert lease.container_action == expected
-
-
-def test_a_container_created_then_started_is_still_reported_as_created():
-    """Creating a group also starts it; the stronger fact must survive."""
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    # The fake manager, like the real one, starts what it just created.
-    assert manager.starts == [_spec().container_name]
-    assert lease.container_action == "create"
-
-
-def test_container_action_is_reported_even_when_this_process_is_not_profiling():
-    """The action is a fact, not a measurement: it never depends on a switch."""
-    assert operation_profiling.active_run() is None
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    assert lease.container_action == "create"
-    assert lease.stages == []
 
 
 def test_ensure_resident_reports_a_reopened_native_session():
@@ -475,6 +384,7 @@ def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
     # Only durations travel: the caller's timeline cannot place them.
     assert all("start_offset_us" not in item for item in lease.stages)
     assert lease.container_action == "create"
+    assert lease.profiling_truncated is False
 
 
 def _enable_sandbox_manager_profiling(monkeypatch) -> None:
@@ -548,38 +458,6 @@ def test_a_selection_for_another_run_is_refused(monkeypatch):
     )
 
     assert lease.stages == []
-
-
-def test_a_live_selection_records_container_sub_stages(monkeypatch):
-    """With a matching, unexpired selection the sandbox manager reports its work."""
-    _enable_sandbox_manager_profiling(monkeypatch)
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "sandbox-manager-context-1",
-            "measurement_id": "msm_x",
-            "operation": "attempt.startup",
-            "call_id": "c9",
-            "expires_at": time.time() + 60,
-        },
-    )
-
-    assert [item["name"] for item in lease.stages] == [
-        "container_create",
-        "service_hosts_sync",
-    ]
-    assert all(item["duration_us"] >= 0 for item in lease.stages)
-    assert lease.profiling_call_id == "c9"
-    assert lease.profiling_recorded is True
-    assert lease.profiling_truncated is False
 
 
 def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):

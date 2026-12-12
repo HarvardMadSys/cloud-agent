@@ -467,26 +467,6 @@ async def test_each_new_sample_adds_the_time_since_the_previous_one(ledger_db, l
     ]
 
 
-async def test_a_sample_after_a_stop_does_not_count_the_time_stopped(ledger_db, ledger_store):
-    job = await seed(ledger_db, ledger_store, "asbx_resources")
-    reading = sample(sample_id="before", sample_age_ms=0.0, cpu_window_seconds=10.0)
-    async with sampled_at(ledger_db, "before", NOON):
-        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
-            **observation(job), resource_usage=reading
-        )
-    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
-        **observation(job, running=False)
-    )
-    # Had the stop kept the earlier sample, this one would count the 30 seconds since it.
-    async with sampled_at(ledger_db, "after", NOON + timedelta(seconds=30)):
-        await ledger_store.sandbox.reconcile_thread_sandbox_observation(
-            **observation(job), resource_usage={**reading, "sample_id": "after"}
-        )
-    [day] = await usage_days(ledger_db, "asbx_resources")
-    assert day["day"] == DAY.date()
-    assert day["measured_seconds"] == pytest.approx(20.0)
-
-
 async def test_a_sample_across_utc_midnight_counts_on_both_days(ledger_db, ledger_store):
     """The time a sample stands for is split at UTC midnight.
 

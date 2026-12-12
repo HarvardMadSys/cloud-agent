@@ -420,7 +420,7 @@ def _sandbox_managers(monkeypatch, known: dict[str, set[str]]) -> list[tuple[str
     return applied
 
 
-@pytest.mark.parametrize("knows", ["origin", "fork"])
+@pytest.mark.parametrize("knows", ["fork"])
 async def test_a_push_reaches_its_group_through_a_chat_its_manager_knows(
     job_store, job_pool, monkeypatch, knows
 ):

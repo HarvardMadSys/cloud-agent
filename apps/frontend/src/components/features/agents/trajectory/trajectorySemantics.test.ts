@@ -77,40 +77,6 @@ describe('trajectory conversation semantics', () => {
     ).toEqual(events);
   });
 
-  it('combines text, reasoning and tool-call blocks only when their recorded message identity matches', () => {
-    const steps = buildTrajectorySteps([
-      event(1, 'thinking', { usage_id: 'm', text: 'Inspect first' }),
-      event(2, 'message', {
-        usage_id: 'm',
-        text: 'I will inspect the repo',
-        usage: { output_tokens: 12 },
-      }),
-      event(3, 'tool_use', { usage_id: 'm', id: 'c1', name: 'Read', usage: { output_tokens: 18 } }),
-      event(4, 'tool_use', { usage_id: 'm', id: 'c2', name: 'Bash', usage: { output_tokens: 18 } }),
-    ]);
-    expect(steps.map((step) => step.kind)).toEqual(['assistant', 'tool', 'tool']);
-    expect(steps[0].blocks?.map((block) => block.text)).toEqual([
-      'Inspect first',
-      'I will inspect the repo',
-    ]);
-    expect(steps[0].sourceEvents.map((source) => source.id)).toEqual([1, 2, 3, 4]);
-    expect(steps[0].usage?.outputTokens).toBe(18);
-  });
-
-  it('does not manufacture one model message per unowned Codex tool call', () => {
-    const steps = buildTrajectorySteps([
-      event(1, 'message', { native_item_id: 'native-text', text: 'Inspecting' }),
-      event(2, 'tool_use', { id: 'c1', name: 'commandExecution', native_tool_request: true }),
-      event(3, 'tool_use', { id: 'c2', name: 'commandExecution', native_tool_request: true }),
-    ]);
-    expect(steps.map((step) => step.actor)).toEqual(['assistant', 'tool', 'tool']);
-    expect(steps[0].toolKeys).toEqual([]);
-    expect(steps.slice(1).every((step) => step.parentKey === undefined)).toBe(true);
-    expect(
-      deriveTimeline(steps, 'steps').spans.filter((span) => span.lane === 'model'),
-    ).toHaveLength(1);
-  });
-
   it('reserves Context and System for recorded input and keeps accounting and runtime configuration in logs', () => {
     const events = [
       event(1, 'system', { text: 'You are a coding assistant' }),

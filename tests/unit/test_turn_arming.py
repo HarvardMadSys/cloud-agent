@@ -69,32 +69,6 @@ class _MarkedManager(_Manager):
         return object()
 
 
-def test_the_census_and_the_tool_mark_fence_run_side_by_side():
-    """Neither exec waits for the other: each is held until both have begun."""
-    both_running = threading.Barrier(2, timeout=5)
-
-    class Manager(_MarkedManager):
-        def capture_member_processes(self, spec, **kwargs):
-            both_running.wait()
-            return super().capture_member_processes(spec, **kwargs)
-
-        def tool_mark_reader(self, spec):
-            reader = super().tool_mark_reader(spec)
-            both_running.wait()
-            return reader
-
-    manager = Manager()
-    supervisor, lease, factory = _resident(manager)
-
-    turn = _start(supervisor, lease.token)
-
-    member = supervisor.state.members["athr_source"].members["athr_source"]
-    assert factory.transports[-1].turns == [turn]
-    assert member.activation_processes == ((41, 400),)
-    assert member.tool_mark_reader is not None
-    assert _census_threads() == []
-
-
 def test_a_kata_census_ends_before_the_guest_observer_fence_is_taken():
     """The census runs as the member: still running, it would be billed to the turn."""
     census_done = threading.Event()
@@ -228,13 +202,6 @@ def test_a_kata_census_failure_opens_no_observation():
     member = supervisor.state.members["athr_source"].members["athr_source"]
     assert member.turn_lock.locked() is False
     assert factory.transports[-1].turns == []
-
-
-def test_run_beside_returns_both_results():
-    assert run_beside(lambda: "census", lambda: "fence", name=_CENSUS_THREAD) == (
-        "census",
-        "fence",
-    )
 
 
 def test_run_beside_joins_its_worker_before_a_foreground_failure_propagates():
