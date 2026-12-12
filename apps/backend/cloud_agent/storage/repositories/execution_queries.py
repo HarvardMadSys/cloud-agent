@@ -177,6 +177,7 @@ class PostgresExecutionQueries:
                 )
                 SELECT owned.thread_id,
                        j.id AS job_id,
+                       j.runtime,
                        a.id AS attempt_id,
                        a.started_at,
                        latest.event_seq,
@@ -203,6 +204,7 @@ class PostgresExecutionQueries:
             if not rows:
                 return None
             job_ids = list(dict.fromkeys(str(row["job_id"]) for row in rows))
+            runtimes = {str(row["job_id"]): row["runtime"] for row in rows}
             attempts = [
                 {
                     "attempt_id": int(row["attempt_id"]),
@@ -223,6 +225,7 @@ class PostgresExecutionQueries:
                 job_ids=job_ids,
                 attempts=attempts,
                 rollups=rollups,
+                runtimes=runtimes,
             ),
         }
 

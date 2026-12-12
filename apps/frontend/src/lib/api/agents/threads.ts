@@ -54,9 +54,15 @@ export interface AgentThreadStatsApi {
    * first token.
    */
   first_output_seconds: number | null;
+  /** The runtime's raw input counter; Codex's includes the cache, Claude Code's and pi's do not. */
   input_tokens: number | null;
   output_tokens: number | null;
   cache_read_tokens: number | null;
+  /** Codex reports a missing count as 0. */
+  cache_write_tokens: number | null;
+  /** Input not reported as a cache read or write; null when it cannot be split. */
+  uncached_input_tokens: number | null;
+  /** Cache reads over all input; null when uncached_input_tokens is. */
   cache_hit_ratio: number | null;
   output_tokens_per_second: number | null;
   tokens_source: string;

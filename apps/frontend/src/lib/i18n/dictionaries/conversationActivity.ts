@@ -27,8 +27,12 @@ export const conversationActivityEn = {
   'threadStats.cache': 'Cache hit {percent}%',
   'threadStats.cacheTitle': 'Share of input tokens served from the provider’s prompt cache.',
   'threadStats.input': 'Input {count} tok',
+  'threadStats.inputCache': 'Input {count} tok ({cached} cache read)',
+  'threadStats.inputCacheWrite': 'Input {count} tok ({cached} cache read, {written} cache write)',
   'threadStats.output': 'Output {count} tok',
   'threadStats.tokensTitle': 'Tokens this thread has sent and received, summed over every turn.',
+  'threadStats.tokensSplitTitle':
+    'Tokens this thread has sent and received, summed over every turn. Cache reads and writes are part of input.',
   'threadStats.tokensUnavailable': 'Tokens —',
   'threadStats.tokensUnavailableTitle':
     'This thread’s harness does not report token counts, so none are shown.',

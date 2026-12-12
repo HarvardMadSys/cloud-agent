@@ -90,7 +90,7 @@ _REASONING_KEYS = (REASONING_KEY,)
 #: Runtimes that report uncached input, cache reads and cache writes as
 #: disjoint counters: their cache-inclusive input is the sum of the three.
 DISJOINT_INPUT_RUNTIMES = frozenset({"claude-code", "pi"})
-#: Runtimes whose input counter already includes cache hits.
+#: Runtimes whose input counter already includes cache reads and writes.
 INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex"})
 #: Runtimes whose input counters establish cache-inclusive input.
 _NORMALIZED_INPUT_RUNTIMES = DISJOINT_INPUT_RUNTIMES | INCLUSIVE_INPUT_RUNTIMES
@@ -148,11 +148,18 @@ class ThreadStats:
     #: the wait for a whole block, so it is not time to first token. ``None``
     #: when no turn has both timestamps.
     first_output_seconds: float | None
+    #: The runtime's raw input counter, summed. Codex's includes the cache;
+    #: Claude Code's and pi's do not.
     input_tokens: int | None
     output_tokens: int | None
     cache_read_tokens: int | None
-    #: Cached share of all input tokens, from ``0.0`` to ``1.0``. ``None`` when the
-    #: runtime reports no cache counters.
+    #: Codex reports a missing count as ``0``.
+    cache_write_tokens: int | None
+    #: Input not reported as a cache read or write. ``None`` unless every turn
+    #: that reported usage can be split by its runtime.
+    uncached_input_tokens: int | None
+    #: ``cache_read_tokens`` over all input, from ``0.0`` to ``1.0``. ``None``
+    #: whenever ``uncached_input_tokens`` is.
     cache_hit_ratio: float | None
     #: Output tokens per second of model time, over the executions that report
     #: a believable output count: time without a count and a count without time
@@ -426,6 +433,7 @@ def summarize_thread_rollups(
     job_ids: Sequence[str],
     attempts: Iterable[Mapping[str, Any]],
     rollups: Iterable[AttemptStatsRollup],
+    runtimes: Mapping[str, str | None] | None = None,
 ) -> ThreadStats:
     """Combine cached attempt facts with the exact public thread semantics."""
     by_job: dict[str, list[AttemptStatsRollup]] = {job_id: [] for job_id in job_ids}
@@ -437,9 +445,19 @@ def summarize_thread_rollups(
     wall_seconds = tool_seconds = rate_seconds = 0.0
     produced_text = False
     first_output_samples: list[float] = []
+    split = _InputSplit()
 
     for job_id, job_rollups in by_job.items():
         ordered = sorted(job_rollups, key=lambda item: item.attempt_id)
+        job_totals = rollup_token_totals(ordered)
+        split.add_turn(
+            inclusive=rollup_normalized_input_tokens(
+                runtime=(runtimes or {}).get(job_id), rollups=ordered
+            ),
+            cached=job_totals["cache_read_tokens"],
+            written=job_totals["cache_write_tokens"],
+            reported=any(item.saw_usage for item in ordered),
+        )
         for item in ordered:
             # Add in the per-execution order :func:`summarize_thread` uses over
             # the events, so the float sums match its result exactly.
@@ -479,7 +497,9 @@ def summarize_thread_rollups(
         input_tokens=totals.input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=totals.cache_read_tokens,
-        cache_hit_ratio=totals.cache_hit_ratio(),
+        cache_write_tokens=totals.cache_write_tokens,
+        uncached_input_tokens=split.uncached(),
+        cache_hit_ratio=split.hit_ratio(),
         output_tokens_per_second=(
             _rate(rate_tokens, rate_seconds) if output_tokens is not None else None
         ),
@@ -594,6 +614,7 @@ def summarize_thread(
     job_ids: Sequence[str],
     attempts: Iterable[Mapping[str, Any]],
     events: Iterable[Mapping[str, Any]],
+    runtimes: Mapping[str, str | None] | None = None,
 ) -> ThreadStats:
     """Summarize one thread from its jobs, attempts and events.
 
@@ -604,6 +625,8 @@ def summarize_thread(
     :param events: the thread's event rows, each with ``job_id``,
         ``event_type``, ``payload`` and ``created_at``. Order does not
         matter; events are grouped and sorted here.
+    :param runtimes: each job's runtime, which decides how its input splits
+        by cache. Without it the split is unknown.
     :returns: the aggregate, with unavailable measures left ``None``.
     """
     by_job: dict[str, list[Mapping[str, Any]]] = {job_id: [] for job_id in job_ids}
@@ -623,11 +646,19 @@ def summarize_thread(
     first_output_samples: list[float] = []
     totals = _TokenTotals()
     produced_text = False
+    split = _InputSplit()
 
     for job_id, job_events in by_job.items():
         ordered = sorted(job_events, key=_event_sort_key)
         if not ordered:
             continue
+        job_usage, job_input = reported_usage(runtime=(runtimes or {}).get(job_id), events=ordered)
+        split.add_turn(
+            inclusive=job_input,
+            cached=job_usage["cache_read_tokens"],
+            written=job_usage["cache_write_tokens"],
+            reported=any(value is not None for value in job_usage.values()),
+        )
 
         tool_calls += sum(1 for event in ordered if event.get("event_type") == _TOOL_USE)
         failed_tool_calls += sum(
@@ -693,7 +724,9 @@ def summarize_thread(
         input_tokens=totals.input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=totals.cache_read_tokens,
-        cache_hit_ratio=totals.cache_hit_ratio(),
+        cache_write_tokens=totals.cache_write_tokens,
+        uncached_input_tokens=split.uncached(),
+        cache_hit_ratio=split.hit_ratio(),
         output_tokens_per_second=(
             _rate(rate_tokens, rate_seconds) if output_tokens is not None else None
         ),
@@ -730,15 +763,44 @@ class _TokenTotals:
             current = getattr(self, field)
             setattr(self, field, value if current is None else current + value)
 
-    def cache_hit_ratio(self) -> float | None:
-        """Cached share of every input token this thread paid for."""
-        if self.cache_read_tokens is None:
+
+class _InputSplit:
+    """A thread's input split by cache, from each turn's cache-inclusive input.
+
+    A turn that reported usage but cannot be split makes the whole split
+    unknown rather than partial.
+    """
+
+    def __init__(self) -> None:
+        self._turns = 0
+        self._known = True
+        self._inclusive = 0
+        self._cached = 0
+        self._written = 0
+
+    def add_turn(
+        self, *, inclusive: int | None, cached: int | None, written: int | None, reported: bool
+    ) -> None:
+        if not reported:
+            return
+        self._turns += 1
+        written = written or 0
+        if inclusive is None or cached is None or cached + written > inclusive:
+            self._known = False
+            return
+        self._inclusive += inclusive
+        self._cached += cached
+        self._written += written
+
+    def uncached(self) -> int | None:
+        if not self._turns or not self._known:
             return None
-        billed = (self.input_tokens or 0) + (self.cache_write_tokens or 0)
-        total = self.cache_read_tokens + billed
-        if total <= 0:
+        return self._inclusive - self._cached - self._written
+
+    def hit_ratio(self) -> float | None:
+        if not self._turns or not self._known or self._inclusive <= 0:
             return None
-        return self.cache_read_tokens / total
+        return self._cached / self._inclusive
 
 
 def normalized_runtime_input_tokens(
@@ -747,7 +809,7 @@ def normalized_runtime_input_tokens(
     """Return cache-inclusive input only when the runtime's counters establish it.
 
     Claude and pi report uncached input, cache reads and cache writes as
-    disjoint counters. Codex input already includes cache hits. Missing cache
+    disjoint counters. Codex input already includes cache reads and writes. Missing cache
     counters cannot be assumed to be zero, and unknown harnesses have no
     verified input convention. Keep the original counters alongside this
     nullable projection for diagnostics.
