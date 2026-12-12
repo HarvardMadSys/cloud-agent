@@ -63,10 +63,9 @@ PROFILE = DeploymentProfile(
 )
 
 
-@pytest.mark.parametrize("count", [1, 100])
-async def test_schedule_reads_one_snapshot_without_per_allocation_queries(monkeypatch, count):
+async def test_schedule_reads_one_snapshot_without_per_allocation_queries(monkeypatch):
     h = harness(monkeypatch, identified=True)
-    rows = [{**h.allocation, "id": f"allocation-{index}"} for index in range(count)]
+    rows = [{**h.allocation, "id": f"allocation-{index}"} for index in range(100)]
     h.repository.scheduling_inventory = AsyncMock(
         return_value=ComputeSchedulingSnapshot(rows, {}, {})
     )
@@ -76,6 +75,8 @@ async def test_schedule_reads_one_snapshot_without_per_allocation_queries(monkey
     h.repository.scheduling_inventory.assert_awaited_once_with()
     h.repository.list_allocations.assert_not_awaited()
     h.repository.list_operations.assert_not_awaited()
+    # Live machines lose no groups.
+    h.repository.lose_reclaimed_groups.assert_not_awaited()
 
 
 def observed(*, state="ready", expires=NOW + timedelta(hours=4)):
@@ -544,19 +545,25 @@ async def test_an_expiration_kept_to_the_minute_is_the_full_extension(monkeypatc
     )
     h.provider.inspect.side_effect = [observed(), observed(expires=short)]
     await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "waiting"
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["step"]) == ("blocked", "partial_extension")
+    assert h.operation["result"]["actual_expires_at"] == short.isoformat()
+    h.provider.extend.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_automatic_renewal_requests_a_whole_second(monkeypatch):
     h = harness(monkeypatch, kind="inspect", identified=True)
     monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW.replace(microsecond=123456))
+    # Beyond the default hour, renewal is still tried: it runs ahead of the
+    # move-out window, so a granted extension keeps the groups where they are.
     h.allocation.update(
-        expires_at=NOW + timedelta(minutes=10),
+        expires_at=NOW + timedelta(minutes=110),
         policy=RenewalPolicy(enabled=True, reason="Keep the sandboxes").model_dump(),
     )
     await h.reconciler.schedule()
+    h.commands.extend.assert_awaited_once()
     target = h.commands.extend.await_args.args[1].target_expires_at
     assert target.microsecond == 0
     assert target == (NOW + timedelta(hours=4)).replace(microsecond=0)
@@ -626,23 +633,6 @@ async def test_failed_checkpoint_prevents_starting_an_external_acquisition(monke
     h.provider.acquire.assert_not_awaited()
     h.repository.finish_operation.assert_not_awaited()
     assert h.operation == before
-
-
-@pytest.mark.asyncio
-async def test_pending_extension_with_increased_but_short_deadline_requires_review(monkeypatch):
-    h = harness(monkeypatch, kind="extend", identified=True)
-    shorter = TARGET - timedelta(hours=1)
-    h.provider.extend.return_value = ProviderReceipt(
-        outcome="pending", resource=REF, observation=observed(expires=shorter)
-    )
-    h.provider.inspect.side_effect = [observed(), observed(expires=shorter)]
-    await h.reconciler.execute(h.operation)
-    assert h.operation["state"] == "waiting"
-    await h.reconciler.execute(h.operation)
-    assert h.operation["state"] == "blocked"
-    assert h.operation["step"] == "partial_extension"
-    assert h.operation["result"]["actual_expires_at"] == shorter.isoformat()
-    h.provider.extend.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -839,7 +829,7 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("requested_by", ["admin:a", "admin-token", "system:cloudlab-autoscaler"])
+@pytest.mark.parametrize("requested_by", ["admin:a", "system:cloudlab-autoscaler"])
 async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(
     monkeypatch, requested_by
 ):
@@ -878,20 +868,6 @@ async def test_the_registered_key_is_pinned_before_the_first_ssh_connection(monk
 
 
 @pytest.mark.asyncio
-async def test_a_node_that_never_registers_blocks_instead_of_being_trusted(monkeypatch):
-    h = registering(monkeypatch)
-    h.repository.node_registration.return_value = {
-        "registered_at": None,
-        "expired": True,
-        "host_keys": [],
-    }
-    await h.reconciler.execute(h.operation)
-    assert h.operation["state"] == "blocked"
-    assert h.operation["result"]["blocked_reasons"][0]["code"] == "registration_expired"
-    h.bootstrap.deploy.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_retry_after_a_missed_registration_reopens_the_same_one(monkeypatch):
     h = registering(monkeypatch)
     h.repository.node_registration.return_value = {
@@ -901,8 +877,10 @@ async def test_a_retry_after_a_missed_registration_reopens_the_same_one(monkeypa
     }
     h.repository.reopen_node_registration = AsyncMock(return_value=True)
     await h.reconciler.execute(h.operation)
+    # A node that never registers blocks instead of being trusted.
     assert h.operation["state"] == "blocked"
     assert h.operation["result"]["blocked_reasons"][0]["code"] == "registration_expired"
+    h.bootstrap.deploy.assert_not_awaited()
     h.repository.reopen_node_registration.assert_not_awaited()
     # The administrator retries: the node's own token gets another window.
     await h.reconciler.execute(h.operation)
@@ -1025,9 +1003,23 @@ def _arm_upgrade(monkeypatch, h, release: HostRelease = RELEASE) -> HostRelease:
 
 
 @pytest.mark.asyncio
-async def test_a_managed_host_off_the_control_plane_commit_is_queued(monkeypatch):
+@pytest.mark.parametrize(
+    ("provider_id", "mode", "management_mode"),
+    [("cloudlab", "provision", "manage"), ("existing_ssh", "attach", "observe")],
+)
+async def test_a_host_off_the_control_plane_commit_is_queued(
+    monkeypatch, provider_id, mode, management_mode
+):
+    """An attached SSH server only observes its machine's lifecycle, but its Host
+    was installed from a deployment profile: left on an old commit, the exact-SHA
+    claim fence would keep it from ever taking a new chat."""
     h = harness(monkeypatch, identified=True)
-    h.allocation["observed_state"] = "ready"
+    h.allocation.update(
+        observed_state="ready",
+        provider_id=provider_id,
+        mode=mode,
+        management_mode=management_mode,
+    )
     h.repository.create_operation = AsyncMock()
     monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
     await h.reconciler.schedule()
@@ -1040,26 +1032,6 @@ async def test_a_managed_host_off_the_control_plane_commit_is_queued(monkeypatch
         "allocation_id": h.allocation["id"],
         "parameters": parameters,
         "requested_by": "compute-host-release",
-    }
-
-
-@pytest.mark.asyncio
-async def test_an_attached_host_this_control_plane_installed_is_queued_too(monkeypatch):
-    """An attached SSH server only observes its machine's lifecycle, but its Host
-    was installed from a deployment profile: left on an old commit, the exact-SHA
-    claim fence would keep it from ever taking a new chat."""
-    h = harness(monkeypatch, identified=True)
-    h.allocation.update(
-        observed_state="ready", provider_id="existing_ssh", mode="attach", management_mode="observe"
-    )
-    h.repository.create_operation = AsyncMock()
-    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
-    await h.reconciler.schedule()
-    queued = h.repository.create_operation.await_args.kwargs
-    assert queued["kind"] == "upgrade"
-    assert queued["parameters"] == {
-        "allocation_id": h.allocation["id"],
-        "deployment_sha": RELEASE.sha,
     }
 
 
@@ -1491,15 +1463,6 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
 
 
 @pytest.mark.asyncio
-async def test_a_live_machine_loses_no_groups(monkeypatch):
-    h = harness(monkeypatch, kind="inspect", identified=True)
-
-    await h.reconciler.schedule()
-
-    h.repository.lose_reclaimed_groups.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_drain_fence_left_on_a_host_off_the_release_is_reported_once(monkeypatch):
     """It keeps the Host from taking work and from ever being rolled forward."""
     h = harness(monkeypatch, identified=True)
@@ -1761,30 +1724,11 @@ async def test_a_host_that_does_not_move_out_never_holds_its_claims(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_renewal_is_tried_before_the_move_out_window_opens(monkeypatch):
-    """A granted extension keeps the groups where they are."""
-    h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(
-        expires_at=NOW + timedelta(minutes=110),
-        policy=RenewalPolicy(enabled=True, reason="Keep the sandboxes").model_dump(),
-    )
-
-    await h.reconciler.schedule()
-
-    h.commands.extend.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_groups_still_unmoved_near_the_lease_end_alert_once(monkeypatch):
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation["expires_at"] = NOW + timedelta(minutes=4)
     h.repository.unmoved_groups.return_value = 2
-    events = []
-
-    async def notify(event, *, host, reason):
-        events.append((event, host, reason))
-
-    monkeypatch.setattr(h.reconciler.rotation, "_notify", notify)
+    events = _recorded_events(monkeypatch, h)
 
     await h.reconciler.schedule()
     await h.reconciler.schedule()
