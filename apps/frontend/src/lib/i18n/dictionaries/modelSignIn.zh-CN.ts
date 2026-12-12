@@ -25,6 +25,11 @@ export const modelSignInZhCN: Record<keyof typeof modelSignInEn, string> = {
   'modelSignIn.missingState': '服务商没有返回登录状态，未保存任何内容。请回到模型页面重新开始。',
   'modelSignIn.denied': '服务商那边没有批准 key，未保存任何内容。',
   'modelSignIn.finishFailed': '无法保存连接。请回到模型页面重新开始。',
+  'modelSignIn.refused.expired': '此次登录已过期或已被使用。请回到模型页面重新开始。',
+  'modelSignIn.refused.inProgress': '你的模型正在设置中。请一分钟后刷新页面。',
+  'modelSignIn.refused.rateLimited':
+    '过去一小时内你发起登录的次数过多。请稍后再试，或手动添加连接。',
+  'modelSignIn.refused.disabled': '此部署尚未开启模型连接功能。',
   'modelSignIn.back': '返回模型',
   'modelSignIn.savedTitle': '已连接 {name}',
   'modelSignIn.skipped':

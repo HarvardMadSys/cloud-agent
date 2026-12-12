@@ -26,6 +26,15 @@ export const modelSignInEn = {
   'modelSignIn.denied': 'No key was approved at the provider, so nothing was saved.',
   'modelSignIn.finishFailed':
     'The connection could not be saved. Start again from the Models page.',
+  // Why the service would not sign in, by its codes (`SIGN_IN_REFUSALS` in
+  // `lib/api/modelConnections.ts`): in English, as the service says it.
+  'modelSignIn.refused.expired':
+    'This sign-in expired or was already used. Start again from the Models page.',
+  'modelSignIn.refused.inProgress':
+    'Your models are already being set up. Refresh the page in a minute.',
+  'modelSignIn.refused.rateLimited':
+    'You started signing in too many times in the last hour. Try again later, or add the connection by hand.',
+  'modelSignIn.refused.disabled': 'This deployment has not turned on model connections.',
   'modelSignIn.back': 'Back to Models',
   'modelSignIn.savedTitle': '{name} is connected',
   'modelSignIn.skipped':
