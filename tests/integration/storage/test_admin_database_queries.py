@@ -36,6 +36,10 @@ async def test_schema_and_rows_exclude_credentials_content_and_new_columns(ledge
         assert "agent_gitlab_connections" not in [table.name for table in schema.tables]
         jobs = next(table for table in schema.tables if table.name == "agent_jobs")
         assert jobs.primary_key == ["id"]
+        # Composite primary keys keep their declared order.
+        keys = {table.name: table.primary_key for table in schema.tables}
+        assert keys["agent_thread_pull_requests"] == ["thread_id", "repo", "number"]
+        assert keys["agent_tool_call_resources"] == ["attempt_id", "call_seq"]
         assert {"task_prompt", "metadata", "detail", "browser_future_secret"}.isdisjoint(
             column.name for column in jobs.columns
         )
@@ -56,13 +60,6 @@ async def test_schema_and_rows_exclude_credentials_content_and_new_columns(ledge
     finally:
         async with ledger_db.acquire() as conn:
             await conn.execute("ALTER TABLE agent_jobs DROP COLUMN browser_future_secret")
-
-
-async def test_composite_primary_keys_keep_their_declared_order(ledger_store):
-    schema = await ledger_store.admin_database.list_tables()
-    keys = {table.name: table.primary_key for table in schema.tables}
-    assert keys["agent_thread_pull_requests"] == ["thread_id", "repo", "number"]
-    assert keys["agent_tool_call_resources"] == ["attempt_id", "call_seq"]
 
 
 async def test_numeric_boolean_time_null_filters_and_stable_pagination(ledger_db, ledger_store):
@@ -157,14 +154,6 @@ async def test_reader_transaction_is_readonly_and_applies_local_timeout(ledger_d
         assert await conn.fetchval("SHOW statement_timeout") == "5s"
         with pytest.raises(asyncpg.ReadOnlySQLTransactionError):
             await conn.execute("DELETE FROM agent_jobs")
-
-
-async def test_statement_timeout_is_reported_without_driver_diagnostics(ledger_db, ledger_store):
-    with pytest.raises(DatabaseQueryTimeout):
-        async with ledger_store.admin_database._read() as conn:
-            await conn.execute("SET LOCAL statement_timeout = '10ms'")
-            await conn.execute("SELECT pg_sleep(0.1)")
-    assert (await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))).rows == []
 
 
 async def test_locked_table_read_times_out_and_pool_recovers(ledger_db, ledger_store):
