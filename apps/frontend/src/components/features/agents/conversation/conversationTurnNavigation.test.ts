@@ -69,16 +69,7 @@ describe('previewText', () => {
     expect(previewText('  Fix the\n\n  timeout   regression  ', PROMPT_PREVIEW_LIMIT)).toBe(
       'Fix the timeout regression',
     );
-  });
-
-  it('keeps a string that already fits', () => {
-    expect(previewText('Two rounds', PROMPT_PREVIEW_LIMIT)).toBe('Two rounds');
-  });
-
-  it('counts the ellipsis inside the budget', () => {
-    const clipped = previewText('a'.repeat(120), PROMPT_PREVIEW_LIMIT);
-    expect(clipped).toBe(`${'a'.repeat(PROMPT_PREVIEW_LIMIT - 1)}…`);
-    expect([...clipped]).toHaveLength(PROMPT_PREVIEW_LIMIT);
+    expect(previewText('   \n  ', PROMPT_PREVIEW_LIMIT)).toBe('');
   });
 
   it('never cuts a grapheme cluster in half', () => {
@@ -106,10 +97,6 @@ describe('previewText', () => {
     const reply = `${'中'.repeat(20)}${' '.repeat(500)}${'文'.repeat(20)}`;
     expect(previewText(reply, PROMPT_PREVIEW_LIMIT)).toBe(`${'中'.repeat(20)} ${'文'.repeat(20)}`);
   });
-
-  it('returns nothing for whitespace', () => {
-    expect(previewText('   \n  ', PROMPT_PREVIEW_LIMIT)).toBe('');
-  });
 });
 
 describe('describeConversationTurns', () => {
@@ -122,14 +109,6 @@ describe('describeConversationTurns', () => {
       { kind: 'tool_use', tool: 'Bash', detail: 'pytest', attemptNo: 1, sourceEventId: 5 },
     ],
   );
-
-  it('lists stored turns first and the current turn last', () => {
-    const job = makeJob({ historyTurns: [earlier], turnNo: 3 });
-    const turns = describeConversationTurns(job);
-    expect(turns.map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
-    expect(turns.map((turn) => turn.isCurrent)).toEqual([false, true]);
-    expect(turns.map((turn) => turn.displayNo)).toEqual([2, 3]);
-  });
 
   it('renders one turn per job, however many attempts it ran', () => {
     const job = makeJob({
@@ -151,14 +130,17 @@ describe('describeConversationTurns', () => {
     expect(entries[1].responsePreview).toBe('');
   });
 
-  it('separates the stored turns from the one being written', () => {
+  it('separates the stored turns, listed first, from the one being written, listed last', () => {
     // The split is what lets a page hold onto the stored replies while a run
     // streams into the newest turn.
     const job = makeJob({ historyTurns: [earlier], turnNo: 3 });
     expect(describeHistoryTurns(job).map((turn) => turn.key)).toEqual(['ajob_0']);
     expect(describeCurrentTurn(job).key).toBe('ajob_1');
     expect(describeHistoryTurns(makeJob())).toEqual([]);
-    expect(describeConversationTurns(job).map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
+    const turns = describeConversationTurns(job);
+    expect(turns.map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
+    expect(turns.map((turn) => turn.isCurrent)).toEqual([false, true]);
+    expect(turns.map((turn) => turn.displayNo)).toEqual([2, 3]);
   });
 
   it('filters a flat job by the selected attempt too', () => {

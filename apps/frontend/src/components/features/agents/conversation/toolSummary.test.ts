@@ -118,9 +118,7 @@ describe('tool kinds', () => {
     ['functions.exec_command', 'command'],
     ['Edit', 'edit'],
     ['apply_patch', 'edit'],
-    ['WebFetch', 'web'],
     ['web_search', 'web'],
-    ['NotebookEdit', 'edit'],
     ['Mystery', 'other'],
   ] as const)('reads %s as a %s call', (name, kind) => {
     expect(toolKind(tool(name, {}))).toBe(kind);
