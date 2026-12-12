@@ -20,6 +20,7 @@ vi.mock('@/lib/api/agentMemory', () => ({
   restoreMemory: vi.fn(),
   clearMemories: vi.fn(),
   setMemoryEnabled: vi.fn(),
+  setNativeImport: vi.fn(),
 }));
 
 function project() {
