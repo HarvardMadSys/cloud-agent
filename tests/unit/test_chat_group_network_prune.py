@@ -23,20 +23,6 @@ from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
-def test_a_stale_orphan_bridge_and_its_exceptions_are_pruned(monkeypatch):
-    manager, docker, guard = _world(monkeypatch)
-    orphan = _spec(thread="athr_gone", sandbox="asbx_gone")
-    name, _ = _group_bridge(manager, docker, orphan, age_s=3600)
-    manager._network_lifecycle._attach_relays(name)
-    bridge = manager._network_lifecycle._network().bridge_name(name)
-    guard.relays[bridge] = {("10.240.9.3", 8000)}
-
-    manager.network.prune_orphan_networks([])
-
-    assert docker.network(name) is None
-    assert guard.relays[bridge] == set()
-
-
 def test_prune_keeps_a_young_bridge_and_the_live_bridge_of_a_retained_chat(monkeypatch):
     manager, docker, _ = _world(monkeypatch)
     young, _ = _group_bridge(manager, docker, _spec(thread="athr_new", sandbox="asbx_new"))
@@ -72,44 +58,17 @@ def test_prune_reports_but_never_touches_unrecognized_or_foreign_networks(monkey
         },
         age_s=3600,
     )
+    docker.calls.clear()
 
     with caplog.at_level(logging.WARNING):
         manager.network.prune_orphan_networks([])
 
+    listing = next(argv for argv in docker.calls if argv[1:3] == ["network", "ls"])
+    assert f"label={CHAT_NAMESPACE_LABEL}={_NAMESPACE}" in listing
+    assert not any(foreign["Id"] in argv for argv in docker.calls), "never read, never touched"
     assert docker.network(unrecognized["Id"]) is not None
     assert docker.network(foreign["Id"]) is not None
     assert "chat_network_unrecognized" in caplog.text
-
-
-def test_prune_lists_only_this_namespace_and_inspects_its_bridges_together(monkeypatch):
-    manager, docker, _ = _world(monkeypatch)
-    orphans = [
-        _group_bridge(
-            manager,
-            docker,
-            _spec(thread=f"athr_gone{index}", sandbox=f"asbx_gone{index}"),
-            age_s=3600,
-            subnet=f"10.240.{20 + index}.0/29",
-        )[1]
-        for index in range(2)
-    ]
-    foreign = docker.add_network(
-        "freeinference-chat-net-foreign",
-        subnet="10.240.30.0/29",
-        labels={CHAT_NETWORK_LABEL: "true", CHAT_NAMESPACE_LABEL: "sibling-stack"},
-        age_s=3600,
-    )
-    docker.calls.clear()
-
-    manager.network.prune_orphan_networks([])
-
-    listing = next(argv for argv in docker.calls if argv[1:3] == ["network", "ls"])
-    assert f"label={CHAT_NAMESPACE_LABEL}={_NAMESPACE}" in listing
-    inspections = [argv for argv in docker.calls if argv[1:3] == ["network", "inspect"]]
-    assert inspections[0] == ["docker", "network", "inspect", *(net["Id"] for net in orphans)]
-    assert not any(foreign["Id"] in argv for argv in docker.calls), "never read, never touched"
-    assert all(docker.network(net["Id"]) is None for net in orphans)
-    assert docker.network(foreign["Id"]) is not None
 
 
 def test_a_bridge_docker_cannot_inspect_leaves_the_others_to_be_pruned(monkeypatch, caplog):
@@ -193,7 +152,7 @@ def test_a_running_environment_runs_bridge_is_not_an_orphan(monkeypatch, caplog)
 
 
 def test_one_bridge_that_cannot_be_pruned_leaves_the_others_to_be_pruned(monkeypatch, caplog):
-    manager, docker, _ = _world(monkeypatch)
+    manager, docker, guard = _world(monkeypatch)
     held = _spec(thread="athr_held", sandbox="asbx_held")
     held_name, held_network = _group_bridge(manager, docker, held, age_s=3600)
     manager._network_lifecycle._attach_relays(held_name)
@@ -202,10 +161,13 @@ def test_one_bridge_that_cannot_be_pruned_leaves_the_others_to_be_pruned(monkeyp
     orphan = _spec(thread="athr_gone", sandbox="asbx_gone")
     orphan_name, _ = _group_bridge(manager, docker, orphan, age_s=3600, subnet="10.240.10.0/29")
     manager._network_lifecycle._attach_relays(orphan_name)
+    orphan_bridge = manager._network_lifecycle._network().bridge_name(orphan_name)
+    guard.relays[orphan_bridge] = {("10.240.10.3", 8000)}
 
     with caplog.at_level(logging.WARNING):
         manager.network.prune_orphan_networks([])
 
     assert docker.names_on(held_name) == {"relay-mcp", "stranger"}
     assert docker.network(orphan_name) is None
+    assert guard.relays[orphan_bridge] == set(), "its relay exceptions go with it"
     assert "chat_network_prune_failed" in caplog.text

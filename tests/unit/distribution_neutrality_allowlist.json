@@ -89,7 +89,7 @@
     "tests/unit/test_agent_sandbox.py": 5,
     "tests/unit/test_agent_sandbox_manager.py": 2,
     "tests/unit/test_chat_group_network.py": 6,
-    "tests/unit/test_chat_group_network_prune.py": 3,
+    "tests/unit/test_chat_group_network_prune.py": 2,
     "tests/unit/test_chat_sandbox.py": 7,
     "tests/unit/test_chat_sandbox_markers.py": 1,
     "tests/unit/test_cloud_agent_browser.py": 1,
