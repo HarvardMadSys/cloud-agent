@@ -280,20 +280,6 @@ def test_environment_test_poll_does_not_block_and_can_be_cancelled(monkeypatch):
     assert len(calls) == 1
 
 
-def test_environment_orphan_poll_is_throttled(monkeypatch):
-    now = [100.0]
-    calls = []
-    monkeypatch.setattr(environment_tests.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(environment_tests, "claim_and_execute", lambda **kw: calls.append(kw))
-    worker = environment_tests.EnvironmentTestWorker("http://control", object())
-    for instant in (100.0, 106.0, 112.0, 161.0):
-        now[0] = instant
-        worker.poll("credential")
-        worker._thread.join(1)
-    worker.close()
-    assert [call["cleanup_orphans"] for call in calls] == [True, False, False, True]
-
-
 def test_environment_polls_keep_one_client_per_credential(monkeypatch):
     """A poll opened a client of its own every five seconds; the worker keeps one."""
     now = [100.0]
@@ -301,22 +287,31 @@ def test_environment_polls_keep_one_client_per_credential(monkeypatch):
     monkeypatch.setattr(environment_tests.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(environment_tests, "claim_and_execute", lambda **kw: calls.append(kw))
     worker = environment_tests.EnvironmentTestWorker("http://control", object())
-    for instant, credential in ((100.0, "host-cred"), (106.0, "host-cred"), (112.0, "rotated")):
+    for instant, credential in (
+        (100.0, "host-cred"),
+        (106.0, "host-cred"),
+        (112.0, "rotated"),
+        (161.0, "rotated"),
+    ):
         now[0] = instant
         worker.poll(credential, {"proof": instant})
         worker._thread.join(1)
     worker.close()
 
-    first, again, rotated = (call["client"] for call in calls)
+    first, again, rotated, later = (call["client"] for call in calls)
     assert first is again, "the same credential reuses its client"
     assert rotated is not first and first.is_closed, "a replaced client is closed"
+    assert later is rotated
     assert rotated.headers["Authorization"] == "Bearer rotated"
     assert rotated.is_closed, "closing the worker closes its client"
     assert [call["attestation"] for call in calls] == [
         {"proof": 100.0},
         {"proof": 106.0},
         {"proof": 112.0},
+        {"proof": 161.0},
     ]
+    # The orphan cleanup is throttled: the first poll, then not until a minute on.
+    assert [call["cleanup_orphans"] for call in calls] == [True, False, False, True]
 
 
 def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
@@ -594,6 +589,8 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
     The first report of the running step is accepted and every later one is
     answered with ``answer``, so the run ends while the script prints.
     """
+    # The second running report waits out this interval (5 s in production).
+    monkeypatch.setattr(environment_tests, "RUNNING_PROGRESS_INTERVAL_S", 0.2)
     script = _ChattyScript()
     retained = SimpleNamespace(
         spec=SimpleNamespace(container_name="container"),
