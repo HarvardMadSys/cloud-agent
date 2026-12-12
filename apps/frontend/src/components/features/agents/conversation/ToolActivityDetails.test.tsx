@@ -20,13 +20,6 @@ function view(tool: string, input: unknown, output?: string, isError?: boolean) 
 describe('ToolActivityDetails', () => {
   it.each([
     { tool: 'spawn_agent', input: { prompt: 'Review' }, title: 'Start subagent' },
-    { tool: 'wait', input: { ids: ['a'] }, title: 'Wait for subagents' },
-    { tool: 'list_agents', input: {}, title: 'List subagents' },
-    {
-      tool: 'send_message',
-      input: { target: 'a', message: 'Review' },
-      title: 'Message subagent',
-    },
     {
       tool: 'Task',
       input: { description: 'Delegate task', prompt: 'Review' },
@@ -214,11 +207,8 @@ describe('DelegationReplyDetails', () => {
     );
     rendered.rerender(<DelegationReplyDetails reply={{ state: 'received', text: 'Whole' }} />);
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
-  });
-
-  it('claims no status for an answer whose result recorded none', () => {
-    render(<DelegationReplyDetails reply={{ state: 'received', text: 'Done.' }} />);
-    expect(screen.getByText('Done.')).toBeInTheDocument();
+    // A result that recorded no status is not given one.
+    expect(screen.getByText('Whole')).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
     expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
   });

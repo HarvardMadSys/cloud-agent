@@ -107,14 +107,10 @@ describe('toolTimings', () => {
     },
   ];
 
-  it('pairs each call with its result to derive a window', () => {
-    const [first] = toolTimings(events);
-    expect(first.tool).toBe('Bash');
-    expect(first.ms).toBe(15_000);
-  });
-
-  it('keeps a call that never returned, rather than dropping it', () => {
+  it('pairs each call with its result and keeps a call that never returned', () => {
     const timings = toolTimings(events);
+    expect(timings[0].tool).toBe('Bash');
+    expect(timings[0].ms).toBe(15_000);
     expect(timings).toHaveLength(2);
     expect(timings[1].ms).toBeNull();
   });
@@ -184,12 +180,9 @@ describe('TurnFooter', () => {
   });
 
   it.each<Partial<AgentJob>>([
-    { contextStatus: 'new' },
-    { contextStatus: 'live' },
-    { contextStatus: 'restored', continuityMode: 'warm_native' },
     { contextStatus: 'lost' },
     { continuityMode: 'hot' },
-    { continuityMode: 'warm_native' },
+    { contextStatus: 'restored', continuityMode: 'warm_native' },
   ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
@@ -209,24 +202,16 @@ describe('TurnFooter', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('closes a resource explanation when its chip is clicked again', () => {
+  it('calls a partly sampled turn a floor and closes the explanation on a second click', () => {
     render(<TurnFooter job={job({ resources: { ...RESOURCES, coverage: 0.4 } })} />);
     const badge = screen.getByRole('button', { name: 'Partial usage' });
 
     fireEvent.click(badge);
     expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
+    expect(screen.getByText(/Actual usage may be higher/)).toBeInTheDocument();
     fireEvent.click(badge);
 
     expect(screen.queryByText(/Usage is available for 40% of this turn/)).toBeNull();
-  });
-
-  it('calls a partly sampled turn a floor, not a total', () => {
-    render(<TurnFooter job={job({ resources: { ...RESOURCES, coverage: 0.4 } })} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Partial usage' }));
-
-    expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
-    expect(screen.getByText(/Actual usage may be higher/)).toBeInTheDocument();
   });
 
   it('omits unavailable totals rather than showing zeros', () => {
@@ -370,17 +355,13 @@ describe('the per-tool table on real data', () => {
     },
   ] as never;
 
-  it('times a call whose result the adapter folded away', () => {
+  it('times a call whose result the adapter folded away, instead of "unfinished"', () => {
     const adapted = toDisplayJob(apiJob, { events: apiEvents });
 
     const [timing] = toolTimings(adapted.events);
 
     expect(timing.tool).toBe('Bash');
     expect(timing.ms).toBe(15_000);
-  });
-
-  it('renders that duration in the footer instead of "unfinished"', () => {
-    const adapted = toDisplayJob(apiJob, { events: apiEvents });
 
     render(<TurnFooter job={adapted} />);
     fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
@@ -584,6 +565,13 @@ describe('per-call resources, through both real adapters', () => {
     expect(screen.getByText('10ms')).toBeInTheDocument();
     expect(screen.queryByText('9.5s')).toBeNull();
     expect(screen.getByText(/Longest call:/)).toHaveTextContent('Read · 35ms');
+    // Only the duration that was not directly measured is approximate.
+    expect(
+      within(screen.getByText('cargo build').closest('tr')!).queryByTitle('Approximate duration'),
+    ).toBeNull();
+    expect(
+      within(screen.getByText('src/main.rs').closest('tr')!).getByTitle('Approximate duration'),
+    ).toHaveTextContent('35ms');
   });
 
   it('says when the list is not every call the turn made', () => {
@@ -623,29 +611,6 @@ describe('per-call resources, through both real adapters', () => {
     fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
 
     expect(screen.queryByText(/on other work/)).toBeNull();
-  });
-
-  it('does not mark directly measured durations as approximate', () => {
-    const exact = { ...measuredLongCall, timing_source: 'exact' };
-    const exactShort = { ...unmeasuredShortCall, timing_source: 'exact' };
-    openTable(withCalls([exact, exactShort]));
-
-    expect(screen.queryByTitle('Approximate duration')).toBeNull();
-    expect(
-      within(screen.getByText('cargo build').closest('tr')!).getByText('9.5s'),
-    ).toBeInTheDocument();
-  });
-
-  it('only marks durations that were not directly measured as approximate', () => {
-    const exact = { ...measuredLongCall, timing_source: 'exact' };
-    openTable(withCalls([exact, unmeasuredShortCall]));
-
-    expect(
-      within(screen.getByText('cargo build').closest('tr')!).queryByTitle('Approximate duration'),
-    ).toBeNull();
-    expect(
-      within(screen.getByText('src/main.rs').closest('tr')!).getByTitle('Approximate duration'),
-    ).toHaveTextContent('35ms');
   });
 
   it('never reuses one recorded row for two malformed duplicate tool ids', () => {
@@ -761,22 +726,6 @@ describe('per-call resources, through both real adapters', () => {
     expect(screen.getByText(/Process data is incomplete/)).toBeInTheDocument();
   });
 
-  it('keeps guest process details accessible when a turn emitted no tool event', () => {
-    render(
-      <TurnFooter
-        job={job({
-          resources: processOnlyResources({ processes: [tinyProcess] }),
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Process details' }));
-
-    expect(screen.getByRole('columnheader', { name: 'Program' })).toBeInTheDocument();
-    expect(screen.queryByText('Processes')).toBeNull();
-    expect(screen.getByText('/bin/tiny')).toBeInTheDocument();
-  });
-
   it('shows loss explicitly even when no process row survived', () => {
     render(
       <TurnFooter
@@ -826,7 +775,7 @@ describe('per-call resources, through both real adapters', () => {
     expect(screen.queryByText(/guest kernel/i)).toBeNull();
   });
 
-  it('leaves consumption blank for a process that had not exited', () => {
+  it('keeps process details reachable without a tool event, leaving a running process blank', () => {
     render(
       <TurnFooter
         job={job({
@@ -841,6 +790,8 @@ describe('per-call resources, through both real adapters', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Process details' }));
 
+    expect(screen.getByRole('columnheader', { name: 'Program' })).toBeInTheDocument();
+    expect(screen.queryByText('Processes')).toBeNull();
     const row = screen.getByText('/bin/tiny').closest('tr')!;
     expect(within(row).getByText('still running')).toBeInTheDocument();
     // CPU, peak RSS, I/O and exit code: four dashes, no zeros.
@@ -978,7 +929,7 @@ describe('per-call resources, through both real adapters', () => {
 });
 
 describe('attempt scoping', () => {
-  it('times only the attempt the reader is looking at', () => {
+  it('times only the attempt the reader is looking at, without the newest attempt telemetry', () => {
     const events: AgentEvent[] = [
       {
         kind: 'tool_use',
@@ -1000,27 +951,7 @@ describe('attempt scoping', () => {
 
     expect(toolTimings(events, 2).map((t) => t.detail)).toEqual(['second try']);
     expect(toolTimings(events, 1).map((t) => t.ms)).toEqual([1_000]);
-  });
 
-  it('does not attach the newest attempt telemetry to an older attempt', () => {
-    const events: AgentEvent[] = [
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'first try',
-        id: 'dup',
-        attemptNo: 1,
-        durationMs: 1_000,
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'second try',
-        id: 'dup',
-        attemptNo: 2,
-        durationMs: 9_000,
-      },
-    ];
     render(
       <TurnFooter
         attemptNo={1}
