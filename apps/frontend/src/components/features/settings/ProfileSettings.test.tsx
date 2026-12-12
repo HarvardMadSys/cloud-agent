@@ -92,15 +92,24 @@ async function openProfile() {
 }
 
 describe('Profile settings', () => {
-  it('makes a removed photo available from cache before another view can refresh', async () => {
+  it('removes an uploaded picture with an explicit null update, cached before another view can refresh', async () => {
     vi.mocked(getUserProfile).mockResolvedValueOnce({
       ...profile,
       image_data_url: 'data:image/png;base64,eA==',
     });
     const editor = await openProfile();
     fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
+    expect(screen.queryByRole('img', { name: 'Your profile image' })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
+      'src',
+      companion.dataUrl,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
+    expect(saveUserProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ image_data_url: null }),
+      expect.any(AbortSignal),
+    );
     editor.unmount();
     vi.mocked(getUserProfile).mockReturnValueOnce(new Promise(() => {}));
     const { result } = renderHook(() => useUserProfile('alice'));
@@ -108,21 +117,18 @@ describe('Profile settings', () => {
     expect(result.current.profile).toMatchObject({ image_data_url: null, revision: 4 });
   });
 
-  it("shows the account's fixed Pokémon companion when no photo is saved", async () => {
-    await openProfile();
-    expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
-      'src',
-      companion.dataUrl,
-    );
-    expect(screen.queryByRole('button', { name: 'Remove image' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(saveUserProfile).not.toHaveBeenCalled();
-  });
   it('shows read-only email and persists editable names with the current revision', async () => {
     await openProfile();
     expect(screen.getByText('alice@example.com')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // With no photo saved, the account's fixed Pokémon companion stands in.
+    expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
+      'src',
+      companion.dataUrl,
+    );
+    expect(screen.queryByRole('button', { name: 'Remove image' })).not.toBeInTheDocument();
+    expect(saveUserProfile).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('First Name'), { target: { value: ' 沐昕 ' } });
     fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: '田' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -162,26 +168,6 @@ describe('Profile settings', () => {
       `data:${type};base64,${btoa(`${head}photo`)}`,
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('removes an uploaded picture with an explicit null update', async () => {
-    vi.mocked(getUserProfile).mockResolvedValue({
-      ...profile,
-      image_data_url: 'data:image/png;base64,eA==',
-    });
-    await openProfile();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
-    expect(screen.queryByRole('img', { name: 'Your profile image' })).not.toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
-      'src',
-      companion.dataUrl,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Profile saved.');
-    expect(saveUserProfile).toHaveBeenCalledWith(
-      expect.objectContaining({ image_data_url: null }),
-      expect.any(AbortSignal),
-    );
   });
 
   it.each([

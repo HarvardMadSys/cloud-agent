@@ -115,12 +115,7 @@ describe('the models a deployment provides, in Settings', () => {
     expect(within(card).queryByRole('heading')).not.toBeInTheDocument();
     // Where a model comes from is not said anywhere on the page.
     expect(document.body).not.toHaveTextContent(/deployment|provided/i);
-  });
-
-  it('has nothing to edit', async () => {
-    providing(providedSource(['house-fast']));
-    render(<ModelsSettingsView />);
-    const card = await provided();
+    // Nothing to edit.
     for (const role of ['button', 'textbox', 'combobox', 'checkbox', 'switch', 'link']) {
       expect(within(card).queryByRole(role)).not.toBeInTheDocument();
     }
@@ -161,6 +156,10 @@ describe('the owner’s own connections, beneath provided models', () => {
     render(<ModelsSettingsView />);
 
     const section = await connections();
+    // They come after the provided models.
+    expect(
+      (await provided()).compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const heading = fold(section)!;
     expect(heading).toHaveAttribute('aria-expanded', 'false');
     expect(within(section).queryByText('My provider')).not.toBeInTheDocument();
@@ -253,13 +252,6 @@ describe('the owner’s own connections, beneath provided models', () => {
     window.location.hash = '#settings-connections';
     await waitFor(() => expect(fold(section)).toHaveAttribute('aria-expanded', 'true'));
   });
-
-  it('come after the provided models', async () => {
-    providing(providedSource(['house-fast']));
-    render(<ModelsSettingsView />);
-    const [first, second] = [await provided(), await connections()];
-    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 });
 
 describe('where nothing is provided', () => {
@@ -274,11 +266,6 @@ describe('where nothing is provided', () => {
 
   it('the connections are the page, with no fold', async () => {
     providing();
-    await unfolded();
-  });
-
-  it('is the same when no model is provided', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     await unfolded();
   });
 
