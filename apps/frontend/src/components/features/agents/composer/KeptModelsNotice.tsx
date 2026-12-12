@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { addConnectionModel } from '@/lib/api/modelConnections';
+import { addConnectionModel, type KeptModelOffer } from '@/lib/api/modelConnections';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
-import { OfferedModels } from '@/components/features/settings/OfferedModels';
+import { nearby, OfferedModels } from '@/components/features/settings/OfferedModels';
 import { useKeptModels } from '@/components/features/settings/useKeptModels';
+import { NEW_TASK_PROMPT_ID } from '../firstRun';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
 
 /** Where this browser remembers the offered models its owner set aside. */
@@ -22,6 +23,9 @@ function remembered(): string[] {
     return [];
   }
 }
+
+/** A model's Add, by `data-focus`: one model can be offered for two connections. */
+const addName = (offer: KeptModelOffer, model: string) => `add:${offer.connection_id}:${model}`;
 
 function remember(models: string[]) {
   try {
@@ -42,6 +46,27 @@ export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) 
   const t = useT();
   const offers = useKeptModels(config?.model_connections_enabled === true && config.kept_models);
   const [dismissed, setDismissed] = useState<string[]>(remembered);
+  // An added model's Add goes with it, and a browser gives focus to the page.
+  // `refocus` names, by `data-focus`, the Adds to give it to once the notice
+  // is drawn anew: the first that can take it does, else the new-task box.
+  // Focus the owner moved elsewhere meanwhile stays.
+  const region = useRef<HTMLDivElement>(null);
+  const [refocus, setRefocus] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!refocus) return;
+    setRefocus(null);
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const controls = [
+      ...(region.current?.querySelectorAll<HTMLButtonElement>('[data-focus]') ?? []),
+    ];
+    const target = refocus
+      .map((name) =>
+        controls.find((control) => control.dataset.focus === name && !control.disabled),
+      )
+      .find(Boolean);
+    (target ?? document.getElementById(NEW_TASK_PROMPT_ID))?.focus();
+  }, [refocus]);
   const shown = offers
     .map((offer) => ({
       ...offer,
@@ -54,10 +79,14 @@ export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) 
     const next = [...new Set([...dismissed, ...shown.flatMap((offer) => offer.models)])];
     setDismissed(next);
     remember(next);
+    // Every model shown is set aside, so the notice goes with Not now: no Add
+    // is left to name, and the new-task box takes focus.
+    setRefocus([]);
   }
 
   return (
     <div
+      ref={region}
       role="region"
       aria-label={t('connections.kept.noticeTitle')}
       className="my-3 min-w-0 space-y-1 rounded-xl border border-border p-4"
@@ -71,7 +100,13 @@ export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) 
           // only when it offers models for more than one, to tell them apart.
           heading={shown.length > 1 ? offer.connection_name : null}
           add={(model) => addConnectionModel(offer.connection_id, model)}
-          onAdded={() => announceModelConnectionsChanged()}
+          focusName={(model) => addName(offer, model)}
+          onAdded={(_, model) => {
+            // The next model's Add, else one before it, in this notice.
+            const names = shown.flatMap((each) => each.models.map((name) => addName(each, name)));
+            setRefocus(nearby(names, addName(offer, model)));
+            announceModelConnectionsChanged();
+          }}
         />
       ))}
       <div className="flex flex-wrap gap-2 pt-2">
