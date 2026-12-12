@@ -250,13 +250,11 @@ def every_state() -> Iterator[_Group]:
         yield group
 
 
-def test_the_enumeration_covers_the_92160_states() -> None:
-    assert sum(1 for _ in every_state()) == 92_160
-
-
 def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> None:
     mismatches: list[tuple[Operation, bool, tuple[str, ...]]] = []
+    states = 0
     for group in every_state():
+        states += 1
         old = _old_flags(group)
         lifecycle = group.lifecycle
         for operation in Operation:
@@ -265,16 +263,18 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 new = None if refused is None else (type(refused), str(refused))
                 if new != _old_refusal(old, operation, allow):
                     mismatches.append((operation, allow, group.life.combination()))
+    # The enumeration covers the 92,160 states.
+    assert states == 92_160
     assert mismatches == []
 
 
-@pytest.mark.parametrize("allow", [False, True])
-def test_the_old_table_never_read_an_unreadable_marker_on_its_own(allow: bool) -> None:
+def test_the_old_table_never_read_an_unreadable_marker_on_its_own() -> None:
     """``orphan_marker_unreadable`` alone, a state I3 rules out, refused no deletion."""
     group = next(every_state())
     old = _old_flags(group)
     old.orphan_marker_unreadable = True
-    assert _old_refusal(old, Operation.DELETION, allow) is None
+    for allow in (False, True):
+        assert _old_refusal(old, Operation.DELETION, allow) is None
 
 
 def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
@@ -681,7 +681,5 @@ def _pairs(reached: dict[str, bool]) -> dict[str, bool]:
 def test_the_reachable_combinations_are_the_specs(archives_finals: bool) -> None:
     reached = reachable_combinations(archives_finals=archives_finals)
     assert reached == REACHABLE[archives_finals]
-
-
-def test_the_pairs_that_hold_at_once_are_section_4_2s() -> None:
-    assert _pairs(reachable_combinations(archives_finals=True)) == PAIRS
+    # The pairs that hold at once are section 4.2's, in either configuration.
+    assert _pairs(reached) == PAIRS
