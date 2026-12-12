@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { BUTTON, PRIMARY, SshDialogFrame } from './SshDialogFrame';
+import { BUTTON, PRIMARY, SshDialogFrame, WAITING } from './SshDialogFrame';
 
 /** Where each host key type lives on a stock OpenSSH server. */
 const HOST_KEY_FILES: Record<string, string> = {
@@ -57,6 +57,9 @@ export function SshCheckDialog({
     onChanged(next);
   }
 
+  // Read host key, Confirm and test login, and Test the new key wait, marked
+  // aria-disabled, while a step runs: the one pressed keeps focus, and a press
+  // then does nothing.
   async function run(step: 'scan' | 'verify', action: () => Promise<SshServerApi>) {
     if (busy) return;
     setBusy(step);
@@ -98,7 +101,9 @@ export function SshCheckDialog({
             {t('ssh.verified', { name: server.name })}
           </p>
           <div className="mt-5 flex justify-end">
-            <button type="button" onClick={onClose} className={PRIMARY}>
+            {/* The step pressed went with the check it passed: Close takes focus,
+                not the x in the corner, which the dialog would give it to. */}
+            <button type="button" autoFocus onClick={onClose} className={PRIMARY}>
               {t('ssh.close')}
             </button>
           </div>
@@ -124,13 +129,13 @@ export function SshCheckDialog({
             <div className="flex justify-end">
               <button
                 type="button"
-                disabled={busy !== null}
+                aria-disabled={busy !== null}
                 onClick={() =>
                   void run('verify', () =>
                     verifySshServer(server, server.host_key?.fingerprint ?? ''),
                   )
                 }
-                className={PRIMARY}
+                className={`${PRIMARY} ${WAITING}`}
               >
                 {busy === 'verify' ? t('ssh.verifying') : t('ssh.testNewKey')}
               </button>
@@ -141,9 +146,9 @@ export function SshCheckDialog({
                 <h3 className="font-medium">{t('ssh.stepScan')}</h3>
                 <button
                   type="button"
-                  disabled={busy !== null}
+                  aria-disabled={busy !== null}
                   onClick={() => void run('scan', () => scanSshServer(server))}
-                  className={`${BUTTON} mt-2`}
+                  className={`${BUTTON} ${WAITING} mt-2`}
                 >
                   {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
                 </button>
@@ -179,9 +184,10 @@ export function SshCheckDialog({
                   <div className="mt-4 flex justify-end">
                     <button
                       type="button"
-                      disabled={busy !== null || !fingerprint}
+                      disabled={!fingerprint}
+                      aria-disabled={busy !== null}
                       onClick={() => void run('verify', () => verifySshServer(server, fingerprint))}
-                      className={PRIMARY}
+                      className={`${PRIMARY} ${WAITING}`}
                     >
                       {busy === 'verify' ? t('ssh.verifying') : t('ssh.verify')}
                     </button>
