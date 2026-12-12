@@ -184,7 +184,7 @@ const REUSED_CALL = [
 ];
 
 describe('TrajectoryInspector', () => {
-  it('gives an assistant message exactly Summary, Preview and Raw', () => {
+  it('gives an assistant message exactly Summary, Preview and Raw, with its recorded usage rather than the turn total', () => {
     render(
       <Harness
         events={ASSISTANT_WITH_TOOL}
@@ -199,9 +199,12 @@ describe('TrajectoryInspector', () => {
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
     expect(tabs).toEqual(['Summary', 'Preview', 'Raw']);
     expect(screen.getByText(/Assistant · Turn 7 · Step 1/)).toBeInTheDocument();
+    const tokens = screen.getByText('Output tokens').closest('div') as HTMLElement;
+    expect(within(tokens).getByText('120')).toBeInTheDocument();
+    expect(screen.getByText('msg_1')).toBeInTheDocument();
   });
 
-  it('gives a tool call exactly Summary, Payload, Result, Schema and Timing', () => {
+  it('gives a tool call exactly Summary, Payload, Result, Schema and Timing, and jumps from each summary section to its tab', () => {
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
@@ -215,17 +218,6 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByText(/Tool · Turn 7/)).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
-  });
-
-  it('shows the tool summary sections and jumps from each one to its tab', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-      />,
-    );
-
     expect(screen.getByText('Hierarchy')).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
     const payloadSection = screen
@@ -300,41 +292,7 @@ describe('TrajectoryInspector', () => {
   });
 
   it('prefers the sandbox hooks when the attempt recorded exact timing', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-      attempt_id: 1,
-      attempt_no: 1,
-      continuity_mode: null,
-      context_status: null,
-      duration_ms: null,
-      resources: {
-        cpu_usec: null,
-        mem_peak_bytes: null,
-        mem_avg_bytes: null,
-        io_read_bytes: null,
-        io_write_bytes: null,
-        net_rx_bytes: null,
-        net_tx_bytes: null,
-        sample_count: 0,
-        coverage: 1,
-        sampler_version: null,
-        tool_calls: [
-          {
-            call_seq: 1,
-            tool_use_id: 't1',
-            tool_name: 'Bash',
-            timing_source: 'exact',
-            duration_ms: 350,
-            sample_count: 0,
-            overlap_n: 1,
-            measured_span_ms: null,
-            cpu_usec_exclusive: null,
-            cpu_usec_shared: null,
-            mem_peak_exclusive_bytes: null,
-            mem_peak_shared_bytes: null,
-          },
-        ],
-      },
-    });
+    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry([measuredCall(350)]));
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
@@ -393,20 +351,6 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByText('Request timing')).not.toBeInTheDocument();
     expect(screen.queryByText('Reasoning tokens')).not.toBeInTheDocument();
     expect(screen.queryByText('Content tokens')).not.toBeInTheDocument();
-  });
-
-  it('reports recorded message usage instead of the turn total', () => {
-    const key = buildTrajectorySteps(ASSISTANT_WITH_TOOL)[0].key;
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-      />,
-    );
-
-    const tokens = screen.getByText('Output tokens').closest('div') as HTMLElement;
-    expect(within(tokens).getByText('120')).toBeInTheDocument();
-    expect(screen.getByText('msg_1')).toBeInTheDocument();
   });
 
   it('marks a failed tool call and shows the exit code with its result', () => {
@@ -488,15 +432,6 @@ describe('TrajectoryInspector', () => {
     expect(onClearQuery).toHaveBeenCalled();
   });
 
-  it('keeps unknown event types readable with a Summary and a Raw view', () => {
-    const events = [event({ id: 1, event_type: 'mystery', payload: { x: 1 } })];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/Event · Turn 7/)).toBeInTheDocument();
-  });
-
   /** One unknown event, recorded by attempt 48213, with its details open. */
   function renderEventStep(jobs: AgentJobApi[] = []) {
     const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
@@ -530,9 +465,11 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByText('48213')).not.toBeInTheDocument();
   });
 
-  it('calls the attempt by its id when the page has no number for it', () => {
+  it('keeps unknown event types readable with a Summary and a Raw view, and calls the attempt by its id when the page has no number for it', () => {
     renderEventStep();
 
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
+    expect(screen.getByText(/Event · Turn 7/)).toBeInTheDocument();
     expect(screen.getByText('Attempt ID').nextElementSibling).toHaveTextContent(/^48213$/);
     expect(screen.queryByText('Attempt')).not.toBeInTheDocument();
   });
@@ -568,35 +505,15 @@ describe('TrajectoryInspector', () => {
       'aria-selected',
       'true',
     );
+    expect(screen.getByText(/builds its system prompt inside the CLI/)).toBeInTheDocument();
+    expect(screen.getByText('2.1.220')).toBeInTheDocument();
+    expect(screen.getByText('bypassPermissions')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Tools' }));
     expect(screen.getByText('Bash')).toBeInTheDocument();
     expect(screen.getByText('mcp__relay__search')).toBeInTheDocument();
     expect(screen.getByText('connected')).toBeInTheDocument();
     expect(screen.getByText(/does not report what each tool accepts/)).toBeInTheDocument();
-  });
-
-  it('says the runtime reported no system prompt rather than showing one', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'lifecycle',
-        payload: {
-          phase: 'init',
-          model: 'glm-5.1',
-          runtime_version: '2.1.220',
-          harness: { tools: ['Bash'], permission_mode: 'bypassPermissions' },
-        },
-      }),
-    ];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(
-      <Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'systemPrompt' }} />,
-    );
-
-    expect(screen.getByText(/builds its system prompt inside the CLI/)).toBeInTheDocument();
-    expect(screen.getByText('2.1.220')).toBeInTheDocument();
-    expect(screen.getByText('bypassPermissions')).toBeInTheDocument();
   });
 
   it('says when the platform kept only part of the reported tool list', () => {
