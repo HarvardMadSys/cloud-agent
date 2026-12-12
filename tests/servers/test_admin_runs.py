@@ -178,6 +178,8 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     assert body["usage"]["runtime"]["normalized_input_tokens"] == 400
     # The agent's report alone: no Gateway ledger, conversation total or cost.
     assert set(body["usage"]) == {"runtime", "external_provider", "source", "version"}
+    # A turn on no owner connection is not billed by the owner's provider.
+    assert body["usage"]["external_provider"] is False
     assert "capabilities" not in body
     assert "private" not in admin.text
     assert "grant_id" not in admin.text
@@ -303,14 +305,14 @@ def _turn_summary_snapshot(*, state: str, observed_through_ms: int) -> dict[str,
 
 
 async def test_a_terminal_attempt_reports_its_prefix_as_interrupted_not_final(setup):
-    """The derived state is the reason the reducer exists on this path."""
+    """The derived state is the reason the reducer exists on this path.
+
+    Reads never mutate: the stored state stays what the guest reported.
+    """
     app, queries, _, _ = setup
+    stored = _turn_summary_snapshot(state="collecting", observed_through_ms=12_000)
     queries.resources.return_value.update(
-        {
-            "attempt_terminal": True,
-            "turn_summary_received_at": END,
-            "turn_summary": _turn_summary_snapshot(state="collecting", observed_through_ms=12_000),
-        }
+        {"attempt_terminal": True, "turn_summary_received_at": END, "turn_summary": stored}
     )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -322,17 +324,6 @@ async def test_a_terminal_attempt_reports_its_prefix_as_interrupted_not_final(se
     assert turn["window"]["observed_through_ms"] == 12_000
     assert turn["window"]["duration_ms"] == 130_000
     assert turn["cpu"]["usec"] == 80_000_000
-
-
-async def test_the_stored_snapshot_is_not_rewritten_by_a_read(setup):
-    """Reads never mutate: the stored state stays what the guest reported."""
-    app, queries, _, _ = setup
-    stored = _turn_summary_snapshot(state="collecting", observed_through_ms=12_000)
-    queries.resources.return_value.update({"attempt_terminal": True, "turn_summary": stored})
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        await client.get(PREFIX + "/ajob_other/attempts/10/resources", headers=ADMIN)
-
     assert stored["state"] == "collecting"
 
 
@@ -349,7 +340,10 @@ async def test_an_unreadable_snapshot_does_not_break_the_detail_view(setup):
 
 
 async def test_the_runs_list_carries_the_compact_resource_summary(setup):
-    """The list projection is the model's, already folded by the shared reducer."""
+    """The list projection is the model's, already folded by the shared reducer.
+
+    The default window and the exact filters reach the query as they were asked.
+    """
     app, queries, _, _ = setup
     summary = RunResourceSummary(
         cpu_usec=80_000_000,
@@ -374,9 +368,16 @@ async def test_the_runs_list_carries_the_compact_resource_summary(setup):
     )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(PREFIX, headers=ADMIN)
+        response = await client.get(
+            PREFIX, params={"repo": "example/repository", "user_id": "other-owner"}, headers=ADMIN
+        )
 
     assert response.status_code == 200
+    args = queries.list_runs.await_args.kwargs
+    assert args["until"] - args["since"] == timedelta(days=7)
+    assert args["filters"].repo == "example/repository"
+    assert args["filters"].user_id == "other-owner"
+    assert args["limit"] == 50
     listed = response.json()["runs"][0]["resource_summary"]
     assert listed["cpu_usec"] == 80_000_000
     assert listed["memory_peak_bytes"] == 1_288_490_189
@@ -393,20 +394,6 @@ async def test_attempt_ids_are_scoped_to_the_requested_job(setup):
         resources = await client.get(PREFIX + "/ajob_other/attempts/11/resources", headers=ADMIN)
     assert resources.status_code == 404
     store.record_admin_action.assert_not_awaited()
-
-
-async def test_list_default_window_and_exact_filters_are_forwarded(setup):
-    app, queries, _, _ = setup
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(
-            PREFIX, params={"repo": "example/repository", "user_id": "other-owner"}, headers=ADMIN
-        )
-    assert response.status_code == 200
-    args = queries.list_runs.await_args.kwargs
-    assert args["until"] - args["since"] == timedelta(days=7)
-    assert args["filters"].repo == "example/repository"
-    assert args["filters"].user_id == "other-owner"
-    assert args["limit"] == 50
 
 
 @pytest.mark.parametrize(
@@ -457,14 +444,13 @@ async def test_resource_read_preserves_the_measured_cpu_quota_and_nested_window(
     assert "duration_ms" not in summary
 
 
-@pytest.mark.parametrize("external", [False, True])
-async def test_admin_usage_preserves_the_turns_provider_source(setup, external):
+async def test_admin_usage_preserves_the_turns_provider_source(setup):
     """Whether the owner's provider bills the turn survives; which connection does not."""
     app, queries, _store, _ = setup
     connection = "mconn_" + "a" * 32
-    queries.get_run.return_value["model_connection_id"] = connection if external else None
+    queries.get_run.return_value["model_connection_id"] = connection
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
     assert response.status_code == 200
-    assert response.json()["usage"]["external_provider"] is external
+    assert response.json()["usage"]["external_provider"] is True
     assert connection not in response.json()["usage"].__repr__()

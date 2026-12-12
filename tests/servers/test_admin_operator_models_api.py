@@ -244,9 +244,14 @@ async def _created(admin: _Harness, **changes) -> dict[str, Any]:
 
 
 async def _enabled(admin: _Harness) -> dict[str, Any]:
+    """A new connection is enabled with nothing else to set."""
     view = await _created(admin)
     response = await admin.call("PATCH", f"/{view['id']}", json={"enabled": True})
     assert response.status_code == 200, response.text
+    assert response.json()["enabled"] is True
+    assert admin.actions()[-1] == "agent.operator_model_connection.enable"
+    # Enabling reads nothing from the provider.
+    assert len(admin.listed) == len(admin.verified) == 1
     admin.audit.clear()
     admin.listed.clear()
     admin.verified.clear()
@@ -317,6 +322,10 @@ async def test_a_connection_lists_what_its_key_lists_verified_disabled_and_keyle
     assert admin.actions() == ["agent.operator_model_connection.create"]
     assert admin.audit[0]["details"]["models"] == ["model-1", "model-2"]
     assert _KEY not in json.dumps(admin.audit, default=str)
+    # The list says whether any host reaches the relay.
+    assert listed.json()["relay_hosts"] == 1
+    admin.repository.relay_hosts = 0
+    assert (await admin.call("GET")).json()["relay_hosts"] == 0
 
 
 async def test_a_model_listed_without_prices_is_kept_and_recorded_by_tokens(admin) -> None:
@@ -456,16 +465,6 @@ async def test_the_master_switch_stops_saving_and_enabling(admin, monkeypatch) -
     assert listed["feature_enabled"] is False
     # Removing it still works.
     assert (await admin.call("DELETE", f"/{view['id']}")).status_code == 204
-
-
-async def test_a_new_connection_is_enabled_with_nothing_else_to_set(admin) -> None:
-    view = await _created(admin)
-    response = await admin.call("PATCH", f"/{view['id']}", json={"enabled": True})
-    assert response.status_code == 200
-    assert response.json()["enabled"] is True
-    assert admin.actions()[-1] == "agent.operator_model_connection.enable"
-    # Enabling reads nothing from the provider.
-    assert len(admin.listed) == len(admin.verified) == 1
 
 
 # -- editing -----------------------------------------------------------------------
@@ -705,13 +704,6 @@ async def test_an_unknown_connection_is_not_found(admin, connection_id) -> None:
         response = await admin.call(method, f"/{connection_id}{path}", json=body)
         assert response.status_code == 404, (method, path)
     assert admin.listed == []
-
-
-async def test_the_list_says_whether_any_host_reaches_the_relay(admin) -> None:
-    await _created(admin)
-    assert (await admin.call("GET")).json()["relay_hosts"] == 1
-    admin.repository.relay_hosts = 0
-    assert (await admin.call("GET")).json()["relay_hosts"] == 0
 
 
 _ACCOUNT = "01HZXACCOUNTAAAAAAAAAAAAAAA"
