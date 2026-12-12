@@ -273,7 +273,15 @@ class NodeTransport:
 def node_image() -> str:
     if shutil.which("docker") is None or _docker("image", "inspect", BASE, check=False).returncode:
         pytest.skip(f"needs Docker and the local image {BASE}")
-    _docker("build", "-q", "-t", NODE_IMAGE, str(NODE_CONTEXT))
+    # Built even though CI builds it in a step of its own first, so that an
+    # edited Dockerfile is never run from a stale image that happens to carry
+    # the tag. In CI the four workers still each run this build, at the same
+    # time, but as cached rebuilds of an image that already exists: the step
+    # keeps them from creating it at once. A failure shows Docker's own
+    # message, which a bare `CalledProcessError` would hide.
+    build = _docker("build", "-q", "-t", NODE_IMAGE, str(NODE_CONTEXT), check=False)
+    if build.returncode:
+        pytest.fail(f"docker build of {NODE_IMAGE} failed:\n{build.stderr}", pytrace=False)
     return NODE_IMAGE
 
 
