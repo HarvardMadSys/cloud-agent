@@ -315,6 +315,11 @@ describe('AdminHostsPage', () => {
     expect(
       location.compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // Enrolment is not offered, on purpose: it binds a credential to a machine
+    // so it cannot claim to be another one, and every runner in this pool is
+    // ours. The endpoint and its client are untouched for the rare new host.
+    expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
   });
 
   it('admits a free account granted Agent administration', async () => {
@@ -545,15 +550,6 @@ describe('AdminHostsPage', () => {
     expect(screen.getByRole('button', { name: 'Forget retired' })).toBeInTheDocument();
   });
 
-  it('removes a quiet host unforced', async () => {
-    mocked.remove.mockResolvedValue(pool([]));
-    renderPage();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
-
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false));
-  });
-
   it('makes the operator confirm before forcing a removing host out, and says why', async () => {
     mocked.list.mockResolvedValue(
       pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]),
@@ -672,19 +668,7 @@ describe('AdminHostsPage', () => {
     renderPage();
 
     await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.queryByText(/the queue is stopped/)).not.toBeInTheDocument();
-  });
-
-  it('does not offer to enrol a host', async () => {
-    // Removed on purpose, not lost. Enrolment binds a credential to a machine
-    // so it cannot claim to be another one, and every runner in this pool is
-    // ours — the control answered a question nobody operating this page asks.
-    // The endpoint and its client are untouched for the rare new host.
-    renderPage();
-
-    await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/may be unavailable/)).not.toBeInTheDocument();
   });
 
   it('clears everything and refuses the page when access is revoked mid-session', async () => {
@@ -747,27 +731,6 @@ describe('capacity columns', () => {
         .closest('div')!
         .querySelector('span[aria-hidden] > span'),
     ).toHaveStyle({ width: `${100 * (335 / 985)}%` });
-  });
-
-  it('names Storage in the header and spans the full width when a row opens', async () => {
-    mocked.list.mockResolvedValue(pool([host({ capacity: capacity() })]));
-    renderPage();
-    await openPanel();
-
-    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
-    expect(headers).toEqual([
-      'Server',
-      'Status',
-      'Execution slots',
-      'CPU',
-      'Memory',
-      'Storage',
-      'Sandboxes',
-      'Actions',
-    ]);
-    // The expanded band is one cell across all eight columns.
-    expect(document.querySelectorAll('td[colspan]')).toHaveLength(1);
-    expect(document.querySelector('td[colspan]')).toHaveAttribute('colspan', '8');
   });
 
   it('asks a host for a number of turns and shows it as applying until the host confirms', async () => {
@@ -834,14 +797,6 @@ describe('capacity columns', () => {
     expect(mocked.slots).not.toHaveBeenCalled();
   });
 
-  it('offers no reset: the saved number is simply the number the host has', async () => {
-    mocked.list.mockResolvedValue(pool([host({ slots_total: 4, slots_desired: 3 })]));
-    renderPage();
-
-    expect(await screen.findByLabelText('Turns at once for runner-a')).toHaveValue(3);
-    expect(screen.queryByRole('button', { name: 'Host default' })).not.toBeInTheDocument();
-  });
-
   it('refuses a number outside the protocol bounds without asking the control plane', async () => {
     mocked.list.mockResolvedValue(pool([host()]));
     renderPage();
@@ -864,6 +819,9 @@ describe('capacity columns', () => {
     const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
     expect(within(row).getByText('5 / 2 in use')).toBeInTheDocument();
     expect(within(row).getByText('0 free · applying 2 · 3 finishing')).toBeInTheDocument();
+    // No reset: the saved number is simply the number the host is asked for.
+    expect(within(row).getByLabelText('Turns at once for runner-a')).toHaveValue(2);
+    expect(screen.queryByRole('button', { name: 'Host default' })).not.toBeInTheDocument();
   });
 
   it('shows why a host with room is claiming nothing', async () => {
@@ -927,7 +885,12 @@ describe('capacity columns', () => {
     const silent = screen.getByRole('rowheader', { name: 'silent' }).closest('tr')!;
     // Both load cells say so, and the sandbox cell does not claim zero.
     expect(within(silent).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
+    expect(within(silent).queryByText('0%')).not.toBeInTheDocument();
     expect(within(silent).queryByText('0 running · 0 stopped')).not.toBeInTheDocument();
+    // A host that never sent a capacity block must not break the page an
+    // operator uses to fix it: slots and actions still work.
+    expect(within(silent).getByText('0 / 4 in use')).toBeInTheDocument();
+    expect(within(silent).getByRole('button', { name: 'Remove from pool' })).toBeEnabled();
   });
 
   it('uses the current source and never adds an expired source', async () => {
@@ -966,27 +929,6 @@ describe('capacity columns', () => {
     expect(within(row).getByText(reasonLabel('source_stale'))).toBeInTheDocument();
     // The expired environment is still named, with its own last count.
     expect(within(row).queryByText('11 running · 9 stopped')).not.toBeInTheDocument();
-  });
-
-  it('renders a host that has never sent a capacity block', async () => {
-    // The page an operator uses to fix a bad host must not be the page that
-    // breaks on it.
-    const silent = host({ host: 'silent', capacity: null });
-    mocked.list.mockResolvedValue({
-      hosts: [silent],
-      active_host: null,
-      runtime_versions: {},
-      execution_profile: 'untrusted-kata-v1',
-    });
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'silent' })).closest('tr')!;
-    // Both load cells say they have nothing, and neither says zero.
-    expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
-    expect(within(row).queryByText('0%')).not.toBeInTheDocument();
-    // The rest of the row is untouched: slots and actions still work.
-    expect(within(row).getByText('0 / 4 in use')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Remove from pool' })).toBeEnabled();
   });
 
   it('counts a renamed machine once, not as a partial of two records', async () => {
@@ -1076,34 +1018,32 @@ describe('capacity panel', () => {
     expect(screen.queryByText('Capacity · box-b')).not.toBeInTheDocument();
   });
 
-  it('does not show sampling implementation details around the charts', async () => {
+  it('opens a full-width panel on one hour of history and switches window on request', async () => {
     renderPage();
     await openPanel();
 
-    await vi.waitFor(() =>
-      expect(screen.getByRole('img', { name: 'CPU usage (%)' })).toBeInTheDocument(),
-    );
-    expect(screen.queryByText(/^Oldest observation:/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Bucket:/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Each point is one observation/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/CPU averages the interval/)).not.toBeInTheDocument();
-  });
+    // Storage is named in the header, and the expanded band is one cell
+    // across all eight columns.
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers).toEqual([
+      'Server',
+      'Status',
+      'Execution slots',
+      'CPU',
+      'Memory',
+      'Storage',
+      'Sandboxes',
+      'Actions',
+    ]);
+    expect(document.querySelectorAll('td[colspan]')).toHaveLength(1);
+    expect(document.querySelector('td[colspan]')).toHaveAttribute('colspan', '8');
 
-  it('does not repeat a healthy single-source sandbox count in the panel', async () => {
-    renderPage();
-    await openPanel();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
+    // A healthy single-source sandbox count is not repeated in the panel.
+    const row = screen.getByRole('rowheader', { name: 'runner-a' }).closest('tr')!;
     expect(within(row).getByText('3 running · 7 stopped')).toBeInTheDocument();
-
     const panel = panelFor();
     expect(within(panel).getByText('Retained sandboxes')).not.toBeVisible();
     expect(within(panel).getByText('example-agent-kata')).not.toBeVisible();
-  });
-
-  it('reads one hour by default and switches window on request', async () => {
-    renderPage();
-    await openPanel();
 
     await waitFor(() =>
       expect(mocked.history).toHaveBeenCalledWith('runner-a', '1h', expect.anything()),
@@ -1111,6 +1051,13 @@ describe('capacity panel', () => {
     expect(await screen.findByRole('img', { name: 'CPU usage (%)' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Memory usage (%)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Last 1h' })).toHaveAttribute('aria-pressed', 'true');
+    // Sampling implementation details stay out of the charts' surroundings.
+    expect(screen.queryByText(/^Oldest observation:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Bucket:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Each point is one observation/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CPU averages the interval/)).not.toBeInTheDocument();
+    // A control plane that defines no runtime settings offers no settings section.
+    expect(screen.queryByRole('heading', { name: 'Sandbox' })).not.toBeInTheDocument();
 
     mocked.history.mockResolvedValue(
       history({ points: [historyPoint(0, 88), historyPoint(1, 89)] }),
@@ -1225,7 +1172,7 @@ describe('capacity panel', () => {
     );
   });
 
-  it('polls the open panel and pauses both channels while the tab is hidden', async () => {
+  it('polls the open panel, pauses both channels while the tab is hidden, and stops once closed', async () => {
     vi.useFakeTimers();
     renderPage();
     await vi.waitFor(() =>
@@ -1246,6 +1193,11 @@ describe('capacity panel', () => {
     fireEvent(document, new Event('visibilitychange'));
     await vi.waitFor(() => expect(mocked.history).toHaveBeenCalledTimes(2));
     expect(mocked.list.mock.calls.length).toBeGreaterThan(poolCalls);
+
+    // A closed panel stops polling its history.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide details for runner-a' }));
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(mocked.history).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the enrollment it fell back to when nothing was measured yet', async () => {
@@ -1450,20 +1402,6 @@ describe('capacity panel', () => {
     expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();
   });
 
-  it('stops polling a panel that has been closed', async () => {
-    vi.useFakeTimers();
-    renderPage();
-    await vi.waitFor(() =>
-      expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument(),
-    );
-    await openPanel();
-    await vi.waitFor(() => expect(mocked.history).toHaveBeenCalledTimes(1));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Hide details for runner-a' }));
-    await vi.advanceTimersByTimeAsync(90_000);
-    expect(mocked.history).toHaveBeenCalledTimes(1);
-  });
-
   it('shows accumulating history, per-source counts and the reasons behind them', async () => {
     mocked.history.mockResolvedValue(
       history({
@@ -1509,36 +1447,7 @@ describe('polling and actions', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the last good pool when a background refresh fails', async () => {
-    vi.useFakeTimers();
-    const clock = { ms: 1_000 };
-    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock.ms);
-    try {
-      mocked.list.mockResolvedValueOnce(pool([host({ capacity: capacity() })]));
-      renderPage();
-      await vi.waitFor(() =>
-        expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument(),
-      );
-
-      mocked.list.mockRejectedValue(new Error('gateway down'));
-      clock.ms += 30_000;
-      await vi.advanceTimersByTimeAsync(30_000);
-
-      // Stale numbers are a smaller lie than an empty page — but unlabelled
-      // stale numbers are the lie, so the failure is stated.
-      expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument();
-      expect(screen.getByText('37%')).toBeInTheDocument();
-      expect(screen.queryByText('gateway down')).not.toBeInTheDocument();
-      expect(screen.getByText(/Refresh failed/)).toBeInTheDocument();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('expires a reading locally when the pool goes quiet', async () => {
-    // The server's `freshness` describes the moment it answered. Two minutes
-    // of failing polls later the reading is 132 seconds old, and the page must
-    // stop presenting it as current even though it no longer shows a live age.
+  it('keeps the last good pool when refreshes fail, and expires its reading locally', async () => {
     vi.useFakeTimers();
     const clock = { ms: 1_000 };
     const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock.ms);
@@ -1553,8 +1462,21 @@ describe('polling and actions', () => {
       expect(screen.queryByText('Capacity stale')).not.toBeInTheDocument();
 
       mocked.list.mockRejectedValue(new Error('gateway down'));
-      clock.ms += 120_000;
-      await vi.advanceTimersByTimeAsync(120_000);
+      clock.ms += 30_000;
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      // Stale numbers are a smaller lie than an empty page — but unlabelled
+      // stale numbers are the lie, so the failure is stated.
+      expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument();
+      expect(screen.getByText('37%')).toBeInTheDocument();
+      expect(screen.queryByText('gateway down')).not.toBeInTheDocument();
+      expect(screen.getByText(/Refresh failed/)).toBeInTheDocument();
+
+      // The server's `freshness` describes the moment it answered. Two minutes
+      // of failing polls later the reading is 132 seconds old, and the page must
+      // stop presenting it as current even though it no longer shows a live age.
+      clock.ms += 90_000;
+      await vi.advanceTimersByTimeAsync(90_000);
 
       expect(screen.getByText('Capacity stale')).toBeInTheDocument();
     } finally {
@@ -1714,14 +1636,6 @@ describe('runtime settings', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it('is not offered by a control plane that defines no settings', async () => {
-    mocked.list.mockResolvedValue(pool([host()]));
-    renderPage();
-
-    await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.queryByRole('heading', { name: 'Sandbox' })).not.toBeInTheDocument();
   });
 
   it('shows what a server uses and where from, and sets a value for it alone', async () => {

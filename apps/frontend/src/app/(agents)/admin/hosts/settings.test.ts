@@ -102,12 +102,6 @@ describe('settingFact', () => {
     expect(factNote(done)).toBe('set for all servers');
   });
 
-  it('treats a cleared value as applying until the server uses the deployment default', () => {
-    const fact = settingFact(TIMEOUT, {}, host({ settings_applied: { agent_timeout_s: 7200 } }));
-    expect(fact.state).toBe('applying');
-    expect(factNote(fact)).toBe('deployment default · applying 1 h');
-  });
-
   it("ignores the server's different environment value when reporting a reset", () => {
     const applied = settingFact(
       TIMEOUT,

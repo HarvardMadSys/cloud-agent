@@ -63,18 +63,12 @@ describe('admin layout', () => {
     expect(readAdminData).not.toHaveBeenCalled();
   });
 
-  it('mounts the page for an explicit admin permission', async () => {
-    vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1', agent_access: adminAccess });
+  it('mounts the page for an explicit admin permission, removes it while revalidating, then shows a revoked permission', async () => {
+    vi.mocked(getSessionUser).mockResolvedValueOnce({ id: 'user-1', agent_access: adminAccess });
     renderAdmin();
     expect(await screen.findByText('Private admin data')).toBeVisible();
     expect(screen.getByText('Private admin data').closest('[lang]')).toHaveAttribute('lang', 'en');
     expect(readAdminData).toHaveBeenCalledOnce();
-  });
-
-  it('removes private content while revalidating and then shows a revoked permission', async () => {
-    vi.mocked(getSessionUser).mockResolvedValueOnce({ id: 'user-1', agent_access: adminAccess });
-    renderAdmin();
-    await screen.findByText('Private admin data');
     let resolveAccess!: (value: Awaited<ReturnType<typeof getSessionUser>>) => void;
     vi.mocked(getSessionUser).mockReturnValueOnce(
       new Promise((resolve) => {
