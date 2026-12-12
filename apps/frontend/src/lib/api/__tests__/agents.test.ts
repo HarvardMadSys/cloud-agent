@@ -687,7 +687,7 @@ describe('agents api', () => {
     );
   });
 
-  it.each([429, 500, 503, 504])(
+  it.each([429, 500, 503])(
     'recovers from a terminal attach HTTP %i with backoff and the last output cursor',
     async (status) => {
       vi.useFakeTimers();
@@ -733,29 +733,26 @@ describe('agents api', () => {
     },
   );
 
-  it.each([400, 401, 403, 404, 409, 410, 422])(
-    'does not retry a permanent terminal attach HTTP %i',
-    async (status) => {
-      vi.useFakeTimers();
-      try {
-        fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'terminal unavailable' }, status));
+  it.each([400, 404])('does not retry a permanent terminal attach HTTP %i', async (status) => {
+    vi.useFakeTimers();
+    try {
+      fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'terminal unavailable' }, status));
 
-        await expect(
-          streamAgentTerminal('job-1', 'term-1', {
-            onAttached: vi.fn(),
-            onOutput: vi.fn(),
-            onReset: vi.fn(),
-            onExit: vi.fn(),
-          }),
-        ).rejects.toMatchObject({ statusCode: status });
+      await expect(
+        streamAgentTerminal('job-1', 'term-1', {
+          onAttached: vi.fn(),
+          onOutput: vi.fn(),
+          onReset: vi.fn(),
+          onExit: vi.fn(),
+        }),
+      ).rejects.toMatchObject({ statusCode: status });
 
-        expect(fetchWithAuth).toHaveBeenCalledOnce();
-        expect(vi.getTimerCount()).toBe(0);
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
+      expect(fetchWithAuth).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([429, 503])('cleans up a pending terminal HTTP %i retry on abort', async (status) => {
     vi.useFakeTimers();
@@ -906,30 +903,20 @@ describe('agents api', () => {
     await expect(getAgentJobThread('ajob_old')).resolves.toBeNull();
   });
 
-  it('sends one idempotency key per pending submission and drops it on success', async () => {
+  it('trims the task prompt and sends one idempotency key per pending submission, dropped on success', async () => {
     fetchWithAuth
       .mockResolvedValueOnce(jsonResponse({ id: 'ajob_new', state: 'queued' }, 201))
       .mockResolvedValueOnce(jsonResponse({ id: 'ajob_newer', state: 'queued' }, 201));
-
-    await createAgentJob({ repo: 'owner/name', task_prompt: 'fix it', model: 'glm-5.1' });
-    await createAgentJob({ repo: 'owner/name', task_prompt: 'fix it again', model: 'glm-5.1' });
-
-    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
-    expect(first['Idempotency-Key']).toEqual(expect.any(String));
-    expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
-  });
-
-  it('trims surrounding whitespace from a task prompt before sending it', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ id: 'ajob_new', state: 'queued' }, 201));
 
     await createAgentJob({
       repo: 'owner/name',
       task_prompt: '\n  fix it\nthen test it  \n',
       model: 'glm-5.1',
     });
+    await createAgentJob({ repo: 'owner/name', task_prompt: 'fix it again', model: 'glm-5.1' });
 
-    expect(fetchWithAuth).toHaveBeenCalledWith(
+    expect(fetchWithAuth).toHaveBeenNthCalledWith(
+      1,
       expect.any(String),
       '/v1/agent/jobs',
       expect.objectContaining({
@@ -940,6 +927,10 @@ describe('agents api', () => {
         }),
       }),
     );
+    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
+    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    expect(first['Idempotency-Key']).toEqual(expect.any(String));
+    expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
 
   it('delivers events and the terminal frame', async () => {

@@ -43,10 +43,12 @@ describe('pending messages api', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends a message to the conversation, not to one of its turns', async () => {
+  it('sends a trimmed message to the conversation, not to one of its turns', async () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ pending: waiting, job: null }, 201));
 
-    const result = await submitThreadMessage('athr_1', { prompt: 'please add a test' });
+    const result = await submitThreadMessage('athr_1', {
+      prompt: '\n  please add a test\nand docs  \n',
+    });
 
     expect(result.pending?.id).toBe('apmsg_1');
     expect(fetchWithAuth).toHaveBeenCalledWith(
@@ -54,20 +56,6 @@ describe('pending messages api', () => {
       '/v1/agent/threads/athr_1/messages',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ prompt: 'please add a test' }),
-      }),
-    );
-  });
-
-  it('trims surrounding whitespace from a prompt before sending it', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ pending: waiting, job: null }, 201));
-
-    await submitThreadMessage('athr_1', { prompt: '\n  please add a test\nand docs  \n' });
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/athr_1/messages',
-      expect.objectContaining({
         body: JSON.stringify({ prompt: 'please add a test\nand docs' }),
       }),
     );
