@@ -80,6 +80,18 @@ async def _enabled(conn: Any, user_id: str, repo: str | None) -> bool:
     return enabled is not False
 
 
+async def _imports_notes(conn: Any, user_id: str, repo: str | None) -> bool:
+    """Whether the repository takes its sandboxes' notes: off until its owner turns it on."""
+    if repo is None:
+        return False
+    native_import = await conn.fetchval(
+        "SELECT native_import FROM agent_memory_settings WHERE user_id = $1 AND repo = $2",
+        user_id,
+        repo,
+    )
+    return native_import is True
+
+
 async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Record]:
     return await conn.fetch(
         f"SELECT {_COLUMNS} FROM agent_memories "
@@ -421,10 +433,12 @@ class PostgresAgentMemoryRepository:
                 *((before, before_id) if before is not None else ()),
             )
             enabled = await _enabled(conn, user_id, repo)
+            native_import = await _imports_notes(conn, user_id, repo)
         page = archived[:50]
         return AgentMemoryScopeView(
             repo=repo,
             enabled=enabled,
+            native_import=native_import,
             memories=[_memory(row) for row in active],
             archived=[_memory(row) for row in page],
             archived_next_cursor=(
@@ -563,6 +577,37 @@ class PostgresAgentMemoryRepository:
                 enabled,
             )
         return await self.list_memories(user_id, repo)
+
+    async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
+        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            await _lock(conn, user_id)
+            await conn.execute(
+                """
+                INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import)
+                VALUES ($1, $2, TRUE, $3)
+                ON CONFLICT (user_id, repo) DO UPDATE
+                SET native_import = EXCLUDED.native_import, updated_at = clock_timestamp()
+                """,
+                user_id,
+                repo,
+                enabled,
+            )
+        return await self.list_memories(user_id, repo)
+
+    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
+        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
+        if repo is None:
+            return False
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT enabled, native_import FROM agent_memory_settings "
+                "WHERE user_id = $1 AND repo = $2",
+                user_id,
+                repo,
+            )
+        # No row is memory on and importing off, as `_enabled` and `_imports_notes` read it.
+        return row is not None and row["enabled"] is not False and row["native_import"] is True
 
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
@@ -721,6 +766,8 @@ class PostgresAgentMemoryRepository:
     ) -> dict[str, Any] | None:
         """Import the memories a turn's sandbox notes make into the job's repository.
 
+        Only while its owner has importing on for that repository (a turn's
+        claim says whether to send notes, and the owner may switch it since).
         ``None`` when the attempt no longer holds the job's live lease. Each
         text imported into the repository once, under any name, is recorded
         and never imported again, so what the owner does with it sticks.
@@ -740,6 +787,8 @@ class PostgresAgentMemoryRepository:
                 return {"state": "no_repository"}
             if not await _enabled(conn, user_id, repo):
                 return {"state": "memory_off"}
+            if not await _imports_notes(conn, user_id, repo):
+                return {"state": "import_off"}
             counts = await _import_native(conn, user_id, repo, job_id, memories)
         return {"state": "imported", **counts}
 

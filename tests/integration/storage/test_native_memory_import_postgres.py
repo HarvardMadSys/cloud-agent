@@ -31,8 +31,15 @@ def _note(name: str, content: str) -> NativeMemory:
     return NativeMemory(runtime="claude-code", name=name, content=content)
 
 
-async def _job(store, *, user_id: str = "alice", repo: str | None = _REPO):
-    """A job with a running attempt, and the fence its worker token carries."""
+async def _job(
+    store, *, user_id: str = "alice", repo: str | None = _REPO, native_import: bool = True
+):
+    """A job with a running attempt, and the fence its worker token carries.
+
+    Its owner has importing on for its repository, unless ``native_import`` is false.
+    """
+    if repo is not None and native_import:
+        await store.agent_memory.set_native_import(user_id, repo, True)
     job = await create_job(store, user_id=user_id, repo=repo)
     claim = await claim_job(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
@@ -92,6 +99,42 @@ async def test_a_turns_notes_become_its_repositorys_memories_once(job_store, job
         **other, memories=[_note("x.md", "use PNPM")]
     ) == _counts(known=1)
     assert len(await _active(job_store)) == 2
+
+
+async def test_a_repository_takes_notes_only_once_its_owner_turns_importing_on(job_store, job_pool):
+    memories = job_store.agent_memory
+    notes = [_note("pnpm.md", "Use pnpm.")]
+    _, fence = await _job(job_store, native_import=False)
+    # Off until the owner turns it on: a claim asks for no notes, and any sent are refused.
+    assert await memories.native_import_enabled("alice", _REPO) is False
+    assert (await memories.list_memories("alice", _REPO))["native_import"] is False
+    assert await memories.import_native_memories(**fence, memories=notes) == {"state": "import_off"}
+    assert await _active(job_store) == [] and await _records(job_pool) == []
+    turned_on = await memories.set_native_import("alice", _REPO, True)
+    assert (turned_on["native_import"], turned_on["enabled"]) == (True, True)
+    assert await memories.native_import_enabled("alice", _REPO) is True
+    assert await memories.import_native_memories(**fence, memories=notes) == _counts(imported=1)
+    # With the repository's memory off, no notes either; the switch is kept.
+    await memories.set_memory_enabled("alice", _REPO, False)
+    assert await memories.native_import_enabled("alice", _REPO) is False
+    assert (await memories.list_memories("alice", _REPO))["native_import"] is True
+    await memories.set_memory_enabled("alice", _REPO, True)
+    # Turned off again: nothing more is imported, and what was imported stays.
+    await memories.set_native_import("alice", _REPO, False)
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("tabs.md", "Use tabs.")]
+    ) == {"state": "import_off"}
+    assert [m["content"] for m in await _active(job_store)] == ["Use pnpm."]
+    # Another repository, and the user scope, take no notes.
+    assert await memories.native_import_enabled("alice", "owner/web") is False
+    assert await memories.native_import_enabled("alice", None) is False
+    assert (await memories.list_memories("alice", None))["native_import"] is False
+    async with job_pool.acquire() as conn:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import) "
+                "VALUES ('alice', '', TRUE, TRUE)"
+            )
 
 
 async def test_what_the_owner_does_with_an_imported_memory_sticks(job_store, job_pool):
@@ -351,6 +394,10 @@ async def test_a_downgrade_keeps_imported_memories_as_ones_an_agent_saved(
     try:
         assert await conn.fetchval("SELECT origin FROM agent_memories") == "agent"
         assert await conn.fetchval("SELECT to_regclass('agent_native_memory_imports')") is None
+        assert not await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'agent_memory_settings' AND column_name = 'native_import')"
+        )
     finally:
         await conn.close()
     apply_migrations(config)

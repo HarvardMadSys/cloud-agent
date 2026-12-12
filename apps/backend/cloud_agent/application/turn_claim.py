@@ -52,7 +52,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.registry import resolve_for_thread
 from cloud_agent.mcp.sandbox_servers import split_bindings
 from cloud_agent.memory import memory_tool
-from cloud_agent.memory.agent_memory import claim_agent_memories
+from cloud_agent.memory.agent_memory import claim_agent_memories, claim_native_import
 from cloud_agent.providers import web_search
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas import WorkerClaimResponse
@@ -214,7 +214,11 @@ async def _hand_over(
         thread_id=str(claim["thread_id"])
     )
     task_prompt, context_injections = await _task_prompt(store, claim, ssh_state)
+    native_memory_import = await claim_native_import(
+        store.agent_memory, claim["user_id"], claim["repo"] or None, claim["runtime"]
+    )
     return WorkerClaimResponse(
+        native_memory_import=native_memory_import,
         thread_attachment_count=thread_attachment_count,
         turn_attachment_count=len(claim.get("attachments") or []),
         job_id=claim["id"],

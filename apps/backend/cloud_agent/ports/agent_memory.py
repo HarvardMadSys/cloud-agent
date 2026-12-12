@@ -49,6 +49,14 @@ class AgentMemoryRepository(Protocol):
         """Turn one scope's memory on or off; its memories are kept either way."""
         ...
 
+    async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
+        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
+        ...
+
+    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
+        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
+        ...
+
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
         ...

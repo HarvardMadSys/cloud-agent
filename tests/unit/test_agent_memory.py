@@ -8,6 +8,7 @@ import pytest
 
 from cloud_agent.memory.agent_memory import (
     TASK_CONTEXT_LIMIT,
+    claim_native_import,
     describe,
     fit_task_memories,
     memory_key,
@@ -75,3 +76,32 @@ def test_fitting_keeps_the_order_given_and_reports_only_what_fits():
     assert kept["user"][0]["id"] == "u0"
     assert 0 < len(kept["user"]) < 30
     assert prompt_with_agent_memories("x", memories) == prompt_with_agent_memories("x", kept)
+
+
+class _Switch:
+    """The repository's answer to whether its sandboxes' notes are imported."""
+
+    def __init__(self, answer: bool | Exception) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, str | None]] = []
+
+    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
+        self.asked.append((user_id, repo))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+async def test_a_claim_asks_for_the_notes_only_where_its_owner_imports_them():
+    for answer in (True, False):
+        switch = _Switch(answer)
+        assert await claim_native_import(switch, "alice", "o/api", "claude-code") is answer
+        assert switch.asked == [("alice", "o/api")]
+    # No repository, or a CLI that keeps no notes: nothing to ask.
+    for repo, runtime in ((None, "claude-code"), ("o/api", "codex")):
+        switch = _Switch(True)
+        assert await claim_native_import(switch, "alice", repo, runtime) is False
+        assert switch.asked == []
+    # Unavailable memory answers no, and never blocks the claim.
+    unavailable = _Switch(ConnectionError("down"))
+    assert await claim_native_import(unavailable, "alice", "o/api", "claude-code") is False

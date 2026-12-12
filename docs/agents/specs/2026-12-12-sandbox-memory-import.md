@@ -1,7 +1,8 @@
 # Importing the memory an agent keeps in its sandbox
 
 - **Date**: 2026-12-12.
-- **Status**: Implemented for Claude Code.
+- **Status**: Implemented for Claude Code, off until a repository's owner
+  turns it on.
 - **Builds on**: durable memory ([web app](../../developer/web-app.md#memory)),
   which agents write with the platform's `memory_save`, `memory_update` and
   `memory_delete` tools.
@@ -15,11 +16,22 @@ so a chat's Claude Code writes there alongside, or instead of, calling the
 platform's memory tools. Those notes stayed in the chat's sandbox: no other
 chat saw them, and the owner could not see or remove them.
 
-So, at the end of each settled turn of a Claude Code chat with a repository,
-the host reads those notes and the control plane imports each one as a durable
-memory of that repository. An imported memory is an ordinary memory with the
-origin `native`: the owner sees it under **Settings > Memory**, later tasks in
-the repository receive it, and the usual limits, archiving and restoring apply.
+So, at the end of each settled turn of a Claude Code chat with a repository
+whose owner turned importing on, the host reads those notes and the control
+plane imports each one as a durable memory of that repository. An imported
+memory is an ordinary memory with the origin `native`: the owner sees it under
+**Settings > Memory**, later tasks in the repository receive it, and the usual
+limits, archiving and restoring apply.
+
+**Off until the owner turns it on.** Each repository has its own switch,
+**Import Claude Code notes** under **Settings > Memory**
+(`agent_memory_settings.native_import`, set with
+`PUT /v1/agent/memories/settings/native-import`), off by default: anything
+that runs in a chat's sandbox can write a note (see
+[Risks accepted](#risks-accepted)), so the owner chooses the repositories
+whose sandboxes they trust. The claim tells the host whether to read the notes
+at all (`native_memory_import`), and the import checks the switch again.
+Turning it off stops the import and keeps the memories already imported.
 
 **Only Claude Code.** It is the one pinned CLI that keeps a memory of its own
 by default. Codex's memories are off unless its configuration turns them on,
@@ -48,8 +60,9 @@ group's shared Claude projects root, which every member's
 (Claude Code names a project's directory by replacing every character but a
 letter or digit in its path with `-`).
 
-- **When.** At the turn's settlement, after the kept sign-in, while the turn
-  still holds the member's lease and no turn runs on it. A turn that ends
+- **When.** At the turn's settlement, when the turn's claim said the
+  repository imports its notes, after the kept sign-in, while the turn still
+  holds the member's lease and no turn runs on it. A turn that ends
   without settling (cancelled, timed out or lost) reads nothing, and a job
   stopped while it settled imports nothing; their notes are read again at the
   next settled turn. Settlement waits for the read, bounded at 5 seconds (10
@@ -70,7 +83,7 @@ letter or digit in its path with `-`).
   note is held to, and its refusal would hold back the others. The control
   plane hears only the attempt that holds the job's live lease (409 otherwise,
   as on every worker call), and answers why nothing was imported (no
-  repository, memory off, job stopped) with 200.
+  repository, memory off, importing off, job stopped) with 200.
 
 ## How a note becomes a memory
 
@@ -126,7 +139,8 @@ the memory.
 - **What runs in the sandbox writes the notes.** The agent, repository code,
   dependencies and anything else running as the member can write a note, and
   it becomes a memory that the owner's later tasks in that repository receive.
-  A repository already instructs its own tasks through `AGENTS.md` and
+  That is why importing is off until the owner turns it on, one repository at
+  a time. A repository already instructs its own tasks through `AGENTS.md` and
   `CLAUDE.md`, so this reaches no task that the repository's own files do not;
   the import never writes the owner's user scope. Memories reach agents as
   JSON source data without system authority, and the owner sees each one,

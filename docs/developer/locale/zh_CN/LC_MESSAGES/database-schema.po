@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 16:33+0000\n"
+"POT-Creation-Date: 2026-12-12 20:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -1810,11 +1810,12 @@ msgstr ""
 msgid ""
 "The cached MCP registry directory that Admin settings name, refreshed "
 "hourly by default and saved only if the settings did not change "
-"meanwhile: when, from which registry and under which settings revision "
-"it was saved. Its servers are the rows of `agent_mcp_catalog_entries`."
+"meanwhile: when, from which registry and under which settings revision it"
+" was saved. Its servers are the rows of `agent_mcp_catalog_entries`."
 msgstr ""
-"Admin 设置中指定的 MCP 注册表目录的缓存，默认每小时刷新一次，并且只有在此期间设置未变时才会保存：记录它保存的时间、来源注册表和设置版本。"
-"目录中的服务器是 `agent_mcp_catalog_entries` 的各行。"
+"Admin 设置中指定的 MCP "
+"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间设置未变时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
+"`agent_mcp_catalog_entries` 的各行。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_catalog_entries`"
@@ -1830,11 +1831,11 @@ msgstr "缓存的 MCP 目录中的一个服务器，按它在目录中的位置�
 msgid "`0150_mcp_catalog_entry_rows.py`"
 msgstr ""
 
-#: ../developer/database-schema.md:431
+#: ../developer/database-schema.md:432
 msgid "Model connections"
 msgstr "模型连接"
 
-#: ../developer/database-schema.md:433
+#: ../developer/database-schema.md:434
 msgid ""
 "Owners connect their own model endpoints ([AGENTS.md §7](../../AGENTS.md"
 "#owner-model-connections)), and a deployment can offer provided models to"
@@ -1987,11 +1988,11 @@ msgid ""
 "tokens."
 msgstr "某个所有者在一个 UTC 日内对某个部署提供的模型的用量：请求数、费用和 token 数。"
 
-#: ../developer/database-schema.md:459
+#: ../developer/database-schema.md:460
 msgid "Memory and skills"
 msgstr "记忆与技能"
 
-#: ../developer/database-schema.md:461
+#: ../developer/database-schema.md:462
 msgid ""
 "Agents and owners save memories for later turns, and an owner keeps a "
 "personal library of skills that turns can use."
@@ -2021,8 +2022,13 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "Whether memory is on for one owner in one scope, `''` standing for all "
-"projects. No row means on."
-msgstr "某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目。没有对应行即为开启。"
+"projects, and, for a repository, whether the notes Claude Code keeps in "
+"its sandboxes are imported (`native_import`, added in "
+"`0151_native_memory_imports.py`). No row means memory on and no import."
+msgstr ""
+"某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目；对于仓库，还记录是否导入 Claude Code "
+"在其沙箱中保存的笔记（`native_import`，在 `0151_native_memory_imports.py` "
+"中新增）。没有对应行即为开启记忆且不导入。"
 
 #: ../developer/database-schema.md
 msgid "`agent_native_memory_imports`"
@@ -2055,11 +2061,11 @@ msgid ""
 "skills it ran with."
 msgstr "所有者个人技能库中的一项技能，可以是新建的、上传的或从 GitHub 导入的。删除技能是软删除；每一轮都保留自己运行时所用技能的副本。"
 
-#: ../developer/database-schema.md:471
+#: ../developer/database-schema.md:472
 msgid "Settings and the admin trail"
 msgstr "设置与管理审计记录"
 
-#: ../developer/database-schema.md:473
+#: ../developer/database-schema.md:474
 msgid ""
 "Admin settings are one row that every listener reads again when its "
 "`revision` moves ([operations](operations.md#admin-settings)). The audit "
@@ -2152,11 +2158,11 @@ msgid ""
 "cursor starts again from a new snapshot."
 msgstr "变化游标能够续读的最小事务 id；更旧的游标要从一份新快照重新开始。"
 
-#: ../developer/database-schema.md:491
+#: ../developer/database-schema.md:492
 msgid "Operation profiling"
 msgstr "操作性能剖析"
 
-#: ../developer/database-schema.md:493
+#: ../developer/database-schema.md:494
 msgid ""
 "Profiling is off unless an administrator starts a run ([Shared operation "
 "profiling](code-structure.md#shared-operation-profiling)). A run selects "
@@ -2213,11 +2219,11 @@ msgid ""
 "count never scans the records."
 msgstr "某次运行在 64 个分片之一中的记录数，由触发器维护，计数时无需扫描记录本身。"
 
-#: ../developer/database-schema.md:508
+#: ../developer/database-schema.md:509
 msgid "Change the schema"
 msgstr "修改 schema"
 
-#: ../developer/database-schema.md:510
+#: ../developer/database-schema.md:511
 msgid ""
 "Add a revision to `apps/backend/migrations/versions/`, named "
 "`NNNN_<what_it_does>.py` with the next unused number, whose "
@@ -2231,14 +2237,14 @@ msgstr ""
 "head。不要修改基线或它的各个部分：已经运行过它们的数据库不会再运行一次。迁移链只有一个 "
 "head，编号也不重复（`tests/unit/test_migration_hygiene.py`）。"
 
-#: ../developer/database-schema.md:515
+#: ../developer/database-schema.md:516
 msgid ""
 "Write the SQL out with `op.execute`, and give the revision a docstring "
 "that records the design: what it adds and why, what it refuses, and what "
 "it does to existing rows."
 msgstr "用 `op.execute` 写出 SQL，并给修订写一段记录设计的 docstring：添加了什么、为什么添加，拒绝什么，以及对已有的行做了什么。"
 
-#: ../developer/database-schema.md:518
+#: ../developer/database-schema.md:519
 msgid ""
 "Make the database refuse the rows its readers cannot handle: a CHECK for "
 "a vocabulary, a composite foreign key for a pair that must belong "
@@ -2248,7 +2254,7 @@ msgstr ""
 "让数据库拒绝读取方处理不了的行：取值范围用 CHECK，必须属于同一对象的一对列用复合外键，每行都有的值用 `NOT "
 "NULL`。只靠存储代码维护的规则，只要漏掉一次检查，就会出现一行没有任何代码能读懂的数据。"
 
-#: ../developer/database-schema.md:522
+#: ../developer/database-schema.md:523
 msgid ""
 "Keep the migration compatible with the control plane it upgrades under. "
 "`deploy/control-plane/deploy.sh` migrates before it replaces the API, so "
@@ -2267,7 +2273,7 @@ msgstr ""
 "`CREATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余，并对每个索引使用 `IF "
 "EXISTS`，这样再次运行迁移就能把它完成。"
 
-#: ../developer/database-schema.md:532
+#: ../developer/database-schema.md:533
 msgid ""
 "Name a new table's owner column `user_id`, so erasure finds its rows. "
 "Give the table a reader and a row on this page, and remove a dropped "
@@ -2280,11 +2286,17 @@ msgstr ""
 "Python 代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` "
 "都会失败。"
 
-#: ../developer/database-schema.md:537
+#: ../developer/database-schema.md:538
 msgid ""
 "Record the change in the [upgrade notes](upgrade-notes.md), and run `make"
 " test-db-local` ([Database tests](development.md#database-tests))."
 msgstr ""
 "在[升级说明](upgrade-notes.md)中记下这次改动，并运行 `make test-db-"
 "local`（[数据库测试](development.md#database-tests)）。"
+
+#~ msgid ""
+#~ "Whether memory is on for one owner"
+#~ " in one scope, `''` standing for "
+#~ "all projects. No row means on."
+#~ msgstr "某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目。没有对应行即为开启。"
 

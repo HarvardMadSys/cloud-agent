@@ -6,9 +6,11 @@ each one that makes a valid memory is imported into the chat's repository
 memory (:mod:`cloud_agent.memory.native_memory`). It is part of the worker
 surface (:mod:`cloud_agent.api.worker`) and fenced the same way: only the
 attempt holding the job's live lease is heard, and an attempt that lost it is
-answered 409. A job that cannot import, because it has no repository, its
-repository's memory is off or it was stopped, is answered 200 with why, never
-409, which a host takes for a lost lease. A refusal never repeats a note.
+answered 409. A host sends notes only when the turn's claim says its
+repository's owner turned importing on. A job that cannot import, because it
+has no repository, its repository's memory or importing is off, or it was
+stopped, is answered 200 with why, never 409, which a host takes for a lost
+lease. A refusal never repeats a note.
 """
 
 from __future__ import annotations
@@ -79,15 +81,16 @@ class WorkerNativeMemoriesResponse(BaseModel):
     """What became of the notes.
 
     ``state`` is ``imported``, or why nothing was: the chat has no repository
-    (``no_repository``), its repository's memory is off (``memory_off``), or
-    the job was stopped or its chat deleted (``stopped``). Once imported, how
+    (``no_repository``), its repository's memory is off (``memory_off``), its
+    owner has not turned importing on for that repository (``import_off``),
+    or the job was stopped or its chat deleted (``stopped``). Once imported, how
     many notes made a new memory (``imported``), replaced their own earlier
     import (``replaced``), matched an active memory (``linked``), were imported
     before (``known``), or found the repository's memory full of the owner's
     own (``full``). ``unusable`` notes made no memory.
     """
 
-    state: Literal["imported", "no_repository", "memory_off", "stopped"]
+    state: Literal["imported", "no_repository", "memory_off", "import_off", "stopped"]
     imported: int = 0
     replaced: int = 0
     linked: int = 0

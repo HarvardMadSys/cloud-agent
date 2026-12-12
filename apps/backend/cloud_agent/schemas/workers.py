@@ -262,6 +262,11 @@ class WorkerClaimResponse(BaseModel):
     #: otherwise, and the turn runs on its chat's own sign-in.
     kept_login: KeptLogin | None = Field(None, repr=False)
 
+    #: Whether the turn's settlement reads the notes its CLI keeps in the
+    #: sandbox and gives them to the control plane: only for a chat whose
+    #: repository's owner turned importing them on. A host that reads false,
+    #: or no field from an older control plane, leaves the notes alone.
+    native_memory_import: bool = False
     #: How many uploads this whole conversation holds, not just this turn.
     #: A host with zero here skips the upload fetch entirely, which is every
     #: turn of every task that attached nothing. It counts the thread rather

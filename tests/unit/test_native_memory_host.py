@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 import cloud_agent_host.native_memories as host_native
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -312,7 +313,9 @@ class _Control:
         return self.answer
 
 
-def _job(runtime: str = "claude-code", repo: str | None = "o/n") -> ClaimedJob:
+def _job(
+    runtime: str = "claude-code", repo: str | None = "o/n", *, native_memory_import: bool = True
+) -> ClaimedJob:
     return ClaimedJob(
         job_id="ajob_1",
         thread_id=_THREAD,
@@ -324,6 +327,7 @@ def _job(runtime: str = "claude-code", repo: str | None = "o/n") -> ClaimedJob:
         runtime=runtime,
         model="model-a",
         worker_token="ajt.a.b",
+        native_memory_import=native_memory_import,
     )
 
 
@@ -345,11 +349,43 @@ def test_the_end_of_a_turn_gives_a_repository_chats_notes(caplog) -> None:
     assert supervisor.tokens == ["lease"] and control.given == []
 
 
-@pytest.mark.parametrize(("runtime", "repo"), [("codex", "o/n"), ("claude-code", None)])
-def test_a_chat_whose_notes_are_not_imported_never_reads_them(runtime, repo) -> None:
+@pytest.mark.parametrize(
+    ("runtime", "repo", "native_memory_import"),
+    [
+        ("codex", "o/n", True),
+        ("claude-code", None, True),
+        # The owner has not turned importing on for the repository.
+        ("claude-code", "o/n", False),
+    ],
+)
+def test_a_chat_whose_notes_are_not_imported_never_reads_them(
+    runtime, repo, native_memory_import
+) -> None:
     supervisor, control = _Supervisor(_NOTES), _Control({"state": "imported"})
-    give_native_memories(_job(runtime, repo), supervisor, control, "lease")  # type: ignore[arg-type]
+    job = _job(runtime, repo, native_memory_import=native_memory_import)
+    give_native_memories(job, supervisor, control, "lease")  # type: ignore[arg-type]
     assert supervisor.tokens == [] and control.given == []
+
+
+def test_a_claim_has_its_notes_read_only_when_it_says_so() -> None:
+    body = {
+        **CLAIM_DEFAULTS,
+        "job_id": "ajob_1",
+        "thread_id": _THREAD,
+        "attempt_id": 7,
+        "attempt_no": 1,
+        "repo": "o/n",
+        "task_prompt": "do it",
+        "runtime": "claude-code",
+        "model": "model-a",
+        "worker_token": "ajt.a.b",
+    }
+    # An older control plane sends no field: the notes stay where they are.
+    assert ClaimedJob.from_response(body).native_memory_import is False
+    assert ClaimedJob.from_response({**body, "native_memory_import": True}).native_memory_import
+    assert not ClaimedJob.from_response(
+        {**body, "native_memory_import": "true"}
+    ).native_memory_import
 
 
 def test_only_a_lost_lease_ends_a_turn_whose_notes_were_not_given(caplog) -> None:

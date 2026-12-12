@@ -475,6 +475,9 @@ export const en = {
   'settings.memory.retry': 'Retry',
   'settings.memory.enabled': 'Use memory',
   'settings.memory.paused': 'Off: tasks do not see these memories and agents save no new ones.',
+  'settings.memory.nativeImport': 'Import Claude Code notes',
+  'settings.memory.nativeImportHint':
+    "Off by default. When on, the notes Claude Code keeps in this repository's tasks become memories here after each turn. Anything that runs in a task's sandbox can write such a note, so turn this on only for repositories you trust.",
   'settings.memory.addLabel': 'New memory',
   'settings.memory.addPlaceholder': 'A rule to follow from now on, such as: Reply in Chinese.',
   'settings.memory.add': 'Add',

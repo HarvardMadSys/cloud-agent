@@ -465,7 +465,7 @@ personal library of skills that turns can use.
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_memories` | One memory of up to 240 characters that an agent or the owner saved, or that was imported from the notes an agent's CLI keeps in a chat's sandbox, for one repository or for all the owner's projects. A scope keeps 30 active: past that, the least recently used imported memory is archived, or else the least recently used one an agent saved, and archived memories are deleted after 90 days. | `baseline/operations.py` |
-| `agent_memory_settings` | Whether memory is on for one owner in one scope, `''` standing for all projects. No row means on. | `baseline/operations.py` |
+| `agent_memory_settings` | Whether memory is on for one owner in one scope, `''` standing for all projects, and, for a repository, whether the notes Claude Code keeps in its sandboxes are imported (`native_import`, added in `0151_native_memory_imports.py`). No row means memory on and no import. | `baseline/operations.py` |
 | `agent_native_memory_imports` | One text imported into an owner's repository memory from the notes an agent's CLI keeps in its sandbox: the SHA-256 of its comparison key, the note's name, and the memory it became (`NULL` once that memory is deleted). A text recorded here is never imported again, and each repository keeps the 512 its sandboxes sent most recently. | `0151_native_memory_imports.py` |
 | `agent_skills` | One skill in an owner's personal library, created, uploaded or imported from GitHub. Deleting one is soft, and a turn keeps its own copy of the skills it ran with. | `baseline/operations.py` |
 

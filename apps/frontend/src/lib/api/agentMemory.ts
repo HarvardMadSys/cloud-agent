@@ -28,6 +28,12 @@ export interface AgentMemory {
 export interface AgentMemoryScope {
   repo: string | null;
   enabled: boolean;
+  /**
+   * Whether the repository's memory takes the notes Claude Code keeps in its
+   * chats' sandboxes: off until the owner turns it on, and never on for the
+   * user. Absent from an older API, which imports none.
+   */
+  native_import?: boolean;
   memories: AgentMemory[];
   archived: AgentMemory[];
   archived_next_cursor?: string | null;
@@ -134,6 +140,20 @@ export async function setMemoryEnabled(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/settings`,
+    json('PUT', { repo, enabled }, signal),
+  );
+  return jsonOrThrow<AgentMemoryScope>(response);
+}
+
+/** Import the notes Claude Code keeps in this repository's chats, or stop. */
+export async function setNativeImport(
+  repo: string,
+  enabled: boolean,
+  signal?: AbortSignal,
+): Promise<AgentMemoryScope> {
+  const response = await fetchWithAuth(
+    config.apiBase,
+    `${MEMORIES}/settings/native-import`,
     json('PUT', { repo, enabled }, signal),
   );
   return jsonOrThrow<AgentMemoryScope>(response);

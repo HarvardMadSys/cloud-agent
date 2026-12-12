@@ -165,7 +165,7 @@ def test_the_host_s_notes_are_imported_under_its_lease(worker) -> None:
     ]
 
 
-@pytest.mark.parametrize("state", ["no_repository", "memory_off", "stopped"])
+@pytest.mark.parametrize("state", ["no_repository", "memory_off", "import_off", "stopped"])
 def test_a_job_that_cannot_import_says_why_without_losing_its_lease(worker, state) -> None:
     with _client(_Memories({"state": state})) as client:
         response = client.post(_PATH, headers=worker, json=_body(("a.md", "Use pnpm.")))

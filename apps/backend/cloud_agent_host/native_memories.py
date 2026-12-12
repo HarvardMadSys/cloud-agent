@@ -246,12 +246,13 @@ def give_native_memories(
 ) -> None:
     """Give the control plane the notes the chat's CLI keeps, to import as memory.
 
-    Only for a runtime that keeps notes, in a chat with a repository: the
-    control plane imports them into that repository's memory alone. Anything
-    but a lost lease leaves the notes where they are, and the next settled
-    turn gives them again; only the error's type is logged.
+    Only for a runtime that keeps notes, in a chat with a repository whose
+    owner turned importing on, as the claim says: the control plane imports
+    them into that repository's memory alone. Anything but a lost lease leaves
+    the notes where they are, and the next settled turn gives them again; only
+    the error's type is logged.
     """
-    if not keeps_native_memory(job.runtime) or not job.repo:
+    if not job.native_memory_import or not keeps_native_memory(job.runtime) or not job.repo:
         return
     try:
         answer = supervisor.capture_native_memories(job.thread_id, token=token)

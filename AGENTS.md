@@ -603,18 +603,21 @@ a deployment may turn it on
 
 ### Memory imported from the sandbox
 
-- At the end of each settled turn of a Claude Code chat with a repository, the
-  host reads Claude Code's own notes (its auto memory) as the member, never
-  following a link, and the control plane imports them into that repository's
-  memory alone: never the owner's user memory, never from a chat without a
-  repository ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)).
-  A note holding a claim secret is not sent, and text with a credential
+- Off until the owner turns it on for one repository (`native_import`, under
+  **Settings > Memory**). Then, at the end of each settled turn of a Claude
+  Code chat with that repository, the host reads Claude Code's own notes (its
+  auto memory) as the member, never following a link, and the control plane
+  imports them into that repository's memory alone: never the owner's user
+  memory, never from a chat without a repository
+  ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). The claim
+  tells the host whether to read the notes, and the import checks the switch
+  again. A note holding a claim secret is not sent, and text with a credential
   pattern is not imported.
-- Accepted: anything that runs as the member can write a note, and it becomes
-  a memory that the owner's later tasks in that repository receive, as data
-  without system authority. The repository's own `AGENTS.md` and `CLAUDE.md`
-  already reach those tasks. The owner sees each imported memory, marked as
-  imported, and can remove it.
+- Accepted where the owner turned it on: anything that runs as the member can
+  write a note, and it becomes a memory that the owner's later tasks in that
+  repository receive, as data without system authority. The repository's own
+  `AGENTS.md` and `CLAUDE.md` already reach those tasks. The owner sees each
+  imported memory, marked as imported, and can remove it.
 
 ### Archive storage
 

@@ -225,3 +225,26 @@ async def test_switches_and_project_lists_are_owner_scoped(app):
     assert projects.json() == {"projects": ["owner/api", "owner/web"]}
     repository.memory_projects.assert_awaited_once_with("owner-1")
     assert invalid.status_code == 422 and anonymous.status_code == 401
+
+
+async def test_only_its_owner_turns_a_repositorys_note_import_on(app):
+    repository = app.state.repository
+    repository.set_native_import.side_effect = lambda user_id, repo, enabled: {
+        "repo": repo,
+        "enabled": True,
+        "native_import": enabled,
+        "memories": [],
+        "archived": [],
+    }
+    url = PATH + "/settings/native-import"
+    async with client(app) as http:
+        turned_on = await http.put(
+            url, json={"repo": "owner/api", "enabled": True}, headers=headers()
+        )
+        # Notes go into a repository's memory alone, never the user's.
+        user_scope = await http.put(url, json={"repo": None, "enabled": True}, headers=headers())
+        anonymous = await http.put(url, json={"repo": "owner/api", "enabled": True})
+    assert turned_on.status_code == 200 and turned_on.json()["native_import"] is True
+    assert turned_on.headers["cache-control"] == "no-store"
+    repository.set_native_import.assert_awaited_once_with("owner-1", "owner/api", True)
+    assert user_scope.status_code == 422 and anonymous.status_code == 401

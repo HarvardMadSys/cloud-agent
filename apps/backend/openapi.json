@@ -5909,6 +5909,11 @@
             "title": "Memories",
             "type": "array"
           },
+          "native_import": {
+            "default": false,
+            "title": "Native Import",
+            "type": "boolean"
+          },
           "repo": {
             "anyOf": [
               {
@@ -18937,6 +18942,29 @@
         "title": "ModelStatusView",
         "type": "object"
       },
+      "NativeImportSetting": {
+        "additionalProperties": false,
+        "description": "Turn importing one repository's sandbox notes into its memory on or off.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "repo": {
+            "maxLength": 140,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "enabled"
+        ],
+        "title": "NativeImportSetting",
+        "type": "object"
+      },
       "NativeMemoryNote": {
         "additionalProperties": false,
         "description": "One note as the host read it: its file name and its text.",
@@ -27673,6 +27701,11 @@
               }
             ]
           },
+          "native_memory_import": {
+            "default": false,
+            "title": "Native Memory Import",
+            "type": "boolean"
+          },
           "parent_job_id": {
             "anyOf": [
               {
@@ -28189,7 +28222,7 @@
         "type": "object"
       },
       "WorkerNativeMemoriesResponse": {
-        "description": "What became of the notes.\n\n``state`` is ``imported``, or why nothing was: the chat has no repository\n(``no_repository``), its repository's memory is off (``memory_off``), or\nthe job was stopped or its chat deleted (``stopped``). Once imported, how\nmany notes made a new memory (``imported``), replaced their own earlier\nimport (``replaced``), matched an active memory (``linked``), were imported\nbefore (``known``), or found the repository's memory full of the owner's\nown (``full``). ``unusable`` notes made no memory.",
+        "description": "What became of the notes.\n\n``state`` is ``imported``, or why nothing was: the chat has no repository\n(``no_repository``), its repository's memory is off (``memory_off``), its\nowner has not turned importing on for that repository (``import_off``),\nor the job was stopped or its chat deleted (``stopped``). Once imported, how\nmany notes made a new memory (``imported``), replaced their own earlier\nimport (``replaced``), matched an active memory (``linked``), were imported\nbefore (``known``), or found the repository's memory full of the owner's\nown (``full``). ``unusable`` notes made no memory.",
         "properties": {
           "full": {
             "default": 0,
@@ -28221,6 +28254,7 @@
               "imported",
               "no_repository",
               "memory_off",
+              "import_off",
               "stopped"
             ],
             "title": "State",
@@ -44746,6 +44780,66 @@
           }
         },
         "summary": "Set Memory Enabled",
+        "tags": [
+          "agent-memory"
+        ]
+      }
+    },
+    "/v1/agent/memories/settings/native-import": {
+      "put": {
+        "description": "Import the notes Claude Code keeps in this repository's chats, or stop.\n\nOff until the owner turns it on. Turning it off stops the imports; the\nmemories already imported stay until the owner removes them.",
+        "operationId": "set_native_import_v1_agent_memories_settings_native_import_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeImportSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMemoryScopeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Native Import",
         "tags": [
           "agent-memory"
         ]

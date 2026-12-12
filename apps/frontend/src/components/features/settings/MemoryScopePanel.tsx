@@ -9,6 +9,7 @@ import {
   getMemories,
   restoreMemory,
   setMemoryEnabled,
+  setNativeImport,
   updateMemory,
   type AgentMemory,
   type AgentMemoryScope,
@@ -63,6 +64,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
   const request = useRef<AbortController | null>(null);
   const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
+  const importHintId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
   const run = useCallback(
@@ -207,6 +209,32 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
       </div>
       {!scope.enabled ? (
         <p className="mt-1 text-xs leading-relaxed text-muted">{t('settings.memory.paused')}</p>
+      ) : null}
+
+      {/* A repository's own switch: Claude Code's notes in its sandboxes become
+          memories here only once its owner turns this on. */}
+      {repo ? (
+        <>
+          <label className="mt-1 flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={scope.native_import ?? false}
+              onChange={(event) => {
+                if (pending) return;
+                const enabled = event.target.checked;
+                void run((signal) => setNativeImport(repo, enabled, signal), true);
+              }}
+              aria-disabled={pending}
+              aria-describedby={importHintId}
+              className={`h-4 w-4 accent-crimson ${BUSY}`}
+            />
+            {t('settings.memory.nativeImport')}
+          </label>
+          <p id={importHintId} className="text-xs leading-relaxed text-muted">
+            {t('settings.memory.nativeImportHint')}
+          </p>
+        </>
       ) : null}
 
       {confirmClear ? (

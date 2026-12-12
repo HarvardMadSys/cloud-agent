@@ -129,17 +129,20 @@ ask for no code.
 ### Notes kept in sandboxes become repository memories
 
 `0151_native_memory_imports` lets a memory's origin be `native`, for one
-imported from the notes Claude Code keeps in a chat's sandbox, and adds
-`agent_native_memory_imports`, which records each text imported into a
-repository's memory. It changes no row. Replacing the `CHECK` on
-`agent_memories.origin` reads that table, which keeps at most 30 active
-memories per scope, once while holding its lock. The revision waits at most
-five seconds for that lock, which agents' and owners' memory writes contend
-for, and fails without a change when it cannot get it; apply it again. The
-control plane being replaced neither writes the new origin nor reads the new
-table, so it serves on this revision until its replacement does. The downgrade
-drops the table and makes every imported memory one an agent saved: the
-memories stay.
+imported from the notes Claude Code keeps in a chat's sandbox. It adds
+`agent_memory_settings.native_import`, each repository's switch for that
+import, off for every existing scope: nothing is imported until an owner turns
+it on under **My Settings → Memory**. It adds `agent_native_memory_imports`,
+which records each text imported into a repository's memory. It rewrites no
+row. Replacing the `CHECK` on `agent_memories.origin` reads `agent_memories`,
+which keeps at most 30 active memories per scope, once while holding its lock,
+and the new column's `CHECK` reads `agent_memory_settings` once while holding
+its lock. The revision waits at most five seconds for each lock, which memory
+writes and turn claims contend for, and fails without a change when it cannot
+get one; apply it again. The control plane being replaced uses neither the new
+origin, the new column nor the new table, so it serves on this revision until
+its replacement does. The downgrade drops the table and the switch, and makes
+every imported memory one an agent saved: the memories stay.
 
 ### Saved settings are read only under their own names
 

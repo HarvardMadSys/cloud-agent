@@ -451,6 +451,9 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.memory.retry': '重试',
   'settings.memory.enabled': '启用记忆',
   'settings.memory.paused': '已关闭：之后的任务看不到这些记忆，Agent 也不会再记录新的。',
+  'settings.memory.nativeImport': '导入 Claude Code 笔记',
+  'settings.memory.nativeImportHint':
+    '默认关闭。开启后，Claude Code 在此仓库的任务中记下的笔记会在每轮结束后成为这里的记忆。任务沙箱中运行的任何程序都能写这类笔记，所以只对你信任的仓库开启。',
   'settings.memory.addLabel': '新记忆',
   'settings.memory.addPlaceholder': '写一条以后都要遵守的规则，例如：回复用中文。',
   'settings.memory.add': '添加',

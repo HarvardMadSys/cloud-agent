@@ -1,10 +1,13 @@
 """Import the notes an agent's CLI keeps in its sandbox as durable memory.
 
 Claude Code keeps notes of its own in a chat's sandbox, its auto memory. At
-the end of each settled turn of a chat with a repository, the control plane
-now imports each note as a memory of that repository
-(``docs/agents/specs/2026-12-12-sandbox-memory-import.md``):
+the end of each settled turn of a chat with a repository whose owner turned
+importing on, the control plane now imports each note as a memory of that
+repository (``docs/agents/specs/2026-12-12-sandbox-memory-import.md``):
 
+- ``agent_memory_settings.native_import`` is that switch, per owner and
+  repository: off until the owner turns it on, and never on for the user
+  scope (``repo = ''``), which takes no notes.
 - ``agent_memories.origin`` accepts ``native`` beside ``agent`` and
   ``manual``: a memory made from such a note.
 - ``agent_native_memory_imports`` records each text imported into a
@@ -20,12 +23,15 @@ reads the table once to validate it. A scope keeps 30 active memories and
 archives for 90 days, so the table stays small, but agents and owners write
 it, so the revision waits at most ``lock_timeout`` (five seconds) for the lock:
 a long transaction fails the migration, which rolls back with nothing changed
-and can be applied again. The control plane this release replaces writes
-neither the new origin nor the new table, so it serves on this revision until
+and can be applied again. The new column has a constant default, so adding it
+rewrites no row; its ``CHECK`` reads the settings table, one row per scope an
+owner switched, once under that table's lock, which every claim's memory read
+waits for. The control plane this release replaces writes neither the new
+origin, the new column nor the new table, so it serves on this revision until
 its replacement does.
 
-The downgrade drops the records and makes every imported memory one an agent
-saved, which it is: the memories stay.
+The downgrade drops the records and the switch, and makes every imported
+memory one an agent saved, which it is: the memories stay.
 
 Revision ID: 0151_native_memory_imports
 Revises: 0150_mcp_catalog_entry_rows
@@ -59,6 +65,14 @@ def upgrade() -> None:
     _replace_origin_check("'agent', 'manual', 'native'")
     op.execute(
         """
+        ALTER TABLE agent_memory_settings
+            ADD COLUMN native_import BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD CONSTRAINT ck_agent_memory_settings_native_import
+                CHECK (NOT native_import OR repo <> '')
+        """
+    )
+    op.execute(
+        """
         CREATE TABLE agent_native_memory_imports (
             user_id TEXT NOT NULL,
             repo TEXT NOT NULL CHECK (repo ~ '[^[:space:]]'),
@@ -87,8 +101,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the records and make imported memories ones an agent saved."""
+    """Drop the records and the switch, and make imported memories ones an agent saved."""
     op.execute("DROP TABLE agent_native_memory_imports")
     op.execute(_LOCK_TIMEOUT_SQL)
+    op.execute(
+        """
+        ALTER TABLE agent_memory_settings
+            DROP CONSTRAINT ck_agent_memory_settings_native_import,
+            DROP COLUMN native_import
+        """
+    )
     op.execute("UPDATE agent_memories SET origin = 'agent' WHERE origin = 'native'")
     _replace_origin_check("'agent', 'manual'")
