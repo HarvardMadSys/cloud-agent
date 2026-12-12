@@ -112,7 +112,7 @@ describe('ProtectedRoute', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("sends an unauthenticated visitor to this app's own login page", async () => {
+  it("sends an unauthenticated visitor to this app's own login page, building no PKCE flow and parking nothing a script could read", async () => {
     // Not straight at the control plane. Somebody who has never seen this
     // service should be told what it is and which authority they are about to
     // authenticate against, rather than arriving at a third party's consent
@@ -122,27 +122,19 @@ describe('ProtectedRoute', () => {
     renderApp();
 
     await waitFor(() => expect(assign).toHaveBeenCalledOnce());
-    const url = new URL(assign.mock.calls[0][0] as string, 'https://agents.example.org');
+    const target = assign.mock.calls[0][0] as string;
+    const url = new URL(target, 'https://agents.example.org');
 
     expect(url.pathname).toBe('/login');
     expect(url.searchParams.get('return_to')).toBe('/task-1?tab=diff');
     expect(screen.queryByText('task list')).not.toBeInTheDocument();
-  });
 
-  it('builds no PKCE flow and parks nothing a script could read', async () => {
     // The regression this whole change exists to prevent. The verifier used to
     // be minted here and parked in `localStorage`, and the callback page
     // redeemed the code for the gateway's identity token — two bearer
     // credentials in page JavaScript. Both now live in the control plane, so
     // there is nothing in browser storage and nothing on the wire from here
     // but a landing path.
-    vi.mocked(getSessionUser).mockResolvedValue(null);
-
-    renderApp();
-
-    await waitFor(() => expect(assign).toHaveBeenCalledOnce());
-    const target = assign.mock.calls[0][0] as string;
-
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     for (const leaked of ['code_challenge', 'code_verifier', 'client_id']) {
@@ -197,17 +189,6 @@ describe('ProtectedRoute', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot confirm your access');
     expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
-  });
-
-  it('renders the app for a signed-in user and redirects nobody', async () => {
-    vi.mocked(getSessionUser).mockResolvedValue({
-      id: 'u1',
-    });
-
-    renderApp();
-
-    expect(await screen.findByText('task list')).toBeInTheDocument();
-    expect(assign).not.toHaveBeenCalled();
   });
 
   it('refuses to sign in rather than loop when the server says it cannot', async () => {

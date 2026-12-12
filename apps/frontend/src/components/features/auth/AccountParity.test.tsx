@@ -170,6 +170,10 @@ describe('sign-up', () => {
     fill('Confirm password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     await waitFor(() => expect(currentStep()).toBe('Verify email'));
+    // The mail shows no code here, so the page offers the link only.
+    expect(await screen.findByText(/a verification link is on its way/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
   });
   it('takes the code from the verification mail on the page that signed up', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, email_code: true });
@@ -196,18 +200,6 @@ describe('sign-up', () => {
     expect(currentStep()).toBe('Get access');
     expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
-  });
-  it('mails only the link where the mail shows no code', async () => {
-    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
-    render(<SignupPage />);
-    await agreeToTerms();
-    fill('Email', 'ada@example.edu');
-    fill('Password', 'Goodpass123');
-    fill('Confirm password', 'Goodpass123');
-    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
-    expect(await screen.findByText(/a verification link is on its way/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
   });
   it('leaves the email check out when only phone sign-up is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, signup_enabled: false });
@@ -510,7 +502,7 @@ const saveButton = () => screen.getByRole('button', { name: 'Save and continue' 
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
 describe('first-run setup', () => {
-  it('creates the administrator with the setup code, then asks for the site address', async () => {
+  it('creates the administrator with the setup code, then asks for the site address, which can be skipped to add a server', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     await createAdministrator();
     expect(api.createSetupAdmin).toHaveBeenCalledWith({
@@ -522,6 +514,9 @@ describe('first-run setup', () => {
     expect(steps()).toEqual(['Administrator', 'Site address', 'First server']);
     expect(currentStep()).toBe('Site address');
     expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(assign).toHaveBeenCalledWith('/admin/hosts');
+    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
   });
   it('prefills an unset address with this page’s origin and saves it at the read revision', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot('', 7));
@@ -538,17 +533,6 @@ describe('first-run setup', () => {
       7,
     );
   });
-  it('shows an address already saved, and continues without rewriting it', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
-      settingsSnapshot('https://saved.example.edu'),
-    );
-    await createAdministrator();
-    await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
-    expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
-    fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
-  });
   it('shows why the API refused the address and stays on the step', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     vi.mocked(adminSettings.setAgentAdminSettings).mockRejectedValue(
@@ -564,13 +548,6 @@ describe('first-run setup', () => {
     expect(assign).not.toHaveBeenCalled();
     expect(saveButton()).toBeEnabled();
   });
-  it('can skip the address and still go on to add a server', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
-    await createAdministrator();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(assign).toHaveBeenCalledWith('/admin/hosts');
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
-  });
   it('cannot save before the saved settings are read, so a slow read keeps a saved address', async () => {
     let answer: (snapshot: ReturnType<typeof settingsSnapshot>) => void = () => {};
     vi.mocked(adminSettings.getAgentAdminSettings).mockReturnValue(
@@ -585,6 +562,7 @@ describe('first-run setup', () => {
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
     answer(settingsSnapshot('https://saved.example.edu', 3));
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
+    expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
