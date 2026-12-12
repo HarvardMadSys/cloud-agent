@@ -4,7 +4,7 @@
 // and the section says which bounded window its totals describe.
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -470,26 +470,35 @@ describe('pagination and refresh', () => {
   });
 
   it('drops a file page that resolves after the search changed', async () => {
-    let release: (value: FileActivityApi | null) => void = () => {};
-    const delayed = new Promise<FileActivityApi | null>((resolve) => {
-      release = resolve;
+    // The first read (the empty search) is held until the new search's read
+    // has started, resolved and been drawn; only then does its page arrive.
+    let releaseStale: (value: FileActivityApi | null) => void = () => {};
+    const stale = new Promise<FileActivityApi | null>((resolve) => {
+      releaseStale = resolve;
     });
-    mockedActivity.mockResolvedValueOnce(view());
-    mockedActivity.mockReturnValueOnce(delayed);
-    renderSection();
-    await screen.findByText('app.ts');
-    const input = screen.getByPlaceholderText('Filter by path…');
-    fireEvent.change(input, { target: { value: 'zzz' } });
-    // Answer the *second* read (the searched one) before the first resolves.
+    mockedActivity.mockReturnValueOnce(stale);
     mockedActivity.mockResolvedValueOnce(
       view({
-        files: [],
-        q: 'zzz',
-        filter_counts: { all: 0, read: 0, written: 0, searched: 0, images: 0 },
+        q: 'fresh',
+        files: [{ ...view().files[0], path: '/workspace/src/fresh.ts', name: 'fresh.ts' }],
       }),
     );
-    release(view({ files: [view().files[1]], q: '' }));
-    await waitFor(() => expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument());
+    renderSection();
+    fireEvent.change(screen.getByPlaceholderText('Filter by path…'), {
+      target: { value: 'fresh' },
+    });
+    expect(await screen.findByText('fresh.ts')).toBeInTheDocument();
+    expect(mockedActivity).toHaveBeenCalledTimes(2);
+    expect(mockedActivity.mock.calls[1][1]).toMatchObject({ q: 'fresh' });
+
+    await act(async () => {
+      releaseStale(view());
+      await stale;
+    });
+    // The stale page's rows never appear, and the new search's rows stay.
+    expect(screen.queryByText('app.ts')).not.toBeInTheDocument();
+    expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument();
+    expect(screen.getByText('fresh.ts')).toBeInTheDocument();
   });
 
   it('re-reads when the conversation view asks it to refresh', async () => {
