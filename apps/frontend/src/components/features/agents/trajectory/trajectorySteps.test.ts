@@ -848,6 +848,11 @@ describe('buildTrajectorySteps', () => {
 
   it.each([
     ['thread/started', { thread: { id: 'thread-a' } }],
+    ['turn/started', { turn: { id: 'turn-a' } }],
+    ['remoteControl/status/changed', { status: 'disabled' }],
+    ['thread/tokenUsage/updated', { tokenUsage: {} }],
+    ['item/reasoning/summaryTextDelta', { delta: 'thinking' }],
+    ['item/commandExecution/outputDelta', { delta: 'output' }],
     ['item/started', { item: { type: 'agentMessage' } }],
     ['item/updated', { item: { type: 'commandExecution' } }],
   ])('groups known progress notification %s', (method, params) => {
@@ -866,8 +871,11 @@ describe('buildTrajectorySteps', () => {
 
   it.each([
     // Text another runtime stored is never read as a Codex notification.
-    ...['{"method":"thread/started","params":{}}'].map((text) => [text, { text }] as const),
+    ...['plain output from a raw-only runtime', '{"method":"thread/started","params":{}}'].map(
+      (text) => [text, { text }] as const,
+    ),
     ...[
+      '{"method":"future/notification","params":{}}',
       '{"method":"item/completed","params":{"item":{"type":"fileChange"}}}',
       '{"method":"item/started","params":{"item":{"type":"futureTool"}}}',
       '{"method":"item/agentMessage/delta","id":1,"params":{}}',

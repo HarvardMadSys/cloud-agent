@@ -148,7 +148,11 @@ async def test_the_thread_read_answers_nothing_for_a_stranger(
 async def test_the_thread_read_returns_decoded_payloads_in_order(
     store: Storage, queries: PostgresExecutionQueries
 ) -> None:
-    """A payload is JSONB, and reconstructing a turn needs it decoded."""
+    """A payload is JSONB, and reconstructing a turn needs it decoded.
+
+    ``after_id`` is the caller's cursor into a long thread, and the per-job
+    read beside it returns the same turn.
+    """
     job, _ = await _running_job(store)
 
     events = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
@@ -157,21 +161,14 @@ async def test_the_thread_read_returns_decoded_payloads_in_order(
     assert [event["payload"]["text"] for event in events] == ["first", "second"]
     assert [event["seq"] for event in events] == [1, 2]
 
-
-async def test_the_thread_read_pages_by_event_id(
-    store: Storage, queries: PostgresExecutionQueries
-) -> None:
-    """``after_id`` is the caller's cursor into a long thread."""
-    job, _ = await _running_job(store)
-    everything = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
-    assert everything is not None and len(everything) == 2
-
     after_first = await queries.list_thread_events_after(
-        job_id=job["id"], user_id=_OWNER, after_id=everything[0]["id"]
+        job_id=job["id"], user_id=_OWNER, after_id=events[0]["id"]
     )
 
     assert after_first is not None
     assert [event["payload"]["text"] for event in after_first] == ["second"]
+    per_job = await queries.list_events_after(job_id=job["id"])
+    assert [event["payload"]["text"] for event in per_job] == ["first", "second"]
 
 
 async def test_the_thread_read_pages_identically_when_other_threads_interleave(
@@ -352,17 +349,6 @@ async def test_any_cursor_pages_the_thread_like_one_ordered_read(
         walked.extend(page)
         cursor = page[-1]["id"]
     assert walked == everything
-
-
-async def test_the_per_job_read_returns_the_same_turn(
-    store: Storage, queries: PostgresExecutionQueries
-) -> None:
-    """The per-job read is scoped to the turn being watched, not the thread."""
-    job, _ = await _running_job(store)
-
-    events = await queries.list_events_after(job_id=job["id"])
-
-    assert [event["payload"]["text"] for event in events] == ["first", "second"]
 
 
 # ── Aggregates ────────────────────────────────────────────────────────
