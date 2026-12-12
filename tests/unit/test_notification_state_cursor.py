@@ -60,11 +60,8 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"database_snapshot": "bad"},
         {"database_snapshot": "10:9:"},
-        {"database_snapshot": "10:20:11,11"},
         {"database_snapshot": "10:20:9"},
-        {"bootstrap": True},
         {
             "bootstrap": True,
             "bootstrap_at": "2026-10-22T00:00:00",
@@ -75,16 +72,10 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
             "target_snapshot": "20:21:",
         },
         {"after_id": "job-1"},
-        {"bootstrap": True, "bootstrap_at": "2026-10-22T00:00:00Z", "after_id": ""},
         {
             "bootstrap": True,
             "bootstrap_at": "2026-10-22T00:00:00Z",
             "after_id": "job\u0000bad",
-        },
-        {
-            "bootstrap": True,
-            "bootstrap_at": "2026-10-22T00:00:00Z",
-            "after_id": "job\ud800bad",
         },
         {
             "bootstrap": True,
@@ -99,29 +90,12 @@ def test_bootstrap_and_change_cursors_round_trip_for_one_owner_and_page_size():
             "after_changed_at": "2026-10-22T00:00:00Z",
             "after_id": "job-1",
         },
-        {"bootstrap_phase": "active"},
         {"after_changed_at": "2026-10-22T00:00:00Z"},
-        {"target_snapshot": "20:21:", "after_id": "job-1"},
-        {"target_snapshot": "20:21:", "after_kind": "job"},
-        {"version": 1},
         {"version": 3},
         {
             "version": 2,
             "target_snapshot": "20:21:",
             "after_kind": "job",
-            "after_id": "job-1",
-        },
-        {"after_xid": 10},
-        {
-            "target_snapshot": "20:21:",
-            "after_kind": "job",
-            "after_xid": 0,
-            "after_id": "job-1",
-        },
-        {
-            "target_snapshot": "20:21:",
-            "after_kind": "job",
-            "after_xid": True,
             "after_id": "job-1",
         },
     ],

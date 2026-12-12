@@ -131,13 +131,18 @@ triggers cannot see, such as a moved placement pin or a finished Fork, are still
 found within five seconds. A wait that fails costs the host the same two and a
 half to five seconds before it claims again.
 
-CI runs the candidate check on the real Kata host for reviewed `dev` commits
+For reviewed `dev` commits that change the runner or sandbox image, or CI,
+since the newest release, CI runs the candidate check on the real Kata host
 before `CI Gate` permits a release, using uniquely tagged images and never the
-deployed stack. The workflow sends no pull request to that machine, but a pull
-request can edit the workflow; until the runner groups are restricted, the
-machine's job-started hook is what refuses one from a fork ([Runners and
-forks](development.md#runners-and-forks)). A local Docker test is not evidence
-that the Kata-host check passed: use the named CI job's result.
+deployed stack. Any other commit builds both images from the same repository
+files as a release that passed it. The packages those builds download are not
+pinned; a deployment's `prepare` runs the same check on the published images, on
+its own host, before it drains anything. The workflow sends no pull request to
+that machine, but a pull request can edit the workflow; until the runner groups
+are restricted, the machine's job-started hook is what refuses one from a fork
+([Runners and forks](development.md#runners-and-forks)). A local Docker test is
+not evidence that the Kata-host check passed: use the named CI job's result,
+from the newest run that did not skip it.
 
 ## Detection after deployment
 

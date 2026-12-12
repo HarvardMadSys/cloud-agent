@@ -74,12 +74,16 @@ export function ModelSignInButton({
 
   return (
     <div className="min-w-0 space-y-2">
+      {/* Marked aria-disabled while it works, not disabled: a browser takes
+          focus from a disabled control, and this is the one just pressed. */}
       <button
         type="button"
-        className={`${className} inline-flex max-w-full items-center whitespace-normal`}
-        disabled={busy}
+        className={`${className} inline-flex max-w-full items-center whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        aria-disabled={busy}
         aria-busy={busy}
-        onClick={() => void (offer.creates_account ? setUp() : go())}
+        onClick={() => {
+          if (!busy) void (offer.creates_account ? setUp() : go());
+        }}
       >
         {label}
       </button>

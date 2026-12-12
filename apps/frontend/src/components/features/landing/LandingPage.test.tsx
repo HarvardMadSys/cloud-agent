@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
 import { EXAMPLES, STAGES, stageBeats, stageDuration, type DemoFrame } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
@@ -78,18 +78,12 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     const hero = screen.getByRole('region', { name: /Agents learn/ });
-    expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Agents learn.So do you.',
-    );
     // With no organization configured, the line above the headline says what the product is.
     expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
     // The lede credits the course the portrait's lessons come from, in a new tab.
     const course = within(hero).getByRole('link', { name: 'Harvard CS2680' });
     expect(course).toHaveAttribute('href', 'https://cs2680.com');
     expect(course).toHaveAttribute('target', '_blank');
-    expect(course.closest('p')).toHaveTextContent(
-      'your portrait teaches you to direct them better, with lessons from Harvard CS2680.',
-    );
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
     );
@@ -99,35 +93,31 @@ describe('the signed-out home page', () => {
     const agents = screen.getByRole('region', { name: 'Supported agents' });
     for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
       expect(within(agents).getByText(name)).toBeInTheDocument();
-    // What sets the list apart: the agents share one memory.
-    expect(agents).toHaveTextContent('Five agents. One memory.');
+    // The page is the same on every deployment, so free inference says where it holds.
+    expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
+      'Where the deployment provides models',
+    );
   });
 
-  it('gives each feature the hero names a section, then the sandbox and what is free', async () => {
+  it('credits Harvard SEAS and MaDSys beside the product name, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const memory = screen.getByRole('region', { name: /Say it once/ });
-    expect(memory).toHaveTextContent('01 / Auto-memory');
-    for (const name of ['Memory it manages itself', 'Your memories, in every request'])
-      expect(within(memory).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    const agentability = screen.getByRole('region', { name: /directing agents/ });
-    expect(agentability).toHaveTextContent('02 / Agentability');
-    for (const name of ['A portrait to improve your agentability', 'A draft becomes a full prompt'])
-      expect(within(agentability).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    // The portrait's lessons come from the course the hero credits.
-    expect(agentability).toHaveTextContent('Drawing on lessons from Harvard CS2680');
-    expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
-      'from any device',
-    );
-    const free = screen.getByRole('region', { name: /Free sandboxes/ });
-    for (const name of ['No machine to set up', 'No API key needed'])
-      expect(within(free).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    // The page is the same on every deployment, so free inference says where it holds.
-    expect(free).toHaveTextContent('Where the deployment provides models');
+    const header = screen.getByRole('banner');
+    // What the names are there for is read out, not shown: the header is short of room.
+    expect(header).toHaveTextContent('Built at Harvard SEAS · MaDSys');
+    const credits = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      MaDSys: 'https://madsys.seas.harvard.edu/',
+    };
+    for (const [name, href] of Object.entries(credits)) {
+      const link = within(header).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
   });
 
-  it('thanks the organizations that support the project, each linked in a new tab', async () => {
+  it('thanks the organizations that support the project by logo, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
 
@@ -144,18 +134,9 @@ describe('the signed-out home page', () => {
       const link = within(thanks).getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
+      // The logo is what shows; the name is for screen readers.
+      expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     }
-  });
-
-  it('leads with what agents learn and how you get better, then the sandbox, then what is free', async () => {
-    render(<LandingPage />);
-    await advance(0);
-
-    const order = [/Say it once/, /directing agents/, /Keep the sandbox/, /Free sandboxes/];
-    const regions = screen.getAllByRole('region');
-    const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
-    expect(places.every((place) => place >= 0)).toBe(true);
-    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
   it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
@@ -189,22 +170,6 @@ describe('the signed-out home page', () => {
       .map((element) => element.closest('li'));
     expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
-  });
-
-  it('lights the suggestion while the example that follows it is asked', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
-    const focused = beatTime(1, (patch) => patch.focus === true);
-
-    await advance(CHOSEN_STARTS + focused + 600);
-    expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()).toHaveTextContent('Make success explicit');
-    expect(composer()).toHaveTextContent('pull the');
-
-    await advance(stageDuration(EXAMPLES[1], 0) - focused);
-    expect(message()).toHaveTextContent('Success criteria: tests show the helper gives up');
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
   });
 
   it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
@@ -296,6 +261,26 @@ describe('the signed-out home page', () => {
     );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
     expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
+  });
+
+  it('gives its follow-up box the app’s own placeholder, which offers no @ mentions', async () => {
+    // Nothing in the app completes files or sessions after an @, so the
+    // drawing of its box must not promise it either.
+    render(<LandingPage />);
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
+    cleanup();
+
+    localStorage.setItem('agents.locale', 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LandingPage />
+      </LocaleProvider>,
+    );
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('zh-CN', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {

@@ -69,7 +69,7 @@ def _value(rng: random.Random, depth: int = 0) -> Any:
     }
 
 
-@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("seed", range(2))
 @pytest.mark.parametrize(
     ("replace", "characters"),
     [

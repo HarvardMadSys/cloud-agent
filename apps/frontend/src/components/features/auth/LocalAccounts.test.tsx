@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
 import { LocalLogin } from './LocalLogin';
@@ -249,5 +251,50 @@ describe('independent account forms', () => {
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
     expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('user@example.test', '123456');
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+});
+
+describe('a refused sign-in', () => {
+  afterEach(() => localStorage.clear());
+  /** Sign in with a password; the options name a phone tab, so their arrival shows. */
+  async function refusedWith(code: string, status: number) {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      max_accounts_per_browser: 5,
+      phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
+    } as api.AuthOptions);
+    vi.mocked(api.loginAccount).mockRejectedValue(
+      new APIError(code, 'The server’s words.', status),
+    );
+    render(
+      <LocaleProvider>
+        <LocalLogin signupEnabled />
+      </LocaleProvider>,
+    );
+    const zh = localStorage.getItem(LOCALE_STORAGE_KEY) === 'zh-CN';
+    await screen.findByRole('tab', { name: zh ? '手机验证码' : 'Phone code' });
+    fill(zh ? '邮箱或用户名' : 'Email or username', 'ada');
+    fill(zh ? '密码' : 'Password', 'Goodpass123');
+    fireEvent.submit(
+      screen.getByRole('button', { name: zh ? '登录' : 'Sign in' }).closest('form')!,
+    );
+    return screen.findByRole('alert');
+  }
+  it('names the username too when the password is wrong', async () => {
+    expect(await refusedWith('invalid_credentials', 401)).toHaveTextContent(
+      'The email, username or password is incorrect.',
+    );
+  });
+  it.each([
+    ['invalid_credentials', 401, '邮箱、用户名或密码不正确。'],
+    ['rate_limited', 429, '尝试次数过多，请稍后再试。'],
+    ['email_not_verified', 403, '邮箱尚未验证。请打开验证邮件中的链接。'],
+    ['account_deleted', 403, '此账号已被删除。'],
+    ['browser_full', 409, '本浏览器已登录的账号数已达上限（5）。请先退出一个。'],
+  ])('says %s in the page’s language', async (code, status, said) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    expect(await refusedWith(code, status)).toHaveTextContent(said);
+  });
+  it('says any other refusal in the server’s words', async () => {
+    expect(await refusedWith('account_suspended', 403)).toHaveTextContent('The server’s words.');
   });
 });

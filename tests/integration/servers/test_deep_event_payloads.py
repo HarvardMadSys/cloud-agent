@@ -89,9 +89,10 @@ def _assert_flattened(stored: Any, levels: int) -> None:
     assert node == [json.dumps(rest) + FLATTENING_NOTICE]
 
 
-@pytest.mark.parametrize("sender", ["runner", "unflattened"])
 @pytest.mark.parametrize(
-    "levels", [300, 5000], ids=["past-the-serializer", "past-the-recursion-limit"]
+    ("sender", "levels"),
+    [("runner", 300), ("unflattened", 5000)],
+    ids=["past-the-serializer-runner", "past-the-recursion-limit-unflattened"],
 )
 async def test_a_deep_tool_input_is_stored_and_the_thread_still_reads(
     api: Api, sender: str, levels: int

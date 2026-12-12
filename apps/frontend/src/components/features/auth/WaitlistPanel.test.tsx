@@ -10,7 +10,8 @@ const auth = vi.hoisted(() => ({
   state: {
     user: {
       id: 'owner',
-      email: 'owner@example.test',
+      email: 'owner@example.test' as string | undefined,
+      identity: undefined as { label: string } | undefined,
       waitlist: undefined as WaitlistEntry | undefined,
     },
   },
@@ -30,6 +31,8 @@ const pending: WaitlistEntry = {
 beforeEach(() => {
   vi.resetAllMocks();
   auth.state.user.waitlist = undefined;
+  auth.state.user.email = 'owner@example.test';
+  auth.state.user.identity = undefined;
   auth.refreshUser.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -74,6 +77,15 @@ describe('waiting list access states', () => {
       '/',
     );
     expect(auth.refreshUser).toHaveBeenCalled();
+  });
+  it('names an account without an email by the name it signs in with', async () => {
+    // A login-name or phone account waiting for access.
+    auth.state.user.email = undefined;
+    auth.state.user.identity = { label: 'owner-lab' };
+    vi.mocked(api.getWaitlist).mockResolvedValue(pending);
+    render(<WaitlistPanel />);
+    await screen.findByText('Waiting for review');
+    expect(screen.getByText('owner-lab')).toBeInTheDocument();
   });
   it('failed reads do not invent an approved or pending state', async () => {
     vi.mocked(api.getWaitlist).mockRejectedValue(new Error('temporarily unavailable'));

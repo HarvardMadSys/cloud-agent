@@ -30,12 +30,13 @@ function addedLabel(iso: string): string | null {
 /** Keep library content flexible and its controls fixed, even with long imported descriptions. */
 export function SkillRow({
   skill,
-  disabled,
+  busy,
   onToggle,
   onAction,
 }: {
   skill: SkillSummaryApi;
-  disabled: boolean;
+  /** A skill's default is being saved; the switch ignores a press meanwhile. */
+  busy: boolean;
   onToggle: () => void;
   onAction: (action: SkillAction) => void;
 }) {
@@ -103,7 +104,7 @@ export function SkillRow({
           label={`Auto-use ${skill.name} in new chats`}
           checked={skill.default_enabled}
           onChange={onToggle}
-          disabled={disabled}
+          busy={busy}
         />
       </span>
       <div className="relative">

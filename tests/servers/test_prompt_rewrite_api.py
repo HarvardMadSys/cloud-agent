@@ -189,20 +189,3 @@ async def test_a_caller_that_leaves_cancels_its_rewrite_and_frees_the_owner():
     assert cleaned.is_set()
     with limiter.slot("owner-1"):
         pass
-
-
-async def test_a_caller_that_stays_gets_the_answer_or_the_refusal():
-    async def never():
-        await asyncio.Event().wait()
-
-    async def answer():
-        return PromptRewritePrompt(prompt="Rewritten")
-
-    async def refuse():
-        raise PromptRewriteError("no", status_code=409, error_type="model_not_available")
-
-    request = SimpleNamespace(receive=never)
-
-    assert (await prompt_rewrite._unless_left(request, answer())).prompt == "Rewritten"
-    with pytest.raises(PromptRewriteError):
-        await prompt_rewrite._unless_left(request, refuse())

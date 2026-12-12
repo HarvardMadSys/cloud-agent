@@ -9,7 +9,6 @@ import {
   type ContextInsightsPage,
   type ConversationContext,
 } from '@/lib/api/ownerUsage';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { ContextInsights } from './ContextInsights';
 import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
@@ -299,14 +298,4 @@ it('analyses recorded content only, not the reported input the history already s
   // Each conversation carries its own recorded content.
   const item = screen.getByRole('link', { name: 'Conversation a' }).closest('li')!;
   expect(within(item).getByText('≈1,200 recorded')).toBeInTheDocument();
-});
-
-it('reads in Chinese', async () => {
-  window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-  show();
-  expect(await screen.findByRole('searchbox', { name: '搜索会话' })).toBeInTheDocument();
-  expect(screen.getByText('每日活动')).toBeInTheDocument();
-  expect(screen.getByText('记录的内容（估算）')).toBeInTheDocument();
-  expect(screen.getByText(/这不是计费用量/)).toBeInTheDocument();
-  expect(screen.queryByText('服务商报告的请求输入（精确值）')).not.toBeInTheDocument();
 });

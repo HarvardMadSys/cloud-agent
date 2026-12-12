@@ -23,7 +23,14 @@ import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments'
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { EnvironmentDialog, OwnerSelect } from './EnvironmentDialog';
-import { ACTIVE_STATES, Badge, SnapshotBadge, TeamBadge, TestBadge } from './EnvironmentStatus';
+import {
+  ACTIVE_STATES,
+  Badge,
+  SnapshotBadge,
+  TeamBadge,
+  TestBadge,
+  variableCount,
+} from './EnvironmentStatus';
 
 export function emptyEnvironment(repo: string | null): EnvironmentConfig {
   return {
@@ -244,8 +251,7 @@ export function EnvironmentManager() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{t('environment.globalVariables')}</p>
           <p className="text-xs text-muted">
-            {t('environment.variableCount', { count: globals.variables.length })} ·{' '}
-            {t('environment.globalScope')}
+            {variableCount(t, globals.variables.length)} · {t('environment.globalScope')}
           </p>
         </div>
         <button
@@ -315,7 +321,7 @@ export function EnvironmentManager() {
                         ) : null}
                       </span>
                       <span className="mt-0.5 block text-xs text-muted">
-                        {t('environment.variableCount', { count: item.variables.length })} ·{' '}
+                        {variableCount(t, item.variables.length)} ·{' '}
                         {t('environment.versionLabel', { revision: item.revision })}
                       </span>
                     </button>

@@ -199,3 +199,28 @@ describe('the workspace in full screen', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('the workspace beside the conversation', () => {
+  it('closes on Escape before the run could stop, and gives focus back to its button', async () => {
+    render(<JobDetail job={RUNNING} />);
+    const toggle = screen.getByRole('button', { name: 'Open workspace' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    // Opening it puts the reader on its views; Escape there is about the pane.
+    const git = within(workspace).getByRole('tab', { name: /^Git/ });
+    git.focus();
+    fireEvent.keyDown(git, { key: 'Escape' });
+
+    expect(workspace).toHaveAttribute('hidden');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveFocus(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cancelAgentJob).not.toHaveBeenCalled();
+
+    // With no panel left open, Escape is the run's Stop again.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open workspace' }), { key: 'Escape' });
+    await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledTimes(1));
+  });
+});

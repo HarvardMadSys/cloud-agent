@@ -468,3 +468,65 @@ it('pauses and resumes account-wide access without disconnecting or losing sign-
   expect(mockedAuthorize).not.toHaveBeenCalled();
   expect(screen.getByText('Connected')).toBeInTheDocument();
 });
+
+describe('a server at work keeps focus on the control pressed, and ignores a second press', () => {
+  const active = {
+    ...connection,
+    status: 'active' as const,
+    error_kind: 'none' as const,
+    error_detail: null,
+    has_credential: true,
+    enabled: true,
+  };
+
+  it('on its switch', async () => {
+    mockedList.mockResolvedValue({ connections: [active], templates: [] });
+    let saved!: () => void;
+    vi.mocked(setMcpConnectionEnabled).mockImplementation(async (_id, enabled) => {
+      await new Promise<void>((resolve) => {
+        saved = resolve;
+      });
+      const next = { ...active, enabled };
+      mockedList.mockResolvedValue({ connections: [next], templates: [] });
+      return next;
+    });
+    render(<McpConnectionsSection />);
+    const toggle = await screen.findByRole('switch', { name: 'Enable Team wiki' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    // Disabled, the switch would lose focus to the page while the change is saved.
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle).toBeEnabled();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+    expect(setMcpConnectionEnabled).toHaveBeenCalledTimes(1);
+    await act(async () => saved());
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).toHaveFocus();
+  });
+
+  it('on Refresh tools', async () => {
+    mockedList.mockResolvedValue({ connections: [active], templates: [] });
+    let checked!: (result: unknown) => void;
+    mockedTest.mockReturnValue(
+      new Promise((resolve) => {
+        checked = resolve;
+      }),
+    );
+    render(<McpConnectionsSection />);
+    const refresh = await screen.findByRole('button', { name: 'Refresh tools' });
+    refresh.focus();
+    fireEvent.click(refresh);
+    expect(refresh).toHaveTextContent('Connecting…');
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(mockedTest).toHaveBeenCalledTimes(1);
+    await act(async () => checked({ ok: true, tool_count: 4, resource_count: 0, prompt_count: 0 }));
+    await waitFor(() => expect(refresh).toHaveTextContent('Refresh tools'));
+    expect(refresh).toHaveAttribute('aria-disabled', 'false');
+    expect(refresh).toHaveFocus();
+  });
+});

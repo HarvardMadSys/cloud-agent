@@ -73,7 +73,7 @@ export const contextEn = {
     '{count} turns in deleted conversations count in the usage above but are not listed.',
   'contextInsights.showMore': 'Show more',
   'contextInsights.semantics':
-    'Sizes are the input tokens of single model requests as each agent CLI reported them — not how full a window is now. Cost and cache hit are the Gateway’s records, summed on the server; a dash means not recorded.',
+    'Sizes are the input tokens of single model requests as each agent CLI reported them — not how full a window is now. Cache hit is the share of the input tokens the agents reported that was read from cache, summed on the server; a dash means not recorded.',
 
   'context.loading': 'Loading context…',
   'context.loadError': 'Could not load this conversation’s context.',

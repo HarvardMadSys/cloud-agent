@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useContext, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 import type { AgentEvent } from '../types';
 import { Chevron } from './activityIcons';
@@ -18,6 +19,7 @@ type ThinkingEvent = Extract<AgentEvent, { kind: 'thinking' }>;
  * Markdown is parsed once it is open.
  */
 export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; blockKey?: string }) {
+  const t = useT();
   const states = useContext(ProcessDisclosureState);
   const details = useRef<HTMLDetailsElement | null>(null);
   const disclosureKey = `reasoning:${blockKey ?? event.sourceEventId ?? 'group'}`;
@@ -41,19 +43,23 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
         open={open}
         onToggle={(toggle) => setOpen(toggle.currentTarget.open)}
         data-block-key={blockKey}
-        aria-label="Agent reasoning"
+        aria-label={t('transcript.reasoningLabel')}
         className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
       >
         <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
           <Chevron className="transition-transform group-open:rotate-90" />
-          Reasoning
+          {t('transcript.reasoning')}
         </summary>
         <div className="space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400">
           {blocks.map((block, index) => (
             <div key={`${block.channel ?? 'text'}:${index}`}>
               {blocks.length > 1 && block.channel ? (
                 <p className="mb-1 text-xs font-medium">
-                  {block.channel === 'summary' ? 'Summary' : 'Detailed reasoning'}
+                  {t(
+                    block.channel === 'summary'
+                      ? 'transcript.reasoningSummary'
+                      : 'transcript.reasoningDetailed',
+                  )}
                 </p>
               ) : null}
               {open ? (
@@ -72,11 +78,11 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
   return (
     <div
       data-block-key={blockKey}
-      aria-label="Agent reasoning"
+      aria-label={t('transcript.reasoningLabel')}
       className="flex items-center gap-2.5 py-2 text-[13px] text-muted"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
-      Agent is reasoning
+      {t('transcript.reasoningLive')}
     </div>
   );
 }

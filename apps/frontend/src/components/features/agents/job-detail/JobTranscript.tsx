@@ -316,7 +316,7 @@ export function JobTranscript({
           </div>
         ) : null}
 
-        <div aria-label="Agent activity" className="mt-2">
+        <div aria-label={t('conversationPage.activity')} className="mt-2">
           <EventList
             events={visibleEvents}
             presentation={presentation}

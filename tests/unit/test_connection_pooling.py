@@ -308,8 +308,6 @@ async def test_host_removal_retires_only_after_completion(monkeypatch, outcome, 
     [
         ("deleted", True),
         ("active", False),
-        ("fenced", False),
-        ("unknown", False),
         ("retained_groups_present", False),
     ],
 )

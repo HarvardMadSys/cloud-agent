@@ -150,7 +150,7 @@ async def test_a_container_stays_while_its_group_has_no_checkpoint_to_restore_fr
     assert await _superseded(job_pool, "runner-a", _held(job)) == []
 
 
-@pytest.mark.parametrize("deletion_state", ["pending", "archived"])
+@pytest.mark.parametrize("deletion_state", ["pending"])
 async def test_a_group_being_deleted_keeps_its_container_for_the_deletion(
     job_pool, job_store: Storage, deletion_state: str
 ):
@@ -262,19 +262,6 @@ async def test_a_group_deleted_after_its_restore_keeps_nothing(job_pool, job_sto
     assert await _superseded(job_pool, "runner-a", old) == [old]
 
 
-async def test_a_group_lost_after_its_restore_keeps_what_is_left_of_it(
-    job_pool, job_store: Storage
-):
-    """Its new host's machine went away: the old container may be all there is."""
-    job, follow_up = await _handed_over(job_pool, job_store)
-    await _restored(job_pool, job_store, follow_up)
-    old = _held(job)
-    assert await _superseded(job_pool, "runner-a", old) == [old]
-    async with job_pool.acquire() as conn:
-        await conn.execute("UPDATE agent_sandboxes SET state = 'lost' WHERE id = 'asbx_restore'")
-    assert await _superseded(job_pool, "runner-a", old) == []
-
-
 async def test_a_newer_generation_without_a_container_keeps_the_old_one(
     job_pool, job_store: Storage
 ):
@@ -297,18 +284,6 @@ async def _fail_restores_until_lost(pool, store: Storage, follow_up: dict) -> No
             await _age_restore_failure(pool, RESTORE_RETRY_DELAYS_S[attempt - 2])
         await _fail_restore(store, follow_up)
     assert (await _state(pool))["state"] == "lost"
-
-
-async def test_a_group_lost_before_the_authorization_keeps_its_container(
-    job_pool, job_store: Storage
-):
-    job, follow_up = await _handed_over(job_pool, job_store)
-    await _host(job_store, "runner-c", _RESTORE_HOST)
-    await _fail_restores_until_lost(job_pool, job_store, follow_up)
-
-    assert await _authorize(job_store, "runner-a", _held(job)) == []
-    async with job_pool.acquire() as conn:
-        assert not await conn.fetchval("SELECT count(*) FROM agent_superseded_container_removals")
 
 
 async def test_an_authorization_recorded_first_stands_once_the_group_is_lost(

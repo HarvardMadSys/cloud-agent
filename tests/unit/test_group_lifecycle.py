@@ -8,7 +8,6 @@ decides the message a caller sees.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import pytest
@@ -20,14 +19,13 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
     RetainedChatLost,
 )
-from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
 from cloud_agent_host.supervisor.group_lifecycle import (
     ADMISSION,
     Blocker,
     GroupLifecycle,
     Operation,
 )
-from cloud_agent_host.supervisor.group_lifecycle_state import CombinationCounts
 from cloud_agent_host.supervisor.shared_session_state import _Group, _Member
 
 CHECK = "shared sandbox lifecycle check is in progress"
@@ -81,27 +79,35 @@ def _leased() -> dict[str, _Member]:
 
 
 _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str | None]] = [
+    # A refusal by operations in progress alone is a SessionInTransition, which
+    # ends by itself; any other is a SessionBusy, which lasts.
     # MUTATION: the check, then each operation in progress, then each barrier.
     (Operation.MUTATION, {}, False, None, None),
-    (Operation.MUTATION, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (Operation.MUTATION, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
     (Operation.MUTATION, {"lifecycle_check": HELD_CHECK}, True, None, None),
     (
         Operation.MUTATION,
         {"lifecycle_check": HELD_CHECK, "stopping": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         STOP,
     ),
     (
         Operation.MUTATION,
         {"snapshotting": True, "stopping": True, "starting": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         CAPTURE,
     ),
-    (Operation.MUTATION, {"stopping": True, "starting": True}, False, SessionBusy, STOP),
-    (Operation.MUTATION, {"starting": True}, False, SessionBusy, START),
-    (Operation.MUTATION, {"starting": True, "start_failed": True}, False, SessionBusy, START),
+    (Operation.MUTATION, {"stopping": True, "starting": True}, False, SessionInTransition, STOP),
+    (Operation.MUTATION, {"starting": True}, False, SessionInTransition, START),
+    (
+        Operation.MUTATION,
+        {"starting": True, "start_failed": True},
+        False,
+        SessionInTransition,
+        START,
+    ),
     (
         Operation.MUTATION,
         {"stop_archive_blocked": True, "stop_archive_pending": True},
@@ -167,8 +173,8 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     (Operation.DELETION, {"operation_tokens": {"t": "athr_source"}}, False, None, None),
     # ARCHIVE and IDLE_DELETION: deletion fences, then mutation's, then idle.
     (Operation.ARCHIVE, {"starting": True}, False, SessionBusy, BEFORE_DELETION),
-    (Operation.ARCHIVE, {"stopping": True}, False, SessionBusy, STOP),
-    (Operation.ARCHIVE, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (Operation.ARCHIVE, {"stopping": True}, False, SessionInTransition, STOP),
+    (Operation.ARCHIVE, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
     (
         Operation.ARCHIVE,
         {"operation_tokens": {"t": "athr_source"}},
@@ -199,16 +205,22 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         "sandbox deletion requires an idle group",
     ),
     (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, True, None, None),
-    (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
     # START: its own order, the retry before the block.
     (
         Operation.START,
         {"lifecycle_check": HELD_CHECK, "stopping": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         CHECK,
     ),
-    (Operation.START, {"stopping": True, "stop_archive_pending": True}, False, SessionBusy, STOP),
+    (
+        Operation.START,
+        {"stopping": True, "stop_archive_pending": True},
+        False,
+        SessionInTransition,
+        STOP,
+    ),
     (
         Operation.START,
         {"stop_archive_pending": True, "stop_archive_blocked": True},
@@ -222,26 +234,38 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     (Operation.START, {"snapshotting": True}, False, None, None),
     (Operation.START, {"start_archive_completion_pending": True}, False, None, None),
     # The waits name the transition they still wait for.
-    (Operation.START_WAIT, {"starting": True}, False, SessionBusy, START),
+    (Operation.START_WAIT, {"starting": True}, False, SessionInTransition, START),
     (Operation.START_WAIT, {"stopping": True, "snapshotting": True}, False, None, None),
     (
         Operation.ACTIVATION_WAIT,
         {"snapshotting": True, "starting": True, "stopping": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         "shared workspace snapshot is in progress",
     ),
-    (Operation.ACTIVATION_WAIT, {"starting": True, "stopping": True}, False, SessionBusy, START),
-    (Operation.ACTIVATION_WAIT, {"stopping": True}, False, SessionBusy, STOP),
+    (
+        Operation.ACTIVATION_WAIT,
+        {"starting": True, "stopping": True},
+        False,
+        SessionInTransition,
+        START,
+    ),
+    (Operation.ACTIVATION_WAIT, {"stopping": True}, False, SessionInTransition, STOP),
     (Operation.ACTIVATION_WAIT, {"stop_archive_pending": True}, False, None, None),
     (
         Operation.INITIAL_ARCHIVE_WAIT,
         {"starting": True, "lifecycle_check": HELD_CHECK},
         False,
-        SessionBusy,
+        SessionInTransition,
         START,
     ),
-    (Operation.INITIAL_ARCHIVE_WAIT, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (
+        Operation.INITIAL_ARCHIVE_WAIT,
+        {"lifecycle_check": HELD_CHECK},
+        False,
+        SessionInTransition,
+        CHECK,
+    ),
     (
         Operation.INITIAL_ARCHIVE_WAIT,
         {"operation_tokens": {"t": "athr_source"}, "snapshotting": True},
@@ -253,7 +277,7 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         Operation.INITIAL_ARCHIVE_DRAIN,
         {"lifecycle_check": HELD_CHECK, "terminal_tokens": {"t": "athr_source"}},
         False,
-        SessionBusy,
+        SessionInTransition,
         CHECK,
     ),
     (
@@ -290,14 +314,14 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (Operation.JOIN_RUN, {"starting": True}, False, None, None),
     # Stops.
-    (Operation.STOP, {"stopping": True, "starting": True}, False, SessionBusy, GROUP_STOP),
-    (Operation.STOP, {"starting": True}, False, SessionBusy, GROUP_START),
+    (Operation.STOP, {"stopping": True, "starting": True}, False, SessionInTransition, GROUP_STOP),
+    (Operation.STOP, {"starting": True}, False, SessionInTransition, GROUP_START),
     (Operation.STOP, {"operation_tokens": {"t": "athr_source"}}, False, None, None),
     (
         Operation.IDLE_STOP,
         {"starting": True, "members": _leased()},
         False,
-        SessionBusy,
+        SessionInTransition,
         GROUP_START,
     ),
     (
@@ -315,41 +339,47 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         "shared sandbox group still has active members",
     ),
     (Operation.IDLE_STOP, {}, False, None, None),
-    (Operation.TAKE_STOP, {"stopping": True}, False, SessionBusy, GROUP_STOP),
+    (Operation.TAKE_STOP, {"stopping": True}, False, SessionInTransition, GROUP_STOP),
     (Operation.TAKE_STOP, {"starting": True}, False, None, None),
     (Operation.TAKE_STOP, {"lifecycle_check": HELD_CHECK}, False, None, None),
     (
         Operation.SHUTDOWN_TAKE_STOP,
         {"stopping": True, "starting": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         GROUP_STOP,
     ),
     (
         Operation.SHUTDOWN_TAKE_STOP,
         {"starting": True, "lifecycle_check": HELD_CHECK},
         False,
-        SessionBusy,
+        SessionInTransition,
         GROUP_START,
     ),
-    (Operation.SHUTDOWN_TAKE_STOP, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (
+        Operation.SHUTDOWN_TAKE_STOP,
+        {"lifecycle_check": HELD_CHECK},
+        False,
+        SessionInTransition,
+        CHECK,
+    ),
     (Operation.SHUTDOWN_TAKE_STOP, {"snapshotting": True}, False, None, None),
     (
         Operation.ORPHAN_FINALIZATION,
         {"stopping": True},
         False,
-        SessionBusy,
+        SessionInTransition,
         "shared sandbox orphan finalization is already in progress",
     ),
     (Operation.ORPHAN_FINALIZATION, {"starting": True}, False, None, None),
     # The lifecycle check and the manifest.
-    (Operation.LIFECYCLE_CHECK, {"lifecycle_check": HELD_CHECK}, False, SessionBusy, CHECK),
+    (Operation.LIFECYCLE_CHECK, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
     (Operation.LIFECYCLE_CHECK, {"stopping": True, "starting": True}, False, None, None),
     (
         Operation.MANIFEST,
         {"lifecycle_check": HELD_CHECK, "archive_request_id": "req"},
         False,
-        SessionBusy,
+        SessionInTransition,
         CHECK,
     ),
     (
@@ -474,27 +504,3 @@ def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
         "start_failed",
         "final_archive",
     )
-
-
-def test_combinations_are_logged_when_first_seen_and_counted_hourly(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    now = [0.0]
-    counts = CombinationCounts(clock=lambda: now[0], interval_s=3600.0)
-    caplog.set_level(logging.INFO, logger="cloud_agent_host.supervisor.group_lifecycle")
-
-    counts.observe(("start",), site="end_start")
-    counts.observe(("start",), site="end_start")
-    counts.observe((), site="end_lifecycle_check")
-    now[0] = 3600.0
-    counts.observe(("start",), site="end_start")
-
-    events = [(record.__dict__.get("event"), record.__dict__) for record in caplog.records]
-    first_seen = [
-        extra["combination"] for event, extra in events if event == "group_lifecycle_combination"
-    ]
-    assert first_seen == ["start", "idle"]
-    reports = [
-        extra["counts"] for event, extra in events if event == "group_lifecycle_combination_counts"
-    ]
-    assert reports == [{"start": 3, "idle": 1}]

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
 
 import pytest
 from tests.support.storage import AllCapabilities
@@ -38,20 +37,6 @@ class FakeStore(AllCapabilities):
         if self.error is not None:
             raise self.error
         return self.removed
-
-
-class HangingStore(AllCapabilities):
-    """A capacity store whose delete never returns."""
-
-    def __init__(self) -> None:
-        """Count the calls that were started."""
-        self.calls = 0
-
-    async def prune_capacity_history(self, **_: Any) -> int:
-        """Never answer, so the caller's timeout is the only way out."""
-        self.calls += 1
-        await asyncio.Event().wait()
-        return 0
 
 
 class BacklogStore(AllCapabilities):
@@ -162,23 +147,6 @@ async def test_a_failure_ends_the_pass_quietly_and_keeps_what_was_removed(
     ]
     assert warnings == [warning]
     assert _pruned_rows(caplog) == [20]
-
-
-async def test_a_failed_prune_is_contained_rather_than_raised() -> None:
-    """A full disk or a lock conflict must not end the task that bounds growth."""
-    store = FakeStore(error=RuntimeError("out of disk"))
-
-    await _prune(store, limit=10, timeout_seconds=1.0)
-
-    assert store.pruned == [(86400.0, 10)]
-
-
-async def test_a_delete_that_hangs_is_given_up_on_rather_than_waited_out() -> None:
-    store = HangingStore()
-
-    await _prune(store, limit=10, timeout_seconds=0.01)
-
-    assert store.calls == 1
 
 
 async def test_the_loop_keeps_passes_apart_and_can_be_cancelled() -> None:

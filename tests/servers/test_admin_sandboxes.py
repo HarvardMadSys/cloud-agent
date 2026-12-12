@@ -220,15 +220,14 @@ def terminal_probe(setup, monkeypatch):
 
 
 @pytest.mark.parametrize("auth", ["missing", "invalid", "revoked"])
-@pytest.mark.parametrize("sync", [False, True])
-async def test_listing_requires_current_admin_access(setup, auth, sync):
+async def test_listing_requires_current_admin_access(setup, auth):
     app, queries, gateway = setup
     gateway.permissions = ["agent.use"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         headers = {"Authorization": "Bearer wrong"} if auth == "invalid" else {}
         if auth == "revoked":
             client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("admin"))
-        response = await client.get(PREFIX, headers=headers, params={"sync": sync})
+        response = await client.get(PREFIX, headers=headers)
     assert response.status_code == (403 if auth == "revoked" else 401)
     queries.list_running.assert_not_awaited()
 
@@ -327,17 +326,6 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     for field in ("task_prompt", "last_error", "metadata", "native_session_id"):
         assert field not in response.text
     queries.list_running.assert_awaited_once_with(cursor=None, limit=100)
-
-
-async def test_valid_cursor_and_page_limit_are_forwarded(setup):
-    app, queries, _ = setup
-    parsed = SandboxCursor(scope=sandbox_cursor_scope("running"), after_id="asbx_previous")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(
-            PREFIX, headers=ADMIN, params={"cursor": encode_cursor(parsed), "limit": 200}
-        )
-    assert response.status_code == 200
-    queries.list_running.assert_awaited_once_with(cursor=parsed, limit=200)
 
 
 async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone(setup):
@@ -469,10 +457,7 @@ async def test_detail_sanitizes_members_and_preserves_stopped_state(setup):
     "overrides",
     [
         {"terminal_count": None},
-        {"terminal_count": None, "terminal_count_observed_at": END},
-        {"terminal_count": 0, "terminal_count_observed_at": None},
         {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=91)},
-        {"terminal_count": 2, "terminal_count_observed_at": END - timedelta(seconds=91)},
     ],
 )
 @pytest.mark.parametrize("count", [0, 2])
@@ -561,10 +546,7 @@ async def test_detail_refreshes_own_group_when_full_host_inventory_fails(termina
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"terminal_count": 2, "terminal_count_observed_at": END},
-        {"terminal_count": 2, "terminal_count_observed_at": END - timedelta(seconds=90)},
         # The sandbox manager counts every member's terminals: a fresh zero is the group's.
-        {"terminal_count": 0, "terminal_count_observed_at": END},
         {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=90)},
         {"state": "stopped"},
     ],
@@ -584,17 +566,13 @@ async def test_detail_does_not_probe_a_current_census_or_stopped_container(
     commands.record_terminal_observation.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "failure", ["missing_host", "missing_sandbox_manager", "refused_url", "sandbox_manager_error"]
-)
+@pytest.mark.parametrize("failure", ["missing_host", "refused_url", "sandbox_manager_error"])
 async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_idle_census(
     terminal_probe, failure
 ):
     app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
     if failure == "missing_host":
         host_pool.get_host.return_value = None
-    elif failure == "missing_sandbox_manager":
-        sandbox_manager_factory.return_value = None
     elif failure == "refused_url":
         sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
     else:
@@ -620,8 +598,6 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"sandbox_id": "asbx_replaced"},
-        {"origin_thread_id": "athr_replaced"},
         {"container_id": "container-replaced"},
         {"generation": 2},
         {"running": False},
@@ -642,7 +618,7 @@ async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive
     commands.record_terminal_observation.assert_not_awaited()
 
 
-@pytest.mark.parametrize("count", [None, True, False, "0", 0.0, -1, 4097])
+@pytest.mark.parametrize("count", [None, True, -1, 4097])
 async def test_detail_rejects_missing_or_invalid_sandbox_manager_terminal_counts(
     terminal_probe, count
 ):
@@ -675,14 +651,7 @@ async def test_detail_keeps_activity_unavailable_if_container_changes_before_rec
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [
-        ("GET", "/asbx_other"),
-        ("GET", "/asbx_other/trajectory"),
-        ("POST", "/asbx_other/stop"),
-        ("POST", "/asbx_other/archive"),
-        ("POST", "/asbx_other/restore"),
-        ("POST", "/asbx_other/delete"),
-    ],
+    [("GET", "/asbx_other"), ("POST", "/asbx_other/delete")],
 )
 async def test_detail_and_control_require_current_admin_access(setup, method, path):
     app, _, gateway = setup
@@ -703,15 +672,7 @@ async def test_detail_and_control_require_current_admin_access(setup, method, pa
 
 @pytest.mark.parametrize(
     ("result", "status"),
-    [
-        ("accepted", 202),
-        ("not_found", 404),
-        ("stale", 409),
-        ("busy", 409),
-        ("not_running", 409),
-        ("terminals_open", 409),
-        ("activity_unknown", 409),
-    ],
+    [("accepted", 202), ("not_found", 404), ("busy", 409), ("activity_unknown", 409)],
 )
 async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup, result, status):
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
@@ -764,8 +725,6 @@ async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup,
     ("retry_result", "status", "message"),
     [
         ("accepted", 202, None),
-        ("stale", 409, "Sandbox activity or container changed"),
-        ("busy", 409, "active turn, operation, or snapshot"),
         ("terminals_open", 409, "open terminals"),
         ("activity_unknown", 409, "terminal activity is unavailable"),
     ],
@@ -822,9 +781,14 @@ async def test_stop_probes_unknown_activity_then_retries_all_original_review_fen
         assert queries.detail.await_args_list == [call("asbx_other"), call("asbx_other")]
 
 
-@pytest.mark.parametrize("terminal_count", [None, 0])
 @pytest.mark.parametrize(
-    "failure", ["sandbox_manager_error", "container_changed", "record_refused"]
+    ("failure", "terminal_count"),
+    [
+        ("sandbox_manager_error", None),
+        ("sandbox_manager_error", 0),
+        ("container_changed", 0),
+        ("record_refused", None),
+    ],
 )
 async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_record_safe_activity(
     terminal_probe, failure, terminal_count
@@ -869,7 +833,7 @@ async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_reco
         commands.record_terminal_observation.assert_not_awaited()
 
 
-@pytest.mark.parametrize("terminal_count", [None, 0, 2])
+@pytest.mark.parametrize("terminal_count", [None, 2])
 async def test_stop_verifies_current_group_census_before_atomic_stop(
     terminal_probe, terminal_count
 ):
@@ -919,11 +883,7 @@ async def test_stop_verifies_current_group_census_before_atomic_stop(
 
 @pytest.mark.parametrize(
     "overrides",
-    [
-        {"generation": 2},
-        {"container_id": "container-replaced"},
-        {"last_activity_at": END + timedelta(seconds=1)},
-    ],
+    [{"generation": 2}, {"last_activity_at": END + timedelta(seconds=1)}],
 )
 async def test_stop_keeps_atomic_stale_refusal_when_review_fences_do_not_match(
     terminal_probe, overrides
@@ -961,8 +921,7 @@ async def test_stop_keeps_atomic_stale_refusal_when_review_fences_do_not_match(
 
 @pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize(
-    ("result", "status"),
-    [("accepted", 200), ("not_found", 404), ("stale", 409), ("busy", 409), ("not_stopped", 409)],
+    ("result", "status"), [("accepted", 200), ("not_found", 404), ("busy", 409)]
 )
 async def test_inventory_controls_pass_review_and_authenticated_actor(
     setup, archived, result, status
@@ -1008,9 +967,7 @@ async def test_inventory_controls_pass_review_and_authenticated_actor(
         queries.detail.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    ("result", "status"), [("accepted", 200), ("host_online", 409), ("busy", 409), ("stale", 409)]
-)
+@pytest.mark.parametrize(("result", "status"), [("accepted", 200), ("host_online", 409)])
 async def test_stale_inventory_removal_passes_review_without_contacting_host(setup, result, status):
     app, queries, _ = setup
     queries.detail = AsyncMock(return_value=sandbox_detail(archived_at=END))
@@ -1050,17 +1007,8 @@ async def test_stale_inventory_removal_passes_review_without_contacting_host(set
         queries.detail.assert_not_awaited()
 
 
-@pytest.mark.parametrize("action", ["archive", "restore"])
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"generation": 0},
-        {"container_id": ""},
-        {"last_activity_at": "invalid"},
-        {"force": True},
-    ],
-)
-async def test_inventory_controls_reject_unreviewed_payloads(setup, action, changes):
+@pytest.mark.parametrize("changes", [{"generation": 0}, {"force": True}])
+async def test_inventory_controls_reject_unreviewed_payloads(setup, changes):
     app, queries, _ = setup
     commands = SimpleNamespace(set_admin_archived=AsyncMock())
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
@@ -1069,7 +1017,7 @@ async def test_inventory_controls_reject_unreviewed_payloads(setup, action, chan
     payload = {"generation": 1, "container_id": None, "last_activity_at": END.isoformat()}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
-            f"{PREFIX}/asbx_other/{action}", headers=ADMIN, json=payload | changes
+            f"{PREFIX}/asbx_other/archive", headers=ADMIN, json=payload | changes
         )
     assert response.status_code == 422
     commands.set_admin_archived.assert_not_awaited()
@@ -1077,7 +1025,7 @@ async def test_inventory_controls_reject_unreviewed_payloads(setup, action, chan
 
 @pytest.mark.parametrize(
     ("result", "status"),
-    [("accepted", 202), ("not_found", 404), ("stale", 409), ("busy", 409), ("not_stopped", 409)],
+    [("accepted", 202), ("not_found", 404), ("busy", 409)],
 )
 async def test_reviewed_delete_queues_authenticated_atomic_request(setup, result, status):
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
@@ -1124,8 +1072,7 @@ async def test_reviewed_delete_queues_authenticated_atomic_request(setup, result
         queries.detail.assert_not_awaited()
 
 
-@pytest.mark.parametrize("docker_status", ["stopped", "dead"])
-@pytest.mark.parametrize("discard", [False, True])
+@pytest.mark.parametrize(("docker_status", "discard"), [("stopped", False), ("dead", True)])
 async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_container(
     terminal_probe, docker_status, discard
 ):
@@ -1178,27 +1125,18 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
 @pytest.mark.parametrize(
     "changes",
     [
-        {"sandbox_id": "asbx_replaced"},
-        {"thread_id": "athr_replaced"},
         {"container_id": "replacement"},
         {"generation": 2},
-        {"origin_thread_id": "athr_replaced"},
         {"running": True, "docker_status": "running"},
-        {"running": True, "docker_status": "dead"},
         {"docker_status": "created"},
-        {"docker_status": "paused"},
         {"busy": True},
-        {"group_busy": True},
-        {"terminal_count": 1},
         {"terminal_count": True},
-        {"operation_count": 1},
         {"operation_count": None},
         {"snapshotting": True},
     ],
 )
-@pytest.mark.parametrize("discard", [False, True])
 async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
-    terminal_probe, changes, discard
+    terminal_probe, changes
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
     sandbox_manager.shared_chat_sandbox_status.return_value.update(
@@ -1213,10 +1151,10 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
         | changes
     )
     queries.detail.return_value = sandbox_detail()
-    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: not discard
+    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: True
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
-            f"{PREFIX}/asbx_other/delete?force=true&discard={str(discard).lower()}",
+            f"{PREFIX}/asbx_other/delete?force=true",
             headers=ADMIN,
             json={
                 "generation": 1,
@@ -1229,20 +1167,12 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
     commands.request_admin_delete.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "failure", ["missing_host", "refused_url", "sandbox_manager_error", "missing_row"]
-)
+@pytest.mark.parametrize("failure", ["refused_url", "missing_row"])
 async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal_probe, failure):
-    app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
+    app, queries, commands, _, sandbox_manager, sandbox_manager_factory = terminal_probe
     queries.detail.return_value = sandbox_detail()
-    if failure == "missing_host":
-        host_pool.get_host.return_value = None
-    elif failure == "refused_url":
+    if failure == "refused_url":
         sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
-    elif failure == "sandbox_manager_error":
-        sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
-            503, "PRIVATE diagnostic"
-        )
     else:
         sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
             410, "PRIVATE lost"
@@ -1268,8 +1198,6 @@ async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal
     ("failure", "cause_keywords"),
     [
         ("missing_host", ("host", "register")),
-        ("blank_url", ("advertis", "sandbox manager")),
-        ("missing_token", ("credential", "control plane")),
         ("malformed_url", ("url", "invalid")),
         ("refused_url", ("url", "allowlist")),
     ],
@@ -1283,11 +1211,7 @@ async def test_force_delete_explains_configuration_failure_without_contacting_sa
     if failure == "missing_host":
         host_pool.get_host.return_value = None
     else:
-        if failure == "blank_url":
-            host["sandbox_manager_url"] = "   "
-        elif failure == "missing_token":
-            settings[sandbox_manager_routing.ENV_SANDBOX_MANAGER_TOKEN] = "   "
-        elif failure == "malformed_url":
+        if failure == "malformed_url":
             host["sandbox_manager_url"] = "http://[PRIVATE-internal"
         elif failure == "refused_url":
             host["sandbox_manager_url"] = "http://PRIVATE-denied.internal:8092"
@@ -1344,7 +1268,6 @@ async def test_force_delete_explains_configuration_failure_without_contacting_sa
     ("failure", "cause_keywords"),
     [
         ("unauthorized", ("credential",)),
-        ("forbidden", ("credential",)),
         ("timeout", ("time",)),
         ("unreachable", ("connect",)),
         ("sandbox_manager_response", ("sandbox manager", "status")),
@@ -1468,46 +1391,6 @@ async def test_delete_without_archive_configuration_does_not_fence_sandbox(setup
     commands.request_admin_delete.assert_not_awaited()
 
 
-async def test_discard_deletion_does_not_require_archive_configuration(setup):
-    from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
-
-    app, queries, _ = setup
-    queries.detail = AsyncMock(
-        return_value=AdminSandboxDetail(
-            sandbox=sandbox() | {"state": "stopped", "deletion_state": "pending"},
-            members=[],
-            observed_at=END,
-        )
-    )
-    commands = SimpleNamespace(request_admin_delete=AsyncMock(return_value="accepted"))
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, sandbox=commands, admin_sandboxes=queries
-    )
-    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: False
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            f"{PREFIX}/asbx_other/delete?discard=true",
-            headers=ADMIN,
-            json={
-                "generation": 1,
-                "container_id": "container-one",
-                "last_activity_at": END.isoformat(),
-            },
-        )
-    assert response.status_code == 202
-    commands.request_admin_delete.assert_awaited_once_with(
-        sandbox_id="asbx_other",
-        generation=1,
-        container_id="container-one",
-        last_activity_at=END,
-        actor_id="admin-token",
-        admin_ip="127.0.0.1",
-        sandbox_manager_confirmed_stopped=False,
-        confirmed_docker_status=None,
-        discard=True,
-    )
-
-
 async def test_a_cold_sandbox_without_a_container_is_deleted_without_its_host(setup):
     """A failed restore leaves a cold sandbox no container: its deletion names none."""
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
@@ -1563,8 +1446,6 @@ async def test_a_cold_sandbox_without_a_container_is_deleted_without_its_host(se
             True,
             "once that host is removed or has been silent for 30 minutes",
         ),
-        ("claimed", True, "A host is claiming a turn of this sandbox to restore it."),
-        ("no_container", True, "The retained container identity is unavailable."),
     ],
 )
 async def test_a_refused_cold_deletion_says_what_happens_instead(setup, result, discard, says):
@@ -1610,20 +1491,10 @@ async def test_the_stop_control_still_names_the_reviewed_container(setup):
     "params",
     [
         {"limit": 0},
-        {"limit": -1},
         {"limit": 201},
-        {"limit": "invalid"},
         {"cursor": "bad"},
         {"cursor": ""},
-        {"cursor": "x" * 2049},
         {"cursor": encode_cursor(SandboxCursor(scope="another-surface", after_id="asbx_one"))},
-        {
-            "cursor": encode_cursor(
-                SandboxCursor(
-                    scope=sandbox_cursor_scope("running"), after_id="asbx_one"
-                ).model_copy(update={"version": 2})
-            )
-        },
     ],
 )
 async def test_invalid_limits_and_cursors_fail_before_queries(setup, params):

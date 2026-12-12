@@ -12,4 +12,5 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.errorFileTooLarge': '超过 {limit}，未附加',
   'attach.errorTotalTooLarge': '超过合计 {limit}，未附加',
   'attach.errorTooMany': '超过 {limit} 个文件，未附加',
+  'attach.dropFailed': '无法读取拖入的文件',
 };

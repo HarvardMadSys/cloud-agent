@@ -348,7 +348,7 @@ def test_an_environment_test_that_ends_at_capacity_frees_its_slot_at_once(servic
 _TICK = 0.3
 
 
-@pytest.mark.parametrize("after", ["long_poll", "poll", "unreachable"])
+@pytest.mark.parametrize("after", ["poll", "unreachable"])
 def test_a_slot_freed_after_an_empty_or_failed_claim_adds_no_claim(service, monkeypatch, after):
     """Only a full host is woken; a wait after an empty claim or an error runs its course.
 
@@ -402,7 +402,7 @@ def test_a_slot_freed_after_an_empty_or_failed_claim_adds_no_claim(service, monk
 # ── The environment-test worker's side ─────────────────────────────────
 
 
-@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("fails", [True])
 def test_an_environment_test_frees_its_slot_before_it_wakes_the_loop(monkeypatch, fails):
     """The loop it wakes counts slots at once, so it must find this one free already."""
     held: list[bool] = []

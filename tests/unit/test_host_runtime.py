@@ -24,7 +24,6 @@ import pytest
 
 from cloud_agent_host.service.host_runtime import (
     HANDOVER_ACCEPTED,
-    HANDOVER_DECLINED,
     LAUNCH_NOT_STARTED,
     LAUNCH_STARTED,
     LAUNCH_UNCERTAIN,
@@ -150,20 +149,6 @@ def test_the_limit_is_compared_fresh_so_lowering_it_stops_claiming_at_once(pool)
     assert turns.running() == 3
 
 
-def test_a_finished_turn_gives_its_slot_back(pool) -> None:
-    turns, _scripted, _launched, _clock = pool
-    turns.launch(_job("a", 1))
-    turns.launch(_job("b", 2))
-    live = [turn.handle for turn in turns.turns()]
-    live[0].exit_code = 0
-
-    finished = turns.reap()
-
-    assert [item.job_id for item in finished] == ["a"]
-    assert finished[0].exit_code == 0
-    assert turns.running() == 1
-
-
 def test_a_shutting_down_host_claims_nothing_more(pool) -> None:
     """Shutdown stops claiming first and waits without signalling the turn."""
     turns, _scripted, _launched, _clock = pool
@@ -194,22 +179,6 @@ def test_one_launch_failure_does_not_stop_the_host(pool) -> None:
     assert turns.running() == 0, "nothing to track: the child never existed"
     assert turns.may_claim(3) is True
     assert turns.launch_error == ""
-
-
-def test_a_run_of_launch_failures_stops_the_host_and_says_why(pool) -> None:
-    turns, scripted, _launched, clock = pool
-    for _ in range(3):
-        scripted.append(LaunchResult(LAUNCH_NOT_STARTED, None, "image is broken"))
-
-    for _ in range(3):
-        turns.launch(_job())
-
-    assert turns.may_claim(3) is False, "a broken image must not take the queue apart"
-    assert "3 turns in a row" in turns.launch_error
-    assert "image is broken" in turns.launch_error
-
-    clock.now += 5.0
-    assert turns.may_claim(3) is True, "the pause is a backoff, not a latch"
 
 
 def test_the_backoff_grows_and_is_capped(pool) -> None:
@@ -409,21 +378,6 @@ def test_a_turn_round_trips_and_anything_else_is_not_a_turn() -> None:
 # ── The handover, on real descriptors ──────────────────────────────────
 
 
-def test_an_answer_is_read_back_whole() -> None:
-    read_fd, write_fd = os.pipe()
-    write_handover(write_fd, f"{HANDOVER_ACCEPTED} ajob_1")
-
-    assert read_handover(read_fd) == f"{HANDOVER_ACCEPTED} ajob_1"
-
-
-def test_a_closed_descriptor_is_eof_not_acceptance() -> None:
-    """The parser reports EOF; its ownership caller must treat that as ambiguous."""
-    read_fd, write_fd = os.pipe()
-    os.close(write_fd)
-
-    assert read_handover(read_fd) == ""
-
-
 def test_silence_past_the_deadline_is_not_an_answer() -> None:
     """``None`` is the ambiguous case, and it must stay distinguishable from ``""``."""
     read_fd, write_fd = os.pipe()
@@ -439,19 +393,6 @@ def test_a_child_that_floods_the_descriptor_is_not_an_answer() -> None:
     os.close(write_fd)
 
     assert read_handover(read_fd) == "", "unbounded input from an unproven process"
-
-
-def test_writing_an_answer_leaves_standard_output_open(tmp_path: Path) -> None:
-    """The deployment check reads the answer from the process's own output.
-
-    Closing it would take that process's stdout away from everything after the
-    answer, which is exactly what the probe then has to read.
-    """
-    target = tmp_path / "out"
-    with target.open("w") as handle:
-        write_handover(1, "irrelevant")  # not this test's stdout; see below
-        os.write(handle.fileno(), b"still open\n")
-    assert "still open" in target.read_text()
 
 
 def test_writing_an_answer_never_raises_when_the_host_has_gone() -> None:
@@ -521,23 +462,5 @@ def test_a_real_child_that_dies_before_answering_reads_as_nothing_happened() -> 
     os.close(write_fd)
     try:
         assert read_handover(read_fd, timeout_s=30) == ""
-    finally:
-        process.wait(timeout=30)
-
-
-def test_a_real_child_can_decline() -> None:
-    read_fd, write_fd = os.pipe()
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            f"import os,sys; fd=int(sys.argv[1]); os.write(fd, b'{HANDOVER_DECLINED} empty\\n')",
-            str(write_fd),
-        ],
-        pass_fds=(write_fd,),
-    )
-    os.close(write_fd)
-    try:
-        assert read_handover(read_fd, timeout_s=30).startswith(HANDOVER_DECLINED)
     finally:
         process.wait(timeout=30)

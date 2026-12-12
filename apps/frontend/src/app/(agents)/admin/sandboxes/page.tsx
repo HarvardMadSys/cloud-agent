@@ -11,7 +11,7 @@ import { SandboxResults } from './SandboxResults';
 
 function AdminRequired() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
+    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         Admin access required
       </h1>
@@ -33,7 +33,7 @@ function SandboxesView() {
   const onDenied = useCallback(() => setDenied(true), []);
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1">
+    <div lang="en" className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Sandboxes"

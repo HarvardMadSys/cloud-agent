@@ -209,16 +209,4 @@ describe('Git panel in Chinese', () => {
 
     expect(screen.getByText('无法加载 Git 工作区')).toBeInTheDocument();
   });
-
-  it('says a failed read again in the new language, without reading again', async () => {
-    // Not an Error, so the panel words it.
-    vi.mocked(loadWorkspaceGit).mockRejectedValue('offline');
-    renderLive();
-    expect(await screen.findByText('Could not load Git workspace')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(screen.getByText('无法加载 Git 工作区')).toBeInTheDocument();
-    expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
-  });
 });

@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 
-import { buildSettingsSearchItems, searchSettingsItems } from './settingsSearchIndex';
+import {
+  buildSettingsSearchItems,
+  searchSettingsItems,
+  type SettingsSearchItem,
+} from './settingsSearchIndex';
 import { accountProviderSnapshot } from './settingsTestFixtures';
 
 const snapshot: AgentAdminSettings = {
@@ -126,6 +130,34 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'github unmatched-term')).toEqual([]);
     expect(searchSettingsItems(catalog, '   ')).toEqual([]);
     expect(searchSettingsItems(catalog, '__...--')).toEqual([]);
+  });
+
+  it('lists a setting the query names before ones that only mention it, as Enter opens the first', () => {
+    const item = (id: string, label: string, description: string): SettingsSearchItem => ({
+      id,
+      label,
+      description,
+      section: 'Sandbox',
+      tab: 'sandbox',
+      targetId: id,
+    });
+    const sandboxIdle = item(
+      'sandbox',
+      'Sandbox idle timeout',
+      'Stops it once no terminal is open.',
+    );
+    const terminalIdle = item('terminal', 'Terminal idle timeout', 'Closes a terminal left idle.');
+    const plan = item(
+      'plan',
+      'Muse Code on owners’ plans',
+      'Turning it off: see the release notes.',
+    );
+    const lease = item('lease', 'Turn lease', 'How long a server holds a turn.');
+    const catalog = [sandboxIdle, terminalIdle, plan, lease];
+    expect(searchSettingsItems(catalog, 'terminal idle')).toEqual([terminalIdle, sandboxIdle]);
+    expect(searchSettingsItems(catalog, 'Turn lease')).toEqual([lease, plan]);
+    // Equal matches keep the page's order.
+    expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
   it('routes the agent package registry to the Agent versions tab', () => {

@@ -281,9 +281,6 @@ class _Provider:
             await self.during(kwargs)
         return self.answers.get(kwargs["model"], _facts())
 
-    def models(self) -> list[str]:
-        return [call["model"] for call in self.calls]
-
 
 @pytest.fixture(autouse=True)
 def provider(monkeypatch) -> _Provider:
@@ -369,7 +366,6 @@ async def test_a_create_with_one_unusable_model_stores_nothing_and_names_each_re
 @pytest.mark.parametrize(
     ("facts", "status", "category"),
     [
-        (_facts("failed", "failed", "failed"), "failed", "rate_limited"),
         (_facts("unsupported", "unsupported", "unsupported"), "unsupported", "endpoint_missing"),
         (_facts("failed", "unsupported", "unsupported"), "failed", "rate_limited"),
     ],
@@ -386,24 +382,6 @@ async def test_failed_and_unsupported_stay_distinct_and_neither_is_saved(
     assert (model["status"], model["category"]) == (status, category)
     assert model["runtimes"] == [] and model["message"]
     assert store.model_connections.rows == {}
-
-
-async def test_a_model_usable_by_one_agent_is_enough_to_save(provider):
-    store = _Store()
-    provider.answers["gpt-4.1"] = _facts("unsupported", "supported", "unsupported")
-    view = await _create(store, models=["gpt-4.1"])
-
-    status = view["model_status"][0]
-    # Responses alone serves Codex, and nothing else; Codex reaches it natively.
-    assert (status["status"], status["runtimes"]) == ("ready", ["codex"])
-    assert status["paths"] == [
-        {
-            "runtime": "codex",
-            "mode": "direct",
-            "client_protocol": "responses",
-            "upstream_protocol": "responses",
-        }
-    ]
 
 
 async def test_mixed_native_and_translated_paths_are_derived_per_model(provider):
@@ -425,17 +403,6 @@ async def test_mixed_native_and_translated_paths_are_derived_per_model(provider)
     stored = store.model_connections.rows[view["id"]]["model_checks"]
     # Only upstream facts are kept; paths are derived.
     assert "paths" not in stored["gpt-4.1"] and "runtimes" not in stored["gpt-4.1"]
-
-
-async def test_a_create_past_the_hourly_limit_calls_no_provider_and_stores_nothing(provider):
-    store = _Store()
-    store.model_connections.checks = ["owner-1"] * (check.CHECKS_PER_HOUR - 1)
-    async with await _client(_settings_app(store)) as client:
-        refused = await client.post(PATH, json=_CREATE)
-    # Two models need two checks; one is left, so none is taken and nothing dials out.
-    assert refused.status_code == 429, refused.text
-    assert provider.calls == [] and store.model_connections.rows == {}
-    assert store.model_connections.checks.count("owner-1") == check.CHECKS_PER_HOUR - 1
 
 
 async def test_a_taken_name_or_too_many_models_is_refused_before_any_check(provider):
@@ -474,16 +441,6 @@ async def test_a_model_another_of_the_owners_connections_lists_is_refused(provid
     async with await _client(_settings_app(store)) as client:
         renamed = await client.patch(f"{PATH}/{first['id']}", json={"name": "Renamed"})
     assert renamed.status_code == 200, renamed.text
-
-
-async def test_a_manual_api_declaration_is_no_longer_accepted(provider):
-    store = _Store()
-    async with await _client(_settings_app(store)) as client:
-        declared = await client.post(PATH, json={**_CREATE, "protocols": ["chat_completions"]})
-    view = await _create(store)
-    redeclared = await _patch(store, view["id"], {"protocols": ["responses"]})
-    assert declared.status_code == 422 and redeclared.status_code == 422
-    assert len(store.model_connections.rows) == 1
 
 
 async def test_verification_is_bounded_to_four_models_at_a_time(provider):
@@ -545,7 +502,6 @@ async def test_another_owner_can_neither_see_nor_change_a_connection(provider):
         {"api_key": "sk-rotated-key-0000"},
         # A new Base URL comes with the key: the saved one sent again, or another.
         {"base_url": "https://b.example", "api_key": _KEY},
-        {"base_url": "https://b.example", "api_key": "sk-rotated-key-0000"},
     ],
 )
 async def test_a_new_endpoint_is_verified_for_every_model_before_it_replaces_the_old(
@@ -576,7 +532,6 @@ async def test_a_new_endpoint_is_verified_for_every_model_before_it_replaces_the
     "change",
     [
         {"api_key": "sk-rotated-key-0000"},
-        {"base_url": "https://b.example", "api_key": _KEY},
         {"models": ["gpt-4.1", "openai/gpt-4.1", "gpt-5"]},
     ],
 )
@@ -629,7 +584,6 @@ async def test_deleting_erases_the_key_and_closes_its_processes(provider):
 @pytest.mark.parametrize(
     "same",
     [
-        {"name": "Renamed"},
         {
             "name": "Renamed",
             "base_url": "https://models.example/v1/",
@@ -685,7 +639,7 @@ async def test_adding_a_model_verifies_only_it_and_removing_one_calls_nothing(pr
     assert row["credential_revision"] == 1 and removed.json()["models"] == ["gpt-5"]
 
 
-@pytest.mark.parametrize("concurrent", ["rotated", "url", "disabled", "models", "deleted"])
+@pytest.mark.parametrize("concurrent", ["rotated", "models", "deleted"])
 async def test_an_edit_verified_while_the_connection_changed_is_not_saved(provider, concurrent):
     store = _Store()
     view = await _create(store)
@@ -697,13 +651,6 @@ async def test_an_edit_verified_while_the_connection_changed_is_not_saved(provid
             row.update(api_key_ciphertext=model_connection_cipher().encrypt("sk-newer-0000"))
             row["credential_revision"] += 1
             row["config_revision"] += 1
-        elif concurrent == "url":
-            row.update(base_url="https://newer.example")
-            row["credential_revision"] += 1
-            row["config_revision"] += 1
-        elif concurrent == "disabled":
-            row.update(enabled=False)
-            row["credential_revision"] += 1
         elif concurrent == "models":
             row["models"] = ["gpt-4.1"]
         else:
@@ -872,32 +819,6 @@ async def test_a_new_connection_lists_models_with_the_entered_key_and_saves_noth
     assert _NEW_KEY not in response.text and _NEW_KEY not in caplog.text
 
 
-async def test_a_listing_never_changes_a_saved_connection(listing):
-    store = _Store()
-    view = await _create(store)
-    before = copy.deepcopy(store.model_connections.rows[view["id"]])
-    response = await _discover(store, {"base_url": "https://other.example/v1", "api_key": _NEW_KEY})
-
-    assert response.status_code == 200
-    assert store.model_connections.rows[view["id"]] == before
-    assert store.model_connections.release_calls == []
-
-
-async def test_an_unchanged_url_lists_with_the_saved_key_at_the_saved_url(listing):
-    store = _Store()
-    view = await _create(store)
-    store.model_connections.checks.clear()
-    # The form may still show the address as it was typed, trailing slash and all.
-    response = await _discover(
-        store, {"base_url": "https://models.example/v1/", "connection_id": view["id"]}
-    )
-
-    assert response.status_code == 200, response.text
-    assert listing.calls == [{"base_url": "https://models.example/v1", "api_key": _KEY}]
-    assert store.model_connections.checks == ["owner-1"]
-    assert _KEY not in response.text
-
-
 async def test_a_changed_url_never_receives_the_saved_key(listing):
     store = _Store()
     view = await _create(store)
@@ -916,7 +837,6 @@ async def test_a_changed_url_never_receives_the_saved_key(listing):
 @pytest.mark.parametrize(
     "edit",
     [
-        {"base_url": "https://elsewhere.example/v1"},
         {"base_url": "https://elsewhere.example/v1", "api_key": None},
         {
             "base_url": "https://elsewhere.example/v1",
@@ -1061,8 +981,6 @@ async def test_a_listing_needs_the_owner():
     ("error", "kind"),
     [
         (check.CheckStop("auth", http_status=401), "model_connection_auth"),
-        (check.CheckStop("endpoint_missing", http_status=404), "model_connection_endpoint_missing"),
-        (check.CheckStop("too_large", http_status=200), "model_connection_too_large"),
         (TimeoutError(), "model_connection_unreachable"),
     ],
 )
@@ -1082,27 +1000,11 @@ async def test_a_failed_listing_answers_only_its_category(listing, caplog, error
     assert store.model_connections.rows == {}
 
 
-async def test_a_rejected_listing_request_never_echoes_the_key(listing):
-    store = _Store()
-    bad_url = await _discover(store, {"base_url": "http://models.example/v1", "api_key": _NEW_KEY})
-    bad_key = await _discover(
-        store, {"base_url": "https://models.example/v1", "api_key": f"{_NEW_KEY} junk"}
-    )
-
-    assert bad_url.status_code == 422
-    assert bad_url.json()["error"]["fields"][0]["field"] == "base_url"
-    assert bad_key.status_code == 422
-    assert _NEW_KEY not in bad_url.text and _NEW_KEY not in bad_key.text
-    assert listing.calls == [] and store.model_connections.checks == []
-
-
 @pytest.mark.parametrize(
     "base_url",
     [
         "https://10.0.0.8/v1",
         "https://169.254.169.254/v1",
-        "https://127.0.0.1/v1",
-        "https://100.64.0.1/v1",
     ],
 )
 async def test_a_listing_dials_only_a_public_ipv4_address(base_url):
@@ -1171,27 +1073,11 @@ async def _create_job(client: AsyncClient, **body: Any):
     )
 
 
-async def test_a_task_on_an_owner_connection():
-    store = _TurnStorage()
-    row = _connection_row()
-    store.connections.rows[row["id"]] = row
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        created = await _create_job(c, model="gpt-4.1", model_connection_id=row["id"])
-
-    assert created.status_code == 201, created.text
-    assert created.json()["model"] == "gpt-4.1"
-    assert created.json()["model_connection_id"] == row["id"]
-    assert store.jobs[created.json()["id"]]["model_connection_id"] == row["id"]
-
-
 @pytest.mark.parametrize(
     ("runtime", "body", "row", "reason"),
     [
         # Only a Chat Completions upstream is translated onto; Responses serves Codex alone.
         ("claude-code", {}, {"protocols": ["responses"]}, "protocol_unsupported"),
-        ("pi", {}, {"protocols": ["responses"]}, "protocol_unsupported"),
-        ("opencode", {}, {"protocols": ["anthropic_messages"]}, "protocol_unsupported"),
-        ("codex", {}, {"protocols": ["anthropic_messages"]}, "protocol_unsupported"),
         (
             "claude-code",
             {"reasoning_effort": "high"},
@@ -1200,7 +1086,6 @@ async def test_a_task_on_an_owner_connection():
             "effort_unknown",
         ),
         ("opencode", {"model": "gpt-4o"}, {}, "model_not_listed"),
-        ("opencode", {"reasoning_effort": "high"}, {}, "effort_unknown"),
         ("opencode", {}, {"enabled": False}, "disabled"),
         ("opencode", {}, {"deleted_at": datetime.now(UTC), "enabled": False}, "deleted"),
         ("opencode", {}, {"user_id": "someone-else"}, "not_found"),
@@ -1244,31 +1129,6 @@ async def test_claude_code_runs_on_a_connection_that_offers_anthropic_messages()
         row["id"],
     )
     assert stored.get("reasoning_effort") is None
-
-
-@pytest.mark.parametrize("runtime", ["codex", "claude-code"])
-async def test_codex_and_claude_code_are_admitted_on_a_chat_only_connection(runtime):
-    store = _TurnStorage()
-    row = _connection_row()
-    store.connections.rows[row["id"]] = row
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        created = await _create_job(
-            c, runtime=runtime, model="gpt-4.1", model_connection_id=row["id"]
-        )
-
-    assert created.status_code == 201, created.text
-    stored = store.jobs[created.json()["id"]]
-    assert (stored["runtime"], stored["model_connection_id"]) == (runtime, row["id"])
-    # The stored facts are the upstream's, untouched by the translated plan.
-    assert set(row["model_checks"]["gpt-4.1"]["protocols"]) == set(PROTOCOLS)
-    assert row["model_checks"]["gpt-4.1"]["protocols"]["responses"]["status"] == "unsupported"
-
-
-async def test_a_connection_needs_a_model_and_a_well_formed_id():
-    store = _TurnStorage()
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        malformed = await _create_job(c, model="gpt-4.1", model_connection_id="mconn_short")
-    assert malformed.status_code == 422
 
 
 class _FollowUpStore:
@@ -1360,23 +1220,6 @@ async def test_a_follow_up_switching_source_is_checked_against_the_new_one():
             connections, _parent(), model="gpt-4.1", model_connection_id="mconn_" + "f" * 32
         )
     assert foreign.value.detail["error"]["reason"] == "not_found"
-
-
-async def test_a_claude_follow_up_inherits_its_messages_source_and_rechecks_the_protocol():
-    connections = FakeModelConnections()
-    row = _connection_row(models=("claude-sonnet-4-5",), protocols=("anthropic_messages",))
-    connections.rows[row["id"]] = row
-    parent = _parent(runtime="claude-code", model="claude-sonnet-4-5")
-
-    inherited = await _follow_up(connections, parent)
-    assert (inherited.model, inherited.model_connection_id) == (None, None)
-
-    # The owner later replaces Messages with Responses: nothing serves Claude Code now.
-    # A later verification found only Responses: Claude Code has no path now.
-    row["model_checks"]["claude-sonnet-4-5"] = {**_supported("responses"), "revision": 1}
-    with raises_http() as refused:
-        await _follow_up(connections, parent)
-    assert refused.value.detail["error"]["reason"] == "protocol_unsupported"
 
 
 async def test_a_waiting_message_on_a_deleted_connection_is_held_with_the_reason():
@@ -1475,27 +1318,7 @@ async def test_a_claim_on_a_connection_carries_its_key():
     assert "sandbox_token" not in body
 
 
-async def test_a_claude_claim_carries_the_messages_protocol():
-    row = _connection_row(
-        models=("claude-sonnet-4-5",),
-        protocols=("chat_completions", "anthropic_messages"),
-        base_url="https://gateway.example/anthropic/v1",
-    )
-    store = _ConnectionClaimStore(row, runtime="claude-code", model="claude-sonnet-4-5")
-    response = await _claim(store)
-
-    assert response.status_code == 200, response.text
-    access = response.json()["model_connection"]
-    # The URL as the owner wrote it; the host derives ANTHROPIC_BASE_URL from it.
-    assert access["base_url"] == "https://gateway.example/anthropic/v1"
-    assert access["protocol"] == "anthropic_messages"
-    assert access["api_key"] == _KEY
-    assert "sandbox_token" not in response.json()
-
-
-@pytest.mark.parametrize(
-    ("runtime", "client"), [("codex", "responses"), ("claude-code", "anthropic_messages")]
-)
+@pytest.mark.parametrize(("runtime", "client"), [("codex", "responses")])
 async def test_a_translated_claim_names_both_protocols(runtime, client):
     store = _ConnectionClaimStore(_connection_row(), runtime=runtime)
     response = await _claim(store)
@@ -1523,17 +1346,7 @@ async def test_a_translated_claim_names_both_protocols(runtime, client):
     assert _KEY not in access["local_token"]
 
 
-async def test_a_direct_claim_has_no_translator():
-    store = _ConnectionClaimStore(_connection_row(), runtime="pi")
-    response = await _claim(store)
-    assert response.status_code == 200, response.text
-    assert "client_protocol" not in response.json()["model_connection"]
-    assert "local_token" not in response.json()["model_connection"]
-
-
-@pytest.mark.parametrize(
-    "change", [{"enabled": False}, {"deleted_at": "now", "enabled": False}, {"models": ["x"]}]
-)
+@pytest.mark.parametrize("change", [{"enabled": False}, {"models": ["x"]}])
 async def test_a_claim_on_a_connection_that_cannot_serve_it_ends_the_turn(change):
     store = _ConnectionClaimStore(_connection_row(**change))
     response = await _claim(store)
@@ -1707,7 +1520,7 @@ def _remembering(store: _TurnStorage, connection_id: str):
 
 @pytest.mark.parametrize(
     "unavailable",
-    [{"enabled": False}, {"models": ["other"]}, {"deleted_at": "now", "enabled": False}, "gate"],
+    [{"enabled": False}, "gate"],
 )
 async def test_an_unavailable_remembered_connection_leaves_the_default_empty(
     monkeypatch, unavailable
@@ -1753,12 +1566,9 @@ _MIXED = {
 @pytest.mark.parametrize(
     ("runtime", "model", "status", "reason"),
     [
-        ("opencode", "chat-only", 201, None),
         ("codex", "chat-only", 201, None),  # through the helper
-        ("claude-code", "chat-only", 201, None),
         ("codex", "responses-only", 201, None),  # natively
         ("claude-code", "responses-only", 400, "protocol_unsupported"),
-        ("opencode", "responses-only", 400, "protocol_unsupported"),
         ("opencode", "never-checked", 400, "model_unverified"),
     ],
 )

@@ -1,13 +1,14 @@
 'use client';
 
-import { getErrorMessage } from '@/lib/utils/errors';
+import { failure, type Message } from '@/lib/i18n/translate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listSkills, type SkillSummaryApi } from '@/lib/api/skills';
 
 export function useSkillLibrary() {
   const [skills, setSkills] = useState<SkillSummaryApi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Said in the reader's language where it is shown.
+  const [error, setError] = useState<Message | null>(null);
   const generation = useRef(0);
   const reload = useCallback(async () => {
     const request = ++generation.current;
@@ -17,7 +18,7 @@ export function useSkillLibrary() {
       const rows = await listSkills();
       if (generation.current === request) setSkills(rows);
     } catch (cause) {
-      if (generation.current === request) setError(getErrorMessage(cause));
+      if (generation.current === request) setError(failure(cause, 'skills.loadFailed'));
     } finally {
       if (generation.current === request) setLoading(false);
     }

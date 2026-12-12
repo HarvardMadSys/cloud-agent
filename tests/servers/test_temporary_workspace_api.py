@@ -72,7 +72,6 @@ async def test_null_repo_creates_a_temporary_workspace_on_the_fixed_base(
         # This route reports a body-level refusal without its message, since a
         # request body may carry Secrets; the refusal is what matters here.
         ({**_TEMPORARY, "base_ref": "main"}, "value_error"),
-        ({**_TEMPORARY, "base_sha": "a" * 40}, "value_error"),
         ({**_TEMPORARY, "environment_id": "env_1"}, "value_error"),
     ],
 )

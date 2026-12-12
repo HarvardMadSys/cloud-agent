@@ -1,7 +1,8 @@
 name: Pick runner pools
 description: >-
   Choose, for each pool, the self-hosted runners when one is online and the
-  equivalent GitHub-hosted VM otherwise. Outputs are runs-on label arrays as
+  equivalent GitHub-hosted VM otherwise; without a token, the pool's fixed
+  `unlisted` choice. Outputs are runs-on label arrays as
   JSON, for `fromJSON()`.
 
 # Self-hosted is preferred: the persistent pools keep warm builders and caches.
@@ -11,9 +12,13 @@ description: >-
 # `image-verify-arm64`). This asks first.
 #
 # Listing runners needs the Administration (read) permission, which the
-# workflow token cannot be granted, so `token` is a separate secret. Without it,
-# or when the API refuses, every pool falls back to hosted: a missing secret
-# costs warm caches, never a release.
+# workflow token cannot be granted, so `token` is a separate secret. When the
+# API refuses it, every pool falls back to hosted. Without it, nothing can be
+# listed, so each pool takes its `unlisted` choice: the general pool uses the
+# `chameleon` runners (the organization keeps that pool up; without the token
+# 19 of 22 CI jobs went hosted), and the ARM64 pool, which has no runners now,
+# stays hosted. The cost of the general default is that its jobs queue when
+# every `chameleon` runner is down; setting the token restores the fallback.
 #
 # "Online" is the test, not "idle": a busy self-hosted pool is still preferred,
 # because its jobs finish faster than a cold hosted VM would start them.
@@ -49,16 +54,18 @@ runs:
             general: {
               selfHosted: ['self-hosted', 'Linux', 'X64', 'chameleon'],
               hosted: ['ubuntu-24.04'],
+              unlisted: 'selfHosted',
             },
             arm64: {
               selfHosted: ['self-hosted', 'Linux', 'ARM64', 'image-verify-arm64'],
               hosted: ['ubuntu-24.04-arm'],
+              unlisted: 'hosted',
             },
           };
           const runners = [];
           const token = process.env.POOLS_TOKEN;
           if (!token) {
-            core.notice('RUNNER_POOLS_TOKEN is not set; every pool uses hosted runners');
+            core.notice('RUNNER_POOLS_TOKEN is not set; each pool takes its unlisted choice');
           } else {
             const { owner, repo } = context.repo;
             for (const [scope, route, params] of [
@@ -78,10 +85,18 @@ runs:
                 runner.status === 'online' &&
                 pool.selfHosted.every((label) => runner.labels.some((l) => l.name === label)),
             );
-            const labels = online.length ? pool.selfHosted : pool.hosted;
+            const labels = !token
+              ? pool[pool.unlisted]
+              : online.length
+                ? pool.selfHosted
+                : pool.hosted;
             core.setOutput(name, JSON.stringify(labels));
             core.info(
               `${name}: ${JSON.stringify(labels)}` +
-                (online.length ? ` (${online.length} online)` : ' (no online self-hosted runner)'),
+                (!token
+                  ? ' (no token: unlisted choice)'
+                  : online.length
+                    ? ` (${online.length} online)`
+                    : ' (no online self-hosted runner)'),
             );
           }

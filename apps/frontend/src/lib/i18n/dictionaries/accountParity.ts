@@ -26,6 +26,11 @@ export const accountParityEn = {
   'login.identifier': 'Email or username',
   'login.setupRequired': 'This deployment has no administrator yet.',
   'login.chooseAccount': 'Accounts on this browser',
+  'login.refused.credentials': 'The email, username or password is incorrect.',
+  'login.refused.tooMany': 'Too many attempts. Please try again later.',
+  'login.refused.unverified':
+    'Email not verified. Please check your email for the verification link.',
+  'login.refused.deleted': 'This account has been deleted.',
 
   'phone.number': 'Phone number',
   'phone.code': 'Verification code',

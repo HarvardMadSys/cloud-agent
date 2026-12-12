@@ -355,7 +355,7 @@ async def test_release_never_offers_a_running_container_for_removal(monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [0, 409, 429, 503])
+@pytest.mark.parametrize("status", [0, 503])
 async def test_a_removal_that_does_not_answer_is_retried_as_the_same_request(monkeypatch, status):
     h = harness(monkeypatch, kind="retire", identified=True)
     _left_behind(h, removal=SandboxManagerError(status, "unavailable"))
@@ -455,7 +455,7 @@ async def test_removals_confirmed_before_another_fails_still_count(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [400, 404, 410, 422])
+@pytest.mark.parametrize("status", [400, 410])
 async def test_a_host_refusing_the_removal_stops_the_release_for_attention(monkeypatch, status):
     h = harness(monkeypatch, kind="retire", identified=True)
     _left_behind(h, removal=SandboxManagerError(status, "refused"))

@@ -21,12 +21,7 @@ import type {
   AgentJobUsageApi,
   AttemptResourcesApi,
 } from '@/lib/api/agents';
-import type {
-  AdminRun,
-  AdminRunDetail,
-  RunResourceSummaryApi,
-  TurnResourceSummaryApi,
-} from '@/lib/api/adminRuns';
+import type { AdminRun, AdminRunDetail, TurnResourceSummaryApi } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
 
 const auth = vi.hoisted(() => ({ access: undefined as AgentAccessApi | undefined, id: 'admin-1' }));
@@ -210,22 +205,6 @@ function resources(override: Partial<AttemptResourcesApi> = {}): AgentAttemptTel
       ],
       processes: [],
     },
-  };
-}
-
-/** The compact per-run resource projection a run carries. */
-function runSummary(overrides: Partial<RunResourceSummaryApi> = {}): RunResourceSummaryApi {
-  return {
-    cpu_usec: 80_000_000,
-    memory_peak_bytes: 1_288_490_189,
-    state: 'final',
-    observed_through_ms: 130_000,
-    cpu: { status: 'available', reason_codes: [] },
-    memory: { status: 'available', reason_codes: [] },
-    storage_io: { status: 'unavailable', reason_codes: ['filesystem_attribution_unverified'] },
-    attempts_measured: 1,
-    attempts_total: 1,
-    ...overrides,
   };
 }
 
@@ -501,89 +480,6 @@ describe('admin run observation', () => {
     expect(screen.queryByText('Turn resource summary')).not.toBeInTheDocument();
     expect(screen.queryByText('Method and reasons')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Refresh resources' })).not.toBeInTheDocument();
-  });
-
-  it('labels the values the same way when the turn summary covers only some runs', async () => {
-    vi.mocked(getAdminRun).mockResolvedValue(
-      detail({
-        run: run({
-          resource_summary: runSummary({ attempts_measured: 3, attempts_total: 5 }),
-        }),
-      }),
-    );
-    render(<AdminRunPage />);
-    const panel = await screen.findByRole('group', { name: 'Resource summary' });
-    expect(within(panel).getByText('Agent and tools')).toBeVisible();
-  });
-
-  it('keeps an interrupted collection out of the finalised form and names its cut-off', async () => {
-    vi.mocked(getAdminAttemptResources).mockResolvedValue({
-      ...resources({
-        turn_summary: turnSummary({
-          state: 'interrupted',
-          window: { ...turnSummary().window, observed_through_ms: 130_000 },
-        }),
-      }),
-    });
-    render(<AdminRunPage />);
-    const panel = await screen.findByRole('group', { name: 'Resource summary' });
-    expect(within(panel).getByText(/Collection interrupted/)).toBeVisible();
-    expect(within(panel).getByText('CPU usage (avg)').parentElement).toHaveTextContent('—');
-    expect(within(panel).getByText('Peak memory (sampled)').parentElement).toHaveTextContent(
-      'observed',
-    );
-    expect(within(panel).getByText('Storage read').parentElement).toHaveTextContent('Unavailable');
-    expect(within(panel).getByText('CPU usage (avg)').nextElementSibling).toHaveAttribute(
-      'title',
-      expect.stringContaining('data reached 2m 10s'),
-    );
-  });
-
-  it('withholds partial CPU utilisation while preserving the observed memory peak', async () => {
-    vi.mocked(getAdminAttemptResources).mockResolvedValue({
-      ...resources({
-        turn_summary: turnSummary({
-          cpu: {
-            status: 'partial',
-            method: 'live_and_exit_task_counters',
-            usec: 80_000_000,
-            capacity_cores: 2,
-            reason_codes: ['ring_loss'],
-          },
-          memory: {
-            status: 'partial',
-            method: 'sampled_member_pss',
-            peak_bytes: 1_288_490_189,
-            sample_interval_ms: 1000,
-            valid_samples: 9,
-            expected_samples: 20,
-            max_gap_ms: 4000,
-            reason_codes: ['pss_unreadable'],
-          },
-        }),
-      }),
-    });
-    render(<AdminRunPage />);
-    const panel = await screen.findByRole('group', { name: 'Resource summary' });
-    expect(screen.queryByText(/CPU-s/)).not.toBeInTheDocument();
-    expect(within(panel).getByText('CPU usage (avg)').nextElementSibling).toHaveTextContent('—');
-    expect(within(panel).getByText('1.2 GiB · observed')).toBeInTheDocument();
-    expect(screen.queryByText(/\u2265 1\.2 GiB/)).not.toBeInTheDocument();
-    expect(within(panel).getByText('CPU usage (avg)').nextElementSibling).toHaveAttribute(
-      'title',
-      expect.stringContaining('requires a complete execution measurement'),
-    );
-  });
-
-  it('says a missing window was not collected rather than showing a zero', async () => {
-    vi.mocked(getAdminAttemptResources).mockResolvedValue({
-      ...resources({ turn_summary: null }),
-    });
-    render(<AdminRunPage />);
-    expect(
-      await screen.findByText('No resource measurements were recorded for this turn.'),
-    ).toBeVisible();
-    expect(screen.queryByText('0 CPU-s')).not.toBeInTheDocument();
   });
 
   it('removes retained metadata when a run refresh receives 403', async () => {

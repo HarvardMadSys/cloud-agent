@@ -24,7 +24,6 @@ _CANCEL_REQUEST = 80877102
 #: What a server shutting down (``pg_ctl stop -m fast``, a container being
 #: replaced) tells each client it is about to disconnect.
 ADMIN_SHUTDOWN = ("57P01", "terminating connection due to administrator command")
-STARTING_UP = ("57P03", "the database system is starting up")
 
 
 def _message(kind: bytes, body: bytes) -> bytes:

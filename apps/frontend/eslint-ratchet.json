@@ -181,7 +181,8 @@
       "files": [
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
-        "src/lib/codeHighlight.ts"
+        "src/lib/codeHighlight.ts",
+        "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],
       "rules": {
         "complexity": ["error", 30]
@@ -191,12 +192,6 @@
       "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
       "rules": {
         "complexity": ["error", 31]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/sidebar/AccountMenu.tsx"],
-      "rules": {
-        "complexity": ["error", 32]
       }
     },
     {
@@ -483,7 +478,7 @@
         "max-lines": [
           "error",
           {
-            "max": 954
+            "max": 829
           }
         ]
       }
@@ -505,7 +500,7 @@
         "max-lines": [
           "error",
           {
-            "max": 915
+            "max": 911
           }
         ]
       }
@@ -516,7 +511,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1168
+            "max": 1162
           }
         ]
       }
@@ -527,7 +522,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1085
+            "max": 1079
           }
         ]
       }

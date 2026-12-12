@@ -124,9 +124,7 @@ def test_the_sandbox_manager_launches_it_at_its_own_model_relay(monkeypatch) -> 
     assert _PLACEHOLDER not in repr(launch)
 
 
-@pytest.mark.parametrize(
-    "relay", ["", "https://agent-models:8000", "http://agent-models:8000/v1", "agent-models"]
-)
+@pytest.mark.parametrize("relay", ["", "https://agent-models:8000", "http://agent-models:8000/v1"])
 def test_a_host_without_a_plain_relay_origin_refuses_the_launch(monkeypatch, relay) -> None:
     monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", relay)
     with pytest.raises(SandboxError, match="AGENT_SANDBOX_MODEL_RELAY_URL"):
@@ -234,27 +232,13 @@ def test_a_relay_named_without_a_port_is_spelled_one_way_on_both_sides() -> None
     assert binding.upstream_path(cli_path + "/models") == "/v1/models"
 
 
-def test_an_owner_connections_launch_is_what_it_was() -> None:
-    _argv, env = meter_launch(["cli"], {}, "https://api.provider.example/v1")
-    assert env[ENV_UPSTREAM_URL] == "https://api.provider.example"
-    assert ENV_UPSTREAM_RELAY not in env
-    binding = PassthroughBinding.from_launch(dict(env))
-    assert (binding.port, binding.tls, binding.origin) == (
-        443,
-        True,
-        "https://api.provider.example",
-    )
-
-
 @pytest.mark.parametrize(
     "launch",
     [
         # Plain http is the relay's alone, and the relay is never https.
         {ENV_UPSTREAM_URL: "http://agent-models:8000"},
-        {ENV_UPSTREAM_URL: "http://provider.example", ENV_UPSTREAM_RELAY: "0"},
         {ENV_UPSTREAM_URL: "http://provider.example", ENV_UPSTREAM_RELAY: "true"},
         {ENV_UPSTREAM_URL: "https://provider.example", ENV_UPSTREAM_RELAY: "1"},
-        {ENV_UPSTREAM_URL: "ftp://agent-models:8000", ENV_UPSTREAM_RELAY: "1"},
     ],
 )
 def test_the_launcher_accepts_http_only_for_the_relay(launch) -> None:

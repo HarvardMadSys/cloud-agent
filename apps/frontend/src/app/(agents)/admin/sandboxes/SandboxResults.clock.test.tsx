@@ -122,9 +122,9 @@ afterEach(() => {
 });
 
 describe('sandbox inventory clock isolation', () => {
-  it('ticks ages without recomputing 2,000 rows, inventory selection, or fleet totals', async () => {
+  it('ticks ages without recomputing 400 rows, inventory selection, or fleet totals', async () => {
     let rowQuotaReads = 0;
-    const rows = Array.from({ length: 2_000 }, (_, index) => {
+    const rows = Array.from({ length: 400 }, (_, index) => {
       const row = sandbox(index);
       Object.defineProperty(row, 'cpu_limit', {
         get: () => {
@@ -136,8 +136,8 @@ describe('sandbox inventory clock isolation', () => {
     });
     inventory(rows);
     const view = await mount();
-    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(2_000);
-    expect(rowQuotaReads).toBeGreaterThanOrEqual(2_000);
+    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(400);
+    expect(rowQuotaReads).toBeGreaterThanOrEqual(400);
     const reads = rowQuotaReads;
     vi.mocked(summarizeSandboxes).mockClear();
     vi.mocked(selectSandboxes).mockClear();
@@ -150,11 +150,10 @@ describe('sandbox inventory clock isolation', () => {
     expect(rowQuotaReads).toBe(reads);
     expect(summarizeSandboxes).not.toHaveBeenCalled();
     expect(selectSandboxes).not.toHaveBeenCalled();
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(10);
-    // Rendering 2,000 rows in jsdom takes about 20 s alone on a modest machine,
-    // two thirds of a 30 s limit, so the case timed out whenever other test
-    // files shared the CPU, and the cases after it failed with it.
-  }, 90_000);
+    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
+    // Two pages of 200 are enough to show a tick reads no row again; the 2,000
+    // rows this used to draw took 20 s of jsdom on a modest machine.
+  });
 
   it('updates totals only when retained samples cross their individual freshness deadlines', async () => {
     inventory([sandbox(0, 89), sandbox(1, 80)]);

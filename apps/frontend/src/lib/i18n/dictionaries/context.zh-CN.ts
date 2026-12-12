@@ -69,7 +69,7 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.deleted': '已删除会话中的 {count} 轮计入了上面的用量，但不在这里列出。',
   'contextInsights.showMore': '显示更多',
   'contextInsights.semantics':
-    '大小指单次模型请求的输入 token，以各 Agent CLI 报告的为准，不是窗口此刻有多满。费用和缓存命中来自 Gateway 的记录，由服务端汇总；破折号表示没有记录。',
+    '大小指单次模型请求的输入 token，以各 Agent CLI 报告的为准，不是窗口此刻有多满。缓存命中是各 Agent 报告的输入 token 中读自缓存的比例，由服务端汇总；破折号表示没有记录。',
 
   'context.loading': '正在加载上下文…',
   'context.loadError': '无法加载这个会话的上下文。',

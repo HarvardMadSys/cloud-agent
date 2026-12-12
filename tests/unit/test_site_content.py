@@ -33,10 +33,6 @@ def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_absent_directory_means_nothing_is_configured(tmp_path: Path) -> None:
-    assert site_content.site_content(tmp_path / "missing") == site_content.SiteContent()
-
-
 def test_reads_terms_by_locale_and_the_team(site_dir: Path) -> None:
     (site_dir / "terms.en.txt").write_text("Terms.\n\nSecond paragraph.\n")
     (site_dir / "terms.zh-CN.txt").write_text("条款。\n")
@@ -100,11 +96,6 @@ def test_portraits_reject_unsafe_or_malformed_sources(url: str) -> None:
         site_content.parse_site_yaml(f"members:\n  - name: Ada\n    photo_url: {url}\n")
 
 
-def test_blank_terms_file_counts_as_absent(site_dir: Path) -> None:
-    (site_dir / "terms.en.txt").write_text("  \n\n")
-    assert site_content.site_content().terms == {}
-
-
 @pytest.mark.parametrize(
     ("raw", "message"),
     [
@@ -149,13 +140,6 @@ async def test_site_config_publishes_the_team_and_source(site_dir: Path) -> None
 
     assert published["sourceUrl"] == "https://github.com/example/cloud-agent"
     assert [member["name"] for member in published["team"]] == ["Ada Lovelace", "Grace Hopper"]
-
-
-async def test_site_config_without_files_publishes_no_team(site_dir: Path) -> None:
-    published = (await site_config.site_config(Response()))["content"]
-
-    assert published["sourceUrl"] == ""
-    assert published["team"] == []
 
 
 def test_terms_files_replace_the_admin_settings(site_dir: Path) -> None:

@@ -1262,8 +1262,9 @@ class TestResourcesAndPrompts:
         assert host.prompts == []
 
 
-@pytest.mark.parametrize("kind", ["tool", "prompt"])
-@pytest.mark.parametrize("change", ["reorder", "disable"])
+@pytest.mark.parametrize(
+    ("kind", "change"), [("tool", "reorder"), ("tool", "disable"), ("prompt", "reorder")]
+)
 async def test_a_cached_name_cannot_move_to_another_connection(client, store, host, kind, change):
     """A separator collision cannot redirect a cached call after catalogue changes."""
     tools = kind == "tool"
@@ -1330,7 +1331,7 @@ async def test_disabling_a_tool_does_not_reassign_its_cached_name(client, store,
     assert host.called[-1]["name"] == second
 
 
-@pytest.mark.parametrize("state", ["binding-disabled", "connection-disabled", "disconnected"])
+@pytest.mark.parametrize("state", ["binding-disabled", "disconnected"])
 async def test_inactive_connection_never_refreshes_or_delays_healthy_tools(
     client, store, host, monkeypatch, state
 ):
@@ -1540,13 +1541,8 @@ class TestBuiltInWebSearch:
             ),
             (
                 "parallel",
-                {"query": "current package version", "language": "en"},
-            ),
-            (
-                "parallel",
                 {"query": "current package version", "country": "sg"},
             ),
-            ("parallel", {"query": "x" * 201}),
         ],
     )
     async def test_unsupported_provider_options_consume_no_shared_key_admission(

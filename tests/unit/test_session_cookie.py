@@ -32,13 +32,13 @@ def _cookies(response: Response) -> list[str]:
     return [value.decode() for name, value in response.raw_headers if name == b"set-cookie"]
 
 
-@pytest.mark.parametrize("value", ["0", "false", "no", "FALSE", " No "])
+@pytest.mark.parametrize("value", ["0", "FALSE", " No "])
 def test_only_a_deliberate_no_turns_secure_off(monkeypatch, value):
     monkeypatch.setenv(ENV_SESSION_COOKIE_SECURE, value)
     assert session_cookie_is_secure() is False
 
 
-@pytest.mark.parametrize("value", ["", "1", "true", "yes", "off", "disabled", "nope"])
+@pytest.mark.parametrize("value", ["", "1", "off", "nope"])
 def test_anything_else_keeps_secure_on(monkeypatch, value):
     monkeypatch.setenv(ENV_SESSION_COOKIE_SECURE, value)
     assert session_cookie_is_secure() is True

@@ -316,12 +316,26 @@ class StandInTurn:
     def answer_question(
         self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
     ) -> InputOutcome:
+        claim = self.claim_question_answer(request_id, answers, reject=reject)
+        if isinstance(claim, InputOutcome):
+            return claim
+        return self.deliver_question_answer(claim)
+
+    def claim_question_answer(
+        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
+    ) -> tuple[str, dict[str, list[str]], bool] | InputOutcome:
         if all(question["request_id"] != request_id for question in self.questions):
             return InputOutcome(False, "refused")
-        self.question_answers.append((request_id, answers, reject))
         self.questions = [
             question for question in self.questions if question["request_id"] != request_id
         ]
+        return request_id, answers, reject
+
+    def deliver_question_answer(
+        self, claim: tuple[str, dict[str, list[str]], bool]
+    ) -> InputOutcome:
+        request_id, answers, reject = claim
+        self.question_answers.append((request_id, answers, reject))
         return InputOutcome(True)
 
 

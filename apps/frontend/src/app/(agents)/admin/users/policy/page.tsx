@@ -117,7 +117,9 @@ function SignInRetention() {
     setError(null);
     try {
       const result = await purgeLoginEvents({ olderThanDays: Number(days) });
-      setMessage(t('adminAccounts.policy.purged', { count: result.deleted }));
+      const count = result.deleted;
+      const key = count === 1 ? 'adminAccounts.policy.purgedOne' : 'adminAccounts.policy.purged';
+      setMessage(t(key, { count }));
     } catch (cause) {
       setError(getErrorMessage(cause));
     }
@@ -136,6 +138,7 @@ function SignInRetention() {
           id="purge-days"
           className="ui-input w-24"
           type="number"
+          required
           min={1}
           max={36500}
           value={days}
@@ -151,7 +154,9 @@ function SignInRetention() {
           onConfirm={() => void purge()}
           onCancel={() => setConfirming(false)}
         >
-          {t('adminAccounts.policy.purgeConfirm', { days })}
+          {Number(days) === 1
+            ? t('adminAccounts.policy.purgeConfirmOne')
+            : t('adminAccounts.policy.purgeConfirm', { days })}
         </ConfirmBar>
       )}
     </section>

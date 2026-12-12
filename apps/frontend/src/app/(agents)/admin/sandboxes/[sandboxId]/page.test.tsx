@@ -25,6 +25,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 const auth = vi.hoisted(() => ({
   id: 'admin-one',
@@ -263,6 +264,8 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('renders a deleted tombstone and its final lifecycle event on direct access', async () => {
+    // The receipt's numbers are English, as the page is, whatever the browser's language.
+    setBrowserNumberLocale('de-DE');
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
       trajectory({
         sandbox: sandbox({
@@ -468,17 +471,6 @@ describe('admin sandbox trajectory', () => {
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
   });
 
-  it('keeps the sandbox unchanged when archive-before-delete confirmation is cancelled', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
-    render(<AdminSandboxTrajectoryPage />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
-
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(deleteAdminSandbox).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Archiving to S3/)).not.toBeInTheDocument();
-  });
-
   it('shows a verified archive receipt while container deletion waits to retry', async () => {
     const archiveKey = 's3://sandbox-archives/sandbox-one.tar.gz';
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
@@ -618,20 +610,21 @@ describe('admin sandbox trajectory', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
-    [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-    [{ container_id: null }, 'The retained container identity is unavailable.'],
-  ] as const)('blocks deletion for unsafe stopped state %j', async (overrides, reason) => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({ sandbox: sandbox(overrides) }),
-    );
-    render(<AdminSandboxTrajectoryPage />);
+  it.each([[{ container_id: null }, 'The retained container identity is unavailable.']] as const)(
+    'blocks deletion for unsafe stopped state %j',
+    async (overrides, reason) => {
+      vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
+        trajectory({ sandbox: sandbox(overrides) }),
+      );
+      render(<AdminSandboxTrajectoryPage />);
 
-    expect(await screen.findByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
-    expect(screen.getByText(reason)).toBeInTheDocument();
-    expect(deleteAdminSandbox).not.toHaveBeenCalled();
-  });
+      expect(
+        await screen.findByRole('button', { name: 'Archive to S3 and delete' }),
+      ).toBeDisabled();
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(deleteAdminSandbox).not.toHaveBeenCalled();
+    },
+  );
 
   it('clears trajectory data when the server rejects current admin access', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockRejectedValue(

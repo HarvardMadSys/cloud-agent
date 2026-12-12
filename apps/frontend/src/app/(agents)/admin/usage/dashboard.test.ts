@@ -159,7 +159,7 @@ describe('notFinal', () => {
     expect(notFinal(aggregate())).toEqual({ clauses: [], detail: [] });
   });
 
-  it('names running and not fully counted turns, and never an unrecorded cost', () => {
+  it('names queued or running and not fully counted turns, and never an unrecorded cost', () => {
     const { clauses, detail } = notFinal(
       aggregate({
         active_runs: 1,
@@ -168,7 +168,8 @@ describe('notFinal', () => {
       }),
     );
     // No agent reports a cost, so its absence is not a gap in the numbers.
-    expect(clauses).toEqual(['1 turn still running', '3 turns not fully counted']);
+    // A queued turn is counted with the running ones: neither has finished.
+    expect(clauses).toEqual(['1 turn queued or running', '3 turns not fully counted']);
     expect(detail).toEqual([
       '1 turn without usage yet',
       '1 turn whose agent reported no usage',

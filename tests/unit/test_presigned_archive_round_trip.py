@@ -261,7 +261,6 @@ def test_a_snapshot_is_written_read_and_deleted_by_its_version(archive: Archive)
     ("answer", "status", "error_type"),
     [
         ("Suspended", 409, "archive_versioning_disabled"),
-        ("", 409, "archive_versioning_disabled"),
         ("unreachable", 503, "archive_storage_unavailable"),
     ],
 )

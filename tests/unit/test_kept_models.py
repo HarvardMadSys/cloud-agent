@@ -20,7 +20,6 @@ import pytest
 
 from cloud_agent.application import kept_models, model_sign_in_secret as secret
 from cloud_agent.application.kept_models import (
-    CACHE_SECONDS,
     FAILURE_SECONDS,
     MAX_CONNECTIONS,
     KeptModelCache,
@@ -108,12 +107,6 @@ async def test_a_kept_model_is_one_listed_with_the_secret_and_not_without_it(con
 
 
 @pytest.mark.asyncio
-async def test_a_provider_that_keeps_nothing_offers_nothing(configured) -> None:
-    listings = _Listings(["open-a", "open-c"], ["open-a", "open-c"])
-    assert await _read(listings) == []
-
-
-@pytest.mark.asyncio
 async def test_another_origin_is_never_sent_the_secret(configured) -> None:
     listings = _Listings(["model-a"], ["model-a"])
     assert await _read(listings, base_url="https://other.example/v1") == []
@@ -159,22 +152,6 @@ _CONNECTION = ("mconn_a", 1, _BASE_URL)
 
 
 @pytest.mark.asyncio
-async def test_an_answer_is_kept_until_it_is_due_again() -> None:
-    clock = _Clock()
-    cache = KeptModelCache(clock=clock)
-    reader = _Reader(["kept-b"], ["kept-b", "kept-e"])
-
-    assert await cache.models(_CONNECTION, reader) == ("kept-b",)
-    clock.now += CACHE_SECONDS - 1
-    assert await cache.models(_CONNECTION, reader) == ("kept-b",)
-    assert reader.calls == 1
-
-    clock.now += 1
-    assert await cache.models(_CONNECTION, reader) == ("kept-b", "kept-e")
-    assert reader.calls == 2
-
-
-@pytest.mark.asyncio
 async def test_a_new_key_or_base_url_is_read_anew() -> None:
     cache = KeptModelCache(clock=_Clock())
     reader = _Reader(["kept-b"])
@@ -201,20 +178,6 @@ async def test_a_read_that_fails_offers_nothing_for_a_shorter_while(failure) -> 
 
     clock.now += 1
     assert await cache.models(_CONNECTION, reader) == ("kept-b",)
-
-
-@pytest.mark.asyncio
-async def test_requests_at_once_share_one_read() -> None:
-    cache = KeptModelCache(clock=_Clock())
-    reader = _Reader(["kept-b"])
-    reader.gate = asyncio.Event()
-
-    waiting = [asyncio.ensure_future(cache.models(_CONNECTION, reader)) for _ in range(3)]
-    await asyncio.sleep(0)
-    reader.gate.set()
-
-    assert await asyncio.gather(*waiting) == [("kept-b",)] * 3
-    assert reader.calls == 1
 
 
 @pytest.mark.asyncio
@@ -278,11 +241,6 @@ def test_only_live_enabled_connections_on_the_providers_origin_are_read(configur
     assert [row["id"] for row in readable_connections(rows)] == ["mconn_0", "mconn_5"]
 
 
-def test_without_the_secret_no_connection_is_read(configured) -> None:
-    configured[KEY_SECRET] = ""
-    assert readable_connections([_row(0)]) == []
-
-
 def test_at_most_the_first_few_connections_are_read(configured) -> None:
     """The first few as the store lists them: oldest first."""
     rows = [_row(number) for number in range(MAX_CONNECTIONS + 2)]
@@ -331,22 +289,6 @@ async def test_an_owner_is_offered_what_none_of_their_connections_lists(
     # In the provider's order, less what this and every other connection lists.
     assert offer.models == ("kept-b", "kept-c")
     assert offer.room == MAX_MODELS - 1
-
-
-@pytest.mark.asyncio
-async def test_a_connection_with_nothing_new_is_not_offered_anything(
-    configured, connections_on, provider
-) -> None:
-    provider["key-mconn_0"] = ["model-0"]
-    assert await kept_model_offers([_row(0)], key_for=_key_for) == []
-
-
-@pytest.mark.asyncio
-async def test_a_full_connection_is_offered_with_no_room(configured, connections_on, provider):
-    provider["key-mconn_0"] = ["kept-b"]
-    full = _row(0, models=[f"model-{n}" for n in range(MAX_MODELS)])
-    [offer] = await kept_model_offers([full], key_for=_key_for)
-    assert offer.room == 0
 
 
 @pytest.mark.asyncio

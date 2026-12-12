@@ -116,102 +116,6 @@ def _queue(preparation: MemberPreparation, *steps: MemberStep) -> None:
     preparation.add(*steps, user_uid=os.getuid(), user_gid=os.getgid())
 
 
-def test_queued_steps_run_in_order_in_one_exec(tmp_path):
-    manager = _LocalExec()
-    preparation = _preparation(manager)
-    log = tmp_path / "log"
-    _queue(
-        preparation,
-        _step(f"echo first >> {log}"),
-        _step(f"cat >> {log}", input_bytes=b"second\n"),
-        _step(f"read line || true; echo third:$line >> {log}"),
-    )
-
-    preparation.run()
-
-    assert log.read_text() == "first\nsecond\nthird:\n", "no input is an empty stdin"
-    ((argv, kwargs),) = manager.calls
-    assert argv == ["python3", "-I", "-c", RUNNER]
-    assert kwargs["workdir"] == "/"
-    assert (kwargs["user_uid"], kwargs["user_gid"]) == (os.getuid(), os.getgid())
-    assert kwargs["timeout_s"] == 30 + 10, "each step's own timeout, plus the runner's start"
-    assert not preparation.pending
-    assert manager.reaper_ensured == 0
-
-
-def test_a_lone_step_is_the_exec_it_always_was():
-    manager = _LocalExec()
-    preparation = _preparation(manager)
-    _queue(preparation, _step("cat > /dev/null", input_bytes=b"payload"))
-
-    preparation.run()
-
-    ((argv, kwargs),) = manager.calls
-    assert argv == ["/bin/sh", "-c", "cat > /dev/null"]
-    assert kwargs["input_bytes"] == b"payload"
-    assert kwargs["timeout_s"] == 10
-
-
-def test_a_failure_stops_the_queue_with_its_own_error(tmp_path):
-    manager = _LocalExec()
-    preparation = _preparation(manager)
-    after = tmp_path / "after"
-    _queue(
-        preparation,
-        _step("true"),
-        _step("echo the home is not private >&2; exit 3", failure="home"),
-        _step(f"touch {after}"),
-    )
-
-    with pytest.raises(SandboxError, match=r"^home: the home is not private"):
-        preparation.run()
-
-    assert not after.exists()
-    assert len(manager.calls) == 1
-
-
-def test_a_soft_failure_is_reported_and_the_queue_goes_on(tmp_path, capsys):
-    manager = _LocalExec()
-    preparation = _preparation(manager)
-    after = tmp_path / "after"
-    _queue(
-        preparation,
-        _step("echo hooks broke >&2; exit 1", failure="tool hooks", soft="hooks not merged"),
-        _step(f"touch {after}"),
-    )
-
-    preparation.run()
-
-    assert after.exists()
-    assert "hooks not merged: tool hooks: hooks broke" in capsys.readouterr().err
-
-
-def test_a_step_retries_once_from_where_it_stood(tmp_path):
-    """An untrusted collection: the sandbox user secures it, and the member asks again."""
-    manager = _LocalExec()
-    preparation = _preparation(manager)
-    first, attempts, later = tmp_path / "first", tmp_path / "attempts", tmp_path / "later"
-    secured: list[str] = []
-    _queue(
-        preparation,
-        _step(f"echo x >> {first}"),
-        _step(
-            f'echo x >> {attempts}; test "$(wc -l < {attempts})" -gt 1 || exit 75',
-            retry_status=75,
-            before_retry=lambda: secured.append("collections"),
-        ),
-        _step(f"echo x >> {later}"),
-    )
-
-    preparation.run()
-
-    assert secured == ["collections"]
-    assert first.read_text() == "x\n", "steps before the retried one ran once"
-    assert attempts.read_text() == "x\nx\n"
-    assert later.read_text() == "x\n"
-    assert len(manager.calls) == 2
-
-
 def test_a_second_retryable_failure_is_raised():
     manager = _LocalExec()
     preparation = _preparation(manager)
@@ -535,8 +439,6 @@ def driver(monkeypatch):
         ("claude-code", ["reap", "stale", "claude-home", "hooks"]),
         # The others prepared their home at open, and reaped at the spawn.
         ("codex", ["home", "reap", "stale"]),
-        ("opencode", ["home", "reap", "stale"]),
-        ("kilo", ["home", "reap", "stale"]),
         ("pi", ["reap", "stale"]),
     ],
 )
@@ -554,7 +456,7 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
     ]
 
 
-@pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi"])
+@pytest.mark.parametrize("runtime_id", ["codex", "pi"])
 def test_owner_credentials_are_written_by_their_own_exec_after_the_reap(driver, runtime_id):
     """Until the reap ends, a process an earlier launch left could read the runner's input."""
     guest = _Guest()

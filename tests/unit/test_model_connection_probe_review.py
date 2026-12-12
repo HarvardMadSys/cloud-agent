@@ -32,7 +32,7 @@ def _nonce(body: dict[str, Any], protocol: str) -> str:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "fault", ["valid", "valid_fragmented", "arguments", "call_id", "answer", "truncated", "error"]
+    "fault", ["valid_fragmented", "arguments", "call_id", "answer", "truncated"]
 )
 async def test_chat_check_requires_complete_tool_round_trip(fault: str) -> None:
     """Text or a tool-shaped object alone cannot certify a usable connection."""

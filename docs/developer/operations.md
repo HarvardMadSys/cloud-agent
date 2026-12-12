@@ -1887,39 +1887,34 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
-**Changing the bucket.** New archives go to the new bucket and restores read from
-it, but checkpoints and snapshots are read back by object version, so those in
-the previous bucket cannot be restored. Change it only when no retained group
-still needs a checkpoint from the previous bucket:
+**The bucket is set once.** It decides where new archives go, and where
+checkpoints and environment snapshots are read back and deleted: by the exact
+object version their record names, in the bucket the policy names now, since
+the record names no bucket. A copy to another bucket does not keep object
+versions. So the control plane refuses to change the bucket (HTTP 409,
+`archive_bucket_locked`; the card shows the reason beside the bucket) while the
+current one holds a checkpoint of a sandbox that is not `lost` and whose
+deletion has not completed, or an environment snapshot that is being built,
+ready, superseded or being deleted. Disabling archives does not lift the
+refusal, and the policy's other settings still save. The refusal has no
+override: not even a replica that keeps the object versions, such as one that S3
+Replication maintains, can take the bucket's place. A new deployment chooses its
+bucket freely, and a mistyped bucket can be corrected while it holds none of
+these: an upload to a bucket that does not exist records nothing. Moving an
+existing deployment to another bucket is not supported.
 
-1. Keep the previous bucket writable by the control plane's identity and the
-   saved access key (old and new), with its KMS key usable, until every host has
-   reported the new revision and no final archive is pending. A stop fenced
-   before its host applied the new revision still finishes in the previous
-   bucket, and its group refuses every start and deletion until it does.
-2. Wait for pending finals, which the database does not show. The sandbox
-   manager logs `sandbox_final_archive_failed` (with sandbox id and generation)
-   each time one fails; one in progress finishes within 12 minutes of starting,
-   plus up to 12 for its checkpoint, and the finals of groups that stop
-   together run one after another. Wait until every host reports the new
-   revision, then until no host has logged that event for an hour.
-3. Treat restore points captured before then as being in the previous bucket
-   (`agent_sandbox_checkpoints` does not record the bucket). Until its next clean
-   stop, such a group cannot move to another host. To list them, with the end of
-   the wait as the cutoff:
-
-   ```sql
-   SELECT g.id, g.host, g.state, c.captured_at
-   FROM agent_sandboxes g
-   JOIN agent_sandbox_checkpoints c ON c.id = g.restore_checkpoint_id
-   WHERE c.captured_at < '<cutoff>'::timestamptz
-     AND g.deletion_state NOT IN ('pending', 'archived', 'deleted')
-   ORDER BY g.host, c.captured_at;
-   ```
-
-A snapshot in the previous bucket stays on offer, but only a host that already
-holds its image can use it; elsewhere the load fails as `unavailable` and the
-group installs in full.
+The control plane counts what hosts have reported. A checkpoint receipt is
+recorded under the policy lock that a change takes, so every receipt reported
+before the change is counted; an object uploaded with a request signed before
+the change and reported after it is not, and stays in the previous bucket. A
+stop that a host fenced before it applied the new revision, and an initial
+archive waiting to upload, keep the policy they were pinned to. The control
+plane refuses to sign their requests for its bucket (`archive_policy_changed`),
+so they retry without end, and a group whose final archive is pending refuses
+every start and every deletion. So correct a mistyped bucket before any sandbox
+stops under it. After enabling archives or saving a bucket, check that the
+first initial archive is stored (`sandbox_initial_archive_uploaded`); a bucket
+that cannot be written shows as `sandbox_initial_archive_deferred_retry`.
 
 #### Archive requests
 

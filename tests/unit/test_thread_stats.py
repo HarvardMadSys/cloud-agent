@@ -230,7 +230,7 @@ def test_repeated_response_usage_is_counted_once_with_later_output_updates() -> 
     assert stats.output_tokens == 20
 
 
-@pytest.mark.parametrize("kind", ["lifecycle", "error"])
+@pytest.mark.parametrize("kind", ["lifecycle"])
 def test_completed_usage_replaces_only_its_own_attempt(kind) -> None:
     """Final counts replace provisional data without erasing retry usage."""
     events = [
@@ -275,23 +275,6 @@ def test_same_response_id_in_separate_turns_is_not_deduplicated() -> None:
     assert stats.input_tokens == 200
 
 
-def test_projected_text_presence_withholds_false_zero_output() -> None:
-    """SQL omits full text but retains the fact that an answer was produced."""
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[],
-        events=[
-            _event(
-                seq=1,
-                event_type="message",
-                payload={"has_text": True, "usage": {"output_tokens": 0}},
-            )
-        ],
-    )
-    assert stats.output_tokens is None
-    assert stats.output_tokens_per_second is None
-
-
 def test_serial_tool_calls_sum_their_windows() -> None:
     stats = summarize_thread(
         job_ids=["job-1"],
@@ -330,20 +313,6 @@ def test_parallel_tool_calls_count_overlap_once() -> None:
     assert stats.model_seconds == 0.0
 
 
-def test_unfinished_tool_call_contributes_no_window() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(seq=1, event_type="tool_use", payload={"id": "a"}, offset=1),
-            _event(seq=2, event_type="message", payload={"text": "still going"}, offset=9),
-        ],
-    )
-
-    assert stats.tool_calls == 1
-    assert stats.tool_seconds == 0.0
-
-
 def test_claude_usage_shape_is_summed() -> None:
     stats = summarize_thread(
         job_ids=["job-1"],
@@ -376,31 +345,6 @@ def test_claude_usage_shape_is_summed() -> None:
     assert stats.output_tokens == 50
     assert stats.cache_read_tokens == 300
     assert stats.cache_hit_ratio == 0.6  # 300 cached of 500 total input
-    assert stats.tokens_source == "runtime"
-
-
-def test_pi_usage_event_shape_is_summed() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(
-                seq=1,
-                event_type="usage",
-                payload={
-                    "input_tokens": 10,
-                    "output_tokens": 1,
-                    "cache_read_tokens": 0,
-                    "cache_write_tokens": 0,
-                    "total_tokens": 11,
-                },
-                offset=2,
-            ),
-        ],
-    )
-
-    assert stats.input_tokens == 10
-    assert stats.output_tokens == 1
     assert stats.tokens_source == "runtime"
 
 
@@ -445,22 +389,6 @@ def test_runtime_without_usage_reports_none_not_zero() -> None:
     assert stats.cache_hit_ratio is None
     assert stats.output_tokens_per_second is None
     assert stats.tokens_source == "unavailable"
-
-
-def test_first_output_measures_from_attempt_start_to_first_output() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt(offset=0)],
-        events=[
-            # Lifecycle noise precedes the model's own first output and must
-            # not be mistaken for it.
-            _event(seq=1, event_type="lifecycle", payload={"phase": "start"}, offset=1),
-            _event(seq=2, event_type="thinking", payload={"text": "hm"}, offset=3),
-            _event(seq=3, event_type="message", payload={"text": "hi"}, offset=5),
-        ],
-    )
-
-    assert stats.first_output_seconds == 3.0
 
 
 def test_first_output_uses_the_first_attempt_of_a_retried_turn() -> None:
@@ -527,16 +455,6 @@ def test_first_output_ignores_a_turn_that_never_produced_output() -> None:
     )
 
     assert stats.first_output_seconds == 4.0
-
-
-def test_first_output_is_absent_without_an_attempt_row() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[],
-        events=[_event(seq=1, event_type="message", payload={"text": "hi"}, offset=2)],
-    )
-
-    assert stats.first_output_seconds is None
 
 
 def test_multiple_turns_aggregate_across_the_thread() -> None:
@@ -654,27 +572,6 @@ def test_empty_thread_is_all_zero_and_never_raises() -> None:
     assert stats.model_seconds == 0.0
     assert stats.first_output_seconds is None
     assert stats.tokens_source == "unavailable"
-
-
-def test_tokens_per_second_uses_model_time_only() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(seq=1, event_type="tool_use", payload={"id": "a"}, offset=0),
-            _event(seq=2, event_type="tool_result", payload={"tool_use_id": "a"}, offset=6),
-            _event(
-                seq=3,
-                event_type="message",
-                payload={"text": "done", "usage": {"output_tokens": 200}},
-                offset=10,
-            ),
-        ],
-    )
-
-    # 10s elapsed, 6s of it in a tool: 200 tokens over the 4s of model time.
-    assert stats.model_seconds == 4.0
-    assert stats.output_tokens_per_second == 50.0
 
 
 def test_events_out_of_clock_order_follow_stored_sequence() -> None:

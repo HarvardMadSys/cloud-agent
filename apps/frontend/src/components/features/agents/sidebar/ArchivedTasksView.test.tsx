@@ -211,6 +211,7 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     const title = await screen.findByRole('link', { name: /Session running/ });
     expect(title).toHaveAttribute('href', '/job-running');
+    expect(title).toHaveAttribute('data-prefetch', 'false');
     expect(within(title).getByText('Running')).toBeVisible();
     expect(title.querySelector('time')).toHaveAttribute('datetime', '2026-09-09T16:27:00Z');
     expect(
@@ -221,13 +222,6 @@ describe('archived session management', () => {
       expect.any(AbortSignal),
     );
     expect(mocks.setArchived).not.toHaveBeenCalled();
-  });
-
-  it('links archived history without prefetching it', async () => {
-    render(<ArchivedTasksView />);
-    const title = await screen.findByRole('link', { name: /Session one/ });
-    expect(title).toHaveAttribute('href', '/job-one');
-    expect(title).toHaveAttribute('data-prefetch', 'false');
   });
 
   it('marks an archived live session waiting for an answer beside its activity and archive date', async () => {
@@ -592,17 +586,6 @@ describe('archived session management', () => {
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     },
   );
-
-  it('words a failed unarchive whose error came with no words of its own', async () => {
-    render(<ArchivedTasksView />);
-    await screen.findByRole('button', { name: 'Unarchive Session one' });
-    // An error body without a message: shown as its text, it showed nothing.
-    mocks.setArchived.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
-    fireEvent.click(screen.getByRole('button', { name: 'Unarchive Session one' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not unarchive these sessions.',
-    );
-  });
 
   it('shows a retryable list failure and retains rows when deletion fails', async () => {
     mocks.list.mockRejectedValueOnce(new Error('connection unavailable'));

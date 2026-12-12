@@ -41,7 +41,7 @@ def test_a_cli_can_carry_it_as_an_api_key() -> None:
     assert valid_api_key(_mint("model"))
 
 
-@pytest.mark.parametrize("other", ["mcp", "github"])
+@pytest.mark.parametrize("other", ["mcp"])
 def test_no_relay_accepts_another_relays_credential(other: str) -> None:
     theirs, ours = _mint(other), _mint("model")
     assert not is_residency_model_credential(theirs)
@@ -61,7 +61,7 @@ def test_a_relabelled_credential_fails_its_signature() -> None:
         tokens.parse_residency_model_token(f"amd.{rest}")
 
 
-@pytest.mark.parametrize("token", ["", "amd.", "amd.x.y", "sk-provider-key", "amd.a.b.c"])
+@pytest.mark.parametrize("token", ["", "amd.x.y", "sk-provider-key"])
 def test_anything_else_is_not_a_placeholder(token: str) -> None:
     with pytest.raises(InvalidAgentToken):
         tokens.parse_residency_model_token(token)

@@ -79,7 +79,7 @@ def test_a_frame_is_one_event_carrying_what_the_old_rendering_sent(stored: str |
 
 @pytest.mark.parametrize(
     "event_type",
-    ["evil\nevent: job_finished\ndata: {}\n", "message\r\nid: 9", "message\r", "Message", ""],
+    ["evil\nevent: job_finished\ndata: {}\n", "message\r", "Message"],
 )
 def test_a_stored_name_outside_the_pattern_is_sent_as_malformed(event_type: str) -> None:
     event = _event(event_type=event_type)

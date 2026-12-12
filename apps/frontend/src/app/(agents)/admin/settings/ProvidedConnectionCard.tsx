@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import {
   deleteOperatorModelConnection,
   refreshOperatorModels,
@@ -192,7 +192,7 @@ export function ProvidedConnectionCard({
   onDelete: () => void;
   onAccessDenied?: (cause: unknown) => void;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -201,7 +201,7 @@ export function ProvidedConnectionCard({
   // Model connections switched off for the deployment: nothing can be enabled.
   const blockedBy = !connection.enabled && featureOff ? t('adminModels.card.enableFeatureOff') : '';
   const refusedSince = connection.key_refused_at
-    ? new Date(connection.key_refused_at).toLocaleString()
+    ? new Date(connection.key_refused_at).toLocaleString(locale)
     : '';
   const keyRefused = refusedSince ? t('adminModels.card.keyRefused', { since: refusedSince }) : '';
 

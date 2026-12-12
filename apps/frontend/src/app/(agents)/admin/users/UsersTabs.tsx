@@ -6,7 +6,8 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 const VIEWS: { key: 'people' | 'teams'; label: TranslationKey; href: string }[] = [
@@ -22,10 +23,12 @@ export function UsersTabs({
   /** The view's own tools, shown at the end of the row. */
   children?: ReactNode;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
+  // The tabs are in the console's language, also on the English-only Teams page.
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
       <nav
+        lang={LOCALE_HTML_LANG[locale]}
         aria-label={t('adminAccounts.views')}
         className="inline-flex gap-1 rounded-lg border border-border bg-surface-muted p-0.5"
       >

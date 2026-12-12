@@ -5,6 +5,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { AgentMark } from './AgentMarks';
 import { AGENT_IDS, AGENT_NAMES, EXAMPLES } from './demoScript';
+import { SupporterLogo } from './SupporterLogos';
 
 const SECTION = 'mx-auto max-w-[1200px] px-[18px] pt-[72px] sm:px-7 md:pt-[84px] lg:pt-28';
 /** Phones go below 30px, so a line such as “Free LLM inference.” still fits at 320px. */
@@ -489,13 +490,15 @@ export function ClosingSection({
   );
 }
 
-// Who supports the project. Organization names are proper nouns and stay as
-// written in every language.
+// Who supports the project, each shown by its logo. Organization names are
+// proper nouns and stay as written in every language; they name each link for
+// screen readers. Heights differ so the marks look the same size: the SEAS
+// logo has three lines of text beside its shield.
 const SUPPORTERS = [
-  { name: 'Harvard SEAS', href: 'https://seas.harvard.edu/' },
-  { name: 'NVIDIA', href: 'https://www.nvidia.com/' },
-  { name: 'Google', href: 'https://about.google/' },
-  { name: 'Lambda', href: 'https://lambda.ai/' },
+  { id: 'seas', name: 'Harvard SEAS', href: 'https://seas.harvard.edu/', size: 'h-9 sm:h-11' },
+  { id: 'nvidia', name: 'NVIDIA', href: 'https://www.nvidia.com/', size: 'h-[18px] sm:h-[22px]' },
+  { id: 'google', name: 'Google', href: 'https://about.google/', size: 'h-6 sm:h-7' },
+  { id: 'lambda', name: 'Lambda', href: 'https://lambda.ai/', size: 'h-[22px] sm:h-[26px]' },
 ] as const;
 
 export function AcknowledgementsSection() {
@@ -512,16 +515,17 @@ export function AcknowledgementsSection() {
         >
           {t('landing.acknowledgementsTitle')}
         </h2>
-        <ul className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
-          {SUPPORTERS.map(({ name, href }) => (
-            <li key={name}>
+        <ul className="flex flex-wrap items-center justify-center gap-x-10 gap-y-5 sm:gap-x-14">
+          {SUPPORTERS.map(({ id, name, href, size }) => (
+            <li key={id}>
               <a
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-focus-ring rounded-md text-base font-semibold tracking-[-0.02em] text-foreground/70 transition-colors hover:text-foreground sm:text-lg"
+                className="ui-focus-ring block rounded-md p-1 text-foreground/70 transition-colors hover:text-foreground"
               >
-                {name}
+                <SupporterLogo supporter={id} className={size} />
+                <span className="sr-only">{name}</span>
               </a>
             </li>
           ))}

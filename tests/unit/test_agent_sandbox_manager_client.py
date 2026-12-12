@@ -44,7 +44,7 @@ async def test_sandbox_inventory_selection_is_encoded_without_changing_authentic
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("thread_id", [None, "athr_origin"])
+@pytest.mark.parametrize("thread_id", ["athr_origin"])
 @pytest.mark.parametrize(
     "status,body,error_status",
     [

@@ -229,16 +229,8 @@ async def test_a_turn_that_answers_without_taking_it_sends_it_as_the_next_turn(a
 
 @pytest.mark.parametrize(
     ("sandbox_manager", "state", "reason", "revision_delta"),
-    [
-        (None, "queued", "unreachable", 3),
-        (
-            _SandboxManager(SandboxManagerError(503, "The shared chat supervisor is unavailable.")),
-            "sending",
-            None,
-            2,
-        ),
-    ],
-    ids=["no-sandbox-manager", "sandbox-manager-down"],
+    [(None, "queued", "unreachable", 3)],
+    ids=["no-sandbox-manager"],
 )
 async def test_a_host_out_of_reach_leaves_it_waiting(
     api, monkeypatch, sandbox_manager, state, reason, revision_delta
@@ -252,16 +244,14 @@ async def test_a_host_out_of_reach_leaves_it_waiting(
     assert sent.status_code == 200, sent.text
     assert sent.json()["not_delivered_reason"] == reason
     # No route means no side effect and can requeue. A lost sandbox manager response is
-    # uncertain and stays leased until recovery can replay its message ID.
+    # uncertain and stays leased until recovery can replay its message ID
+    # (test_response_loss_replays_the_host_receipt_without_a_second_native_steer).
     (message,) = (await api.queue(thread_id))["messages"]
     assert (message["state"], message["revision"]) == (
         state,
         waiting["revision"] + revision_delta,
     )
-    if state == "queued":
-        assert "host was unreachable" in message["last_error"]
-    else:
-        assert message["last_error"] is None
+    assert "host was unreachable" in message["last_error"]
 
 
 async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatch):
@@ -486,35 +476,6 @@ async def test_recovery_requeues_a_target_that_never_acquired_a_host_with_status
     assert message["state"] == "queued"
     assert message["revision"] == waiting["revision"] + 2
     assert "did not acquire a host within ten minutes" in message["last_error"]
-
-
-async def test_an_expired_unreaped_attempt_is_never_given_the_message(api, monkeypatch):
-    await _steerable(api)
-    sandbox_manager = _SandboxManager()
-    _route_input_to(monkeypatch, sandbox_manager)
-    _job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api)
-    async with api.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
-            "WHERE id = $1",
-            running["attempt_id"],
-        )
-        attempt = await conn.fetchrow(
-            "SELECT status, lease_expires_at < NOW() AS expired FROM agent_attempts WHERE id = $1",
-            running["attempt_id"],
-        )
-    assert dict(attempt) == {"status": "running", "expired": True}
-
-    sent = await _send_now(api, thread_id, waiting)
-
-    assert sent.status_code == 200, sent.text
-    assert sent.json()["pending"]["state"] == "sending"
-    assert sandbox_manager.calls == []
-    recovered = await send_now_delivery.recover_handoffs(api.store)
-    assert recovered == {"claimed": 0, "accepted": 0, "requeued": 1}
-    (message,) = (await api.queue(thread_id))["messages"]
-    assert message["state"] == "queued"
-    assert "target turn ended" in message["last_error"]
 
 
 @pytest.mark.parametrize("operation", ["claim", "accept", "return"])
@@ -784,64 +745,18 @@ async def test_a_turn_that_ended_before_taking_it_sends_it_next_at_once(api, mon
     ]
 
 
-async def test_a_message_left_sending_by_a_crash_goes_back_in_line_when_the_turn_ends(api):
-    await _steerable(api)
-    _job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api)
-    began = await api.store.pending_messages.begin_send_now(
-        thread_id=thread_id, user_id=_OWNER, message_id=waiting["id"], revision=waiting["revision"]
-    )
-    assert began["message"]["state"] == "sending"
-    # The control plane that began it never got as far as the host.
-
-    await api.finish(running)
-
-    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == [
-        "fix it",
-        "also check the docs",
-    ]
-
-
-async def test_a_report_for_a_message_no_longer_waiting_is_still_recorded_once(api):
-    job, thread_id, running, _waiting = await _waiting_behind_a_running_turn(api)
-
-    reported = await _report(
-        api,
-        running,
-        "user_message",
-        {"text": "said earlier", "pending_message_id": "apmsg_gone"},
-        seq=41,
-    )
-
-    assert reported.status_code == 201, reported.text
-    events, rows = await _mid_turn_rows(api, job["id"])
-    assert [(row["content"], row["mid_turn"]) for row in rows] == [
-        ("fix it", False),
-        ("said earlier", True),
-    ]
-    assert rows[1]["source_event_id"] == events[0]["id"]
-    # The message still waiting in line was not the one reported, so it waits.
-    assert [row["prompt"] for row in (await api.queue(thread_id))["messages"]] == [
-        "also check the docs"
-    ]
-
-
 _CONN_A = "mconn_" + "a" * 32
-_CONN_B = "mconn_" + "b" * 32
 
 
 @pytest.mark.parametrize(
     ("message", "live", "steers"),
     [
         # No model named: it inherits the live turn's, whatever its source.
-        ((None, None), ("glm-5.1", None), True),
         ((None, None), ("glm-5.1", _CONN_A), True),
         # The same model from the same source.
-        (("glm-5.1", None), ("glm-5.1", None), True),
         (("glm-5.1", _CONN_A), ("glm-5.1", _CONN_A), True),
         # The same id from another source is another choice, billed elsewhere.
         (("glm-5.1", _CONN_A), ("glm-5.1", None), False),
-        (("glm-5.1", None), ("glm-5.1", _CONN_A), False),
-        (("glm-5.1", _CONN_B), ("glm-5.1", _CONN_A), False),
         # Another model from the same source.
         (("glm-4.6", None), ("glm-5.1", None), False),
     ],

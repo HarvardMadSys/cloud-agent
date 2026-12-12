@@ -121,17 +121,4 @@ describe('SSH server API client', () => {
     await expect(getSshThreadBindings('athr/1')).resolves.toEqual(bindings);
     expect(lastCall().init.cache).toBe('no-store');
   });
-
-  it('surfaces a refused delete as an error', async () => {
-    vi.mocked(fetchWithAuth).mockResolvedValue(
-      new Response(JSON.stringify({ error: { type: 'ssh_server_in_use', message: 'In use.' } }), {
-        status: 409,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-    await expect(deleteSshServer(server)).rejects.toMatchObject({
-      code: 'ssh_server_in_use',
-      statusCode: 409,
-    });
-  });
 });

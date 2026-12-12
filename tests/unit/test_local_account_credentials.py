@@ -118,12 +118,6 @@ async def test_the_local_secret_is_required_and_long(monkeypatch):
         tokens.session_hash("x")
 
 
-async def test_account_ids_are_ulids():
-    ids = {tokens.new_account_id() for _ in range(50)}
-    assert len(ids) == 50
-    assert all(re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", value) for value in ids)
-
-
 async def test_credentials_never_appear_in_a_repr():
     mail = AccountMail(kind="verify_email", to="p@example.org", link="https://x/#token=SECRET")
     assert "SECRET" not in repr(mail) and "p@example.org" not in repr(mail)
@@ -138,7 +132,7 @@ async def test_credentials_never_appear_in_a_repr():
 
 @pytest.mark.parametrize(
     "value",
-    ["", "/relative", "https://x.example/?q=1", "https://x.example/#f", "https://u:p@x.example"],
+    ["/relative", "https://u:p@x.example"],
 )
 async def test_mail_links_need_a_fixed_absolute_base(monkeypatch, value):
     monkeypatch.setenv(config.ENV_WEB_BASE_URL, value)

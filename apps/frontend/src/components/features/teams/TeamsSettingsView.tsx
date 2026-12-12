@@ -122,7 +122,9 @@ function Teams() {
                     {t(`teams.role.${team.role}`)}
                   </span>
                   <span className="text-xs text-muted">
-                    {t('teams.memberCount', { count: team.member_count })}
+                    {t(team.member_count === 1 ? 'teams.memberCountOne' : 'teams.memberCount', {
+                      count: team.member_count,
+                    })}
                   </span>
                 </button>
                 {open ? (

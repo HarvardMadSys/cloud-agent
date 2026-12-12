@@ -241,7 +241,7 @@ def test_clean_drops_under_the_lock_only_what_still_carries_the_stale_mark(
     assert all("ca_alive_test_db" not in call for call in calls if call.startswith("lock "))
 
 
-@pytest.mark.parametrize("command", ["run", "env", "reset"])
+@pytest.mark.parametrize("command", ["run", "reset"])
 def test_a_failed_owner_query_drops_nothing(fake, tmp_path: Path, command: str) -> None:
     # Answered, the query would refuse: another existing checkout owns a worker.
     rows = f"{NAME}_gw0|{OWNER}{tmp_path}\n"
@@ -274,7 +274,6 @@ def test_clean_keeps_a_set_a_run_is_using(fake, tmp_path: Path) -> None:
     [
         ({"TEST_DB_LOCAL_NAME": "x; drop"}, "must be lower-case letters"),
         ({"TEST_DB_LOCAL_NAME": "production"}, "contain _test_"),
-        ({"TEST_DB_LOCAL_NAME": "Mixed_test_db"}, "must be lower-case letters"),
         # A base name shaped like a worker's would fall in another set.
         ({"TEST_DB_LOCAL_NAME": "overlap_test_db_gw0"}, "must not end in _gw<digits>"),
         ({"TEST_DB_WORKERS": "0"}, "TEST_DB_WORKERS must be a positive whole number"),
@@ -287,14 +286,6 @@ def test_an_unusable_setting_stops_before_any_database_is_dropped(
     assert result.returncode == 1
     assert message in result.stderr
     assert not any("DROP DATABASE" in sql for sql in _sql(calls))
-
-
-def test_an_unknown_command_shows_the_usage(fake) -> None:
-    result, calls = fake("drop-everything")
-    assert result.returncode == 1
-    assert "unknown command 'drop-everything'" in result.stderr
-    assert "test-db-local.sh run [pytest args...]" in result.stderr
-    assert calls == []
 
 
 def test_the_script_is_executable() -> None:

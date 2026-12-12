@@ -11,6 +11,10 @@ export const SKILL_BUTTON =
   'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50';
 export const SKILL_PRIMARY =
   'inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
+// A control the owner just pressed is marked aria-disabled while its change is
+// sent, not disabled: a browser takes focus from a disabled control. A press
+// then does nothing, and it looks as a disabled one would.
+export const SKILL_BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export function SkillIcon({ className = 'h-4 w-4' }: { className?: string }) {
   return (
@@ -35,12 +39,12 @@ export function SkillSwitch({
   label,
   checked,
   onChange,
-  disabled = false,
+  busy = false,
 }: {
   label: string;
   checked: boolean;
   onChange: (value: boolean) => void;
-  disabled?: boolean;
+  busy?: boolean;
 }) {
   return (
     <button
@@ -49,9 +53,11 @@ export function SkillSwitch({
       aria-label={label}
       aria-checked={checked}
       title={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-crimson disabled:opacity-50 ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
+      aria-disabled={busy}
+      onClick={() => {
+        if (!busy) onChange(!checked);
+      }}
+      className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-crimson ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
     >
       <span
         aria-hidden="true"
@@ -145,19 +151,25 @@ export function SkillDefault({
   checked,
   onChange,
   disabled = false,
+  busy = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  /** Its own change is being saved: kept focusable, see `SKILL_BUSY`. */
+  busy?: boolean;
 }) {
   return (
     <label className="mt-5 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
       <input
         type="checkbox"
         checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
+        onChange={(event) => {
+          if (!busy) onChange(event.target.checked);
+        }}
         disabled={disabled}
-        className="mt-1 accent-gray-900 dark:accent-gray-100"
+        aria-disabled={busy || undefined}
+        className={`mt-1 accent-gray-900 dark:accent-gray-100 ${SKILL_BUSY}`}
       />
       <span>
         Use by default in new chats

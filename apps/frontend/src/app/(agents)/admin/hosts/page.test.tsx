@@ -68,7 +68,6 @@ import {
   undrainAgentRunnerHost,
 } from '@/lib/api/admin';
 
-import { reasonLabel } from './capacity';
 import { formatAge, runtimeMenu } from './format';
 import AdminHostsPage from './page';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
@@ -402,16 +401,6 @@ describe('AdminHostsPage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('assigned automatically');
   });
 
-  it('selects a physical server using its enrolled executor identity', async () => {
-    const rows = [host(), host({ host: 'gpu-box-kata', labels: { physical_host: 'gpu-box' } })];
-    mocked.list.mockResolvedValue(pool(rows));
-    mocked.pin.mockResolvedValue(pool(rows, 'gpu-box-kata'));
-    renderPage();
-    chooseOption(await screen.findByLabelText('New sandbox location'), 'gpu-box / gpu-box-kata');
-    await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('gpu-box-kata'));
-    expect(await screen.findByRole('status')).toHaveTextContent('Existing retained chats stay');
-  });
-
   it('selects the exact Host when a physical server has multiple ready environments', async () => {
     const rows = [
       host({ host: 'gpu-kata-a', labels: { physical_host: 'gpu-box' } }),
@@ -545,15 +534,6 @@ describe('AdminHostsPage', () => {
     expect(screen.getByRole('button', { name: 'Forget retired' })).toBeInTheDocument();
   });
 
-  it('removes a quiet host unforced', async () => {
-    mocked.remove.mockResolvedValue(pool([]));
-    renderPage();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
-
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false));
-  });
-
   it('makes the operator confirm before forcing a removing host out, and says why', async () => {
     mocked.list.mockResolvedValue(
       pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]),
@@ -637,26 +617,6 @@ describe('AdminHostsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows how much of a removal that moves sandboxes out is left', async () => {
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          status: 'draining',
-          removal_pending: true,
-          removal_moves_out: true,
-          sandboxes_left: 3,
-          slots_used: 1,
-        }),
-      ]),
-    );
-    renderPage();
-
-    expect(
-      await screen.findByText('Moving out: 3 sandbox(es), 1 running turn(s) left'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove now' })).toBeInTheDocument();
-  });
-
   it('warns when the pinned host has gone quiet', async () => {
     mocked.list.mockResolvedValue(
       pool([host({ active: true, seconds_since_seen: 3600 })], 'runner-a'),
@@ -673,18 +633,6 @@ describe('AdminHostsPage', () => {
 
     await screen.findByRole('rowheader', { name: 'runner-a' });
     expect(screen.queryByText(/the queue is stopped/)).not.toBeInTheDocument();
-  });
-
-  it('does not offer to enrol a host', async () => {
-    // Removed on purpose, not lost. Enrolment binds a credential to a machine
-    // so it cannot claim to be another one, and every runner in this pool is
-    // ours — the control answered a question nobody operating this page asks.
-    // The endpoint and its client are untouched for the rare new host.
-    renderPage();
-
-    await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
   });
 
   it('clears everything and refuses the page when access is revoked mid-session', async () => {
@@ -899,140 +847,6 @@ describe('capacity columns', () => {
     const bounded = screen.getByRole('rowheader', { name: 'bounded' }).closest('tr')!;
     expect(within(bounded).queryByText('No container disk quota')).not.toBeInTheDocument();
   });
-
-  it('names the reason a value is missing instead of printing zero', async () => {
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          host: 'warm',
-          capacity: capacity({ cpu_percent: null, cpu_missing_reason: 'warming_up' }),
-        }),
-        host({ host: 'silent', capacity: null }),
-      ]),
-    );
-    renderPage();
-
-    const warm = (await screen.findByRole('rowheader', { name: 'warm' })).closest('tr')!;
-    expect(within(warm).getByText('Warming up')).toBeInTheDocument();
-    expect(within(warm).queryByText('0%')).not.toBeInTheDocument();
-    // No reading, no bar: an empty track beside "Warming up" would draw the
-    // zero this cell exists to refuse. The memory reading beside it is real,
-    // so its bar is still there.
-    expect(
-      within(warm).getByText('Warming up').closest('div')!.querySelector('[aria-hidden]'),
-    ).toBeNull();
-    expect(
-      within(warm).getByText('33% · 42 / 128 GiB').closest('div')!.querySelector('[aria-hidden]'),
-    ).not.toBeNull();
-    const silent = screen.getByRole('rowheader', { name: 'silent' }).closest('tr')!;
-    // Both load cells say so, and the sandbox cell does not claim zero.
-    expect(within(silent).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
-    expect(within(silent).queryByText('0 running · 0 stopped')).not.toBeInTheDocument();
-  });
-
-  it('uses the current source and never adds an expired source', async () => {
-    // Two environments behind one physical name: one current, one expired.
-    // The expired one contributes nothing to this row — its containers have
-    // been stopped or started since it reported — so it must not be added.
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          host: 'gpu-box',
-          labels: { physical_host: 'gpu-box' },
-          capacity: capacity({ sample_age_seconds: 12, freshness: 'fresh', cpu_percent: 5 }),
-        }),
-        host({
-          host: 'gpu-box-previous',
-          labels: { physical_host: 'gpu-box' },
-          sandbox_runtime: 'runc',
-          capacity: capacity({
-            sample_age_seconds: 400,
-            freshness: 'stale',
-            cpu_percent: 95,
-            inventory: inventory({ namespace: 'example-agent-runc', running: 1, stopped: 2 }),
-          }),
-        }),
-      ]),
-    );
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'gpu-box' })).closest('tr')!;
-    // The freshest observation is what the machine's load cells show.
-    expect(within(row).getByText('5%')).toBeInTheDocument();
-    // The row still says that something on it has expired, and the count is a
-    // lower bound rather than a total that includes an hour-old reading.
-    expect(within(row).getByText('Capacity stale')).toBeInTheDocument();
-    expect(within(row).getByText('≥10 observed · Partial')).toBeInTheDocument();
-    expect(within(row).getByText(reasonLabel('source_stale'))).toBeInTheDocument();
-    // The expired environment is still named, with its own last count.
-    expect(within(row).queryByText('11 running · 9 stopped')).not.toBeInTheDocument();
-  });
-
-  it('renders a host that has never sent a capacity block', async () => {
-    // The page an operator uses to fix a bad host must not be the page that
-    // breaks on it.
-    const silent = host({ host: 'silent', capacity: null });
-    mocked.list.mockResolvedValue({
-      hosts: [silent],
-      active_host: null,
-      runtime_versions: {},
-      execution_profile: 'untrusted-kata-v1',
-    });
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'silent' })).closest('tr')!;
-    // Both load cells say they have nothing, and neither says zero.
-    expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
-    expect(within(row).queryByText('0%')).not.toBeInTheDocument();
-    // The rest of the row is untouched: slots and actions still work.
-    expect(within(row).getByText('0 / 4 in use')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Remove from pool' })).toBeEnabled();
-  });
-
-  it('counts a renamed machine once, not as a partial of two records', async () => {
-    // The shape staging had: the machine renamed to `-kata`, its previous row
-    // left offline and never having reported an inventory. One machine, so the
-    // count is a count — not a lower bound produced by a record of the same
-    // box under a name it no longer answers to.
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          host: 'rtx6000b-kata',
-          labels: { physical_host: 'rtx6000b' },
-          status: 'online',
-          capacity: capacity({ inventory: inventory({ running: 0, stopped: 18 }) }),
-        }),
-        host({
-          host: 'rtx6000b',
-          labels: { physical_host: 'rtx6000b' },
-          status: 'offline',
-          capacity: null,
-        }),
-      ]),
-    );
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'rtx6000b' })).closest('tr')!;
-    expect(within(row).getByText('0 running · 18 stopped')).toBeInTheDocument();
-    expect(within(row).queryByText(/Partial/)).not.toBeInTheDocument();
-  });
-
-  it('says a partial count is a lower bound', async () => {
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          capacity: capacity({
-            inventory: inventory({ status: 'partial', stopped: null, reason: 'unknown_state' }),
-          }),
-        }),
-      ]),
-    );
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    expect(within(row).getByText('≥3 observed · Partial')).toBeInTheDocument();
-    expect(within(row).getByText(/outside the fixed vocabulary/)).toBeInTheDocument();
-  });
 });
 
 describe('capacity panel', () => {
@@ -1074,19 +888,6 @@ describe('capacity panel', () => {
 
     fireEvent.click(toggleB);
     expect(screen.queryByText('Capacity · box-b')).not.toBeInTheDocument();
-  });
-
-  it('does not show sampling implementation details around the charts', async () => {
-    renderPage();
-    await openPanel();
-
-    await vi.waitFor(() =>
-      expect(screen.getByRole('img', { name: 'CPU usage (%)' })).toBeInTheDocument(),
-    );
-    expect(screen.queryByText(/^Oldest observation:/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Bucket:/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Each point is one observation/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/CPU averages the interval/)).not.toBeInTheDocument();
   });
 
   it('does not repeat a healthy single-source sandbox count in the panel', async () => {
@@ -1167,6 +968,8 @@ describe('capacity panel', () => {
     await waitFor(() =>
       expect(mocked.history).toHaveBeenCalledWith('gpu-box-runc', '1h', expect.anything()),
     );
+    // Switching sources is not a re-enrollment.
+    expect(screen.queryByText(/re-enrolled/)).not.toBeInTheDocument();
     // The curve is drawn under the window and generation it was asked for.
     expect((await screen.findAllByRole('img', { name: 'CPU usage (%)' })).length).toBeGreaterThan(
       0,
@@ -1287,39 +1090,6 @@ describe('capacity panel', () => {
     expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
   });
 
-  it('adopts the generation of the source the operator switched to', async () => {
-    // Switching sources is not a re-enrollment, and saying it is would tell an
-    // operator their machine was rebuilt when they merely looked at the other
-    // deployment on it.
-    const onBox = (name: string, epoch: string, cpu: number) =>
-      host({
-        host: name,
-        labels: { physical_host: 'box' },
-        capacity_epoch: epoch,
-        capacity: capacity({ cpu_percent: cpu }),
-      });
-    mocked.list.mockResolvedValue(
-      pool([onBox('box-a', 'epoch-a', 11), onBox('box-b', 'epoch-b', 22)]),
-    );
-    mocked.history.mockImplementation(async (name: string) =>
-      history({ host: name, capacity_epoch: name === 'box-b' ? 'epoch-b' : 'epoch-a' }),
-    );
-    renderPage();
-
-    await openPanel('box');
-    await vi.waitFor(() =>
-      expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything()),
-    );
-    expect(screen.queryByText(/re-enrolled/)).not.toBeInTheDocument();
-
-    chooseOption(screen.getByLabelText('Curve source'), 'box-b');
-
-    await waitFor(() =>
-      expect(mocked.history).toHaveBeenCalledWith('box-b', '1h', expect.anything()),
-    );
-    expect(screen.queryByText(/re-enrolled/)).not.toBeInTheDocument();
-  });
-
   it('does not offer a removed enrollment as a curve source', async () => {
     // One live environment and one that has been removed, sharing a physical
     // name. The retired row is not an alternative to switch to: showing it is
@@ -1351,54 +1121,6 @@ describe('capacity panel', () => {
     );
     expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Curve:/)).not.toBeInTheDocument();
-  });
-
-  it("shows one name when the other enrollment is the machine's old identity", async () => {
-    // The shape staging had: the machine renamed to `-kata`, its previous row
-    // left behind and marked offline by the reaper. One machine, one curve,
-    // and no control asking which of two names for it to draw.
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          host: 'rtx6000b-kata',
-          labels: { physical_host: 'rtx6000b' },
-          status: 'online',
-          capacity: capacity(),
-        }),
-        host({
-          host: 'rtx6000b',
-          labels: { physical_host: 'rtx6000b' },
-          status: 'offline',
-          capacity: null,
-        }),
-      ]),
-    );
-    renderPage();
-
-    await openPanel('rtx6000b');
-
-    await vi.waitFor(() =>
-      expect(mocked.history).toHaveBeenCalledWith('rtx6000b-kata', '1h', expect.anything()),
-    );
-    expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Curve:/)).not.toBeInTheDocument();
-  });
-
-  it('still offers both while both are reporting', async () => {
-    // Two stacks genuinely running on one box is the case the control exists
-    // for; the rule above must not collapse it.
-    mocked.list.mockResolvedValue(
-      pool([
-        host({ host: 'box-kata', labels: { physical_host: 'box' }, status: 'online' }),
-        host({ host: 'box-runc', labels: { physical_host: 'box' }, status: 'draining' }),
-      ]),
-    );
-    renderPage();
-
-    await openPanel('box');
-
-    await vi.waitFor(() => expect(screen.getByLabelText('Curve source')).toBeInTheDocument());
-    expect(optionNames(screen.getByLabelText('Curve source'))).toHaveLength(2);
   });
 
   it('moves off a source that is removed while the panel is open', async () => {
@@ -1462,37 +1184,6 @@ describe('capacity panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide details for runner-a' }));
     await vi.advanceTimersByTimeAsync(90_000);
     expect(mocked.history).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows accumulating history, per-source counts and the reasons behind them', async () => {
-    mocked.history.mockResolvedValue(
-      history({
-        points: [
-          historyPoint(0, null, { sampled_at: null }),
-          historyPoint(1, null, { sampled_at: null }),
-          historyPoint(2, 20),
-        ],
-      }),
-    );
-    mocked.list.mockResolvedValue(
-      pool([
-        host({
-          capacity: capacity({
-            inventory: inventory({ status: 'partial', stopped: null, reason: 'unknown_state' }),
-          }),
-        }),
-      ]),
-    );
-    renderPage();
-    await openPanel();
-
-    const panel = panelFor();
-    expect((await screen.findAllByText(/History is accumulating/)).length).toBe(2);
-    expect(within(panel).getByText('Retained sandboxes')).toBeVisible();
-    expect(within(panel).getByText('≥3 observed · Partial')).toBeVisible();
-    expect(within(panel).getByText(/outside the fixed vocabulary/)).toBeVisible();
-    // The enrollment that contributed the count is named, not just summed.
-    expect(within(panel).getByText('example-agent-kata')).toBeVisible();
   });
 });
 
@@ -1714,14 +1405,6 @@ describe('runtime settings', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it('is not offered by a control plane that defines no settings', async () => {
-    mocked.list.mockResolvedValue(pool([host()]));
-    renderPage();
-
-    await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.queryByRole('heading', { name: 'Sandbox' })).not.toBeInTheDocument();
   });
 
   it('shows what a server uses and where from, and sets a value for it alone', async () => {

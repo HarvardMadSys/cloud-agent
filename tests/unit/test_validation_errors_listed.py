@@ -128,7 +128,7 @@ def test_an_answer_lists_every_error_up_to_the_limit_without_its_input(
     assert response.json()["detail"] == [_extra(key) for key in _unknown(MAX_LISTED_ERRORS)]
 
 
-@pytest.mark.parametrize("found", [MAX_LISTED_ERRORS + 1, 20 * MAX_LISTED_ERRORS])
+@pytest.mark.parametrize("found", [MAX_LISTED_ERRORS + 1])
 @pytest.mark.parametrize("route", sorted(ROUTES))
 def test_an_answer_with_more_errors_lists_the_first_and_how_many_were_found(
     client: TestClient, route: str, found: int

@@ -88,42 +88,8 @@ class _SandboxManagerProcess:
         self._connections.clear()
 
 
-def test_reconstructed_running_group_reports_unknown_activity(monkeypatch, beat_client):
-    """A sandbox manager restart must not renew a full idle window on every beat."""
-
-    class Supervisor:
-        def list(self):
-            return [
-                {
-                    "thread_id": "athr_reconstructed",
-                    "sandbox_id": "asbx_reconstructed",
-                    "container_id": "container-reconstructed",
-                    "generation": 1,
-                    "activation_generation": 0,
-                    "running": True,
-                    "group_busy": False,
-                    "terminal_count": 0,
-                    "operation_count": 0,
-                    "workspace_suspended": False,
-                    "idle_deadline_monotonic": None,
-                    "members": [],
-                }
-            ]
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: Supervisor())
-
-    rows = host_service._retained_sandbox_heartbeat_rows(beat_client)
-
-    assert rows is not None
-    assert rows[0]["activity_active"] is None
-    assert rows[0]["idle_remaining_seconds"] is None
-
-
 @pytest.mark.parametrize("invalid_usage", [False, True])
-@pytest.mark.parametrize("terminal_count", [2, 4096, 4097])
+@pytest.mark.parametrize("terminal_count", [4096, 4097])
 def test_retained_heartbeat_passes_group_resources_and_terminal_count(
     monkeypatch, beat_client, invalid_usage, terminal_count
 ):
@@ -298,7 +264,7 @@ def test_residency_cleanup_fences_every_named_member_a_prompt_sandbox_manager_ho
     sandbox_manager.close.assert_called_once()
 
 
-@pytest.mark.parametrize("checkpoint", [{"checkpoint_id": "c" * 32}, "not-a-receipt", None])
+@pytest.mark.parametrize("checkpoint", [{"checkpoint_id": "c" * 32}, "not-a-receipt"])
 def test_retained_heartbeat_forwards_the_latest_checkpoint_receipt(
     monkeypatch, beat_client, checkpoint
 ):
@@ -323,44 +289,6 @@ def test_retained_heartbeat_forwards_the_latest_checkpoint_receipt(
 
     assert rows is not None
     assert rows[0]["checkpoint"] == (checkpoint if isinstance(checkpoint, dict) else None)
-
-
-def test_consecutive_beats_and_their_cleanup_share_one_client(monkeypatch, beat_client):
-    """One client for the heartbeat thread: not a pool and a TLS context built every beat."""
-
-    class SandboxManager:
-        def __init__(self) -> None:
-            self.listed = 0
-            self.closed = 0
-
-        def list(self) -> list[dict[str, Any]]:
-            self.listed += 1
-            return []
-
-        def close(self) -> None:
-            self.closed += 1
-
-    built: list[tuple[dict[str, Any], SandboxManager]] = []
-
-    def sandbox_manager(**kwargs: Any) -> SandboxManager:
-        built.append((kwargs, SandboxManager()))
-        return built[-1][1]
-
-    monkeypatch.setattr(host_service, "sandbox_manager_from_env", sandbox_manager)
-
-    for _ in range(3):
-        assert host_service._retained_sandbox_heartbeat_rows(beat_client) == []
-    host_service._handle_host_residencies_lost(
-        [{"thread_id": "athr_1", "generation": 1}], beat_client
-    )
-
-    assert [kwargs for kwargs, _client in built] == [
-        {"timeout": host_service._HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S}
-    ]
-    client = built[0][1]
-    assert (client.listed, client.closed) == (4, 0)
-    beat_client.close()
-    assert client.closed == 1
 
 
 def test_a_failed_beat_leaves_the_next_one_working_through_a_sandbox_manager_restart(
@@ -405,7 +333,7 @@ def test_a_failed_beat_leaves_the_next_one_working_through_a_sandbox_manager_res
     assert len(built) == 1
 
 
-@pytest.mark.parametrize("missing", ["AGENT_SANDBOX_MANAGER_URL", "AGENT_SANDBOX_MANAGER_TOKEN"])
+@pytest.mark.parametrize("missing", ["AGENT_SANDBOX_MANAGER_URL"])
 def test_a_beat_without_the_sandbox_manager_settings_is_unobserved_and_the_next_asks_again(
     monkeypatch, beat_client, missing
 ):

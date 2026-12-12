@@ -11,6 +11,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import type { UserProfile } from '@/lib/api/userProfile';
 import {
   BookIcon,
   CheckIcon,
@@ -65,6 +66,19 @@ const ITEM = MENU_ROW;
 const SEPARATOR = MENU_DIVIDER;
 
 /**
+ * How the menu names the signed-in account once its profile has answered:
+ * `signedInAs` is its email, else the name it signs in with (its login name or
+ * phone, as Accounts on this browser lists it); `label` puts its profile name
+ * first.
+ */
+function accountNames(profile: UserProfile | null, signInLabel: string | undefined) {
+  if (!profile) return { label: '', signedInAs: '' };
+  const signedInAs = profile.email || signInLabel || '';
+  const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+  return { label: name || signedInAs, signedInAs };
+}
+
+/**
  * The signed-in account and everything about it: who you are, the website's
  * own preferences, help, and signing out. One place for them instead of a row
  * of header links, the way most chat apps keep them in the sidebar's corner.
@@ -97,8 +111,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     null,
   );
 
-  const name = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ').trim();
-  const label = name || profile?.email || '';
+  const { label, signedInAs } = accountNames(profile, state.user?.identity?.label);
   const imageDataUrl = profile?.image_data_url ?? undefined;
   const companionDataUrl = profile?.companion_data_url || undefined;
   const docsLabel =
@@ -357,10 +370,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 }
               }}
             >
-              {profile?.email ? (
-                <div className="truncate px-2.5 pb-1.5 pt-1 text-xs text-muted">
-                  {profile.email}
-                </div>
+              {signedInAs ? (
+                <div className="truncate px-2.5 pb-1.5 pt-1 text-xs text-muted">{signedInAs}</div>
               ) : null}
               <Link
                 role="menuitem"

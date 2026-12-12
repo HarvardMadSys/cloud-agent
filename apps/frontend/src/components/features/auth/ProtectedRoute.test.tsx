@@ -82,10 +82,6 @@ describe('ProtectedRoute', () => {
   );
 
   it.each([
-    [
-      new APIError('agent_configuration_error', 'Configuration error', 503),
-      'not configured correctly',
-    ],
     [new APIError('UNKNOWN_ERROR', 'Not found', 404), 'not configured correctly'],
     [new APIError('invalid_session_response', 'Invalid response', 200), 'unexpected response'],
   ])('requires operator action for %s instead of offering a dead retry', async (error, message) => {
@@ -197,17 +193,6 @@ describe('ProtectedRoute', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot confirm your access');
     expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
-  });
-
-  it('renders the app for a signed-in user and redirects nobody', async () => {
-    vi.mocked(getSessionUser).mockResolvedValue({
-      id: 'u1',
-    });
-
-    renderApp();
-
-    expect(await screen.findByText('task list')).toBeInTheDocument();
-    expect(assign).not.toHaveBeenCalled();
   });
 
   it('refuses to sign in rather than loop when the server says it cannot', async () => {

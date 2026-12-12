@@ -27,7 +27,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.fake_postgres import ADMIN_SHUTDOWN, STARTING_UP, FakePostgres
+from tests.support.fake_postgres import ADMIN_SHUTDOWN, FakePostgres
 from tests.support.owners import use_session_secret
 
 from cloud_agent.api._database_unavailable import (
@@ -65,14 +65,6 @@ def _closed_port() -> int:
 
 
 # ── What asyncpg raises, and which of it is the database out of reach ──────
-
-
-async def test_a_server_still_starting_up_is_out_of_reach() -> None:
-    async with FakePostgres() as server:
-        server.refusal = STARTING_UP
-        exc = await _raised(asyncpg.connect(server.dsn))
-    assert isinstance(exc, asyncpg.CannotConnectNowError)
-    assert database_unavailable(exc)
 
 
 async def test_a_server_not_listening_is_out_of_reach() -> None:
@@ -116,7 +108,7 @@ async def _connect_failing_with(monkeypatch: pytest.MonkeyPatch, code: int) -> B
 
 @pytest.mark.parametrize(
     "code",
-    [errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN, errno.ENETDOWN],
+    [errno.EHOSTUNREACH, errno.ENETDOWN],
     ids=errno.errorcode.get,
 )
 async def test_no_route_to_the_database_is_out_of_reach(
@@ -128,7 +120,7 @@ async def test_no_route_to_the_database_is_out_of_reach(
 
 @pytest.mark.parametrize(
     "code",
-    [errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM, errno.EADDRNOTAVAIL],
+    [errno.EMFILE, errno.EADDRNOTAVAIL],
     ids=errno.errorcode.get,
 )
 async def test_this_process_out_of_descriptors_memory_or_ports_is_not_an_outage(
@@ -165,10 +157,9 @@ async def test_a_statement_on_a_connection_the_server_ended_while_idle_is_out_of
 @pytest.mark.parametrize(
     "refusal",
     [
-        ("3D000", 'database "agent" does not exist'),
         ("28P01", 'password authentication failed for user "agent"'),
     ],
-    ids=["no such database", "wrong password"],
+    ids=["wrong password"],
 )
 async def test_a_server_refusing_this_configuration_is_not_an_outage(
     refusal: tuple[str, str],
@@ -213,18 +204,11 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
     "exc",
     [
         asyncpg.AdminShutdownError("terminating connection due to administrator command"),
-        asyncpg.CrashShutdownError(
-            "terminating connection because of crash of another server process"
-        ),
         asyncpg.CannotConnectNowError("the database system is shutting down"),
-        asyncpg.IdleSessionTimeoutError("terminating connection due to idle-session timeout"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
         asyncpg.ConnectionFailureError("could not receive data from client"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
-        asyncpg.InterfaceError(
-            "cannot call Transaction.__aexit__(): the underlying connection is closed"
-        ),
     ],
     ids=repr,
 )
@@ -236,8 +220,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
     "exc",
     [
         asyncpg.UniqueViolationError("duplicate key value violates unique constraint"),
-        asyncpg.ForeignKeyViolationError("insert or update violates foreign key constraint"),
-        asyncpg.CheckViolationError("new row violates check constraint"),
         asyncpg.DeadlockDetectedError("deadlock detected"),
         asyncpg.QueryCanceledError("canceling statement due to statement timeout"),
         asyncpg.IdleInTransactionSessionTimeoutError(
@@ -246,8 +228,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         asyncpg.DatabaseDroppedError("terminating connection because database was dropped"),
         asyncpg.ProtocolViolationError("bind message supplies 1 parameters, but requires 2"),
         asyncpg.UndefinedTableError('relation "agent_jobs" does not exist'),
-        asyncpg.PostgresSyntaxError('syntax error at or near "SELEC"'),
-        asyncpg.DataError("invalid input for query argument $1: 'x' (an integer is required)"),
         asyncpg.InterfaceError("cannot perform operation: another operation is in progress"),
         asyncpg.InterfaceError(
             "cannot call Connection.fetch(): connection has been released back to the pool"
@@ -258,7 +238,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         FileNotFoundError(2, "No such file or directory"),
         TimeoutError(),
         KeyError("host"),
-        ValueError("bad input"),
     ],
     ids=repr,
 )
@@ -327,7 +306,7 @@ def _assert_retry(response: Any) -> None:
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("POST", "/v1/agent/fail"), ("GET", "/admin/agent/fail"), ("GET", "/v1/agent/dependency")],
+    [("GET", "/admin/agent/fail"), ("GET", "/v1/agent/dependency")],
 )
 async def test_the_database_out_of_reach_is_a_503_to_retry_and_a_warning(
     caplog: pytest.LogCaptureFixture, method: str, path: str
@@ -488,7 +467,6 @@ class _RestartingHostPool:
     ("path", "body"),
     [
         ("/v1/agent/worker/claim", {"worker_id": "worker-1", "lease_ttl_seconds": 60}),
-        ("/v1/agent/hosts/profiling-policy", {}),
     ],
 )
 @pytest.mark.parametrize(

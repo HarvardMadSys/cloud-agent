@@ -97,12 +97,17 @@ class EnvironmentInputError(ValueError):
     """A safe environment validation message containing no supplied value."""
 
 
+#: What a variable that is not a Secret is called where the owner chooses it
+#: (the frontend's ``environment.ordinary``), and so in every message here.
+_PLAIN = "Plain"
+
+
 def validate_secret(name: str, value: str, secret: bool) -> None:
     """Refuse ambiguous short credentials instead of silently disabling their protection."""
     if secret and value and len(value.strip()) < MIN_SECRET_CHARS:
         raise EnvironmentInputError(
             f"Secret {name} must contain at least {MIN_SECRET_CHARS} characters; "
-            "use Ordinary only for a non-sensitive value"
+            f"mark it {_PLAIN} only if it is not sensitive"
         )
 
 
@@ -368,7 +373,7 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
             )
         )
     if set(ordinary_names or []) - names:
-        raise EnvironmentInputError("Ordinary selections must name variables in this import")
+        raise EnvironmentInputError(f"Each variable marked {_PLAIN} must be in this import")
     if len(result) > MAX_VARIABLES:
         raise EnvironmentInputError("An environment accepts at most 100 variables")
     validate_effective(result)

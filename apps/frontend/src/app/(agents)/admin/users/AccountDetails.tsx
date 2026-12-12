@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import {
   listLoginEvents,
@@ -14,7 +14,51 @@ import {
   saveAccountNotes,
   type LoginEvent,
 } from '@/lib/api/accountAdmin';
+import type { Locale } from '@/lib/i18n/locales';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+
+// What the control plane records of a sign-in attempt, as codes.
+const SIGN_IN_METHODS: Record<string, TranslationKey> = {
+  password: 'adminAccounts.history.method.password',
+  phone: 'adminAccounts.history.method.phone',
+  provider: 'adminAccounts.history.method.provider',
+  setup: 'adminAccounts.history.method.setup',
+};
+const SIGN_IN_OUTCOMES: Record<string, TranslationKey> = {
+  success: 'adminAccounts.history.outcome.success',
+  failure: 'adminAccounts.history.outcome.failure',
+};
+const SIGN_IN_FAILURES: Record<string, TranslationKey> = {
+  invalid_password: 'adminAccounts.history.failure.invalidPassword',
+  invalid_code: 'adminAccounts.history.failure.invalidCode',
+  user_not_found: 'adminAccounts.history.failure.userNotFound',
+  rate_limited: 'adminAccounts.history.failure.rateLimited',
+  account_deleted: 'adminAccounts.history.failure.accountDeleted',
+  account_inactive: 'adminAccounts.history.failure.accountInactive',
+  email_unverified: 'adminAccounts.history.failure.emailUnverified',
+  browser_account_limit: 'adminAccounts.history.failure.browserAccountLimit',
+  signup_disabled: 'adminAccounts.history.failure.signupDisabled',
+};
+
+/** A recorded code in the administrator's language; one this page does not know, as recorded. */
+function codeLabel(t: Translator, labels: Record<string, TranslationKey>, code: string): string {
+  return Object.hasOwn(labels, code) ? t(labels[code]) : code;
+}
+
+/**
+ * One attempt: when, how, what came of it and why, and from where. The time is
+ * in the administrator's language, as the words around it are, not the browser's.
+ */
+function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
+  let outcome = codeLabel(t, SIGN_IN_OUTCOMES, event.outcome);
+  if (event.failure_reason) {
+    const reason = codeLabel(t, SIGN_IN_FAILURES, event.failure_reason);
+    outcome = t('adminAccounts.history.withReason', { outcome, reason });
+  }
+  const when = new Date(event.created_at).toLocaleString(locale);
+  return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
+}
 
 /** An irreversible step asked once more, with what it will do. */
 export function ConfirmBar({
@@ -93,7 +137,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
 }
 
 export function SignInHistory({ accountId }: { accountId: string }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -148,8 +192,7 @@ export function SignInHistory({ accountId }: { accountId: string }) {
           {events.length === 0 && <li className="text-muted">{t('adminAccounts.history.none')}</li>}
           {events.map((event, index) => (
             <li key={index} className="break-all">
-              {new Date(event.created_at).toLocaleString()} · {event.method} · {event.outcome}
-              {event.failure_reason ? ` (${event.failure_reason})` : ''} · {event.ip}
+              {attemptLine(t, locale, event)}
             </li>
           ))}
         </ul>

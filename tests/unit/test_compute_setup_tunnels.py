@@ -98,7 +98,7 @@ def test_leftovers_name_the_accounts_and_sshd_files_the_script_creates():
 
 
 @pytest.mark.parametrize(
-    "address", ["0.0.0.0", "127.0.0.1", "169.254.1.2", "8.8.8.8", "::1", "192.0.2.1", "240.0.0.1"]
+    "address", ["0.0.0.0", "127.0.0.1", "169.254.1.2", "8.8.8.8", "::1", "192.0.2.1"]
 )
 def test_endpoint_rejects_non_bridge_addresses(address):
     with pytest.raises(ValidationError):

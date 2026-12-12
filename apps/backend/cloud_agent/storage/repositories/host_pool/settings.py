@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     archive_settings_payload,
     seal_archive_storage,
@@ -18,6 +20,75 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
+
+#: The ``error.type`` of a refused bucket change.
+ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
+
+#: What the current bucket holds that is read back or deleted through it.
+#: Checkpoints: those of every group that is not lost and whose deletion has
+#: not completed. A ``pending`` or ``archived`` deletion that fails returns the
+#: group to service, as a ``failed`` one already has, and it is restored from
+#: its checkpoint like any other; a lost group is never restored, and the
+#: checkpoints of a deleted one are retired. Environment snapshots: those being
+#: built, offered (``superseded`` ones during their grace period) or being
+#: deleted, whose delete is signed for the bucket the policy names then.
+_STORED_IN_BUCKET_SQL = f"""
+SELECT
+    (SELECT count(*) FROM agent_sandbox_checkpoints c
+     JOIN agent_sandboxes g ON g.id = c.sandbox_id
+     WHERE g.deletion_state <> {DeletionState.DELETED.sql}
+       AND g.state <> {GroupState.LOST.sql}) AS checkpoints,
+    (SELECT count(*) FROM agent_environment_snapshots
+     WHERE state IN ('building', 'ready', 'superseded', 'deleting')) AS snapshots
+"""
+
+
+def _counted(count: int, one: str, many: str) -> str:
+    return f"1 {one}" if count == 1 else f"{count} {many}"
+
+
+async def _refuse_bucket_change(conn: Any, *, current: SandboxArchivePolicy) -> None:
+    """Refuse a bucket change that would strand what is read back from the bucket.
+
+    The bucket is set once (#1014). Checkpoint and snapshot rows record a key
+    and an object version but no bucket, and restores and snapshot loads read
+    the bucket in force now, so once one of them exists the bucket stays; a
+    new deployment still chooses its own, and a mistyped one can be corrected
+    until the first lands. Moving a deployment to another bucket is not
+    supported. Hosts play no part: each is sent the policy as it is saved.
+
+    The caller holds the runner policy lock exclusively, and every checkpoint
+    receipt is recorded under the shared lock (``lock_compute_entry``), so the
+    count sees every receipt recorded before the change, and none is recorded
+    until it commits. A snapshot build does not take that lock, but the
+    control plane signs each archive request only for the bucket the policy
+    names when it signs, so an upload signed after the change goes to the new
+    bucket or is refused. An object uploaded with a request signed before the
+    change and reported after it is not seen here; see the operations guide.
+
+    Raises:
+        Refused: ``conflict`` of type :data:`ARCHIVE_BUCKET_LOCKED`.
+    """
+    stored = await conn.fetchrow(_STORED_IN_BUCKET_SQL)
+    counts = (
+        (
+            int(stored["checkpoints"]),
+            "checkpoint of a sandbox that may still be restored",
+            "checkpoints of sandboxes that may still be restored",
+        ),
+        (int(stored["snapshots"]), "environment snapshot", "environment snapshots"),
+    )
+    total = sum(count for count, _, _ in counts)
+    if total:
+        held = " and ".join(_counted(*named) for named in counts if named[0])
+        raise Refused(
+            "conflict",
+            ARCHIVE_BUCKET_LOCKED,
+            f"The archive bucket cannot be changed: {held} "
+            f"{'is' if total == 1 else 'are'} stored in {current.s3_uri} "
+            "and can be read back or deleted only in that bucket. "
+            "Moving a deployment to another bucket is not supported.",
+        )
 
 
 class SettingsMixin(HostPoolBase):
@@ -108,7 +179,14 @@ class SettingsMixin(HostPoolBase):
         expected_revision: int,
         settings: Mapping[str, Any],
     ) -> dict[str, Any] | None:
-        """Atomically replace the archive policy, or return ``None`` on a stale revision."""
+        """Atomically replace the archive policy, or return ``None`` on a stale revision.
+
+        A bucket change is refused while the current bucket holds what is read
+        back from it (see :func:`_refuse_bucket_change`).
+
+        Raises:
+            Refused: The bucket change is refused.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             await conn.execute(
@@ -139,6 +217,8 @@ class SettingsMixin(HostPoolBase):
                 return current_response
             if current_policy.revision != expected_revision:
                 return None
+            if requested.bucket != current_policy.bucket:
+                await _refuse_bucket_change(conn, current=current_policy)
             policy = SandboxArchivePolicy.from_mapping(
                 {**dict(settings), "revision": current_policy.revision + 1}
             )

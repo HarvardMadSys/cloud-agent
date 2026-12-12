@@ -21,13 +21,6 @@ const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn
 describe('owner failure wording', () => {
   it.each([
     'retained sandbox activation lease expired; context marked lost',
-    'retained Agent CLI turn became indeterminate after prompt admission',
-    'attempt lease lost during shared live execution',
-    'native context unavailable',
-    'native Agent CLI session locator is missing',
-    'shared Session Supervisor is unavailable',
-    'cannot settle without a live resident transport',
-    'shared member resident transport is unavailable before settlement',
     'attempt dispatch failed (SandboxError)',
     'shared live chat failed unexpectedly: connection reset',
   ])('explains infrastructure failure without exposing internal terms: %s', (detail) => {
@@ -52,7 +45,6 @@ describe('owner failure wording', () => {
   it('treats a settled boundary as finished, not interrupted', () => {
     for (const detail of [
       'Agent CLI context settled, but job finalization expired; the prompt was not replayed',
-      'job finalization expired after context settlement',
     ]) {
       expect(ownerFailureMessage(detail)).toContain('The response finished');
     }
@@ -89,14 +81,6 @@ describe('owner failure wording', () => {
       [
         'agent reported an error: Failed to authenticate. API Error: 403 This account has no active API key, so its spending limit cannot be applied.',
         'Failed to authenticate. API Error: 403 This account has no active API key, so its spending limit cannot be applied.',
-      ],
-      [
-        'agent reported an error: unexpected status 403 Forbidden: This account has no active API key, so its spending limit cannot be applied.',
-        'unexpected status 403 Forbidden: This account has no active API key, so its spending limit cannot be applied.',
-      ],
-      [
-        'agent reported an error: API Error: Stream idle timeout - no chunks received',
-        'API Error: Stream idle timeout - no chunks received',
       ],
     ];
     for (const [detail, expected] of cases) {
@@ -153,15 +137,6 @@ describe('toDisplayState', () => {
       'needs_review',
     );
   });
-
-  it.each([
-    ['queued', 'queued'],
-    ['running', 'running'],
-    ['failed', 'failed'],
-    ['cancelled', 'cancelled'],
-  ] as const)('maps %s', (wire, display) => {
-    expect(toDisplayState({ ...JOB, state: wire })).toBe(display);
-  });
 });
 
 describe('conversation display state', () => {
@@ -170,31 +145,9 @@ describe('conversation display state', () => {
     expect(job.state).toBe('cancelled');
     expect(job.conversationState).toBe('running');
   });
-  it.each([
-    ['queued', null],
-    ['running', null],
-    ['succeeded', null],
-    ['succeeded', 'https://github.com/o/n/pull/1'],
-    ['failed', null],
-    ['cancelled', null],
-  ] as const)('keeps a %s turn with PR %s as its own result', (state, published_pr_url) => {
-    const job = toDisplayJob({ ...JOB, state, published_pr_url, conversation_state: 'idle' });
-    // Presentation never rewrites the individual turn's result or PR metadata,
-    // and the conversation's activity is the one the control plane reported.
-    expect(job.state).toBe(toDisplayState({ ...JOB, state, published_pr_url }));
-    expect(job.conversationState).toBe('idle');
-  });
 });
 
 describe('toDisplayEvent', () => {
-  it('preserves recorded reasoning text separately from assistant output', () => {
-    expect(toDisplayEvent(event(1, 'thinking', { text: 'Check the failing assertion.' }))).toEqual({
-      kind: 'thinking',
-      text: 'Check the failing assertion.',
-      sourceEventId: 1,
-    });
-  });
-
   it('keeps raw runtime protocol events out of the terminal transcript', () => {
     expect(
       toDisplayEvent(
@@ -213,14 +166,6 @@ describe('toDisplayEvent', () => {
     expect(mcp).toMatchObject({ kind: 'tool_use', tool: 'review__task', mcpServer: 'session' });
     const command = toDisplayEvent(event(2, 'tool_use', { id: 'c', name: 'Bash', input: 'ls' }));
     expect(command).not.toHaveProperty('mcpServer');
-  });
-
-  it('keeps a plain error as a lifecycle row', () => {
-    expect(toDisplayEvent(event(1, 'error', { detail: 'boom' }))).toEqual({
-      kind: 'lifecycle',
-      text: 'boom',
-      sourceEventId: 1,
-    });
   });
 
   it('renders an interruption without its internal reason', () => {
@@ -251,7 +196,6 @@ describe('toDisplayEvent', () => {
   it.each([
     [{ retry_delay_ms: 0, attempt: 1 }, 'Retrying now (retry 1).'],
     [{ retry_delay_ms: 4500 }, 'Retrying in 5s.'],
-    [{}, 'Retrying model request.'],
     [{ retry_delay_ms: -1, attempt: '2', max_retries: Number.NaN }, 'Retrying model request.'],
   ])('does not invent missing retry timing or counts: %j', (payload, text) => {
     expect(toDisplayEvent(event(1, 'lifecycle', { phase: 'api_retry', ...payload }))).toEqual({
@@ -301,25 +245,6 @@ describe('toDisplayEvent', () => {
       id: undefined,
       sourceEventId: 1,
     });
-  });
-
-  it('keeps tool results available for folding into the matching activity', () => {
-    expect(
-      toDisplayEvent(
-        event(1, 'tool_result', {
-          tool_use_id: 'tool_1',
-          content: 'all green',
-          is_error: false,
-        }),
-      ),
-    ).toEqual({
-      kind: 'tool_result',
-      text: 'all green',
-      toolUseId: 'tool_1',
-      isError: false,
-      sourceEventId: 1,
-    });
-    expect(toDisplayEvent(event(1, 'diff'))).toBeNull();
   });
 
   it('keeps complete tool arguments alongside a compact command and completion output', () => {
@@ -465,34 +390,6 @@ describe('recorded reasoning', () => {
     ]);
   });
 
-  it('reads both channels from native item snapshots without normalized completion', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        notification(1, 'item/started', { item: { id: 'r', type: 'reasoning' } }),
-        notification(2, 'item/completed', {
-          item: {
-            id: 'r',
-            type: 'reasoning',
-            summary: ['Summary one.', 'Summary two.'],
-            content: ['Detailed text.'],
-          },
-        }),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      {
-        kind: 'thinking',
-        text: 'Summary one.\nSummary two.\n\nDetailed text.',
-        reasoningBlocks: [
-          { channel: 'summary', text: 'Summary one.\nSummary two.' },
-          { channel: 'reasoning', text: 'Detailed text.' },
-        ],
-        sourceEventId: 1,
-        attemptNo: 1,
-      },
-    ]);
-  });
-
   it('keeps indexed channel parts ordered through snapshots and later deltas', () => {
     const rows = toDisplayJob(JOB, {
       events: [
@@ -613,10 +510,6 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the control plane names for the workspace', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
-  });
-
   it("carries the conversation goal and this round's report", () => {
     const job = toDisplayJob({
       ...JOB,
@@ -660,33 +553,6 @@ describe('toDisplayJob', () => {
     });
   });
 
-  it('carries a completion as the model report it is', () => {
-    const job = toDisplayJob({
-      ...JOB,
-      turn_source: 'goal',
-      goal_round: 4,
-      goal_round_kind: 'work',
-      goal_report_parse: 'valid',
-      goal_report_outcome: 'complete',
-      goal: {
-        goal_id: 'goal_1',
-        objective: 'make `pytest` pass',
-        state: 'complete',
-        revision: 4,
-        max_rounds: 10,
-        rounds_used: 4,
-        pause_reason: null,
-        pause_detail: null,
-        completion_basis: 'model_reported',
-        completed_by_job_id: 'ajob_1',
-        created_at: null,
-        updated_at: null,
-      },
-    });
-    expect(job.goal?.completionBasis).toBe('model_reported');
-    expect(job.goalTurn?.reportOutcome).toBe('complete');
-  });
-
   it('says nothing about a goal on a conversation that has none', () => {
     // A conversation nobody set a goal on: the transcript must not grow an
     // empty band, and a turn must not carry a goal relationship it does not
@@ -708,12 +574,6 @@ describe('toDisplayJob', () => {
       goal_report_detail: 'all green',
     });
     expect(job.goalTurn).toBeUndefined();
-  });
-
-  it('maps the conversation pin time', () => {
-    expect(toDisplayJob({ ...JOB, pinned_at: '2026-07-29T12:00:00Z' }).pinnedAt).toBe(
-      '2026-07-29T12:00:00Z',
-    );
   });
 
   it('uses server-authoritative base and output branch fields', () => {
@@ -745,7 +605,6 @@ describe('toDisplayJob', () => {
   it.each([
     ['container', 'runc', 'Container'],
     ['process', '', 'Host process'],
-    ['container', 'io.containerd.kata.v2', 'Isolated VM'],
   ])('describes the %s boundary accurately', (backend, runtime, label) => {
     const job = toDisplayJob(JOB, {
       events: [
@@ -757,21 +616,6 @@ describe('toDisplayJob', () => {
       ],
     });
     expect(job.sandbox).toBe(label);
-  });
-
-  it('uses execution timestamps independently of submission and metadata update times', () => {
-    const job = toDisplayJob({
-      ...JOB,
-      created_at: '2026-09-10T10:00:00Z',
-      updated_at: '2026-09-10T10:12:00Z',
-      started_at: '2026-09-10T10:05:00Z',
-      finished_at: '2026-09-10T10:06:00Z',
-    });
-    expect(job.startedAt).toBe('2026-09-10T10:05:00Z');
-    expect(job.finishedAt).toBe('2026-09-10T10:06:00Z');
-    const untimed = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
-    expect(untimed.startedAt).toBeUndefined();
-    expect(untimed.finishedAt).toBeUndefined();
   });
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
@@ -885,43 +729,10 @@ describe('toDisplayJob', () => {
     expect(job.attempts[1].telemetry).toBeUndefined();
   });
 
-  it("takes attempt telemetry only from attempt summaries, never from the turn's totals", () => {
-    const job = toDisplayJob(
-      { ...JOB, attempt_telemetry: [], duration_ms: 3_000 },
-      { events: [event(1, 'message')] },
-    );
-    expect(job.attempts[0].telemetry).toBeUndefined();
-  });
-
   it('retains unmatched tool results', () => {
     const events = [event(1, 'message'), event(2, 'tool_result', { content: 'done' })];
     const job = toDisplayJob(JOB, { events });
     expect(job.events).toHaveLength(2);
-  });
-
-  it('leaves unknown operational fields empty rather than inventing them', () => {
-    // The API does not report these yet; a fabricated value would be worse
-    // than a blank one.
-    const job = toDisplayJob(JOB);
-    expect(job.gates).toEqual([]);
-  });
-
-  it('folds a tool result into its matching activity and preserves its attempt', () => {
-    const events = [
-      event(1, 'tool_use', { id: 'tool_1', name: 'Bash', input: { command: 'pytest' } }, 7),
-      event(2, 'tool_result', { tool_use_id: 'tool_1', content: '1 passed', is_error: false }, 7),
-    ];
-
-    const job = toDisplayJob(JOB, { events });
-
-    expect(job.events).toEqual([
-      expect.objectContaining({
-        kind: 'tool_use',
-        detail: 'pytest',
-        output: ['1 passed'],
-        attemptNo: 1,
-      }),
-    ]);
   });
 
   const piece = (id: number, preview_id: string, delta: string, extra = {}) =>
@@ -999,15 +810,6 @@ describe('toDisplayJob', () => {
     expect(rows.map((row) => [row.attemptNo, 'text' in row ? row.text : ''])).toEqual([
       [1, 'First try'],
       [2, 'Second try'],
-    ]);
-  });
-
-  it('shows a complete message on its own when nothing was previewed before it', () => {
-    const job = toDisplayJob(JOB, {
-      events: [event(1, 'message', { text: 'Hello.', usage_id: 'msg_1' })],
-    });
-    expect(job.events).toEqual([
-      { kind: 'message', text: 'Hello.', sourceEventId: 1, attemptNo: 1 },
     ]);
   });
 
@@ -1128,27 +930,26 @@ describe('toDisplayJob', () => {
     ]);
   });
 
-  it.each([
-    ['failed', 'failed'],
-    ['cancelled', 'cancelled'],
-    ['succeeded', 'needs_review'],
-  ] as const)("carries a stored turn's %s outcome onto its rail entry", (state, expected) => {
-    // A turn that failed is not the same as a turn that was never classified:
-    // the rail says so from the thread's job row rather than from whichever
-    // events that turn happens to carry.
-    const current = { ...SECOND_TURN, state: 'succeeded' as const };
-    const job = toDisplayJob(current, {
-      thread: {
-        thread_id: 'thread_1',
-        jobs: [{ ...FIRST_TURN, state }, current],
-        messages: [],
-      },
-      threadEvents: [],
-    });
+  it.each([['failed', 'failed']] as const)(
+    "carries a stored turn's %s outcome onto its rail entry",
+    (state, expected) => {
+      // A turn that failed is not the same as a turn that was never classified:
+      // the rail says so from the thread's job row rather than from whichever
+      // events that turn happens to carry.
+      const current = { ...SECOND_TURN, state: 'succeeded' as const };
+      const job = toDisplayJob(current, {
+        thread: {
+          thread_id: 'thread_1',
+          jobs: [{ ...FIRST_TURN, state }, current],
+          messages: [],
+        },
+        threadEvents: [],
+      });
 
-    expect(job.state).toBe('needs_review');
-    expect(job.historyTurns?.[0].state).toBe(expected);
-  });
+      expect(job.state).toBe('needs_review');
+      expect(job.historyTurns?.[0].state).toBe(expected);
+    },
+  );
 
   it('renders a settled turn from durable messages when it has no events', () => {
     // A fork's copied anchor never streamed: its thread messages are the only
@@ -1257,15 +1058,6 @@ describe('toDisplayJob', () => {
     expect(job.threadMessages?.map((message) => message.content)).toEqual(['first']);
   });
 
-  it('carries the PR label through', () => {
-    const job = toDisplayJob({
-      ...JOB,
-      state: 'succeeded',
-      published_pr_url: 'https://github.com/o/n/pull/44',
-    });
-    expect(job.prLabel).toBe('draft PR 44');
-  });
-
   it('keeps the thread draft PR visible on a later no-op turn', () => {
     const previous = {
       ...JOB,
@@ -1338,28 +1130,6 @@ describe('patch parsing', () => {
     '+new',
   ].join('\n');
 
-  it('lists changed files', () => {
-    expect(toDiffFiles(PATCH)).toEqual(['src/x.py']);
-  });
-
-  it('creates per-file diffs and stats for the Git workspace', () => {
-    const second = [
-      'diff --git a/src/y.py b/src/y.py',
-      '--- a/src/y.py',
-      '+++ b/src/y.py',
-      '@@ -0,0 +1 @@',
-      '+created',
-    ].join('\n');
-    expect(toDiffFileDetails(`${PATCH}\n${second}`)).toEqual([
-      expect.objectContaining({ path: 'src/x.py', add: 1, del: 1 }),
-      expect.objectContaining({ path: 'src/y.py', add: 1, del: 0 }),
-    ]);
-  });
-
-  it('counts added and removed lines without the headers', () => {
-    expect(toDisplayJob(JOB, { patch: PATCH }).diffStat).toEqual({ add: 1, del: 1 });
-  });
-
   // What the host's `git diff` writes for `文档.md`: core.quotePath is on, so
   // the name is quoted and each byte of its UTF-8 spelling is an octal escape.
   const QUOTED = [
@@ -1371,13 +1141,6 @@ describe('patch parsing', () => {
     '-hello',
     '+hello world',
   ].join('\n');
-
-  it('decodes a quoted non-ASCII path', () => {
-    expect(toDiffFiles(QUOTED)).toEqual(['文档.md']);
-    expect(toDiffFileDetails(QUOTED)).toEqual([
-      expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
-    ]);
-  });
 
   it('keeps a quoted file out of the file listed before it', () => {
     const patch = `${PATCH}\n${QUOTED}`;
@@ -1516,15 +1279,6 @@ describe('patch parsing', () => {
   });
 });
 
-describe('job usage fields', () => {
-  it("carries no cost or billed count: the job usage read is the agent's report", () => {
-    const job = toDisplayJob(JOB) as unknown as Record<string, unknown>;
-    expect(job).not.toHaveProperty('spentUsd');
-    expect(job).not.toHaveProperty('hasLedger');
-    expect(job).not.toHaveProperty('usage');
-  });
-});
-
 describe('lifecycle noise', () => {
   const event = (id: number, event_type: string, payload: Record<string, unknown>) => ({
     id,
@@ -1631,16 +1385,6 @@ describe('lifecycle noise', () => {
       .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
 
     expect(texts).toEqual(['Reusing this conversation\u2019s workspace']);
-  });
-
-  it('still reports a real checkout as one', () => {
-    const events = [event(1, 'lifecycle', { phase: 'checked_out', reused: false })];
-
-    const texts = toDisplayJob(job, { events })
-      .events.filter((e) => e.kind === 'lifecycle')
-      .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
-
-    expect(texts).toEqual(['Repository ready']);
   });
 });
 

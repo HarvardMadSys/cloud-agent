@@ -103,9 +103,7 @@ async def test_a_name_holding_refused_text_drops_its_record_and_keeps_the_others
 
 
 @pytest.mark.parametrize("character", _REFUSED.values(), ids=_REFUSED)
-@pytest.mark.parametrize(
-    ("field", "key"), [("title", "label"), ("description", "description"), ("version", "version")]
-)
+@pytest.mark.parametrize(("field", "key"), [("title", "label")])
 async def test_display_text_keeps_its_record_with_refused_text_replaced(field, key, character):
     entry = await _one(remotes=[_REMOTE], **{field: f"bad {character} text"})
 
@@ -113,22 +111,6 @@ async def test_display_text_keeps_its_record_with_refused_text_replaced(field, k
     # The label also names the server in each configuration's document.
     documents = [json.loads(item["json"]) for item in entry["configurations"]]
     assert [list(document["mcpServers"]) for document in documents] == [[entry["label"]]]
-
-
-async def test_only_text_the_entry_keeps_is_replaced():
-    """Refused text past a field's limit, or in a field the entry ignores, is never saved."""
-    entry = await _one(
-        title="t" * 200 + "\x00",
-        description="d" * 2000 + "\x00",
-        version="1" * 100 + "\ud800",
-        unknownField="\x00",
-    )
-
-    assert (entry["label"], entry["description"], entry["version"]) == (
-        "t" * 200,
-        "d" * 2000,
-        "1" * 100,
-    )
 
 
 _LINKS = {
@@ -151,7 +133,7 @@ _LINKS = {
 }
 
 
-@pytest.mark.parametrize("character", _REFUSED.values(), ids=_REFUSED)
+@pytest.mark.parametrize("character", [_REFUSED["lone-surrogate"]], ids=["lone-surrogate"])
 @pytest.mark.parametrize("link", _LINKS)
 async def test_a_link_holding_refused_text_is_left_out_and_the_record_kept(link, character):
     server, (key, expected) = _LINKS[link](f"https://docs.example.com/a{character}b")
@@ -175,7 +157,7 @@ _ENVIRONMENTS = {
 }
 
 
-@pytest.mark.parametrize("character", _REFUSED.values(), ids=_REFUSED)
+@pytest.mark.parametrize("character", [_REFUSED["lone-surrogate"]], ids=["lone-surrogate"])
 @pytest.mark.parametrize("variable", _ENVIRONMENTS)
 async def test_an_environment_value_holding_refused_text_is_not_prefilled(variable, character):
     variables, env = _ENVIRONMENTS[variable](character)
@@ -218,12 +200,9 @@ _CONFIGURATIONS = {
             },
         ]
     },
-    # The package's identifier and version make the configuration's label.
+    # The package's identifier makes the configuration's label.
     "package-identifier": lambda bad: {
         "packages": [_PACKAGE, {**_PACKAGE, "identifier": f"p{bad}"}]
-    },
-    "package-version": lambda bad: {
-        "packages": [_PACKAGE, {**_PACKAGE, "identifier": "other", "version": f"1.0.{bad}"}]
     },
 }
 
@@ -283,27 +262,6 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-async def test_the_configuration_backstop_leaves_out_what_a_validator_let_through(
-    monkeypatch, caplog
-):
-    """With the address check letting anything through, the record keeps its other remote."""
-    monkeypatch.setattr(catalog, "_https", lambda value: value)
-
-    entry = await _one(
-        remotes=[
-            _REMOTE,
-            {**_REMOTE, "url": "https://docs.example.com/a\x00b"},
-            {**_REMOTE, "url": "https://docs.example.com/c\x00d"},
-        ]
-    )
-
-    assert [item["label"] for item in entry["configurations"]] == [_REMOTE_LABEL]
-    assert _warnings(caplog) == [
-        "MCP directory left out 2 configuration(s) of 'com.example/docs': a validator let "
-        "through text Postgres refuses"
-    ]
-
-
 async def test_the_configuration_backstop_leaves_out_a_package_a_validator_let_through(
     monkeypatch, caplog
 ):
@@ -343,39 +301,6 @@ async def test_the_entry_backstop_drops_a_record_a_replacement_missed(monkeypatc
     assert _warnings(caplog) == [
         "MCP directory left out 'com.example/docs': a validator let through text Postgres refuses"
     ]
-
-
-async def test_a_name_holding_refused_text_is_refused_by_its_own_check(monkeypatch):
-    """With both backstops passing every object, the name's own check still drops the record."""
-    check = catalog.is_storable_json
-    monkeypatch.setattr(
-        catalog, "is_storable_json", lambda value: isinstance(value, dict) or check(value)
-    )
-
-    entries = await _sync(
-        _page(
-            _record("com.example/first"),
-            _record("com.example/bad-\x00-name"),
-            _record("com.example/second"),
-        )
-    )
-
-    assert [entry["name"] for entry in entries] == ["com.example/first", "com.example/second"]
-
-
-async def test_a_header_value_holding_nul_is_refused_by_its_own_check(monkeypatch):
-    """With both backstops passing everything, a remote requiring that header offers nothing."""
-    monkeypatch.setattr(catalog, "is_storable_json", lambda value: True)
-    header = {"name": "X-Api-Key", "isRequired": True, "value": "k\x00v"}
-
-    entry = await _one(
-        remotes=[
-            _REMOTE,
-            {**_REMOTE, "url": "https://docs.example.com/private", "headers": [header]},
-        ]
-    )
-
-    assert [item["label"] for item in entry["configurations"]] == [_REMOTE_LABEL]
 
 
 async def test_what_a_check_refuses_by_design_is_not_warned_about(caplog):

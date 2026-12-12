@@ -18,6 +18,7 @@ import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
+  SKILL_BUSY,
   SKILL_BUTTON,
   SKILL_FIELD,
   SKILL_PRIMARY,
@@ -154,9 +155,10 @@ export function SkillImportDialog({
           </button>
           <button
             type="button"
-            disabled={busy || (!!preview && !name.trim())}
+            disabled={!busy && !!preview && !name.trim()}
+            aria-disabled={busy}
             onClick={() => void (preview ? confirm() : review())}
-            className={SKILL_PRIMARY}
+            className={`${SKILL_PRIMARY} ${SKILL_BUSY}`}
           >
             {busy
               ? preview

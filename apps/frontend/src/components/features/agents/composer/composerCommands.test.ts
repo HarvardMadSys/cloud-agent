@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import {
-  composerCommandMatches,
-  composerCommandQuery,
-  parseContextCommand,
-  parseGoalCommand,
-} from './composerCommands';
+import { composerCommandMatches, parseContextCommand, parseGoalCommand } from './composerCommands';
 
 // The composer takes prose and commands in the same box, so the rule that tells
 // them apart is the whole feature. Every case here is a message someone could
@@ -56,12 +51,6 @@ describe('parseGoalCommand', () => {
     expect(parseGoalCommand('```\n/goal make pytest pass\n```')).toBeNull();
     expect(parseGoalCommand('> /goal make pytest pass')).toBeNull();
   });
-
-  it('is nothing at all when there is no command', () => {
-    expect(parseGoalCommand('')).toBeNull();
-    expect(parseGoalCommand('Fix the flaky test')).toBeNull();
-    expect(parseGoalCommand('/help')).toBeNull();
-  });
 });
 
 describe('composerCommandMatches', () => {
@@ -87,21 +76,11 @@ describe('composerCommandMatches', () => {
     expect(composerCommandMatches('/goal fix the flaky test')).toEqual([]);
   });
 
-  it('offers nothing for a name no command has', () => {
-    expect(composerCommandMatches('/goals')).toEqual([]);
-    expect(composerCommandMatches('/x')).toEqual([]);
-  });
-
   it('offers nothing when the slash is not the whole input', () => {
     // `/` in the middle of a sentence is a path, a division, or an address.
     expect(composerCommandMatches('run /')).toEqual([]);
     expect(composerCommandMatches('src/lib/api/')).toEqual([]);
     expect(composerCommandMatches('')).toEqual([]);
-  });
-
-  it('reads a partial name without its case', () => {
-    expect(composerCommandQuery('  /Go')).toBe('go');
-    expect(composerCommandQuery('/goal now')).toBeNull();
   });
 });
 

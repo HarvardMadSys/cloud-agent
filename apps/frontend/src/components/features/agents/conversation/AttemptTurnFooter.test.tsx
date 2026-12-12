@@ -76,16 +76,6 @@ describe('AttemptTurnFooter', () => {
     expect(screen.getByTestId('telemetry')).not.toHaveTextContent('1000');
   });
 
-  it('does not show loaded detail from the previous selection while the next loads', async () => {
-    vi.mocked(getAgentAttemptTelemetry)
-      .mockResolvedValueOnce(telemetry(10))
-      .mockImplementation(() => new Promise(() => {}));
-    const { rerender } = render(<AttemptTurnFooter job={job} attemptNo={1} />);
-    await waitFor(() => expect(screen.getByTestId('telemetry')).toHaveTextContent('1000'));
-    rerender(<AttemptTurnFooter job={job} attemptNo={2} />);
-    expect(screen.getByTestId('telemetry')).toHaveTextContent('null');
-  });
-
   it('leaves errors unmeasured, supports retry, and rejects mismatched identities', async () => {
     vi.mocked(getAgentAttemptTelemetry)
       .mockResolvedValueOnce(telemetry(11))

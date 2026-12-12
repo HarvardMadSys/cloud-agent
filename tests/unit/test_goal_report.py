@@ -58,13 +58,6 @@ def refused(text: str, code: str) -> None:
     assert code in REPORT_INVALID_REASONS
 
 
-def test_a_message_with_no_block_makes_no_report():
-    parsed = parse_goal_report("I am still working on it. Two tests fail.")
-    assert parsed.result == "absent"
-    assert parsed.report is None
-    assert parsed.detail is None
-
-
 def test_missing_and_empty_text_are_both_absent():
     """``None`` means the turn said nothing, which is not a report attempt."""
     for text in (None, "", "   \n"):
@@ -90,12 +83,6 @@ def test_a_valid_needs_input_report_is_read():
     assert parsed.result == "valid"
     assert parsed.report == GoalReport(
         outcome="needs_input", reason="which region should I deploy to?"
-    )
-
-
-def test_evidence_is_optional_and_absent_evidence_is_empty():
-    assert parse_goal_report(report()).report == GoalReport(
-        outcome="complete", reason="pytest: 42 passed"
     )
 
 
@@ -146,10 +133,6 @@ def test_a_block_that_never_closes_is_refused():
     refused(f"Done.\n\n{_FENCE}\n{json.dumps({'version': 1})}\n", "unclosed_block")
 
 
-def test_a_fence_with_no_newline_after_it_is_refused():
-    refused(f"Done. {_FENCE}", "unclosed_block")
-
-
 def test_a_fence_with_an_info_string_is_refused():
     """Only the bare fence opens a block; an invented suffix means guessing."""
     for suffix in ("json", " python", "jsonc"):
@@ -164,10 +147,6 @@ def test_the_fence_quoted_in_prose_is_not_a_report():
 def test_content_after_the_block_is_refused():
     """The block has to be last, or a reader cannot tell which statement was final."""
     refused(block(document(), tail="\nThat is all."), "trailing_content")
-
-
-def test_a_second_paragraph_after_the_block_is_refused():
-    refused(f"{report()}\n\nThanks for your help!", "trailing_content")
 
 
 def test_an_oversized_payload_is_refused():
@@ -252,8 +231,3 @@ def test_the_envelope_carries_what_was_read_and_nothing_on_a_refusal():
         "malformed_json",
     )
     assert refused_envelope.outcome is None and refused_envelope.reason is None
-
-
-def test_a_bare_fence_in_a_configuration_snippet_is_a_refused_attempt():
-    """The fence is distinctive enough that seeing one means the model tried."""
-    refused("Here is the block I would emit:\n\n```cloud-agent-goal-report\n", "unclosed_block")

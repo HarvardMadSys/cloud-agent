@@ -3,6 +3,8 @@
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
+import { useT } from '@/components/providers';
+import { say } from '@/lib/i18n/translate';
 import {
   deleteSkill,
   getSkill,
@@ -15,6 +17,7 @@ import {
   SkillDialog,
   SkillErrorMessage,
   SkillIcon,
+  SKILL_BUSY,
   SKILL_BUTTON,
 } from './SkillDialog';
 import { SkillEditor } from './SkillEditor';
@@ -124,9 +127,9 @@ function SkillDetails({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                aria-disabled={busy}
                 onClick={() => void remove()}
-                className="ui-button min-h-11 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-600"
+                className={`ui-button min-h-11 bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 ${SKILL_BUSY}`}
               >
                 {busy ? 'Removing…' : 'Confirm removal'}
               </button>
@@ -192,7 +195,8 @@ function SkillDetails({
           <SkillDefault
             checked={skill.default_enabled}
             onChange={(value) => void changeDefault(value)}
-            disabled={busy || removing}
+            disabled={removing}
+            busy={busy}
           />
         </>
       ) : null}
@@ -222,6 +226,7 @@ type DialogState =
 
 /** Personal instruction library, directly below MCP on the Integrations page. */
 export function SkillsSection() {
+  const t = useT();
   const { skills, setSkills, loading, error, reload } = useSkillLibrary();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -304,7 +309,7 @@ export function SkillsSection() {
           {notice}
         </p>
       ) : null}
-      <SkillErrorMessage message={mutationError ?? error} />
+      <SkillErrorMessage message={mutationError ?? (error && say(t, error))} />
       {error ? (
         <button
           type="button"
@@ -342,7 +347,7 @@ export function SkillsSection() {
               <SkillRow
                 key={skill.id}
                 skill={skill}
-                disabled={busyId !== null}
+                busy={busyId !== null}
                 onToggle={() => void toggle(skill)}
                 onAction={(action) => setDialog({ kind: 'detail', skill, action })}
               />

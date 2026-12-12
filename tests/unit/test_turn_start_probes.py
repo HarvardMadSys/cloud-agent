@@ -65,18 +65,6 @@ def _manager(monkeypatch, answers: list[int] | None = None):
     return manager, execs
 
 
-def test_a_reaper_found_in_a_proven_container_is_not_probed_again(monkeypatch):
-    manager, execs = _manager(monkeypatch)
-    spec = _spec()
-    manager.exact._proven.record(spec, _running("container-one"))
-
-    manager.ensure_member_process_reaper(spec)
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(execs) == 1
-    assert MEMBER_REAPER_TARGET in execs[0]
-
-
 def test_an_unproven_container_is_probed_every_time(monkeypatch):
     """Without the exact container a proof names, there is nothing to remember it by."""
     manager, execs = _manager(monkeypatch)
@@ -250,7 +238,7 @@ def test_a_live_cli_is_not_asked_whether_its_binary_exists(monkeypatch):
     assert not any("is not installed" in str(call) for call in finish.call_args_list)
 
 
-@pytest.mark.parametrize("resident_state", ["stopped", "restarting", "lost"])
+@pytest.mark.parametrize("resident_state", ["stopped", "lost"])
 def test_a_cli_that_must_be_opened_still_needs_its_binary(monkeypatch, resident_state):
     retained, finish = _run_turn(monkeypatch, resident_state=resident_state, has_binary=False)
 

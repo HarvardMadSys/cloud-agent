@@ -169,7 +169,7 @@ function RunDetails({ jobId }: { jobId: string }) {
   const startup = useStartupSample(jobId, latest?.attempt_id ?? null, revision);
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Turn details"

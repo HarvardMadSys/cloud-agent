@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { safeReturnTo } from '@/lib/auth/signin';
+import type { TranslationKey } from '@/lib/i18n/translate';
 
 /**
  * Set by the control plane when it cannot sign anyone in.
@@ -25,6 +26,13 @@ import { safeReturnTo } from '@/lib/auth/signin';
  * it would be told again, forever.
  */
 const SIGN_IN_ERROR_PARAM = 'sign_in_error';
+
+/** The heading and the reason shown for each way the session could not be read. */
+const SESSION_ERRORS = {
+  unavailable: { title: 'sessionGate.unavailableTitle', body: 'sessionGate.unavailable' },
+  configuration: { title: 'sessionGate.brokenTitle', body: 'sessionGate.configuration' },
+  invalid_response: { title: 'sessionGate.brokenTitle', body: 'sessionGate.invalidResponse' },
+} as const satisfies Record<string, { title: TranslationKey; body: TranslationKey }>;
 
 /**
  * `signedOut`, when given, is what a visitor without a session sees instead of
@@ -43,9 +51,11 @@ export function ProtectedRoute({
   // does not see it in English first; a load that hangs holds it for
   // `SETTLE_LIMIT_MS` at most. Only the first resolution holds it: a language
   // that lands or is chosen once the page is shown changes it in place.
-  const { settling } = useLocale();
+  const { settling, t } = useLocale();
   const loading = state.loading || settling;
-  const [error, setError] = useState<string | null>(null);
+  // A flag, translated as it is shown, so that the language the reader chose
+  // still applies when it lands after the refusal.
+  const [signInRefused, setSignInRefused] = useState(false);
   // One redirect per mount. Without this a slow navigation lets the effect run
   // twice and mint a second verifier, invalidating the first.
   const started = useRef(false);
@@ -58,7 +68,7 @@ export function ProtectedRoute({
     // every page under this layout behind a Suspense boundary at build time.
     // The effect is client-only, so `location` is always the current route.
     if (new URLSearchParams(window.location.search).has(SIGN_IN_ERROR_PARAM)) {
-      setError('Sign-in is not configured for this deployment.');
+      setSignInRefused(true);
       return;
     }
     const returnTo = safeReturnTo(`${window.location.pathname}${window.location.search}`);
@@ -70,21 +80,16 @@ export function ProtectedRoute({
   }, [state.loading, state.error, state.isAuthenticated, signedOut]);
 
   if (state.error) {
+    const text = SESSION_ERRORS[state.error];
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {state.error === 'unavailable' ? 'Agent temporarily unavailable' : 'Agent unavailable'}
-        </h1>
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">{t(text.title)}</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400" role="alert">
-          {state.error === 'configuration'
-            ? 'Agent sign-in is not configured correctly. Contact the service administrator.'
-            : state.error === 'invalid_response'
-              ? 'Agent returned an unexpected response. Contact the service administrator.'
-              : 'We cannot confirm your access right now. Please try again shortly.'}
+          {t(text.body)}
         </p>
         {state.error === 'configuration' && (
           <Link href="/setup" className="text-sm underline">
-            Administrator setup
+            {t('sessionGate.setup')}
           </Link>
         )}
         {state.error === 'unavailable' && (
@@ -93,24 +98,24 @@ export function ProtectedRoute({
             onClick={() => void refreshUser()}
             className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
           >
-            Try again
+            {t('sessionGate.tryAgain')}
           </button>
         )}
       </div>
     );
   }
 
-  if (error) {
+  if (signInRefused) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Sign-in unavailable
+          {t('sessionGate.signInUnavailableTitle')}
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400" role="alert">
-          {error}
+          {t('sessionGate.signInUnavailable')}
         </p>
         <Link href="/setup" className="text-sm underline">
-          Administrator setup
+          {t('sessionGate.setup')}
         </Link>
       </div>
     );

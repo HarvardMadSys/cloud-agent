@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { APIError } from '@/lib/utils/errors';
 import { useThreadHistory } from './useThreadHistory';
 
 afterEach(cleanup);
@@ -58,4 +59,36 @@ it('lets a new owner backfill immediately and ignores the previous owner settlin
   expect(result.current.thread?.thread_id).toBe('bob');
   expect(result.current.history.loading).toBe(false);
   expect(result.current.history.hasOlder).toBe(false);
+});
+
+it.each([
+  [
+    'words of its own',
+    new APIError('history_gone', 'This history was deleted.', 410),
+    { text: 'This history was deleted.' },
+  ],
+  [
+    'no words of its own',
+    new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502),
+    { key: 'transcript.olderFailed' },
+  ],
+])('keeps why an older page failed, with %s, for the page to say', async (_, cause, said) => {
+  const reads: AgentReadScope = {
+    getAgentJob: vi.fn(),
+    getAgentJobThread: vi
+      .fn()
+      .mockResolvedValueOnce(page('alice', 'older'))
+      .mockRejectedValueOnce(cause),
+    getUsage: vi.fn(),
+    setUsage: vi.fn(),
+    invalidate: vi.fn(),
+  };
+  const { result } = renderHook(() => {
+    const [thread, setThread] = useState<AgentThreadApi | null>(null);
+    return { setThread, ...useThreadHistory('job', reads, thread, setThread, false) };
+  });
+  await act(async () => result.current.setThread(await result.current.readThread('job')));
+  act(() => result.current.history.loadOlder());
+  await waitFor(() => expect(result.current.history.loading).toBe(false));
+  expect(result.current.history.error).toEqual(expect.objectContaining(said));
 });

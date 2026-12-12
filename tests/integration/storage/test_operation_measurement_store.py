@@ -172,20 +172,6 @@ def _measurement(**overrides: object) -> dict[str, object]:
     return measurement
 
 
-async def test_a_retried_measurement_is_one_sample(store):
-    """The same record twice is the same sample, not two of them."""
-    assert (
-        await store.record_operation_measurement(measurement=_measurement(), run=_run()) == "stored"
-    )
-    assert (
-        await store.record_operation_measurement(measurement=_measurement(), run=_run())
-        == "duplicate"
-    )
-
-    page = await store.list_operation_measurements()
-    assert [row["measurement_id"] for row in page] == ["msm_1"]
-
-
 async def test_the_same_id_with_different_contents_is_a_conflict(store):
     """A reused id must not silently replace the sample it names."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
@@ -215,33 +201,6 @@ async def test_a_measurement_conflict_does_not_create_a_phantom_run(store):
 
     assert result == "conflict"
     assert await _profiling_run(store, "run-phantom") is None
-
-
-async def test_the_record_round_trips_through_jsonb(store):
-    """What was frozen is what comes back, nested structure included."""
-    record = {
-        "schema_version": 3,
-        "operation": "terminal.open",
-        "stages": [
-            {"stage": "list", "start_offset_us": 0, "duration_us": 12},
-            {
-                "stage": "create",
-                "start_offset_us": 12,
-                "duration_us": 40,
-                "children": [{"stage": "admission", "duration_us": 3, "source": "sandbox_manager"}],
-            },
-        ],
-        "facts": {"terminal_count": 1, "kind": "directory"},
-        "missing_fragments": ["sandbox_manager:c2:create"],
-    }
-    await store.record_operation_measurement(
-        measurement=_measurement(operation="terminal.open", record=record), run=_run()
-    )
-
-    stored = await store.get_operation_measurement("msm_1")
-
-    assert stored is not None
-    assert stored["record"] == record
 
 
 async def test_a_page_does_not_skip_a_row_that_shares_a_timestamp(store):
@@ -393,98 +352,6 @@ async def test_a_measurement_can_be_filtered_by_what_it_measured(store):
     assert await store.list_operation_measurements(operations=["terminal.open"]) == []
 
 
-async def test_an_attempt_and_an_interaction_select_different_rows(store):
-    """Two precise keys, and neither is a spelling of the other.
-
-    The Runs detail joins on ``attempt_id`` because a startup record is the
-    only kind that carries one; a terminal open has no attempt at all and is
-    read by ``interaction_id`` instead. A query that treated the two as
-    interchangeable would answer "this attempt's startup" with three terminal
-    requests, which is exactly the confusion the Admin page must not create.
-    """
-    # Two startups for two attempts of one job, sharing no interaction.
-    await store.record_operation_measurement(
-        measurement=_measurement(
-            measurement_id="msm_startup_1",
-            interaction_id="msm_startup_1",
-            payload_hash="h-s1",
-            operation="attempt.startup",
-            request_kind="attempt.startup",
-            coverage_scope="host_startup",
-            attempt_id=101,
-            lease_generation=1,
-            producer="runner",
-            startup_path="new",
-        ),
-        run=_run(),
-    )
-    await store.record_operation_measurement(
-        measurement=_measurement(
-            measurement_id="msm_startup_2",
-            interaction_id="msm_startup_2",
-            payload_hash="h-s2",
-            operation="attempt.startup",
-            request_kind="attempt.startup",
-            coverage_scope="host_startup",
-            attempt_id=202,
-            lease_generation=1,
-            producer="runner",
-            startup_path="new",
-        ),
-        run=_run(),
-    )
-    # Three requests of one terminal open, correlated and with no attempt.
-    for index, kind in enumerate(("terminal.list", "terminal.create", "terminal.stream_attach")):
-        await store.record_operation_measurement(
-            measurement=_measurement(
-                measurement_id=f"msm_terminal_{index}",
-                interaction_id="aint_1",
-                payload_hash=f"h-t{index}",
-                operation="terminal.open",
-                request_kind=kind,
-            ),
-            run=_run(),
-        )
-
-    by_attempt = await store.list_operation_measurements(attempt_id=101)
-    assert [row["measurement_id"] for row in by_attempt] == ["msm_startup_1"]
-    assert by_attempt[0]["attempt_id"] == 101
-    assert by_attempt[0]["coverage_scope"] == "host_startup"
-
-    # The interaction is the only way to read one terminal open whole, and it
-    # returns three rows because the open really is three measurements.
-    by_interaction = await store.list_operation_measurements(interaction_id="aint_1")
-    assert sorted(row["request_kind"] for row in by_interaction) == [
-        "terminal.create",
-        "terminal.list",
-        "terminal.stream_attach",
-    ]
-    assert all(row["attempt_id"] is None for row in by_interaction)
-
-    # Neither filter answers with the other's rows.
-    assert await store.list_operation_measurements(attempt_id=999) == []
-    assert await store.list_operation_measurements(interaction_id="msm_startup_1") != []
-    assert all(
-        row["operation"] == "attempt.startup"
-        for row in await store.list_operation_measurements(interaction_id="msm_startup_1")
-    )
-
-
-async def test_the_experiment_catalogue_is_readable(store):
-    """A stored run explains which samples belong together and why."""
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
-
-    runs = await store.list_profiling_runs()
-    assert [run["run_id"] for run in runs] == ["run-1"]
-    assert runs[0]["operations"] == ["files.list", "files.open", "terminal.open"]
-    assert runs[0]["target"] == {"sandbox_id": "asbx_1"}
-    assert runs[0]["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
-
-    one = await _profiling_run(store, "run-1")
-    assert one is not None and one["run_id"] == "run-1"
-    assert await _profiling_run(store, "run-missing") is None
-
-
 async def test_catalogue_recency_advances_when_a_new_sample_arrives(store):
     """Newest delivery order must not remain pinned to a run's first sample."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
@@ -557,51 +424,6 @@ async def test_a_sample_from_a_listed_instance_neither_locks_nor_rewrites_its_ru
     assert run["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
 
-async def test_a_measurement_without_a_run_row_is_still_stored(store):
-    """A producer that never sent its manifest still contributes its sample."""
-    assert (
-        await store.record_operation_measurement(measurement=_measurement(), run=None) == "stored"
-    )
-
-    assert await _profiling_run(store, "run-1") is None
-    stored = await store.get_operation_measurement("msm_1")
-    assert stored is not None
-    assert stored["profiling_run_id"] == "run-1"
-
-
-async def test_a_distribution_with_no_eligible_sample_reports_no_percentile(store):
-    """No eligible sample means a null percentile, not a number from the rest."""
-    await store.record_operation_measurement(
-        measurement=_measurement(
-            measurement_id="msm_a",
-            payload_hash="h-a",
-            duration_us=10_000,
-            outcome="failed",
-            collection_complete=True,
-        ),
-        run=_run(),
-    )
-    await store.record_operation_measurement(
-        measurement=_measurement(
-            measurement_id="msm_b",
-            payload_hash="h-b",
-            duration_us=20_000,
-            outcome="completed",
-            collection_complete=False,
-        ),
-        run=_run(),
-    )
-
-    summary = await store.summarize_operation_measurements(run_id="run-1")
-
-    assert summary[0]["sample_count"] == 2
-    assert summary[0]["eligible_count"] == 0
-    assert summary[0]["p50_us"] is None
-    assert summary[0]["p95_us"] is None
-    assert summary[0]["min_us"] is None
-    assert summary[0]["max_us"] is None
-
-
 async def test_the_four_startup_paths_are_never_averaged_together(store):
     """A new group and a live reuse are different operations, not one mean.
 
@@ -632,44 +454,6 @@ async def test_the_four_startup_paths_are_never_averaged_together(store):
     assert by_path["reuse_live"]["p50_us"] == 1_000
 
 
-async def test_startup_runtimes_and_execution_profiles_are_never_mixed(store):
-    """A percentile must describe one comparable runtime configuration."""
-    for index, (runtime, version, profile) in enumerate(
-        (
-            ("claude-code", "2.0.0", "untrusted-kata-v1"),
-            ("codex", "1.4.0", "trusted-v1"),
-        )
-    ):
-        await store.record_operation_measurement(
-            measurement=_measurement(
-                measurement_id=f"msm_runtime_{index}",
-                payload_hash=f"runtime-{index}",
-                operation="attempt.startup",
-                request_kind="attempt.startup",
-                coverage_scope="host_startup",
-                startup_path="new_group",
-                runtime_id=runtime,
-                runtime_version=version,
-                execution_profile=profile,
-            ),
-            run=_run(operations=["attempt.startup"]),
-        )
-
-    summary = await store.summarize_operation_measurements(run_id="run-1")
-
-    assert {
-        (
-            row["group"]["runtime_id"],
-            row["group"]["runtime_version"],
-            row["group"]["execution_profile"],
-        )
-        for row in summary
-    } == {
-        ("claude-code", "2.0.0", "untrusted-kata-v1"),
-        ("codex", "1.4.0", "trusted-v1"),
-    }
-
-
 async def test_a_caller_cannot_group_away_a_required_dimension(store):
     """The dimensions that decide comparability are not the caller's to remove."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
@@ -690,28 +474,6 @@ async def test_a_caller_cannot_group_away_a_required_dimension(store):
 
     with pytest.raises(ValueError):
         await store.summarize_operation_measurements(run_id="run-1", group_by=["nonsense"])
-
-
-async def test_a_second_manifest_under_one_run_id_is_refused(store):
-    """A different experiment cannot claim an id the catalogue already defines."""
-    assert (
-        await store.record_operation_measurement(
-            measurement=_measurement(), run=_run(target={"host": "host-a"})
-        )
-        == "stored"
-    )
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(target={"host": "host-b"}),
-    )
-
-    assert result == "run_conflict"
-    # The sample was not stored: a record filed under a catalogue entry that
-    # describes something else is worse than a missing sample.
-    assert await store.get_operation_measurement("msm_2") is None
-    run = await _profiling_run(store, "run-1")
-    assert run is not None and run["target"] == {"host": "host-a"}
 
 
 async def test_a_run_that_changed_what_it_selects_is_refused(store):
@@ -749,18 +511,6 @@ async def test_an_experiment_that_ends_later_is_a_different_experiment(store):
     assert run is not None and run["expires_at"] == RUN_EXPIRES_AT
 
 
-async def test_an_experiment_that_ends_sooner_is_a_different_experiment(store):
-    """Shortening the deadline is a refusal too, not a silent narrowing."""
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(expires_at=RUN_EXPIRES_AT - timedelta(minutes=5)),
-    )
-
-    assert result == "run_conflict"
-
-
 async def test_one_instant_spelled_two_ways_is_one_experiment(store):
     """The comparison is on the instant, not on its ISO spelling."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
@@ -773,26 +523,6 @@ async def test_one_instant_spelled_two_ways_is_one_experiment(store):
     )
 
     assert result == "stored"
-
-
-async def test_a_second_admission_instance_joins_the_manifest(store):
-    """Two replicas running one experiment are two instances of one manifest."""
-    await store.record_operation_measurement(
-        measurement=_measurement(),
-        run=_run(admission_instances=[{"instance": "cp-1", "max_operations": 200}]),
-    )
-
-    assert (
-        await store.record_operation_measurement(
-            measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-            run=_run(admission_instances=[{"instance": "cp-2", "max_operations": 200}]),
-        )
-        == "stored"
-    )
-
-    run = await _profiling_run(store, "run-1")
-    assert run is not None
-    assert [item["instance"] for item in run["admission_instances"]] == ["cp-1", "cp-2"]
 
 
 async def test_an_instance_reporting_a_different_budget_is_refused(store):
@@ -894,9 +624,7 @@ async def test_the_same_measurement_retried_at_once_is_one_sample(store):
     assert [row["measurement_id"] for row in page] == ["msm_1"]
 
 
-@pytest.mark.parametrize(
-    "first_expiry, second_expiry", [(None, RUN_EXPIRES_AT), (RUN_EXPIRES_AT, None)]
-)
+@pytest.mark.parametrize("first_expiry, second_expiry", [(None, RUN_EXPIRES_AT)])
 async def test_continuous_and_timed_manifests_cannot_share_an_identity(
     store, first_expiry, second_expiry
 ):

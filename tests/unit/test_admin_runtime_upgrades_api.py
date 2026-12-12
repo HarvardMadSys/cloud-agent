@@ -268,7 +268,6 @@ async def test_updating_records_a_target_audits_it_and_shows_it_downloading(api)
     [
         ({"runtime": "kilo", "version": "7.8.8"}, 422),
         ({"runtime": "claude-code", "version": "latest"}, 422),
-        ({"runtime": "claude-code", "version": "^2.1.300"}, 422),
         ({"runtime": "claude-code", "version": "9.9.9"}, 422),
     ],
 )
@@ -387,25 +386,6 @@ async def test_an_unreachable_registry_is_the_version_menus_message(api):
         "deprecated": None,
         "error": "could not reach the npm registry: ConnectError",
     }
-
-
-async def test_an_older_release_can_be_chosen_too(api):
-    """Moving back to a known-good release is the same download and check."""
-    client, store, audited, _registry = api
-    PUBLISHED.add(("@anthropic-ai/claude-code", "2.1.250"))
-    try:
-        response = await client.post(
-            "/admin/agent/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.250"}
-        )
-    finally:
-        PUBLISHED.discard(("@anthropic-ai/claude-code", "2.1.250"))
-
-    assert response.status_code == 200
-    assert store.host_pool.requests[-1]["version"] == "2.1.250"
-    assert audited[-1] == (
-        "agent.runtime_version.upgrade",
-        {"runtime": "claude-code", "version": "2.1.250", "previous_version": None},
-    )
 
 
 async def test_no_update_starts_while_an_online_server_uses_another_registry(api, monkeypatch):

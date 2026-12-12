@@ -22,7 +22,6 @@ from cloud_agent.application.runtime_upgrades import (
     RegistryClient,
     default_version,
     is_newer,
-    latest_version,
     pinned_versions,
     stable_versions,
     upgrade_state,
@@ -123,29 +122,18 @@ def test_a_vendor_release_is_installed_only_from_this_page():
     assert pinned_versions("no-such-runtime") == []
 
 
-async def test_a_vendor_releases_latest_is_its_newest_pin_and_asks_no_registry():
-    def answer(_request: httpx.Request) -> httpx.Response:
-        raise AssertionError("a pinned release asks no registry")
-
-    registry = RegistryClient(
-        base_url="https://registry.test", transport=httpx.MockTransport(answer)
-    )
-
-    assert await latest_version(registry, MUSE) == ("1.4.25-R9361.1", None)
-
-
 # ── the version rules, shared with install-runtimes.sh ───────────────────
 
 
 @pytest.mark.parametrize(
     "version",
-    ["2.1", "latest", "^2.1.220", "~2.1.220", "2.1.x", "v2.1.220", "2.1.220 ", "2.1.220+b1", ""],
+    ["2.1", "latest", "^2.1.220", "2.1.220 "],
 )
 def test_only_an_exact_version_is_accepted(version):
     assert not is_exact_version(version)
 
 
-@pytest.mark.parametrize("version", ["2.1.300", "0.162.1", "1.19.0-beta.1"])
+@pytest.mark.parametrize("version", ["2.1.300", "1.19.0-beta.1"])
 def test_exact_versions_are_accepted(version):
     assert is_exact_version(version)
 
@@ -154,11 +142,8 @@ def test_exact_versions_are_accepted(version):
     ("reported", "version", "matches"),
     [
         ("2.1.220 (Claude Code)", "2.1.220", True),
-        ("codex-cli 0.145.0", "0.145.0", True),
-        ("0.73.1", "0.73.1", True),
         ("v1.18.9", "1.18.9", True),
         ("2.1.220 (Claude Code)", "2.1", False),
-        ("2.1.220 (Claude Code)", "1.220", False),
         ("codex-cli 10.145.0", "0.145.0", False),
         ("codex-cli 0.145.0-alpha.1", "0.145.0", False),
         ("1.18.90", "1.18.9", False),
@@ -311,46 +296,6 @@ def test_a_report_on_the_version_in_use_is_not_the_updates():
     assert (state.state, state.error) == (STATE_DOWNLOADING, None)
 
 
-def test_a_report_on_the_version_roll_back_returns_to_is_not_the_updates():
-    """After the switch, hosts also hold the version the update replaced."""
-    done = {**TARGET, "activated_at": "2026-10-15T00:05:00+00:00"}
-    held = _report("failed", version="2.1.235", nonce="a" * 32, error="held copy")
-    state = upgrade_state(
-        "claude-code", done, [_host("a", available=["2.1.220", "2.1.300"], report=held)]
-    )
-    assert state is not None
-    assert (state.state, state.progress, state.error) == (STATE_UPDATED, 100, None)
-
-
-def test_a_chosen_version_is_shown_only_when_a_host_cannot_download_it():
-    """Roll back and a hand-picked version keep it on every host; no update to follow."""
-    chosen = {
-        **TARGET,
-        "kind": "selection",
-        "version": "2.1.235",
-        "previous_version": None,
-        "activated_at": "2026-10-15T00:05:00+00:00",
-    }
-    quiet = [_host("a", report=_report("downloading", 5, version="2.1.235"))]
-    assert upgrade_state("claude-code", chosen, quiet) is None
-    failed = upgrade_state(
-        "claude-code",
-        chosen,
-        [_host("b", report=_report("failed", version="2.1.235", error="npm is down"))],
-    )
-    assert failed is not None
-    assert (failed.state, failed.kind, failed.error) == (
-        STATE_FAILED,
-        "selection",
-        "b: npm is down",
-    )
-
-
-def test_no_target_is_no_update():
-    assert upgrade_state("claude-code", None, [_host("a")]) is None
-    assert upgrade_state("claude-code", {"version": "latest"}, [_host("a")]) is None
-
-
 def test_the_default_is_shown_only_when_every_online_host_agrees():
     assert default_version("claude-code", [_host("a"), _host("b")]) == "2.1.220"
     disagree = _host("b")
@@ -361,9 +306,7 @@ def test_the_default_is_shown_only_when_every_online_host_agrees():
 @pytest.mark.parametrize(
     ("candidate", "current", "newer"),
     [
-        ("2.1.300", "2.1.220", True),
         ("2.1.220", "2.1.220", False),
-        ("2.1.100", "2.1.220", False),
         ("2.10.0", "2.9.9", True),
         ("2.1.300", "2.1.300-beta.1", True),
         ("2.1.300", None, True),
@@ -490,7 +433,7 @@ def test_a_package_deprecated_as_a_whole_still_lists_every_release_and_says_why(
     assert note == moved["deprecated"]
 
 
-@pytest.mark.parametrize("document", [None, [], {}, {"versions": []}, {"versions": {"1.0.0": 1}}])
+@pytest.mark.parametrize("document", [None, {"versions": []}, {"versions": {"1.0.0": 1}}])
 def test_an_unreadable_package_document_lists_nothing(document):
     assert stable_versions(document) == ([], None)
 

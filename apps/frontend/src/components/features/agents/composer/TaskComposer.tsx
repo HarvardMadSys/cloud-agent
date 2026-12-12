@@ -947,9 +947,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
       {skillLibrary.error ? (
         <div className="mt-3 text-center text-sm text-red-600 dark:text-red-400" role="alert">
-          {skillLibrary.error} You can still start a task with your account defaults.{' '}
+          {t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}{' '}
           <button type="button" onClick={() => void skillLibrary.reload()} className="underline">
-            Retry loading skills
+            {t('skills.retryLoading')}
           </button>
         </div>
       ) : null}

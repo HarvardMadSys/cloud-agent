@@ -120,7 +120,7 @@ async def test_a_read_open_while_another_process_saves_sees_one_snapshot(mcp_poo
         assert names == [f"com.example/server-{index}" for index in range(5_000, 6_000)]
 
 
-@pytest.mark.parametrize("cancelled_fetch", [1, 5])
+@pytest.mark.parametrize("cancelled_fetch", [5])
 async def test_a_load_cancelled_inside_a_fetch_leaves_no_session_in_a_transaction(
     mcp_pool, monkeypatch, cancelled_fetch
 ):

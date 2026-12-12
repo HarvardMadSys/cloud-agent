@@ -113,7 +113,11 @@ function conversations(seed: number, steps: number) {
 const contextOf = (jobs: AgentJobApi[]) => turnContextFromJobs(jobs);
 
 describe('the conversation steps a page reads as a turn streams', () => {
-  it.each([1, 2, 3, 4, 5, 6])('match the whole conversation built again, stream %i', (seed) => {
+  // Between them, these streams take every branch of conversations(): 1 and 2
+  // the late record read as another turn, 51 all three late records, including
+  // the one no turn claims. Seeds 3 to 6, which took no branch these miss, ran
+  // here before.
+  it.each([1, 2, 51])('match the whole conversation built again, stream %i', (seed) => {
     const snapshots = conversations(seed, 250);
     const { read, counted } = countingReader();
     const steps = snapshots.map(({ jobs, events }) => read(events, contextOf(jobs)));

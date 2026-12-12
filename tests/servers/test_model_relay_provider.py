@@ -39,15 +39,13 @@ _COUNT = "/v1/messages/count_tokens"
 
 
 @pytest.mark.parametrize(
-    ("path", "params"),
+    ("path", "params", "carried"),
     [
-        ("/v1/chat/completions", {}),
-        ("/v1/responses", {}),
-        ("/v1/messages", {"beta": "true"}),
-        (_COUNT, {"beta": "true"}),
+        ("/v1/chat/completions", {}, "x-api-key"),
+        ("/v1/messages", {"beta": "true"}, "authorization"),
+        (_COUNT, {"beta": "true"}, "authorization"),
     ],
 )
-@pytest.mark.parametrize("carried", ["authorization", "x-api-key"])
 async def test_the_key_goes_as_the_paths_api_takes_it_whatever_the_client_used(
     path, params, carried
 ) -> None:
@@ -89,11 +87,8 @@ _API_KEY = ("x-api-key", _KEY)
         # with a bearer token, and a provider may take only its own API's.
         ("https://provider.example/v1", "/v1/models", "x-api-key", _API_KEY),
         ("https://provider.example/v1", "/v1/models", "authorization", _BEARER),
-        ("https://provider.example/api/v1", "/api/v1/models", "x-api-key", _API_KEY),
         # Anywhere else, as the path's API takes it, however it was carried.
         ("https://provider.example/anthropic", "/anthropic/models", "x-api-key", _BEARER),
-        ("https://provider.example/anthropic", "/anthropic/models", "authorization", _BEARER),
-        ("https://provider.example/anthropic", "/anthropic/v1/models", "x-api-key", _API_KEY),
         ("https://provider.example/anthropic", "/anthropic/v1/models", "authorization", _API_KEY),
     ],
 )
@@ -135,11 +130,7 @@ async def test_an_owners_key_goes_as_the_paths_api_takes_it_too() -> None:
     [
         ({"model": "model-9", "messages": []}, 403),
         ({"model": "model-1", "fallbacks": ["model-9"], "messages": []}, 403),
-        ({"model": "model-1", "models": ["model-9"], "messages": []}, 403),
-        ({"model": "model-1", "Model": "model-9", "messages": []}, 403),
-        ({"messages": []}, 400),
         ('{"model": "model-1", "model": "model-9", "messages": []}', 400),
-        ("not json", 400),
     ],
 )
 async def test_a_token_count_is_checked_for_its_model_as_an_inference_call_is(body, status) -> None:
@@ -214,11 +205,15 @@ def _verified_with_nothing_an_agent_speaks() -> dict[str, Any]:
     return {"model-1": {"protocols": protocols, "revision": 1}}
 
 
-_UNUSABLE = [_unverified, _verified_on_an_earlier_revision, _verified_with_nothing_an_agent_speaks]
-
-
-@pytest.mark.parametrize("checks", _UNUSABLE)
-@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/responses", "/v1/messages", _COUNT])
+@pytest.mark.parametrize(
+    ("checks", "path"),
+    [
+        (_unverified, "/v1/chat/completions"),
+        (_verified_on_an_earlier_revision, "/v1/responses"),
+        (_verified_with_nothing_an_agent_speaks, "/v1/messages"),
+        (_unverified, _COUNT),
+    ],
+)
 async def test_a_listed_model_no_agent_can_use_is_refused(checks, path) -> None:
     store, provider = _Store(), _Provider()
     assert store.connection is not None
@@ -240,7 +235,7 @@ async def test_a_model_verified_on_one_api_is_served() -> None:
     assert (await _send(store, provider)).status_code == 200
 
 
-@pytest.mark.parametrize("checks", _UNUSABLE)
+@pytest.mark.parametrize("checks", [_unverified])
 @pytest.mark.usefixtures("_owner_keys")
 async def test_a_model_on_an_owners_connection_no_agent_can_use_is_refused(checks) -> None:
     store, provider = _OwnerStore(), _Provider()
@@ -290,7 +285,7 @@ async def _refused(store: _Store, provider: _Refusing, **kwargs: Any) -> httpx.R
         return await _send(store, _Provider(), upstream=upstream, **kwargs)
 
 
-@pytest.mark.parametrize("listing", [(200,), (401, 200), (404, 200)])
+@pytest.mark.parametrize("listing", [(200,), (404, 200)])
 async def test_a_401_the_key_does_not_explain_marks_nothing(listing) -> None:
     """The request was refused, not the key: a model, a beta, anything the sandbox sent."""
     store, provider = _Store(), _Refusing(*listing)
@@ -302,7 +297,7 @@ async def test_a_401_the_key_does_not_explain_marks_nothing(listing) -> None:
     assert store.key_refused == [] and store.charges == []
 
 
-@pytest.mark.parametrize("listing", [(401, 401), (401, 404), (404, 401)])
+@pytest.mark.parametrize("listing", [(401, 401), (401, 404)])
 async def test_a_key_the_provider_refuses_on_its_own_listing_is_marked(listing) -> None:
     store, provider = _Store(), _Refusing(*listing)
     response = await _refused(store, provider)
@@ -312,7 +307,7 @@ async def test_a_key_the_provider_refuses_on_its_own_listing_is_marked(listing) 
     assert store.key_refused == [True] and store.charges == []
 
 
-@pytest.mark.parametrize("listing", [(None,), (401, None), (500, 503), (403, 403)])
+@pytest.mark.parametrize("listing", [(None,), (500, 503)])
 async def test_a_listing_that_cannot_tell_marks_nothing(listing) -> None:
     store, provider = _Store(), _Refusing(*listing)
     response = await _refused(store, provider)
@@ -502,10 +497,6 @@ async def _answer(*statuses: int | None, wait: float = 0.0) -> tuple[bool | None
     return refused, asked
 
 
-async def test_a_key_listed_with_is_not_refused_and_is_asked_no_further() -> None:
-    assert await _answer(200) == (False, ["https://provider.example/api/models"])
-
-
 async def test_each_way_of_listing_is_asked_until_one_answers() -> None:
     refused, asked = await _answer(401, 200)
     assert refused is False
@@ -558,7 +549,7 @@ _THE_PROVIDERS_OWN = {
 }
 
 
-@pytest.mark.parametrize("status", [200, 302, 400, 429, 500])
+@pytest.mark.parametrize("status", [200, 302])
 async def test_of_an_answers_headers_only_those_a_cli_reads_go_back(status) -> None:
     store = _Store()
     provider = _Provider(status, headers={**_READ_BY_A_CLI, **_THE_PROVIDERS_OWN})

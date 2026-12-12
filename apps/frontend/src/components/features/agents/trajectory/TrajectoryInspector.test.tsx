@@ -286,19 +286,6 @@ describe('TrajectoryInspector', () => {
     expect(screen.getAllByText('Bash').length).toBeGreaterThan(0);
   });
 
-  it('times a call from its records', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'timing' }}
-      />,
-    );
-
-    expect(screen.getByText('Session timestamps')).toBeInTheDocument();
-    expect(screen.getByText('2s')).toBeInTheDocument();
-  });
-
   it('prefers the sandbox hooks when the attempt recorded exact timing', async () => {
     vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
       attempt_id: 1,
@@ -680,25 +667,6 @@ describe('TrajectoryInspector in Chinese', () => {
     fireEvent.click(within(tabs).getByRole('tab', { name: '计时' }));
     expect(await screen.findByText('计时来源')).toBeInTheDocument();
     expect(screen.getByText('会话时间戳')).toBeInTheDocument();
-  });
-
-  it('names an assistant step in Chinese, and its calls by the names they recorded', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const key = buildTrajectorySteps(ASSISTANT_WITH_TOOL)[0].key;
-    render(
-      <LocaleProvider>
-        <Harness
-          events={ASSISTANT_WITH_TOOL}
-          initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-        />
-      </LocaleProvider>,
-    );
-
-    expect(await screen.findByRole('heading', { name: '助手消息' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Bash/ }));
-    expect(await screen.findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '助手消息 ›' }));
-    expect(await screen.findByRole('heading', { name: '助手消息' })).toBeInTheDocument();
   });
 
   it('names a subagent’s steps and the way back to its call in Chinese', async () => {

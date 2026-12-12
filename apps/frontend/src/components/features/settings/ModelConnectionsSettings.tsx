@@ -103,6 +103,24 @@ function Connections() {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
+  // Opening the form removes Add connection, or disables every card's Edit,
+  // and closing it removes the form: focus would fall to the page each time.
+  // The form takes focus when it opens; when it closes, focus goes back to
+  // the control that opened it, on its card as drawn for the saved version.
+  const addButton = useRef<HTMLButtonElement>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const opener = useRef<{ edited?: string } | null>(null);
+  const closeForm = () => {
+    opener.current = { edited: editing === 'new' ? undefined : editing?.id };
+    setEditing(null);
+  };
+  useEffect(() => {
+    const from = opener.current;
+    if (editing !== null || !from) return;
+    opener.current = null;
+    const edit = from.edited ? editButtons.current.get(from.edited) : undefined;
+    (edit ?? addButton.current)?.focus();
+  }, [editing]);
   // A card is drawn anew for each version of its connection, which clears
   // what it said about the one before; a refresh's answer is such a version,
   // so what the refresh found is kept here, by connection.
@@ -201,6 +219,7 @@ function Connections() {
       />
       {available && !editing ? (
         <button
+          ref={addButton}
           type="button"
           className="ui-button ui-button-secondary mt-4 min-h-11"
           onClick={() => setEditing('new')}
@@ -216,9 +235,9 @@ function Connections() {
           operate={operate}
           onSaved={(connection) => {
             if (connection) saved(connection, { created: editing === 'new' });
-            setEditing(null);
+            closeForm();
           }}
-          onCancel={() => setEditing(null)}
+          onCancel={closeForm}
         />
       ) : null}
       {data?.connections.length === 0 && !editing ? (
@@ -233,6 +252,10 @@ function Connections() {
             operate={operate}
             refreshed={refreshed[connection.id]}
             offer={offerOf(connection)}
+            editRef={(button) => {
+              if (button) editButtons.current.set(connection.id, button);
+              else editButtons.current.delete(connection.id);
+            }}
             onEdit={() => setEditing(connection)}
             onChange={(changed) => saved(changed)}
             onRefreshed={(note) => noteRefreshed(connection.id, note)}

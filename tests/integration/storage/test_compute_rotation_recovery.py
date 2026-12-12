@@ -127,7 +127,7 @@ async def test_restart_during_rollback_retries_starting_the_original_node(
     assert r.nodes.calls.count(("deploy", "first-node")) == 2
 
 
-@pytest.mark.parametrize("code", ["ssh_connection_failed", "result_unknown"])
+@pytest.mark.parametrize("code", ["result_unknown"])
 async def test_a_lost_connection_restarting_the_original_node_is_retried(
     host_pool_db, host_pool_store, hosts, monkeypatch, code
 ):

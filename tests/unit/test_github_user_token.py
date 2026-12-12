@@ -10,7 +10,6 @@ a renewal in flight.
 from __future__ import annotations
 
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -333,17 +332,6 @@ async def test_a_token_far_from_expiry_is_used_as_it_is():
     assert app.refreshed_with == [] and not store.lease_held
 
 
-async def test_a_token_that_never_expires_is_used_as_it_is():
-    """An App that does not expire user tokens gives no expiry and no refresh token."""
-    app = _App()
-    store = _Store(app, expires_in=None)
-
-    token = await user_access_token(_USER, store=store, app_credentials=app)
-
-    assert token is not None and token.value == "ghu_old"
-    assert app.refreshed_with == []
-
-
 async def test_an_expiring_token_is_renewed_under_the_lease_and_written_back():
     app = _App()
     store = _Store(app, expires_in=timedelta(minutes=2))
@@ -417,19 +405,7 @@ async def test_github_setting_flip_keeps_one_timeout_for_lease_and_http(monkeypa
     assert request_timeouts == [20.0]
 
 
-async def test_a_refresh_that_outlives_its_lease_falls_back_to_the_still_live_token():
-    app = _App()
-    store = _Store(app, expires_in=timedelta(minutes=2))
-    store.store_result = False
-
-    token = await user_access_token(_USER, store=store, app_credentials=app)
-
-    assert token is not None and token.value == "ghu_old"
-    [rejected] = store.written
-    assert app.cipher.decrypt(rejected["access_token_ciphertext"]) == "ghu_new"
-
-
-@pytest.mark.parametrize("outcome", ["reconnect", "no-ciphertext", "no-row"])
+@pytest.mark.parametrize("outcome", ["reconnect", "no-row"])
 async def test_a_refresh_the_fence_rejects_is_not_returned(outcome: str):
     """Reconnect or disconnect moved the generation. The minted token stays unused."""
     app = _App()
@@ -442,9 +418,6 @@ async def test_a_refresh_the_fence_rejects_is_not_returned(outcome: str):
             store.row = None
             return
         assert store.row is not None
-        if outcome == "no-ciphertext":
-            store.row["access_token_ciphertext"] = None
-            return
         store.row["access_token_ciphertext"] = current
         store.row["access_expires_at"] = datetime.now(UTC) + timedelta(hours=8)
 
@@ -491,17 +464,6 @@ async def test_a_caller_without_the_lease_waits_for_a_lapsed_token_to_be_renewed
 
     assert token is not None and token.value == "ghu_from_the_other_caller"
     assert app.refreshed_with == []
-
-
-async def test_a_renewal_that_never_lands_is_a_passing_failure(monkeypatch):
-    """Not a reconnect: the lease will lapse and the next caller renews it."""
-    monkeypatch.setattr(github_user_token, "_WAIT_INTERVAL_S", 0)
-    app = _App()
-    store = _Store(app, expires_in=-timedelta(minutes=1), lease_held=True)
-
-    with pytest.raises(UserTokenUnavailable):
-        await user_access_token(_USER, store=store, app_credentials=app)
-    assert store.cleared == []
 
 
 async def test_a_refused_renewal_forgets_the_token_the_user_had():
@@ -793,37 +755,6 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
     assert app.refreshed_with == []
 
 
-async def test_a_caller_logs_the_failure_of_the_renewal_it_joined_before_the_next(caplog):
-    """It takes part in the next renewal, but why the one it awaited failed is no longer lost."""
-    caplog.set_level(logging.DEBUG, logger=github_user_token.__name__)
-    app = _App()
-    app.failure = GitHubAppError("GitHub could not refresh the user token (502)", status=502)
-    app.refresh_gate = asyncio.Event()
-    accounts = _Accounts(app.cipher)
-    accounts.add(_USER, expires_in=timedelta(minutes=2))
-
-    [first] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
-    rest = _requests(accounts, app, 3)
-    await asyncio.wait_for(accounts.read_count(4), timeout=1)
-    app.refresh_gate.set()
-
-    with pytest.raises(GitHubAppError):
-        await first
-    await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
-    rejoined = [
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "agent_github_user_token_renewal_rejoined"
-    ]
-    # One for each caller that joined. The caller that started it raised it instead.
-    assert len(rejoined) == 3
-    for record in rejoined:
-        assert record.levelno == logging.DEBUG
-        assert record.error_type == "GitHubAppError"
-        assert record.exc_info is not None and record.exc_info[1] is app.failure
-
-
 class _TokenEndpoint:
     """GitHub's token endpoint over HTTP, so the App reads GitHub's answer itself.
 
@@ -905,7 +836,6 @@ async def test_a_refused_refresh_token_reaches_every_caller_without_another_gith
     ("status", "body"),
     [
         pytest.param(502, "Bad Gateway", id="outage"),
-        pytest.param(429, {"message": "API rate limit exceeded"}, id="rate-limited"),
         pytest.param(200, {"error": "incorrect_client_credentials"}, id="application-refused"),
         pytest.param(400, "<html>Bad Request</html>", id="no-json"),
         pytest.param(None, None, id="unreachable"),

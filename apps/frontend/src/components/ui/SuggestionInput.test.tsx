@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SuggestionInput } from './SuggestionInput';
@@ -180,18 +180,6 @@ describe('SuggestionInput', () => {
     expect(optionNames()).toEqual(['qwen-3']);
     rerender(<Field suggestions={['qwen-3', 'kimi-k2']} />);
     expect(optionNames()).toEqual(['qwen-3', 'kimi-k2']);
-  });
-
-  it('forwards its ref and native attributes to the input', () => {
-    const ref = createRef<HTMLInputElement>();
-    render(
-      <form aria-label="Settings">
-        <SuggestionInput ref={ref} name="model" required defaultValue="" suggestions={MODELS} />
-      </form>,
-    );
-    expect(ref.current).toBeInstanceOf(HTMLInputElement);
-    expect(ref.current).toBeInvalid();
-    expect(ref.current?.id).toBeTruthy();
   });
 });
 

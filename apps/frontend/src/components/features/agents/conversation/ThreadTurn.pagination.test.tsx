@@ -9,6 +9,7 @@ vi.mock('@/lib/api/agents/threads', () => ({ getAgentThreadMessage: vi.fn() }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('explicit message preview expansion', () => {

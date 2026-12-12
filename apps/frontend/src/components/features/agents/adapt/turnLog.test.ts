@@ -62,24 +62,25 @@ function streamSnapshots(seed: number, steps: number) {
 }
 
 describe('a running turn projected as it streams', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
-    'reads the same as the log read whole, for random stream %i',
-    (seed) => {
-      const snapshots = streamSnapshots(seed, 400);
-      const append = vi.spyOn(TranscriptFold.prototype, 'append');
-      const project = createTurnLogProjector();
-      const projected = snapshots.map(({ job, events }) => project(job, events));
-      const folded = append.mock.calls.reduce((sum, [batch]) => sum + batch.length, 0);
-      append.mockRestore();
+  // Each of these streams records every event kind, a repeated id, an attempt
+  // out of order, every job state and a turn with no attempt. Streams 3 to 6
+  // ran here before: 3, 4 and 5 had no turn without an attempt, and 6 took
+  // nothing these miss.
+  it.each([1, 2, 7, 8])('reads the same as the log read whole, for random stream %i', (seed) => {
+    const snapshots = streamSnapshots(seed, 400);
+    const append = vi.spyOn(TranscriptFold.prototype, 'append');
+    const project = createTurnLogProjector();
+    const projected = snapshots.map(({ job, events }) => project(job, events));
+    const folded = append.mock.calls.reduce((sum, [batch]) => sum + batch.length, 0);
+    append.mockRestore();
 
-      snapshots.forEach(({ job, events }, step) => {
-        expect(projected[step], `step ${step}`).toEqual(readTurnLog(job, events));
-      });
-      // Read whole at every step, the log would fold this many events.
-      const whole = snapshots.reduce((sum, { events }) => sum + events.length, 0);
-      expect(folded).toBeLessThan(whole / 4);
-    },
-  );
+    snapshots.forEach(({ job, events }, step) => {
+      expect(projected[step], `step ${step}`).toEqual(readTurnLog(job, events));
+    });
+    // Read whole at every step, the log would fold this many events.
+    const whole = snapshots.reduce((sum, { events }) => sum + events.length, 0);
+    expect(folded).toBeLessThan(whole / 4);
+  });
 
   it('reads the same through the page adapter, with stored turns and a reload', () => {
     const stored = (jobId: string, turnNo: number, seed: number, from: number) => {

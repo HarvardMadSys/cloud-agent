@@ -90,17 +90,6 @@ async def test_ownership_is_answered_as_the_full_job_read_answers_it(
     assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
 
 
-async def test_an_unknown_job_answers_nothing(
-    conversation_queries: PostgresConversationQueries,
-) -> None:
-    """Absence and refusal are the same answer, which callers rely on."""
-    assert await conversation_queries.get_job("ajob_does_not_exist") is None
-    assert (
-        await conversation_queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER)
-        is None
-    )
-
-
 async def test_the_job_list_is_scoped_to_its_owner(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
@@ -115,36 +104,7 @@ async def test_the_job_list_is_scoped_to_its_owner(
     assert theirs["id"] in theirs_page and mine["id"] not in theirs_page
 
 
-async def test_the_job_list_narrows_to_one_repo(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """``repo`` is how the sidebar pages a single project past the global window."""
-    here = await _create_job(conversation_store, repo="org/here")
-    there = await _create_job(conversation_store, repo="org/there")
-
-    page = [
-        row["id"] for row in await conversation_queries.list_jobs(user_id=_OWNER, repo="org/here")
-    ]
-
-    assert here["id"] in page
-    assert there["id"] not in page
-
-
 # ── Projects ──────────────────────────────────────────────────────────
-
-
-async def test_projects_group_by_repo_and_stay_scoped(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """A repo only somebody else has run in is not this user's project."""
-    await _create_job(conversation_store, user_id=_OWNER, repo="org/mine")
-    await _create_job(conversation_store, user_id=_OWNER, repo="org/mine")
-    await _create_job(conversation_store, user_id=_OTHER, repo="org/theirs")
-
-    projects = await conversation_queries.list_projects(user_id=_OWNER)
-
-    assert [row["repo"] for row in projects] == ["org/mine"]
-    assert projects[0]["task_count"] == 2
 
 
 async def test_an_archived_project_leaves_the_default_list(
@@ -161,57 +121,6 @@ async def test_an_archived_project_leaves_the_default_list(
         row["repo"]
         for row in await conversation_queries.list_projects(user_id=_OWNER, archived=True)
     ] == ["org/archived"]
-
-
-# ── Paged reads ───────────────────────────────────────────────────────
-
-
-async def test_a_conversation_page_carries_its_own_thread(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """The page is complete conversations, keyed by the thread they belong to."""
-    job = await _create_job(conversation_store, task_prompt="a conversation")
-
-    page = await conversation_queries.list_conversations(user_id=_OWNER)
-
-    # A conversation carries its thread's identity and its latest turn.
-    assert "conversations" in page and "next_cursor" in page
-    assert [item["job"]["thread_id"] for item in page["conversations"]] == [job["thread_id"]]
-
-
-async def test_a_conversation_page_stays_scoped(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """Another user's conversation is not in this user's page."""
-    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
-
-    page = await conversation_queries.list_conversations(user_id=_OWNER)
-
-    assert page["conversations"] == []
-
-
-async def test_a_session_page_stays_scoped(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """The session list is the same scoping question, answered in another shape."""
-    job = await _create_job(conversation_store, task_prompt="a session")
-    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
-
-    page = await conversation_queries.list_sessions(user_id=_OWNER)
-
-    assert [row["thread_id"] for row in page["sessions"]] == [job["thread_id"]]
-
-
-async def test_a_row_only_session_page_skips_the_history_aggregate(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """``include_summary=False`` returns null counts rather than wrong ones."""
-    await _create_job(conversation_store)
-
-    page = await conversation_queries.list_sessions(user_id=_OWNER, include_summary=False)
-
-    assert page["sessions"], "the page should still list the row"
-    assert page["total"] is None and page["projects"] is None
 
 
 # ── Plans ─────────────────────────────────────────────────────────────

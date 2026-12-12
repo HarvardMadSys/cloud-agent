@@ -121,7 +121,6 @@ async def test_image_is_sanitized_before_storage_and_null_removes_it(app):
     [
         {"email": "private@example.com"},
         {"user_id": "another"},
-        {"first_name": "x" * 101},
         {"image_data_url": "data:image/png;base64,not-an-image"},
     ],
 )

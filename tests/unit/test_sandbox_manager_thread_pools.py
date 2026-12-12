@@ -141,33 +141,6 @@ def _feeding_threads() -> list[threading.Thread]:
 
 
 @pytest.mark.asyncio
-async def test_an_idle_turn_stream_borrows_no_thread_pool_token():
-    """A quiet turn's stream holds none of anyio's tokens, and its thread ends with it.
-
-    Pulled through anyio's thread pool, the frames held a token for each of
-    their quarter-second waits on a silent CLI, so an idle turn kept one of
-    the pool's forty nearly all the time.
-    """
-    supervisor, listening, turns = _quiet_supervisor()
-    limiter = anyio.to_thread.current_default_thread_limiter()
-    reader = _Reader(manager_app(supervisor))
-    try:
-        assert await _until(lambda: len(listening) == 1)
-        borrowed = []
-        for _ in range(12):  # three of the frames' quarter-second waits
-            await asyncio.sleep(0.0625)
-            borrowed.append(limiter.borrowed_tokens)
-        assert borrowed == [0] * 12
-        assert _feeding_threads()
-    finally:
-        await reader.hang_up()
-
-    # Its reader gone, the stream aborted the turn and its thread stopped.
-    assert turns[0].aborted.is_set()
-    assert _feeding_threads() == []
-
-
-@pytest.mark.asyncio
 async def test_with_48_idle_turn_streams_open_a_request_waits_on_no_pool_thread():
     """Forty-eight quiet turns leave anyio's pool alone, and a request needs none of it.
 

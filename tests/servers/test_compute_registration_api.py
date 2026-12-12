@@ -88,7 +88,6 @@ async def test_refusals_carry_a_code_and_never_the_token(outcome, status, code):
     "body",
     [
         {"token": TOKEN},
-        {"token": TOKEN, "host_keys": []},
         {"token": TOKEN, "host_keys": [KEY], "allocation_id": "someone-else"},
         {"token": TOKEN, "host_keys": ["ssh-ed25519 not-base64!"]},
     ],

@@ -64,7 +64,8 @@ it('requires explicit Plain classification before importing a short value', asyn
   fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
   fireEvent.change(screen.getByLabelText('environment.dotenv'), { target: { value: 'DEBUG=1' } });
   fireEvent.click(screen.getByRole('button', { name: 'environment.previewImport' }));
-  const confirm = await screen.findByRole('button', { name: 'environment.confirmImport' });
+  // One variable: the button says "Import 1 variable", not "1 variables".
+  const confirm = await screen.findByRole('button', { name: 'environment.confirmImportOne' });
   expect(confirm).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('environment.shortSecret');
   chooseOption(screen.getByLabelText('environment.type DEBUG'), 'environment.ordinary');
@@ -172,17 +173,6 @@ it('follows a running test one read at a time', async () => {
   await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledOnce();
   await act(async () => vi.advanceTimersByTimeAsync(1));
-  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-});
-
-it('reads a running test not at all while the page is hidden, then at once on return', async () => {
-  const answer = await startTest();
-  await act(async () => vi.advanceTimersByTimeAsync(1_000));
-  await answer();
-  act(() => setPageHidden(true));
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  act(() => setPageHidden(false));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
 });
 

@@ -417,12 +417,19 @@ export function McpConnectionsSection({
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {/* This button and the switch are marked aria-disabled while a
+                      server is checked or switched, not disabled: a browser
+                      takes focus from a disabled control, and these are the
+                      ones the owner just pressed. */}
                   {enabled && connection.status !== 'disabled' ? (
                     <button
                       type="button"
-                      disabled={busy.size > 0}
-                      onClick={() => void (signIn ? authorize(connection) : check([connection]))}
-                      className={BUTTON}
+                      aria-disabled={busy.size > 0}
+                      onClick={() => {
+                        if (busy.size > 0) return;
+                        void (signIn ? authorize(connection) : check([connection]));
+                      }}
+                      className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
                     >
                       {working
                         ? 'Connecting…'
@@ -441,9 +448,11 @@ export function McpConnectionsSection({
                       role="switch"
                       aria-label={`Enable ${connection.label}`}
                       aria-checked={enabled}
-                      disabled={busy.size > 0}
-                      onClick={() => void toggle(connection)}
-                      className="ui-focus-ring relative h-11 w-12 shrink-0 rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-disabled={busy.size > 0}
+                      onClick={() => {
+                        if (busy.size === 0) void toggle(connection);
+                      }}
+                      className="ui-focus-ring relative h-11 w-12 shrink-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     >
                       <span
                         aria-hidden="true"
