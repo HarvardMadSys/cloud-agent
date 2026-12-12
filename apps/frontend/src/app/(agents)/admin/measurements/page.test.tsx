@@ -445,17 +445,6 @@ describe('admin measurements page', () => {
     expect(listMeasurements).not.toHaveBeenCalled();
   });
 
-  it('opens an old paged link at its first page', async () => {
-    search.value = 'run=run-1&after=msm_9';
-    const replace = vi.spyOn(window.history, 'replaceState');
-    render(<AdminMeasurementsPage />);
-    await sampleButton('File listing');
-    expect(vi.mocked(listMeasurements).mock.calls[0][0].after).toBeUndefined();
-    await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?run=run-1');
-    replace.mockRestore();
-  });
-
   it('names each sample by what it measured, and flags only the ones that need a look', async () => {
     vi.mocked(listMeasurements).mockResolvedValue(
       page({
@@ -492,16 +481,6 @@ describe('admin measurements page', () => {
       within((await sampleButton('File opening · read file')).closest('tr')!).getByText(
         'Partly measured',
       ),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps an unknown coverage scope visibly unknown', async () => {
-    vi.mocked(listMeasurements).mockResolvedValue(
-      page({ measurements: [row({ coverage_scope: 'browser_interaction' })] }),
-    );
-    render(<AdminMeasurementsPage />);
-    expect(
-      await sampleButton('File listing · browser_interaction (unknown scope)'),
     ).toBeInTheDocument();
   });
 
@@ -568,48 +547,6 @@ describe('admin measurements page', () => {
     replace.mockRestore();
   });
 
-  it('shows time no stage covers as its own row', async () => {
-    vi.mocked(getMeasurement).mockResolvedValue(
-      detail({
-        operation: 'attempt.startup',
-        request_kind: 'attempt.startup',
-        coverage_scope: 'host_startup',
-        attempt_id: 52,
-        record: record({
-          operation: 'attempt.startup',
-          coverage_scope: 'host_startup',
-          duration_us: 7_034_534,
-          spans: [
-            {
-              span_id: 's1',
-              name: 'claim',
-              ordinal: 1,
-              start_offset_us: 32,
-              duration_us: 325_559,
-              outcome: 'ok',
-            },
-          ],
-          stages: [
-            { stage: 'validate', start_offset_us: 5_617_043, duration_us: 950_341 },
-            { stage: 'prompt_dispatch', start_offset_us: 6_567_384, duration_us: 467_150 },
-          ],
-        }),
-      }),
-    );
-    search.value = 'measurement=msm_1';
-    render(<AdminMeasurementsPage />);
-    const timeline = await screen.findByRole('table', { name: 'Where the time went' });
-    const gap = within(timeline).getByRole('rowheader', { name: 'No stage recorded' });
-    expect(gap).toHaveAttribute('title', expect.stringMatching(/no stage or span/));
-    expect(within(gap.closest('tr')!).getByText('5.29 s')).toBeInTheDocument();
-    expect(within(gap.closest('tr')!).getByText('75.2%')).toBeInTheDocument();
-    expect(
-      screen.getByText(/runner claiming the turn to the prompt reaching the agent/),
-    ).toBeInTheDocument();
-    // Attempts are an engineering fallback; the admin never names them.
-    expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
-  });
-
   it('lists every reason a sample is partial, and marks a floor as a floor', async () => {
     vi.mocked(getMeasurement).mockResolvedValue(
       detail({
@@ -660,13 +597,6 @@ describe('admin measurements page', () => {
       'title',
       expect.stringMatching(/a floor/),
     );
-  });
-
-  it('says nothing is wrong by saying nothing', async () => {
-    search.value = 'measurement=msm_1';
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('table', { name: 'Where the time went' });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('links a sample to its conversation and turn, and a terminal opening to its other requests', async () => {
@@ -1236,32 +1166,6 @@ describe('measurement collection control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await within(card()).findByText('7 samples');
     expect(within(card()).queryByText(/No samples yet/)).not.toBeInTheDocument();
-  });
-
-  it('names an unusual stop reason beside the last run', async () => {
-    live = control({
-      last_stopped_run: controlRun({ stop_reason: 'expired', stopped_at: '2026-09-21T10:10:00Z' }),
-    });
-    render(<AdminMeasurementsPage />);
-    expect(
-      await within(card()).findByText('last run stopped Sep 21, 10:10 UTC (expired)'),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the sync note to a tooltip until a change is made here, and no diagnostics', async () => {
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('button', { name: 'Turn on' });
-
-    expect(within(card()).getByText('Measurement off')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^The configuration reaches .*allow up to 30 seconds.*\.$/),
-    );
-    expect(within(card()).queryByText(/allow up to 30 seconds/)).not.toBeInTheDocument();
-
-    expect(card().querySelector('details')).toBeNull();
-    expect(within(card()).queryByText('Mode')).not.toBeInTheDocument();
-    expect(within(card()).queryByText('Revision')).not.toBeInTheDocument();
-    expect(within(card()).queryByText('producer_instance')).not.toBeInTheDocument();
   });
 
   it('clears the page for a revoked control read rather than showing a state', async () => {

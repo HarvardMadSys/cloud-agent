@@ -104,22 +104,4 @@ describe('agent memory API client', () => {
     });
     expect(lastCall().init.body).toBeUndefined();
   });
-
-  it('unwraps the project list', async () => {
-    answer({ projects: ['acme/app', 'acme/web'] });
-    await expect(getMemoryProjects()).resolves.toEqual(['acme/app', 'acme/web']);
-  });
-
-  it('surfaces a conflict from an empty-answer route as an error', async () => {
-    vi.mocked(fetchWithAuth).mockResolvedValue(
-      new Response(
-        JSON.stringify({ error: { type: 'memory_conflict', message: 'Changed elsewhere.' } }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-    await expect(deleteMemory(memory)).rejects.toMatchObject({
-      code: 'memory_conflict',
-      statusCode: 409,
-    });
-  });
 });

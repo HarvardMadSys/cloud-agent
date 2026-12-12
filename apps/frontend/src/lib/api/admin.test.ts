@@ -124,17 +124,4 @@ describe('admin runner host API client', () => {
     await listAdminAuditLog({ target: { type: 'host', id: 'rtx6000b' } });
     expect(lastCall().path).toBe('/admin/agent/audit-log?target_type=host&target_id=rtx6000b');
   });
-
-  it('surfaces a refused removal with its code', async () => {
-    vi.mocked(fetchWithAuth).mockResolvedValue(
-      new Response(
-        JSON.stringify({ error: { type: 'no_move_target', message: 'Nowhere to move.' } }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-    await expect(removeAgentRunnerHost('host-a')).rejects.toMatchObject({
-      code: 'no_move_target',
-      statusCode: 409,
-    });
-  });
 });

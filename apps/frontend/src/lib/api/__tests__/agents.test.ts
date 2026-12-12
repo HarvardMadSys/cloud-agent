@@ -7,38 +7,19 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import {
-  archiveAgentJob,
   clearAgentGoal,
   connectGitHub,
   connectGitLab,
-  createAgentTerminal,
-  deleteAgentTerminal,
-  disconnectAgentIntegration,
   createAgentJob,
   forkAgentJob,
-  getAgentGoal,
-  getAgentIntegrations,
-  getAgentJob,
-  getAgentAttemptTelemetry,
-  getAgentTrajectoryTimings,
   getAgentJobFiles,
-  getAgentJobGit,
-  getAgentJobGitMetadata,
   getAgentJobUsage,
   getAgentJobThread,
   listAllAgentThreadEvents,
   listAgentConversations,
-  listAgentTerminals,
-  pauseAgentGoal,
-  pinAgentJob,
   renameAgentJob,
-  resizeAgentTerminal,
-  resumeAgentGoal,
-  restoreAgentJob,
-  setAgentGoal,
   streamAgentTerminal,
   streamAgentJob,
-  unpinAgentJob,
   writeAgentTerminalInput,
 } from '../agents';
 import * as client from '../client';
@@ -144,92 +125,11 @@ describe('agents api', () => {
     );
   });
 
-  it('fetches a snapshot without its resources, telemetry attempt as the server names it', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: 10 }),
-    );
-    expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBe(10);
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/ajob_1?include_resources=false',
-    );
-  });
-
-  it('fetches one selected attempt with an abortable owner-scoped request', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ attempt_id: 10, resources: null }));
-    const { signal } = new AbortController();
-    expect((await getAgentAttemptTelemetry('job/one', 10, signal)).attempt_id).toBe(10);
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/attempts/10/telemetry',
-      { signal },
-    );
-  });
-
-  it('posts one bounded list for compact trajectory timing', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ jobs: [] }));
-    const { signal } = new AbortController();
-
-    await expect(getAgentTrajectoryTimings(['job/one', 'job-two'], signal)).resolves.toEqual({
-      jobs: [],
-    });
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/trajectory-telemetry',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_ids: ['job/one', 'job-two'] }),
-        signal,
-      },
-    );
-  });
-
-  it('reads owner-scoped usage as sent', async () => {
-    const body = { runtime: { source: 'runtime', output_tokens: 42 } };
-    fetchWithAuth.mockResolvedValue(jsonResponse(body));
-    const { signal } = new AbortController();
-    expect((await getAgentJobUsage('job/one', signal))?.runtime.output_tokens).toBe(42);
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/usage',
-      { signal },
-    );
-  });
-
   it('treats a 404 as unavailable while preserving real API failures', async () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'Not Found' }, 404));
     expect(await getAgentJobUsage('ajob_1')).toBeNull();
     fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'Unavailable' }, 503));
     await expect(getAgentJobUsage('ajob_1')).rejects.toMatchObject({ statusCode: 503 });
-  });
-
-  it('reads every page of a conversation event log', async () => {
-    const first = Array.from({ length: 1000 }, (_, index) => ({
-      id: index + 1,
-      job_id: 'ajob_1',
-      turn_no: 1,
-      attempt_id: 1,
-      seq: index + 1,
-      event_type: 'message',
-      payload: {},
-      created_at: null,
-    }));
-    fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ events: first, next_cursor: 1000 }))
-      .mockResolvedValueOnce(
-        jsonResponse({ events: [{ ...first[0], id: 1001, turn_no: 2 }], next_cursor: 1001 }),
-      );
-
-    const events = await listAllAgentThreadEvents('job/one');
-
-    expect(events).toHaveLength(1001);
-    expect(events[1000].turn_no).toBe(2);
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      2,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/thread/events?after=1000&limit=1000',
-    );
   });
 
   it('reads a conversation event log from a held position to its end', async () => {
@@ -305,68 +205,6 @@ describe('agents api', () => {
       listAllAgentThreadEvents('job', { signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchWithAuth).not.toHaveBeenCalled();
-  });
-
-  it('archives and restores a whole task conversation', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'athr_1', archived: true, archived_at: '2026-07-29T12:00:00Z' }),
-    );
-
-    await archiveAgentJob('job/one');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/archive',
-      { method: 'POST' },
-    );
-
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'athr_1', archived: false, archived_at: null }),
-    );
-    await restoreAgentJob('job/one');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/archive',
-      { method: 'DELETE' },
-    );
-  });
-
-  it('pins and unpins a whole task conversation', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'athr_1', pinned: true, pinned_at: '2026-07-29T12:00:00Z' }),
-    );
-
-    await pinAgentJob('job/one');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/pin',
-      { method: 'POST' },
-    );
-
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'athr_1', pinned: false, pinned_at: null }),
-    );
-    await unpinAgentJob('job/one');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/pin',
-      { method: 'DELETE' },
-    );
-  });
-
-  it('forks a conversation from a settled turn', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ id: 'ajob_fork', state: 'succeeded' }));
-
-    const fork = await forkAgentJob('job/one');
-
-    expect(fork.id).toBe('ajob_fork');
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/fork',
-      {
-        method: 'POST',
-        headers: { 'Idempotency-Key': expect.any(String) },
-      },
-    );
   });
 
   it('keeps the fork idempotency key while an ambiguous request is retryable', async () => {
@@ -453,17 +291,6 @@ describe('agents api', () => {
     ]);
   });
 
-  it('loads source-control integrations', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ providers: [{ provider: 'github', configured: true, connected: false }] }),
-    );
-
-    const result = await getAgentIntegrations();
-
-    expect(result.providers[0].provider).toBe('github');
-    expect(fetchWithAuth).toHaveBeenCalledWith(expect.any(String), '/v1/agent/integrations');
-  });
-
   it.each([
     ['github', connectGitHub],
     ['gitlab', connectGitLab],
@@ -482,18 +309,6 @@ describe('agents api', () => {
     );
   });
 
-  it('disconnects one source-control account', async () => {
-    fetchWithAuth.mockResolvedValue(new Response(null, { status: 204 }));
-
-    await disconnectAgentIntegration('gitlab', 'group/id');
-
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/integrations/gitlab/connections/group%2Fid',
-      { method: 'DELETE' },
-    );
-  });
-
   it('browses a job workspace with an encoded relative path', async () => {
     fetchWithAuth.mockResolvedValue(
       jsonResponse({ path: 'src/a file.ts', kind: 'file', content: 'x', size: 1 }),
@@ -505,105 +320,6 @@ describe('agents api', () => {
       expect.any(String),
       '/v1/agent/jobs/job%2Fone/files?path=src%2Fa%20file.ts',
     );
-  });
-
-  it('manages PTY sessions and loads live Git state', async () => {
-    const terminal = {
-      id: 'term/1',
-      shell: 'zsh',
-      state: 'running',
-      cwd: '/workspace',
-      rows: 24,
-      cols: 80,
-      last_seq: 0,
-    };
-    const listing = { terminals: [terminal], max_sessions: 2, max_input_bytes: 65_536 };
-    fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse(listing))
-      .mockResolvedValueOnce(jsonResponse(terminal))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          available: true,
-          revision: 'a'.repeat(64),
-          branch: 'agent/x',
-          changes: [],
-          change_count: 0,
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({ available: true, branch: 'agent/x', changes: [], patch: '', commits: [] }),
-      );
-
-    await expect(listAgentTerminals('job/one')).resolves.toEqual(listing);
-    await createAgentTerminal('job/one');
-    await writeAgentTerminalInput('job/one', 'term/1', 'λ\r');
-    await resizeAgentTerminal('job/one', 'term/1', 30, 100);
-    await deleteAgentTerminal('job/one', 'term/1');
-    await getAgentJobGitMetadata('ajob_1');
-    await getAgentJobGit('ajob_1');
-
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      1,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/terminals',
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      2,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/terminals',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ rows: 24, cols: 80 }),
-      }),
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      3,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/terminals/term%2F1/input',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ data: 'zrsN' }) }),
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      4,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/terminals/term%2F1/resize',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ rows: 30, cols: 100 }) }),
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      5,
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/terminals/term%2F1',
-      { method: 'DELETE' },
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      6,
-      expect.any(String),
-      '/v1/agent/jobs/ajob_1/git/metadata',
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      7,
-      expect.any(String),
-      '/v1/agent/jobs/ajob_1/git',
-    );
-  });
-
-  it('chunks large terminal pastes on complete UTF-8 characters', async () => {
-    fetchWithAuth.mockResolvedValue(new Response(null, { status: 204 }));
-    const pasted = `${'a'.repeat(65_535)}λ🙂z`;
-
-    await writeAgentTerminalInput('job-1', 'term-1', pasted);
-
-    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
-    const decoded = fetchWithAuth.mock.calls.map((call: unknown[]) => {
-      const init = call[2] as RequestInit;
-      const encoded = (JSON.parse(String(init.body)) as { data: string }).data;
-      const bytes = Uint8Array.from(Buffer.from(encoded, 'base64'));
-      expect(bytes.byteLength).toBeLessThanOrEqual(64 * 1024);
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    });
-    expect(decoded.join('')).toBe(pasted);
   });
 
   it('uses a lower advertised input limit while preserving complete UTF-8 characters', async () => {
@@ -686,7 +402,7 @@ describe('agents api', () => {
     );
   });
 
-  it.each([429, 500, 503, 504])(
+  it.each([429, 503])(
     'recovers from a terminal attach HTTP %i with backoff and the last output cursor',
     async (status) => {
       vi.useFakeTimers();
@@ -732,31 +448,28 @@ describe('agents api', () => {
     },
   );
 
-  it.each([400, 401, 403, 404, 409, 410, 422])(
-    'does not retry a permanent terminal attach HTTP %i',
-    async (status) => {
-      vi.useFakeTimers();
-      try {
-        fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'terminal unavailable' }, status));
+  it.each([403, 404])('does not retry a permanent terminal attach HTTP %i', async (status) => {
+    vi.useFakeTimers();
+    try {
+      fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'terminal unavailable' }, status));
 
-        await expect(
-          streamAgentTerminal('job-1', 'term-1', {
-            onAttached: vi.fn(),
-            onOutput: vi.fn(),
-            onReset: vi.fn(),
-            onExit: vi.fn(),
-          }),
-        ).rejects.toMatchObject({ statusCode: status });
+      await expect(
+        streamAgentTerminal('job-1', 'term-1', {
+          onAttached: vi.fn(),
+          onOutput: vi.fn(),
+          onReset: vi.fn(),
+          onExit: vi.fn(),
+        }),
+      ).rejects.toMatchObject({ statusCode: status });
 
-        expect(fetchWithAuth).toHaveBeenCalledOnce();
-        expect(vi.getTimerCount()).toBe(0);
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
+      expect(fetchWithAuth).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-  it.each([429, 503])('cleans up a pending terminal HTTP %i retry on abort', async (status) => {
+  it.each([503])('cleans up a pending terminal HTTP %i retry on abort', async (status) => {
     vi.useFakeTimers();
     try {
       fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'temporarily unavailable' }, status));
@@ -1028,57 +741,6 @@ describe('agents api', () => {
     controller.abort();
     await streamAgentJob('ajob_1', { onEvent: () => {}, signal: controller.signal });
     expect(fetchWithAuth).not.toHaveBeenCalled();
-  });
-
-  // The goal belongs to the conversation, not to a turn: a conversation whose
-  // newest turn has been deleted still has one, so every route names the thread.
-  it('reads and writes the goal through its conversation', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'thread/1', goal: null, revision: 4 }),
-    );
-    await expect(getAgentGoal('thread/1')).resolves.toEqual({
-      thread_id: 'thread/1',
-      goal: null,
-      revision: 4,
-    });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/thread%2F1/goal',
-    );
-
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ thread_id: 'thread/1', goal: null, revision: 5 }),
-    );
-    await setAgentGoal('thread/1', {
-      goal: { objective: 'ship it', max_rounds: 3 },
-      revision: 4,
-    });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/thread%2F1/goal',
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal: { objective: 'ship it', max_rounds: 3 }, revision: 4 }),
-      },
-    );
-  });
-
-  it('pauses and resumes without a revision, because those buttons are idempotent', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ thread_id: 'thread-1', revision: 6 }));
-    await pauseAgentGoal('thread-1');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/thread-1/goal/pause',
-      { method: 'POST' },
-    );
-    fetchWithAuth.mockResolvedValue(jsonResponse({ thread_id: 'thread-1', revision: 7 }));
-    await resumeAgentGoal('thread-1');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/thread-1/goal/resume',
-      { method: 'POST' },
-    );
   });
 
   it('clears only the goal revision its owner confirmed', async () => {

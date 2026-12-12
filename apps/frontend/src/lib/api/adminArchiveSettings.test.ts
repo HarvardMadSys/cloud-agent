@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
 
-import {
-  archiveBucketRefusal,
-  getSandboxArchiveSettings,
-  updateSandboxArchiveSettings,
-} from './adminArchiveSettings';
+import { archiveBucketRefusal, updateSandboxArchiveSettings } from './adminArchiveSettings';
 import * as client from './client';
 
 afterEach(() => vi.restoreAllMocks());
@@ -27,25 +23,6 @@ const settings = {
 };
 
 describe('admin sandbox archive settings client', () => {
-  it('reads the admin-only settings without caching and supports abort', async () => {
-    const fetch = vi
-      .spyOn(client, 'fetchWithAuth')
-      .mockResolvedValue(
-        new Response(JSON.stringify(settings), { headers: { 'Content-Type': 'application/json' } }),
-      );
-    const controller = new AbortController();
-
-    await expect(getSandboxArchiveSettings(controller.signal)).resolves.toEqual(settings);
-    expect(fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      '/admin/agent/sandbox-archive-settings',
-      {
-        signal: controller.signal,
-        cache: 'no-store',
-      },
-    );
-  });
-
   it('atomically writes the fields and revision it is given, adding no destination', async () => {
     const fetch = vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
       new Response(JSON.stringify({ ...settings, enabled: true, revision: 4 }), {

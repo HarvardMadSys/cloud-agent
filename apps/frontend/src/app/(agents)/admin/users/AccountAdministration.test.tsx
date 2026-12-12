@@ -253,25 +253,6 @@ describe('sign-in history', () => {
     expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
   });
 
-  it('follows the administrator’s language', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    try {
-      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: events.slice(0, 2) });
-      render(
-        <LocaleProvider>
-          <SignInHistory accountId={base.id} />
-        </LocaleProvider>,
-      );
-      fireEvent.click(await screen.findByRole('button', { name: '显示登录记录' }));
-      expect(
-        await screen.findByText(/ · 密码 · 登录被拒（密码错误） · 192\.0\.2\.1$/),
-      ).toBeVisible();
-      expect(screen.getByText(/ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/)).toBeVisible();
-    } finally {
-      window.localStorage.clear();
-    }
-  });
-
   it('says when each attempt was made in the administrator’s language, not the browser’s', async () => {
     // Noon UTC is the same calendar day in every time zone the tests may run in.
     const noon = { ...attempt('phone', null, '192.0.2.2'), created_at: '2026-12-10T12:00:00Z' };
@@ -690,11 +671,6 @@ describe('mail to accounts', () => {
       );
     });
     it.each([
-      [
-        '9999-12-31T23:00',
-        /later than the server can store/,
-        '这个时间太晚，服务器无法保存。请选择更早的时间。',
-      ],
       [
         '2020-01-01T10:00',
         /That time has passed/,

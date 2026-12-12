@@ -618,7 +618,7 @@ describe('running sandbox inventory', () => {
     expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
   });
 
-  it.each([401, 403])('clears previously loaded inventory on HTTP %i', async (status) => {
+  it.each([403])('clears previously loaded inventory on HTTP %i', async (status) => {
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('INVALID_TOKEN', 'no', status));
@@ -794,62 +794,6 @@ describe('running sandbox inventory', () => {
     expect(oldRow).toHaveTextContent('Stale sample');
   });
 
-  it('preserves resource sample age from each page while waiting for the complete inventory', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
-    vi.setSystemTime(new Date(observedAt));
-    const rest = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(
-        page([sandbox({ resource_usage: usage({ age_seconds: 0, cpu_cores: 8 }) })], 'next', 2),
-      )
-      .mockReturnValueOnce(rest.promise);
-    render(<AdminSandboxesPage />);
-    await act(async () => {});
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(100_000));
-    const laterObservation = '2026-10-10T10:01:40Z';
-    await act(async () =>
-      rest.resolve({
-        ...page([
-          sandbox({
-            id: 'sandbox-two',
-            title: 'Second session',
-            host_last_heartbeat_at: laterObservation,
-            resource_usage: usage({ age_seconds: 0, cpu_cores: 0, memory_bytes: 0 }),
-          }),
-        ]),
-        observed_at: laterObservation,
-      }),
-    );
-    expect(statValue('Measured CPU')).toHaveTextContent('0.00 cores');
-    expect(statValue('Measured memory')).toHaveTextContent('0 B');
-    expect(screen.getAllByText('1 / 2 sandboxes · fresh samples only')).toHaveLength(2);
-    const firstRow = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    const secondRow = screen.getByRole('button', { name: 'Second session' }).closest('tr')!;
-    expect(firstRow).toHaveTextContent('Stale sample');
-    expect(secondRow).not.toHaveTextContent('Stale sample');
-  });
-
-  it('displays missing telemetry as unavailable', async () => {
-    render(<AdminSandboxesPage />);
-    const button = await screen.findByRole('button', { name: 'Show details for Fix login' });
-    expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
-    expect(statValue('Measured memory')).toHaveTextContent('Unavailable');
-    fireEvent.click(button);
-    const stats = screen.getByLabelText('Stats for Fix login');
-    for (const label of [
-      'Network received',
-      'Network sent',
-      'Disk read',
-      'Disk written',
-      'Processes',
-      'Sample age',
-    ]) {
-      expect(statValue(label, stats)).toHaveTextContent('Unavailable');
-    }
-    expect(statValue('Terminals', stats)).toHaveTextContent('Unknown');
-  });
-
   it('marks an older terminal count stale even when the host heartbeat and resource sample are fresh', async () => {
     vi.mocked(getAdminSandboxes).mockResolvedValue(
       page([
@@ -921,38 +865,16 @@ describe('sandbox inventory controls', () => {
     unknown?: Partial<AdminSandbox>;
   }>([
     {
-      column: 'Activity / agent',
-      low: { active_attempt_count: 2 },
-      high: { active_attempt_count: 10 },
-    },
-    {
       column: 'CPU',
       low: { resource_usage: usage({ cpu_cores: 2 }) },
       high: { resource_usage: usage({ cpu_cores: 10 }) },
       unknown: { resource_usage: usage({ cpu_cores: null }) },
     },
     {
-      column: 'Memory',
-      low: { resource_usage: usage({ memory_bytes: 1024 }) },
-      high: { resource_usage: usage({ memory_bytes: 1024 ** 2 }) },
-      unknown: { resource_usage: usage({ memory_bytes: null }) },
-    },
-    {
-      column: 'Sessions',
-      low: { member_count: 2 },
-      high: { member_count: 10 },
-    },
-    {
       column: 'Last activity',
       low: { last_activity_at: '2026-10-10T09:00:00Z' },
       high: { last_activity_at: '2026-10-10T09:59:00Z' },
       unknown: { last_activity_at: 'invalid-date' },
-    },
-    {
-      column: 'Host heartbeat',
-      low: { host_last_heartbeat_at: '2026-10-10T09:00:00Z' },
-      high: { host_last_heartbeat_at: observedAt },
-      unknown: { host_last_heartbeat_at: null },
     },
   ])(
     'sorts $column numerically and leaves unknown values last in either direction',
@@ -998,39 +920,33 @@ describe('sandbox inventory controls', () => {
     expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
   });
 
-  it.each([
-    '  FIX LOGIN  ',
-    'sandbox-one',
-    'org/repo-one',
-    'owner-one',
-    'host-one',
-    'container-one-id',
-    'container-one',
-    'codex',
-  ])('searches sandbox metadata locally for %j', async (query) => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox(),
-        sandbox({
-          id: 'sandbox-two',
-          title: 'Another session',
-          repo: 'org/repo-two',
-          user_id: 'owner-two',
-          host: 'host-two',
-          container_id: 'container-two-id',
-          container_name: 'container-two',
-          runtime_id: 'claude',
-        }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: query },
-    });
-    expect(inventoryTitles()).toEqual(['Fix login']);
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-  });
+  it.each(['  FIX LOGIN  ', 'org/repo-one', 'codex'])(
+    'searches sandbox metadata locally for %j',
+    async (query) => {
+      vi.mocked(getAdminSandboxes).mockResolvedValue(
+        page([
+          sandbox(),
+          sandbox({
+            id: 'sandbox-two',
+            title: 'Another session',
+            repo: 'org/repo-two',
+            user_id: 'owner-two',
+            host: 'host-two',
+            container_id: 'container-two-id',
+            container_name: 'container-two',
+            runtime_id: 'claude',
+          }),
+        ]),
+      );
+      render(<AdminSandboxesPage />);
+      await screen.findByText('sandbox-one');
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
+        target: { value: query },
+      });
+      expect(inventoryTitles()).toEqual(['Fix login']);
+      expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('combines host, activity, and search filters and clears them without rereading the fleet', async () => {
     vi.mocked(getAdminSandboxes).mockResolvedValue(

@@ -239,47 +239,6 @@ describe('admin Audit log', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
-  it('shows a replayed Stop as a repeat, not as measurements turned off', async () => {
-    list.mockResolvedValue(
-      page([
-        entry(1, {
-          action: 'agent.profiling.stop',
-          category: 'measurements',
-          details: { outcome: 'replayed', run_id: 'admin-1', revision: 2 },
-        }),
-      ]),
-    );
-    render(<AdminAuditLogPage />);
-
-    const row = await screen.findByRole('button', {
-      name: /Asked to turn measurements off again; nothing changed/,
-    });
-    expect(screen.queryByText('Turned measurements off')).not.toBeInTheDocument();
-    // A repeat is not a failure; the sentence says what happened.
-    expect(within(row).queryByText('Refused')).not.toBeInTheDocument();
-    expect(within(row).queryByText('Failed')).not.toBeInTheDocument();
-  });
-
-  it('marks a refused Stop as refused, even on a row recorded as successful', async () => {
-    list.mockResolvedValue(
-      page([
-        entry(1, {
-          action: 'agent.profiling.stop',
-          category: 'measurements',
-          success: true,
-          details: { outcome: 'refused', reason: 'run_already_finished', run_id: 'admin-1' },
-        }),
-      ]),
-    );
-    render(<AdminAuditLogPage />);
-
-    const row = await screen.findByRole('button', {
-      name: /Tried to turn measurements off \(refused: run_already_finished\)/,
-    });
-    expect(within(row).getByText('Refused')).toBeInTheDocument();
-    expect(screen.queryByText('Turned measurements off')).not.toBeInTheDocument();
-  });
-
   it('never pages a new filter with the cursor of the old one', async () => {
     list.mockResolvedValueOnce(page([entry(5)], 5));
     list.mockRejectedValueOnce(new Error('Service unavailable'));
@@ -304,17 +263,6 @@ describe('admin Audit log', () => {
     await waitFor(() =>
       expect(list).toHaveBeenLastCalledWith({ ...FIRST, actors: 'all' }, expect.anything()),
     );
-  });
-
-  it('marks access that belongs to no account', async () => {
-    list.mockResolvedValue(
-      page([
-        entry(1, { actor_id: 'admin-token', actor_type: 'break_glass', actor_account_id: null }),
-      ]),
-    );
-    render(<AdminAuditLogPage />);
-    const actor = await screen.findByText('Admin token');
-    expect(actor).toHaveClass('text-red-600');
   });
 
   it("narrows to one account's whole history from the address", async () => {

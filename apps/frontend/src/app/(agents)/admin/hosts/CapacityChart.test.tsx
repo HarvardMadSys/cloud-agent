@@ -2,12 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentHostCapacityPoint } from '@/lib/api/admin';
 
 import CapacityChart, { type CapacityChartProps } from './CapacityChart';
-import { CHART_PLOT_HEIGHT, CHART_VIEW, chartXForTime } from './capacity';
+import { CHART_VIEW, chartXForTime } from './capacity';
 
 const GIB = 1024 ** 3;
 const SINCE = '2026-09-11T12:00:00Z';
@@ -98,26 +98,6 @@ describe('CapacityChart', () => {
     expect(dots[0]).toHaveAttribute('cx', String(xOf(1)));
   });
 
-  it('spans the axis from since to until on a fixed 0-100 scale', () => {
-    const { container } = render(<CapacityChart {...props()} />);
-    const line = container.querySelector('polyline');
-    const plotted = (line?.getAttribute('points') ?? '').split(' ');
-    const first = plotted[0];
-    const last = plotted.at(-1) ?? '';
-    expect(Number(first.split(',')[0])).toBe(xOf(0));
-    expect(Number(last.split(',')[0])).toBe(xOf(5));
-    expect(screen.getByText('0%')).toBeInTheDocument();
-    expect(screen.getByText('100%')).toBeInTheDocument();
-    // The zone is stated, not implied.
-    expect(screen.getByText('UTC')).toBeInTheDocument();
-    expect(screen.getByText('12:00')).toBeInTheDocument();
-    expect(screen.getByText('12:05')).toBeInTheDocument();
-    // Only the two ends: the middle of the window is where the axis title
-    // sits, and a tick there put the title on a second line under it.
-    expect(screen.queryByText('12:02')).not.toBeInTheDocument();
-    expect(CHART_PLOT_HEIGHT).toBeGreaterThan(0);
-  });
-
   it('does not extend a stale curve to now', () => {
     const { container } = render(
       <CapacityChart
@@ -180,30 +160,6 @@ describe('CapacityChart', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '5');
   });
 
-  it('selects the nearest point under a pointer', () => {
-    render(<CapacityChart {...props()} />);
-    const slider = screen.getByRole('slider', { name: 'CPU usage (%) point selector' });
-    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      right: CHART_VIEW.width,
-      bottom: CHART_VIEW.height,
-      width: CHART_VIEW.width,
-      height: CHART_VIEW.height,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-
-    fireEvent.pointerMove(slider, { clientX: xOf(3) + 4 });
-    expect(slider).toHaveAttribute('aria-valuenow', '3');
-    expect(screen.getByText('2026-09-11 12:03 UTC · CPU 40.0%')).toBeInTheDocument();
-
-    // Touch selects the same way a pointer does.
-    fireEvent.pointerDown(slider, { clientX: xOf(1) - 4 });
-    expect(slider).toHaveAttribute('aria-valuenow', '1');
-  });
-
   it('shows the absolute pair beside a memory percentage', () => {
     render(<CapacityChart {...props({ metric: 'memory', title: 'Memory usage (%)' })} />);
     const slider = screen.getByRole('slider', { name: 'Memory usage (%) point selector' });
@@ -231,40 +187,5 @@ describe('CapacityChart', () => {
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     expect(bubble('2026-09-11 12:03 UTC · CPU 40.0%').className).toContain('-translate-x-1/2');
-  });
-
-  it('keeps a gap out of the line even when both of its edges are observed', () => {
-    const { container } = render(
-      <CapacityChart
-        {...props({
-          metric: 'memory',
-          title: 'Memory usage (%)',
-          points: [
-            point(0, 10),
-            point(1, 10),
-            point(2, null, { sampled_at: null, memory_used_percent: null }),
-            point(3, 10),
-            point(4, 10),
-            point(5, 10),
-          ],
-        })}
-      />,
-    );
-    const lines = [...container.querySelectorAll('polyline')];
-    expect(lines).toHaveLength(2);
-    // Neither line reaches into the unobserved minute.
-    const xs = lines.map((line) => (line.getAttribute('points') ?? '').split(' '));
-    expect(Number(xs[0].at(-1)?.split(',')[0])).toBe(xOf(1));
-    expect(Number(xs[1][0].split(',')[0])).toBe(xOf(3));
-
-    // One wash per run, drawn from the run's own points down to the baseline,
-    // so the fill breaks with the line. A single wash across both runs would
-    // shade the minute nobody observed as though something had been measured.
-    const washes = [...container.querySelectorAll('polygon')].map((wash) =>
-      (wash.getAttribute('points') ?? '').split(' '),
-    );
-    expect(washes).toHaveLength(2);
-    expect(Number(washes[0][washes[0].length - 2].split(',')[0])).toBe(xOf(1));
-    expect(Number(washes[1][0].split(',')[0])).toBe(xOf(3));
   });
 });

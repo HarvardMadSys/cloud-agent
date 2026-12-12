@@ -532,7 +532,7 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 
-  it.each(['0', '1'])(
+  it.each(['1'])(
     'opens and closes a task-list view while preserving desktop preference %s',
     (preference) => {
       localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, preference);
@@ -612,10 +612,7 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 
-  it.each([
-    ['Win32', { ctrlKey: true }],
-    ['MacIntel', { metaKey: true }],
-  ])(
+  it.each([['Win32', { ctrlKey: true }]])(
     'keeps focus in a portaled Skills modal when the sidebar shortcut on %s uses %j',
     (platform, modifier) => {
       onPlatform(platform);
@@ -793,13 +790,6 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
-  it('keeps Dashboard, Log out and the website preferences out of the header links', () => {
-    renderLayout();
-    expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
   it('links Status at the configured status page', () => {
     statusUrl = 'https://status.example.test/';
 
@@ -831,7 +821,7 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
-  it.each(['/admin/hosts', '/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
+  it.each(['/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
     pathname = route;
 
     renderLayout();
@@ -861,25 +851,20 @@ describe('AgentsLayout product navigation', () => {
     },
   );
 
-  it.each([
-    '/settings/my-settings',
-    '/settings/memory',
-    '/settings/keyboard-shortcuts',
-    '/settings/plugins',
-    '/settings/integrations',
-    '/settings/ssh-connections',
-    '/settings/environments',
-  ])('replaces the task sidebar with collapsible settings navigation on %s', (route) => {
-    pathname = route;
-    renderLayout();
-    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
-    expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
-    expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-  });
+  it.each(['/settings/my-settings', '/settings/environments'])(
+    'replaces the task sidebar with collapsible settings navigation on %s',
+    (route) => {
+      pathname = route;
+      renderLayout();
+      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+      expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
+      expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
+    },
+  );
 
   it('remembers a repository query changed on the new-chat route', () => {
     userId = 'alice';

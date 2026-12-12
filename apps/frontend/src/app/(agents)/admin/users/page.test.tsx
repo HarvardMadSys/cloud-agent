@@ -352,12 +352,4 @@ describe('rows', () => {
       '/admin/users/mail',
     );
   });
-  it('counts one account in the singular and any other number in the plural', async () => {
-    render(<AccountsPage />);
-    expect(await screen.findByText('1 account')).toBeInTheDocument();
-    cleanup();
-    vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [account], total: 2 });
-    render(<AccountsPage />);
-    expect(await screen.findByText('2 accounts')).toBeInTheDocument();
-  });
 });

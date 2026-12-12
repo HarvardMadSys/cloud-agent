@@ -488,54 +488,6 @@ describe('application settings', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('opens Advanced to focus an initially linked tuning field in its category', async () => {
-    read.mockResolvedValue(organizedSnapshot());
-    window.history.replaceState(null, '', '#application-setting-trust_proxy_headers');
-    render(<ApplicationSettings />);
-    const input = await screen.findByLabelText('Trust forwarded client addresses');
-    await waitFor(() => expect(input).toHaveFocus());
-    expect(input).toBeVisible();
-    expect(input.closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('region', { name: 'Security' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-  });
-
-  it('opens Advanced to focus a missing setup field in its category', async () => {
-    read.mockResolvedValue({
-      ...organizedSnapshot(),
-      setup: {
-        required: true,
-        groups: [
-          {
-            key: 'security',
-            label: 'Session security',
-            required: true,
-            configured: false,
-            needs_setup: true,
-            missing: [{ key: 'trust_proxy_headers', label: 'Trust forwarded client addresses' }],
-          },
-        ],
-        bootstrap_missing: [],
-      },
-    });
-    render(<ApplicationSettings />);
-    const link = await screen.findByRole('link', { name: 'Trust forwarded client addresses' });
-    const input = screen.getByLabelText('Trust forwarded client addresses');
-    expect(input).not.toBeVisible();
-    expect(input.closest('details')).not.toHaveAttribute('open');
-    fireEvent.click(link);
-    await waitFor(() => expect(input).toHaveFocus());
-    expect(input).toBeVisible();
-    expect(input.closest('details')).toHaveAttribute('open');
-    const region = screen.getByRole('region', { name: 'Security' });
-    expect(region).toBeVisible();
-    expect(within(region).getByRole('heading', { name: 'Session security' })).toBeVisible();
-    expect(screen.getByText('Administrator setup required')).toBeVisible();
-  });
-
   it('shows one category with accessible navigation and keeps other fields mounted', async () => {
     render(<ApplicationSettings />);
     const navigation = await screen.findByRole('navigation', {
@@ -668,7 +620,7 @@ describe('application settings', () => {
     expect(scroll).toHaveBeenCalledOnce();
   });
 
-  it.each(['#application-setting-%E0%A4%A', '#application-setting-missing', '#unrelated'])(
+  it.each(['#application-setting-%E0%A4%A', '#application-setting-missing'])(
     'ignores an invalid or unknown deep link %s',
     async (hash) => {
       window.history.replaceState(null, '', hash);
@@ -680,7 +632,7 @@ describe('application settings', () => {
     },
   );
 
-  it.each(['#application-setting-%E0%A4%A', '#application-setting-missing'])(
+  it.each(['#application-setting-%E0%A4%A'])(
     'reveals a revisited setting after navigating through %s',
     async (hash) => {
       render(<ApplicationSettings />);

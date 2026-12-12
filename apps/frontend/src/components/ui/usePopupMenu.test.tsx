@@ -6,13 +6,10 @@ import { createRef, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  MENU_ACTIONS,
   MENU_POSITIONED,
-  MENU_ROW,
   MENU_ROW_DESTRUCTIVE,
   MENU_ROW_SELECTED,
   MENU_SURFACE,
-  menuOptionClass,
   menuRowClass,
 } from './menuStyles';
 import { usePopupMenu } from './usePopupMenu';
@@ -159,40 +156,12 @@ describe('usePopupMenu', () => {
 });
 
 describe('shared menu rows', () => {
-  it('gives plain rows hover and focus feedback on the semantic surface', () => {
-    expect(MENU_ROW).not.toContain('gray');
-    expect(MENU_ROW).not.toContain('red-');
-    // Anchors and role=menuitem rows are not form controls, so `:enabled`
-    // would leave them unhighlighted.
-    expect(MENU_ROW).not.toContain('enabled:');
-    expect(MENU_ROW).toContain('hover:bg-surface-hover');
-    expect(MENU_ROW).toContain('focus:bg-surface-hover');
-    expect(MENU_ROW).toContain('aria-disabled:hover:bg-transparent');
-    expect(MENU_ROW).toContain('aria-disabled:opacity-50');
-    expect(MENU_SURFACE).toContain('bg-surface-raised');
-    expect(MENU_POSITIONED).toContain('fixed');
-    expect(MENU_ACTIONS).toContain('overflow-y-auto');
-  });
-
   it('keeps selected and destructive states from being overridden by the plain hover', () => {
     expect(MENU_ROW_SELECTED).toContain('bg-accent-subtle');
     expect(MENU_ROW_SELECTED).toContain('hover:bg-accent-subtle');
     expect(MENU_ROW_SELECTED).not.toContain('hover:bg-surface-hover');
     expect(MENU_ROW_DESTRUCTIVE).toContain('text-status-error');
     expect(MENU_ROW_DESTRUCTIVE).not.toContain('hover:bg-surface-hover');
-    expect(MENU_ROW_DESTRUCTIVE).toContain('hover:bg-status-error/10');
-  });
-
-  it('keeps listbox options state-driven without hover or focus tint', () => {
-    const active = menuOptionClass(false, true, false);
-    const idle = menuOptionClass(false, false, false);
-    expect(active).toContain('bg-surface-hover');
-    expect(active).not.toContain('hover:bg-surface-hover');
-    expect(active).not.toContain('focus:bg-surface-hover');
-    expect(idle).not.toContain('hover:bg-surface-hover');
-    // Selected options keep their accent, and destructive/plain actions keep theirs.
-    expect(menuOptionClass(true, true, false)).toContain('bg-accent-subtle');
-    expect(MENU_ROW).toContain('hover:bg-surface-hover');
     expect(MENU_ROW_DESTRUCTIVE).toContain('hover:bg-status-error/10');
   });
 

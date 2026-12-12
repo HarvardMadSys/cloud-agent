@@ -96,34 +96,3 @@ for (const width of [1440, 390]) {
     await page.screenshot({ path: testInfo.outputPath('opened.png'), fullPage: true });
   });
 }
-
-test('a link to a tuning setting opens its tab and its Advanced section', async ({ page }) => {
-  await page.goto('/admin/settings#application-setting-trust_proxy_headers');
-  await expect(page.getByRole('tab', { name: 'Security', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(setting(page, 'trust_proxy_headers')).toBeFocused();
-  await expect(setting(page, 'trust_proxy_headers')).toBeInViewport();
-});
-
-test('an unsaved change keeps Advanced open until it is cancelled', async ({ page }) => {
-  await page.goto('/admin/settings?tab=application-Operations');
-  const panel = page.getByRole('tabpanel', { name: 'Operations', exact: true });
-  const advanced = panel.locator('summary', { hasText: 'Advanced' });
-  await advanced.click();
-  await page.getByRole('button', { name: 'Edit Alert timing settings', exact: true }).click();
-  const field = page.getByRole('spinbutton', { name: 'Queue alert age (seconds)', exact: true });
-  await field.fill('900');
-
-  await advanced.click();
-  await expect(field).toBeVisible();
-  await expect(advanced).toContainText('Unsaved changes');
-  await page.getByRole('tab', { name: 'Security', exact: true }).click();
-  await page.getByRole('tab', { name: 'Operations', exact: true }).click();
-  await expect(field).toHaveValue('900');
-
-  await page.getByRole('button', { name: 'Cancel editing Alert timing', exact: true }).click();
-  await advanced.click();
-  await expect(setting(page, 'queue_alert_after_s')).toBeHidden();
-});

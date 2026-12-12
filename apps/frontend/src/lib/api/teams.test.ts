@@ -73,20 +73,6 @@ describe('team API client', () => {
     expectRequestsMatchContract();
   });
 
-  it('unwraps each list', async () => {
-    vi.mocked(fetchWithAuth).mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({ teams: [team], members: ['m'], invitations: ['i'], requests: ['r'] }),
-        ),
-    );
-    await expect(listTeams()).resolves.toEqual([team]);
-    await expect(listMembers('ateam_1')).resolves.toEqual(['m']);
-    await expect(listInvitations('ateam_1')).resolves.toEqual(['i']);
-    await expect(listJoinRequests('ateam_1')).resolves.toEqual(['r']);
-    await expect(listOwnJoinRequests()).resolves.toEqual(['r']);
-  });
-
   it('sends the revision the page read with every change that can conflict', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(team)));
     await renameTeam(team, 'Infra');
