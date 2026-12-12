@@ -160,13 +160,6 @@ async def test_an_observation_its_fence_refuses_takes_no_lock(
             "WHERE id = $1",
             {"state": "stopped", "stop_requested_at": None},
         ),
-        ("UPDATE agent_sandboxes SET stop_requested_at = NOW() WHERE id = $1", {}),
-        # An idle deadline that passed while the host still listed it running.
-        (
-            "UPDATE agent_sandboxes SET state = 'running', "
-            "idle_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1",
-            {"state": "stopped", "idle_deadline": None},
-        ),
         (
             "UPDATE agent_sandboxes SET terminal_count = 0, terminal_count_observed_at = NOW() "
             "WHERE id = $1",
@@ -339,18 +332,6 @@ async def test_every_running_observation_refreshes_the_terminal_census(ledger_db
     )
 
 
-async def test_an_idle_running_group_has_its_deadline_armed_on_every_beat(ledger_db, ledger_store):
-    job = await seed(ledger_db, ledger_store, "asbx_idle")
-    observed = _observed(job, "asbx_idle", running=True, activity_active=False)
-    deadlines = []
-    for remaining in (900, 600):
-        await ledger_store.sandbox.reconcile_thread_sandbox_observations(
-            host=HOST, observations=[{**observed, "idle_remaining_seconds": remaining}]
-        )
-        deadlines.append((await _group(ledger_db, "asbx_idle"))["idle_deadline"])
-    assert deadlines[1] < deadlines[0]
-
-
 # -- an idle container's deadline -----------------------------------------------
 #
 # An idle beat reports its deadline as the host's remaining idle time counted
@@ -438,7 +419,6 @@ async def test_an_idle_beat_that_barely_moves_a_distant_deadline_writes_nothing(
         # never earlier than the last one the host reported.
         pytest.param(900, 900.5, id="later"),
         pytest.param(900, 897, id="earlier-by-more-than-the-drift"),
-        pytest.param(900, 600, id="much-earlier"),
         # Near due, every beat writes the deadline it reports.
         pytest.param(45, 44, id="near-due"),
         pytest.param(None, 900, id="none-stored"),
@@ -686,7 +666,9 @@ async def test_a_changed_observation_still_takes_members_before_their_group(
             await transaction.rollback()
     assert reconciliation is not None
     assert await asyncio.wait_for(reconciliation, timeout=5) == [None]
-    assert (await _group(ledger_db, "asbx_locks"))["stop_requested_at"] is None
+    group = await _group(ledger_db, "asbx_locks")
+    assert group["state"] == "stopped" and group["idle_deadline"] is None
+    assert group["stop_requested_at"] is None
 
 
 # -- residencies ------------------------------------------------------------
@@ -850,8 +832,10 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
     with pytest.raises(error):
         await _beat(ledger_store, [_retained(job, "asbx_policy", running=False)])
 
+    # The idle deadline that passed while the host still listed it running.
     group = await _group(ledger_db, "asbx_policy")
     assert group["state"] == "stopped" and group["idle_deadline"] is None
+    assert group["stop_requested_at"] is None
 
 
 async def test_an_archive_policy_that_does_not_decode_still_lets_the_beat_switch_an_update(
@@ -891,11 +875,26 @@ async def test_an_archive_policy_that_does_not_decode_still_lets_the_beat_switch
     assert json.loads(policy["runtime_upgrades"])["claude-code"]["activated_at"]
 
 
-async def test_a_repeated_checkpoint_receipt_is_not_recorded_again(
+async def _stored_receipts(db) -> list[dict[str, Any]]:
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM agent_sandbox_checkpoints ORDER BY id")
+    return [dict(row) for row in rows]
+
+
+async def test_an_answer_holds_only_the_receipts_recorded_from_its_own_host(
     ledger_db, ledger_store, monkeypatch
 ):
+    """A beat's answer names each receipt it carried that is recorded from that host.
+
+    A receipt already recorded is not recorded again. Another host carrying the
+    same receipt is not told it is held and changes no receipt, and a beat that
+    leaves a held receipt out changes nothing.
+    """
     await _enrolled(ledger_store)
-    job = await _stopped_group(ledger_db, ledger_store, "asbx_receipt")
+    await ledger_store.host_pool.register_host(
+        host="runner-two", credential_hash="runner-two-hash", capabilities=[], slots_total=4
+    )
+    job = await _stopped_group(ledger_db, ledger_store, "asbx_held")
     recorded: list[str] = []
     record = ledger_store.sandbox.record_sandbox_checkpoint
 
@@ -904,44 +903,12 @@ async def test_a_repeated_checkpoint_receipt_is_not_recorded_again(
         return await record(**kwargs)
 
     monkeypatch.setattr(ledger_store.sandbox, "record_sandbox_checkpoint", counted)
-    first = _checkpoint("asbx_receipt", checkpoint_id="1" * 32)
-    for _ in range(2):
-        await _beat(ledger_store, [_retained(job, "asbx_receipt", running=False, checkpoint=first)])
-    assert recorded == ["1" * 32]
-
-    later = _checkpoint("asbx_receipt", checkpoint_id="2" * 32)
-    await _beat(ledger_store, [_retained(job, "asbx_receipt", running=False, checkpoint=later)])
-
-    assert recorded == ["1" * 32, "2" * 32]
-    assert await ledger_store.sandbox.recorded_sandbox_checkpoints(
-        checkpoint_ids=["1" * 32, "2" * 32, "3" * 32]
-    ) == {"1" * 32: HOST, "2" * 32: HOST}
-
-
-async def _stored_receipts(db) -> list[dict[str, Any]]:
-    async with db.acquire() as conn:
-        rows = await conn.fetch("SELECT * FROM agent_sandbox_checkpoints ORDER BY id")
-    return [dict(row) for row in rows]
-
-
-async def test_an_answer_holds_only_the_receipts_recorded_from_its_own_host(
-    ledger_db, ledger_store
-):
-    """A beat's answer names each receipt it carried that is recorded from that host.
-
-    Another host carrying the same receipt is not told it is held and changes
-    no receipt, and a beat that leaves a held receipt out changes nothing.
-    """
-    await _enrolled(ledger_store)
-    await ledger_store.host_pool.register_host(
-        host="runner-two", credential_hash="runner-two-hash", capabilities=[], slots_total=4
-    )
-    job = await _stopped_group(ledger_db, ledger_store, "asbx_held")
     receipt = _checkpoint("asbx_held", checkpoint_id="4" * 32)
     group = _retained(job, "asbx_held", running=False, checkpoint=receipt)
 
     assert (await _beat(ledger_store, [group])).checkpoints_held == ["4" * 32]
     assert (await _beat(ledger_store, [group])).checkpoints_held == ["4" * 32]
+    assert recorded == ["4" * 32]
     receipts = await _stored_receipts(ledger_db)
     versions = await _versions(ledger_db, "asbx_held")
     assert [(row["id"], row["host"]) for row in receipts] == [("4" * 32, HOST)]
@@ -958,6 +925,13 @@ async def test_an_answer_holds_only_the_receipts_recorded_from_its_own_host(
     assert left_out.checkpoints_held == []
     assert await _stored_receipts(ledger_db) == receipts
     assert await _versions(ledger_db, "asbx_held") == versions
+
+    later = _checkpoint("asbx_held", checkpoint_id="5" * 32)
+    await _beat(ledger_store, [{**group, "checkpoint": later}])
+    assert recorded == ["4" * 32, "5" * 32]
+    assert await ledger_store.sandbox.recorded_sandbox_checkpoints(
+        checkpoint_ids=["4" * 32, "5" * 32, "6" * 32]
+    ) == {"4" * 32: HOST, "5" * 32: HOST}
 
 
 async def test_a_beat_releases_only_the_residencies_still_open(

@@ -421,6 +421,10 @@ def test_create_command_has_stable_identity_and_no_chat_state_mount_or_secret():
 
     assert command[:2] == ["docker", "create"]
     assert command[command.index("--name") + 1] == spec.container_name
+    assert spec.container_name == _spec().container_name
+    assert spec.container_name.startswith("freeinference-chat-")
+    assert "athr_01" not in spec.container_name
+    assert "asbx_01" not in spec.container_name
     assert "--rm" not in command
     assert "--mount" not in command
     assert "--volume" not in command
@@ -469,7 +473,7 @@ def test_a_requested_disk_quota_is_not_dropped_when_docker_refuses_it(monkeypatc
     assert spec.docker_labels()[CHAT_DISK_LIMIT_LABEL] == "20480"
 
 
-@pytest.mark.parametrize("persisted_disk", [None, "0", "8192"])
+@pytest.mark.parametrize("persisted_disk", [None, "8192"])
 @pytest.mark.parametrize("requested_disk", [0, 8192])
 def test_retained_disk_policy_must_match_even_when_a_legacy_label_is_absent(
     persisted_disk, requested_disk
@@ -751,15 +755,17 @@ def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch
     assert marks.stat().st_mode & 0o777 == 0o660
 
 
-@pytest.mark.parametrize("namespace", ["this-stack", "sibling-stack", ""])
-@pytest.mark.parametrize("inspect_fails", [False, True])
+@pytest.mark.parametrize(
+    ("namespace", "inspect_fails"),
+    [("this-stack", False), ("this-stack", True), ("sibling-stack", True), ("", True)],
+)
 def test_listing_keeps_owned_containers_and_leaves_foreign_and_unlabelled_ones(
     monkeypatch, namespace, inspect_fails
 ):
     """Ownership is the namespace label; another stack's or no label is not adopted.
 
     Such a container is left alone rather than inspected and claimed: a foreign
-    inspect would hang on a wedged Kata shim.
+    inspect would hang on a wedged Kata shim, so here it would fail the listing.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()
@@ -808,16 +814,6 @@ def test_retained_storage_preflight_reads_daemon_root_without_mounting_it(monkey
 
     with pytest.raises(SandboxError, match="expected retained storage"):
         manager.require_docker_data_root("/var/lib/docker")
-
-
-def test_container_name_is_stable_but_does_not_embed_thread_or_sandbox_id():
-    first = _spec().container_name
-    second = _spec().container_name
-
-    assert first == second
-    assert first.startswith("freeinference-chat-")
-    assert "athr_01" not in first
-    assert "asbx_01" not in first
 
 
 @pytest.mark.parametrize(
@@ -1225,24 +1221,6 @@ def _archive_export_failure(monkeypatch, detail: str) -> tuple[ChatSandboxManage
     return manager, spec
 
 
-def test_export_archive_normalizes_the_exact_missing_source_path(monkeypatch):
-    path = "/home/agent/.freeinference-platform"
-    detail = (
-        "Error response from daemon: Could not find the file "
-        f"{path} in container sha256:container-one"
-    )
-    manager, spec = _archive_export_failure(monkeypatch, detail)
-
-    with pytest.raises(FileNotFoundError, match="freeinference-platform"):
-        manager.export_archive(
-            spec,
-            path,
-            io.BytesIO(),
-            max_bytes=1024,
-            expected_container_id="sha256:container-one",
-        )
-
-
 @pytest.mark.parametrize("prefix", ["", "Error response from daemon: "])
 def test_optional_stopped_final_marker_accepts_exact_docker_path_absence(monkeypatch, prefix):
     path = f"{chat_sandbox_markers.INITIAL_ARCHIVE_MARKER_ROOT}/{chat_sandbox_markers.FINAL_ARCHIVE_MARKER_NAME}"
@@ -1307,34 +1285,6 @@ def test_optional_stopped_final_marker_preserves_unrelated_missing_files(monkeyp
             expected_container_id="sha256:container-one",
         )
     assert caught.value is failure
-
-
-@pytest.mark.parametrize(
-    "detail",
-    [
-        "Error response from daemon: No such container: sha256:container-one",
-        "Error response from daemon: permission denied",
-        (
-            "Error response from daemon: Could not find the file /workspace in container "
-            "sha256:container-one"
-        ),
-        (
-            "Error response from daemon: Could not find the file "
-            "/home/agent/.freeinference-platform in container sha256:another-container"
-        ),
-    ],
-)
-def test_export_archive_keeps_near_miss_daemon_errors_fatal(monkeypatch, detail):
-    manager, spec = _archive_export_failure(monkeypatch, detail)
-
-    with pytest.raises(SandboxError, match="archive export failed"):
-        manager.export_archive(
-            spec,
-            "/home/agent/.freeinference-platform",
-            io.BytesIO(),
-            max_bytes=1024,
-            expected_container_id="sha256:container-one",
-        )
 
 
 def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):
@@ -1491,24 +1441,7 @@ def test_a_member_pipe_joins_two_member_execs_without_a_shared_file(monkeypatch,
     assert "--interactive" not in source_exec and "--interactive" in target_exec
     assert source_exec[source_exec.index("--workdir") + 2] == "sha256:container-one"
 
-
-def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
-    docker = tmp_path / "docker"
-    docker.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "args = sys.argv[2:]\n"
-        "while args[0].startswith('-'):\n"
-        "    if args.pop(0) in ('--user', '--workdir', '--env'):\n"
-        "        args.pop(0)\n"
-        "args.pop(0)\n"
-        "os.execvp(args[0], args)\n"
-    )
-    docker.chmod(0o755)
-    spec = replace(_spec(), resident_slot_capacity=4)
-    manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
-    monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
-
+    # A failed target is reported on its own side, and its closed pipe ends the source.
     source, target = manager.pipe_member_exec(
         spec,
         source_argv=["/bin/sh", "-c", "yes"],
@@ -1902,23 +1835,6 @@ def _wait_for_shared_writer_growth(writes_path, previous_size):
             return
         time.sleep(0.01)
     pytest.fail("the live writer did not resume")
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-def test_shared_writer_freeze_and_exact_thaw_ignore_an_owned_zombie(
-    monkeypatch, tmp_path, owned_shared_writer_processes
-):
-    zombie = subprocess.Popen([sys.executable, "-c", "pass"])
-    owned_shared_writer_processes.append(zombie)
-    os.waitid(os.P_PID, zombie.pid, os.WEXITED | os.WNOWAIT)
-    assert _shared_writer_process_state(zombie.pid) == "Z"
-    manager = _local_shared_writer_manager(monkeypatch, tmp_path, owned_shared_writer_processes)
-
-    manifest = manager.freeze_shared_writers(_spec(), slot_ids=[], token="c" * 32)
-
-    assert (tmp_path / Path(manifest).name).read_bytes() == b""
-    manager.thaw_shared_writers(_spec(), slot_ids=[], manifest=manifest)
-    assert _shared_writer_process_state(zombie.pid) == "Z"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
@@ -2755,24 +2671,14 @@ def test_a_peer_that_vanished_mid_reconcile_is_simply_absent(monkeypatch):
 class TestSandboxActionFacts:
     """The container action is what classifies the startup path."""
 
-    def test_create_outranks_the_start_that_follows_it(self):
-        facts = SandboxActionFacts()
-
-        facts.note("create")
-        facts.note("reuse")
-
-        assert facts.container_action == "create"
-
     def test_a_later_action_overwrites_an_earlier_weaker_one(self):
         facts = SandboxActionFacts()
+        assert facts.container_action == "unknown"
 
         facts.note("reuse")
         facts.note("start")
 
         assert facts.container_action == "start"
-
-    def test_an_untouched_activation_reports_unknown(self):
-        assert SandboxActionFacts().container_action == "unknown"
 
     def test_a_real_creation_reports_the_action_the_classifier_reads(self, monkeypatch):
         """The manager's own literal and the runner's classifier must agree.

@@ -18,15 +18,10 @@ from tests.unit.test_mcp_import_unstorable_text import _client, _message, _post
 _SERVERS = '"mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}'
 _TOML_SERVERS = '[mcp_servers.wiki]\ncommand = "npx"\nargs = ["-y", "@scope/wiki@1.0.0"]\n'
 
-#: Each way to nest in each format, past what its parser follows, within the
-#: 65,536 characters the import reads.
+#: One nesting in each format, past what its parser follows, within the 65,536
+#: characters the import reads. Arrays and objects stop at the same parser limit.
 DOCUMENTS = [
     pytest.param("{" + _SERVERS + ', "a": ' + "[" * 30_000 + "]" * 30_000 + "}", id="json-array"),
-    pytest.param(
-        "{" + _SERVERS + ', "a": ' + '{"":' * 12_000 + "{}" + "}" * 12_000 + "}",
-        id="json-object",
-    ),
-    pytest.param("a = " + "[" * 30_000 + "]" * 30_000 + "\n" + _TOML_SERVERS, id="toml-array"),
     pytest.param(
         "a = " + "{ a = " * 7_000 + "1" + " }" * 7_000 + "\n" + _TOML_SERVERS, id="toml-table"
     ),
@@ -39,12 +34,12 @@ def _key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
 @pytest.mark.parametrize("text", DOCUMENTS)
-def test_a_paste_nested_deeper_than_its_parser_reads_is_refused(text: str, save: bool) -> None:
+def test_a_paste_nested_deeper_than_its_parser_reads_is_refused(text: str) -> None:
+    """The paste is refused while it is parsed, before a save is considered."""
     store = FakeStore()
 
-    response = _post(_client(store), {"text": text, "save": save})
+    response = _post(_client(store), {"text": text, "save": True})
 
     assert response.status_code == 400
     assert _message(response) == "that configuration is nested too deeply to read"

@@ -528,13 +528,19 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
 # -- every request gives its place back ---------------------------------------------
 
 
+async def _unreachable(request: httpx.Request) -> httpx.Response:
+    """A provider that cannot be reached."""
+    await request.aread()
+    raise httpx.ConnectError("no route", request=request)
+
+
 @pytest.mark.parametrize(
     ("answer", "body", "status"),
     [
         pytest.param({}, _BODY, 200, id="served"),
         pytest.param({"status": 500}, _BODY, 500, id="provider-error"),
         pytest.param({"status": 401}, _BODY, 502, id="key-refused"),
-        pytest.param({"fail": True}, _BODY, 502, id="unreachable"),
+        pytest.param(None, _BODY, 502, id="unreachable"),
         pytest.param({}, b'{"model": "model-9"}', 403, id="unlisted-model"),
         pytest.param({}, b"not json", 400, id="not-json"),
         pytest.param({}, b"x" * 101, 413, id="too-large"),
@@ -542,8 +548,9 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
 )
 async def test_every_request_gives_its_place_back(answer, body, status, monkeypatch) -> None:
     monkeypatch.setattr(model_relay, "MAX_BODY_BYTES", 100)
-    store, provider, limits = _Store(), _Provider(**answer), RelayLimits()
-    async with _upstream(provider.handle) as upstream:
+    store, limits = _Store(), RelayLimits()
+    handle = _unreachable if answer is None else _Provider(**answer).handle
+    async with _upstream(handle) as upstream:
         response = await _post(_relay(store, upstream, limits), body)
     assert response.status_code == status
     assert _nothing_held(limits)

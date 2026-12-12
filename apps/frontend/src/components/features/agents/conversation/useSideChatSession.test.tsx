@@ -218,19 +218,6 @@ describe('native side chat session', () => {
     expect(vi.mocked(forkAgentJob).mock.calls[1]).toEqual(vi.mocked(forkAgentJob).mock.calls[0]);
   });
 
-  it('retries the same request after a server-side source-busy race', async () => {
-    vi.useFakeTimers();
-    vi.mocked(forkAgentJob).mockRejectedValueOnce(new APIError('sandbox_busy', 'Busy', 409));
-    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
-    await flush();
-    expect(result.current.status).toBe('waiting');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-    });
-    expect(result.current.status).toBe('ready');
-    expect(forkAgentJob).toHaveBeenCalledTimes(2);
-  });
-
   it('retains an in-flight child across unmount and restores its newest turn', async () => {
     let resolve!: (job: AgentJobApi) => void;
     vi.mocked(forkAgentJob).mockReturnValueOnce(
@@ -336,11 +323,12 @@ describe('side chat durable recovery', () => {
       vi.mocked(forkAgentJob).mock.calls[0][1]?.requestId,
     );
   });
-  it('GET-polls a known busy response with backoff and keeps the waiting status stable', async () => {
+  it('GET-polls a known busy response with backoff, keeps the waiting status stable, then retries the fork', async () => {
     vi.useFakeTimers();
     vi.mocked(forkAgentJob).mockRejectedValueOnce(new APIError('sandbox_busy', 'Busy', 409));
     const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await flush();
+    expect(result.current.status).toBe('waiting');
     vi.mocked(getAgentJob).mockResolvedValue({ ...anchor, conversation_state: 'running' });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
@@ -365,6 +353,7 @@ describe('side chat durable recovery', () => {
       resolve(anchor);
     });
     expect(result.current.status).toBe('ready');
+    expect(forkAgentJob).toHaveBeenCalledTimes(2);
   });
   it('recovers a deleted child on retry instead of keeping a dead locator', async () => {
     localStorage.setItem(receiptKey, JSON.stringify(record()));

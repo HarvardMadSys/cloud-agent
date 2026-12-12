@@ -113,25 +113,37 @@ afterEach(() => {
 });
 
 describe('a refused save of an application setting', () => {
-  it("stays at its field through another field's reset, cancelled or restored", async () => {
+  it("stays at its field as the same alert through another field's reset, cancelled or restored", async () => {
     render(<ApplicationSettings />);
     const field = await refuseProductName();
+    const said = document.getElementById('application-setting-title-error');
+    expect(said).toHaveTextContent(REFUSED);
 
+    // Behind the reset's dialog the field still says why, as it did.
     const reset = openReset('Default runtime');
     expect(within(reset).queryByRole('alert')).not.toBeInTheDocument();
+    expect(said).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
     fireEvent.click(within(reset).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByLabelText('More actions for Default runtime')).toHaveFocus();
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleDescription(expect.stringContaining(REFUSED));
+    expect(document.getElementById('application-setting-title-error')).toBe(said);
 
     // Restoring it saves only that field, which leaves the refused draft unanswered.
     write.mockResolvedValueOnce(snapshot({ runtime: 'codex' }, 2));
     await restoreDefault('Default runtime');
     expect(write).toHaveBeenLastCalledWith({ runtime: null }, 1, expect.any(AbortSignal));
     expect(screen.getByText('Default runtime restored to its default.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Default runtime restored to its default.',
+    );
     expect(field).toHaveValue('status page please');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleDescription(expect.stringContaining(REFUSED));
+    // It is the same alert at its field, so nothing says it again.
+    expect(document.getElementById('application-setting-title-error')).toBe(said);
+    expect(screen.getAllByRole('alert')).toEqual([said]);
   });
 
   it('is answered by restoring the default of the field it names', async () => {
@@ -235,27 +247,5 @@ describe('a refused save of an application setting', () => {
     // An edit of the field it would have restored answers it.
     chooseOption(screen.getByLabelText('Default runtime'), 'codex');
     expect(within(group).queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it("is the same alert at its field through another field's reset, so nothing says it again", async () => {
-    render(<ApplicationSettings />);
-    const field = await refuseProductName();
-    const said = document.getElementById('application-setting-title-error');
-    expect(said).toHaveTextContent(REFUSED);
-
-    // Behind the reset's dialog the field still says why, as it did.
-    const reset = openReset('Default runtime');
-    expect(said).toBeInTheDocument();
-    expect(field).toHaveAttribute('aria-invalid', 'true');
-    fireEvent.click(within(reset).getByRole('button', { name: 'Cancel' }));
-    expect(document.getElementById('application-setting-title-error')).toBe(said);
-
-    write.mockResolvedValueOnce(snapshot({ runtime: 'codex' }, 2));
-    await restoreDefault('Default runtime');
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Default runtime restored to its default.',
-    );
-    expect(document.getElementById('application-setting-title-error')).toBe(said);
-    expect(screen.getAllByRole('alert')).toEqual([said]);
   });
 });
