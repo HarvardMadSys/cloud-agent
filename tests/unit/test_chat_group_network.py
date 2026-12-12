@@ -1781,8 +1781,27 @@ class _GuestSockets:
 _ROOT_ANSWER = bytes.fromhex("4321 8180 0001 000d 0000 0000".replace(" ", ""))
 
 
-def _guest_check(monkeypatch, *, route: str = "0100F00A", **changes: Any) -> list[str]:
-    """Run the check the way a guest does, with ``changes`` to what it meets."""
+class _GuestClock:
+    """The guest's ``time``: sleeping advances it, so a wait costs the test nothing."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _guest_check(
+    monkeypatch, *, route: str = "0100F00A", route_after: int = 0, **changes: Any
+) -> list[str]:
+    """Run the check the way a guest does, with ``changes`` to what it meets.
+
+    The default route is missing from the first ``route_after`` reads of the
+    routing table, as in a guest whose interface Kata has not added yet.
+    """
     outcomes: dict = {
         ("127.0.0.11", 53, "udp"): _ROOT_ANSWER,
         ("agent-mcp", 8000, "tcp"): "ok",
@@ -1800,13 +1819,24 @@ def _guest_check(monkeypatch, *, route: str = "0100F00A", **changes: Any) -> lis
                 "relay": ("agent-mcp", 8000, "tcp"),
             }[key]
         ] = value
-    files = {
-        "/proc/net/route": "Iface\tDestination\tGateway\tFlags\n"
-        + (f"eth0\t00000000\t{route}\t0003\n" if route else "")
-        + "eth0\t0000F00A\t00000000\t0001\n",
-        "/etc/resolv.conf": "nameserver 127.0.0.11\noptions ndots:0\n",
-    }
+    route_reads = 0
+
+    def read(path: str) -> io.StringIO:
+        nonlocal route_reads
+        if path == "/etc/resolv.conf":
+            return io.StringIO("nameserver 127.0.0.11\noptions ndots:0\n")
+        assert path == "/proc/net/route", path
+        route_reads += 1
+        present = route and route_reads > route_after
+        return io.StringIO(
+            "Iface\tDestination\tGateway\tFlags\n"
+            + (f"eth0\t00000000\t{route}\t0003\n" if present else "")
+            + "eth0\t0000F00A\t00000000\t0001\n"
+        )
+
+    clock = _GuestClock()
     monkeypatch.setitem(sys.modules, "socket", _GuestSockets(outcomes))
+    monkeypatch.setitem(sys.modules, "time", clock)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -1816,7 +1846,7 @@ def _guest_check(monkeypatch, *, route: str = "0100F00A", **changes: Any) -> lis
     with contextlib.redirect_stdout(printed):
         exec(  # the shipped script, run as the guest runs it
             compile(_GUEST_NETWORK_CHECK, "<guest-network-check>", "exec"),
-            {"__name__": "__main__", "open": lambda path: io.StringIO(files[path])},
+            {"__name__": "__main__", "open": read},
         )
     return json.loads(printed.getvalue())
 
@@ -1846,4 +1876,15 @@ def test_the_guest_check_names_what_it_found(monkeypatch, change, value, problem
 
 def test_a_guest_with_no_default_route_is_reported_without_probing_the_host(monkeypatch):
     problems = _guest_check(monkeypatch, route="")
+    assert problems == ["no default route"]
+
+
+def test_a_default_route_that_lands_after_the_first_read_passes(monkeypatch):
+    # Kata adds the bridge's interface and routes to a guest already booting.
+    assert _guest_check(monkeypatch, route_after=3) == []
+
+
+def test_a_default_route_later_than_the_wait_is_still_missing(monkeypatch):
+    # 0.2s steps: the 10s bound ends after the 51st read, before the 60th.
+    problems = _guest_check(monkeypatch, route_after=60)
     assert problems == ["no default route"]
