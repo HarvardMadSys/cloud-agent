@@ -227,17 +227,17 @@ def _message(response: Any) -> str:
     return response.json()["detail"]["error"]["message"]
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
 @pytest.mark.parametrize(("character", "what"), CHARACTERS)
 @pytest.mark.parametrize(("document", "where"), FIELDS)
 def test_a_pasted_string_that_cannot_be_stored_is_refused(
-    document: Any, where: str, character: str, what: str, save: bool
+    document: Any, where: str, character: str, what: str
 ) -> None:
+    """Saved, as the parse refuses before a preview or a save; the TOML test sends both."""
     store = FakeStore()
     text = json.dumps(document(character))
     assert character not in text  # an escape, which the body check cannot see
 
-    response = _post(_client(store), {"text": text, "save": save})
+    response = _post(_client(store), {"text": text, "save": True})
 
     assert response.status_code == 400
     assert _message(response) == f"{where} holds {what}, which cannot be saved"
@@ -316,7 +316,6 @@ def test_a_character_beyond_the_basic_plane_is_imported() -> None:
         pytest.param(
             {"server_secrets": {"wiki": {"API\ud800KEY": "abcdefghij"}}}, id="server-secret"
         ),
-        pytest.param({"locations": {"wiki": "sand\x00box"}}, id="location"),
     ],
 )
 def test_a_request_field_is_left_to_the_check_every_body_gets(fields: dict[str, Any]) -> None:

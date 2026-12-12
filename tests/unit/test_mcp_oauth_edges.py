@@ -564,32 +564,21 @@ class TestTokenResponses:
         assert merged["refresh_token"] == "newer"
         assert merged["refresh_rotates"] is True
 
-    def test_a_non_rotating_issuer_that_echoes_its_token_is_not_marked_rotating(self) -> None:
-        """Sending a refresh token is not evidence that the issuer rotates.
-
-        RFC 6749 §6 lets an issuer that never invalidates the old token send
-        the same one back, and lets any issuer omit the field on a later
-        refresh. Recording rotation from the mere presence of the field turns
-        that ordinary omission into a forced reconnection.
-        """
-        merged = oauth.apply_refresh(
-            {"refresh_token": "same", "issuer": _ISSUER, "resource": _RESOURCE},
-            oauth.TokenSet(access_token="new", refresh_token="same"),
-            rotates=False,
-        )
-        assert merged["refresh_rotates"] is False
-
     def test_an_issuer_that_never_rotates_survives_a_refresh_that_omits_the_token(self) -> None:
         """The sequence the flag exists to get right, for the issuer that does not rotate.
 
-        A token that came back unchanged must not make the *next* response,
-        which omits the field, look like a rotating issuer losing one.
+        Sending a refresh token is not evidence that the issuer rotates: RFC 6749
+        §6 lets an issuer that never invalidates the old token send the same one
+        back, and lets any issuer omit the field on a later refresh. A token that
+        came back unchanged must not make the *next* response, which omits the
+        field, look like a rotating issuer losing one: a forced reconnection.
         """
         first = oauth.apply_refresh(
             {"refresh_token": "same", "issuer": _ISSUER, "resource": _RESOURCE},
             oauth.TokenSet(access_token="a2", refresh_token="same"),
             rotates=False,
         )
+        assert first["refresh_rotates"] is False
         second = oauth.apply_refresh(
             first,
             oauth.TokenSet(access_token="a3"),
@@ -613,8 +602,10 @@ class TestTokenResponses:
 class TestScopesAndRevocation:
     """What is asked for, and what is given back."""
 
-    def test_an_explicit_request_wins(self) -> None:
-        """The owner's choice is not a default to be improved on."""
+    def test_an_explicit_request_wins_then_the_resources_own_advertisement(self) -> None:
+        """The owner's choice is not a default to be improved on. Without one, the
+        resource knows what it needs; the authorization server knows what it can
+        issue, and the narrower of the two is the one that applies."""
         server = oauth.parse_authorization_server_metadata(
             _server_metadata(scopes_supported=["a", "b"]), expected_issuer=_ISSUER
         )
@@ -622,16 +613,6 @@ class TestScopesAndRevocation:
             {**_resource_metadata(_ISSUER), "scopes_supported": ["c"]}, expect=_RESOURCE
         )
         assert oauth.default_scopes(resource, server, requested=["d"]) == ("d",)
-
-    def test_the_resources_own_advertisement_beats_the_servers(self) -> None:
-        """The resource knows what it needs; the authorization server knows what
-        it can issue, and the narrower of the two is the one that applies."""
-        server = oauth.parse_authorization_server_metadata(
-            _server_metadata(scopes_supported=["a", "b"]), expected_issuer=_ISSUER
-        )
-        resource = oauth.parse_protected_resource_metadata(
-            {**_resource_metadata(_ISSUER), "scopes_supported": ["c"]}, expect=_RESOURCE
-        )
         assert oauth.default_scopes(resource, server) == ("c",)
 
     def test_asking_for_nothing_is_a_valid_outcome(self) -> None:
