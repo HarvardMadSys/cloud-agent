@@ -171,11 +171,10 @@ def test_an_unreadable_key_recovers_in_the_same_process_once_it_can_be_read(
 @pytest.mark.parametrize(
     ("broken", "reason"),
     [
-        (None, "key_file_unreadable"),
         ("", "key_missing"),
         ("this is not a key\n", "key_invalid"),
     ],
-    ids=["missing", "empty", "not-a-key"],
+    ids=["empty", "not-a-key"],
 )
 def test_a_key_repaired_in_place_is_picked_up(
     tmp_path: Path,

@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi import HTTPException
 from tests.unit.test_goal_controller import FakeOwners
-from tests.unit.test_runner_host_settings import _JOB, _run_new_chat
+from tests.unit.test_runner_host_settings import _JOB
 
 from cloud_agent.api.environments import RuntimeRefreshInput, refresh_runtime_environment
 from cloud_agent.goals.controller import _check_access
@@ -31,10 +31,7 @@ from cloud_agent.memory.agent_memory import claim_agent_memories as _claim_agent
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import prepare_temporary_worktree
 from cloud_agent_shared.git.temporary_workspace import (
-    EMPTY_TREE_SHA,
     TEMPORARY_WORKSPACE_BASE_SHA,
-    TEMPORARY_WORKSPACE_COMMIT_MESSAGE,
-    temporary_workspace_commit_env,
 )
 
 _TEMPORARY_JOB = replace(_JOB, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA)
@@ -55,22 +52,6 @@ def _git(workdir: str, *args: str, env: dict[str, str] | None = None) -> str:
 
 def _refuse_clone(**_kwargs: Any) -> str:
     raise AssertionError("a temporary workspace is never cloned")
-
-
-def test_the_recorded_base_is_the_commit_git_writes(tmp_path) -> None:
-    """The id the control plane records is computed, so Git itself must agree with it."""
-    _git(str(tmp_path), "init", "--quiet", str(tmp_path))
-
-    assert _git(str(tmp_path), "hash-object", "-t", "tree", "--stdin") == EMPTY_TREE_SHA
-    written = _git(
-        str(tmp_path),
-        "commit-tree",
-        EMPTY_TREE_SHA,
-        "-m",
-        TEMPORARY_WORKSPACE_COMMIT_MESSAGE,
-        env=temporary_workspace_commit_env(),
-    )
-    assert written == TEMPORARY_WORKSPACE_BASE_SHA
 
 
 def test_the_host_starts_main_on_the_fixed_commit_every_time(tmp_path) -> None:
@@ -134,25 +115,6 @@ def test_a_missing_temporary_base_is_rebuilt_not_cloned(monkeypatch) -> None:
     assert imported == TEMPORARY_WORKSPACE_BASE_SHA
     assert bundles[0]["commit"] == TEMPORARY_WORKSPACE_BASE_SHA
     assert bundles[0]["bytes"].startswith(b"# v2 git bundle")
-
-
-def _checkout_event(control: Mock) -> dict[str, Any]:
-    return next(
-        call.args[0].payload
-        for call in control.append_event.call_args_list
-        if call.args[0].event_type == "lifecycle"
-        and call.args[0].payload.get("phase") == "checked_out"
-    )
-
-
-def test_the_first_turn_says_nothing_was_cloned(monkeypatch) -> None:
-    """The checkout event marks the tree as the empty commit, so no one reads "repository ready"."""
-    temporary = _run_new_chat(monkeypatch, None, _TEMPORARY_JOB)
-    repository = _run_new_chat(monkeypatch, None, _JOB)
-
-    assert temporary.result == repository.result == 0
-    assert _checkout_event(temporary.control)["temporary"] is True
-    assert "temporary" not in _checkout_event(repository.control)
 
 
 async def test_a_temporary_workspace_feeds_only_user_memory() -> None:

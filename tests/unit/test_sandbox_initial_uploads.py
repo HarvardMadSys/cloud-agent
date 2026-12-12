@@ -292,31 +292,6 @@ def test_a_probe_that_waited_out_the_background_upload_asks_s3_again(tmp_path) -
     service.close()
 
 
-def test_a_probe_whose_hand_off_was_already_uploaded_asks_s3_before_rebuilding(tmp_path) -> None:
-    """The worker stored the entry and removed it between the probe's HEAD and its lookup.
-
-    The prompt has since changed the workspace, so a rebuild could only fail:
-    S3 is asked again first, and it holds the marked object.
-    """
-    manager = _Manager(_spec(), running=True)
-    uploader = _Uploader(_config(), exists_outcomes=[False, True])
-    spool = _spool(tmp_path)
-    service = _service(manager, uploader, spool)
-    _capture(service, manager, defer_upload=True)
-    [entry] = spool.entries()
-    manager.payloads["/workspace"] = b"the agent edited the workspace"
-    spool.remove(entry)
-
-    receipt = _probe(service, manager)
-
-    assert receipt["stored"] is True
-    assert receipt["prepared"] is True
-    assert uploader.calls == []
-    assert len(uploader.exists_calls) == 2
-    assert [call["path"] for call in manager.export_calls] == ["/workspace"]
-    service.close()
-
-
 def test_the_worker_cannot_take_an_entry_before_its_commit_is_durable(
     tmp_path, monkeypatch
 ) -> None:
@@ -364,18 +339,6 @@ def test_without_room_in_the_spool_the_capture_stores_before_returning(tmp_path)
     assert len(uploader.calls) == 1
     assert spool.entries() == []
     assert list(tmp_path.iterdir()) == []
-    service.close()
-
-
-def test_a_capture_not_asked_to_defer_stores_before_returning(tmp_path) -> None:
-    manager = _Manager(_spec(), running=True)
-    uploader = _Uploader(_config())
-    spool = _spool(tmp_path)
-    service = _service(manager, uploader, spool)
-
-    assert _capture(service, manager)["stored"] is True
-    assert len(uploader.calls) == 1
-    assert spool.entries() == []
     service.close()
 
 

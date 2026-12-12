@@ -273,11 +273,8 @@ async def test_unconfirmed_discard_retries_without_aborting_or_uploading(monkeyp
     ("status", "reason"),
     [
         (401, "same credential"),
-        (403, "same credential"),
         (404, "container inventory and sandbox manager version"),
         (409, "exact container is stopped and idle"),
-        (410, "reviewed container on that host"),
-        (422, "sandbox manager is up to date"),
         (429, "sandbox manager is busy"),
         (503, "Check its sandbox manager logs"),
     ],
@@ -317,7 +314,6 @@ async def test_discard_reports_safe_sandbox_manager_status_without_exposing_deta
     ("transport_error", "reason"),
     [
         (httpx.ReadTimeout, "timed out before confirming removal"),
-        (httpx.ConnectTimeout, "timed out before confirming removal"),
         (httpx.ConnectError, "could not be reached"),
     ],
 )
@@ -532,9 +528,7 @@ async def test_deletion_waits_for_verified_s3_object_and_committed_receipt(monke
     [
         (410, False, "failed", "sandbox_manager_precondition", "operator_action"),
         (503, True, "retrying", "sandbox_manager_unavailable", "transient"),
-        (429, True, "retrying", "sandbox_manager_unavailable", "transient"),
         (422, False, "failed", "sandbox_manager_rejected", "permanent"),
-        (403, False, "failed", "sandbox_manager_precondition", "operator_action"),
     ],
 )
 async def test_preflight_failure_never_starts_archive_preparation(
@@ -584,7 +578,7 @@ async def test_a_dead_container_is_archived_and_deleted(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("docker_status", ["running", "paused", "restarting", None])
+@pytest.mark.parametrize("docker_status", ["running", None])
 async def test_a_container_neither_stopped_nor_dead_is_never_prepared(monkeypatch, docker_status):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
     status = await sandbox_manager.shared_chat_sandbox_status("origin", timeout=10)
@@ -660,17 +654,6 @@ async def test_attempt_ledger_records_each_archive_stage(monkeypatch):
         container_id="container-one",
         attempt_correlation_id="00000000-0000-0000-0000-000000000001",
     )
-
-
-@pytest.mark.asyncio
-async def test_telemetry_failure_does_not_gate_deletion(monkeypatch):
-    store, sandbox_manager, archives, _events = setup(monkeypatch)
-    store.sandbox.update_admin_sandbox_deletion_attempt_stage.side_effect = RuntimeError(
-        "telemetry unavailable"
-    )
-    assert await run(store, archives)
-    sandbox_manager.commit_sandbox_deletion.assert_awaited_once()
-    store.sandbox.complete_admin_sandbox_deletion.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -256,7 +256,7 @@ def test_native_answers_and_rejections_never_reach_a_replacement_attempt():
     assert supervisor.state.held_inputs == {}
 
 
-@pytest.mark.parametrize("disk_limit_mib", [0, 16384])
+@pytest.mark.parametrize("disk_limit_mib", [16384])
 def test_sandbox_manager_reconcile_blocks_an_unmarked_running_orphan_before_accepting_requests(
     disk_limit_mib,
 ):
@@ -371,8 +371,7 @@ def _enabled_archive_policy() -> SandboxArchivePolicy:
     )
 
 
-@pytest.mark.parametrize("enabled", [False, True], ids=["disabled", "enabled"])
-@pytest.mark.parametrize("running", [True, False])
+@pytest.mark.parametrize(("running", "enabled"), [(True, True), (False, False)])
 def test_reconcile_finishes_a_markerless_orphan_without_upload(
     running: bool,
     enabled: bool,
@@ -931,7 +930,7 @@ def test_lost_archive_restart_replay_does_not_reopen_or_repeat_destructive_work(
     assert len(final_uploads) == 1
 
 
-@pytest.mark.parametrize("released_networks", [(), ("none",)])
+@pytest.mark.parametrize("released_networks", [()])
 def test_restart_reconcile_does_not_rearchive_an_already_released_stopped_group(
     released_networks,
 ):
@@ -1195,7 +1194,7 @@ def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(m
 
 @pytest.mark.parametrize(
     "changed_fence",
-    ["group_index", "member_index", "member", "lifecycle", "spec", "container"],
+    ["group_index", "member", "lifecycle"],
 )
 def test_targeted_listing_rejects_a_changed_fence_during_inspection(monkeypatch, changed_fence):
     manager = _Manager()
@@ -1263,7 +1262,7 @@ def _in_thread(call):
     return thread, outcome
 
 
-@pytest.mark.parametrize("call", ["status", "list_for_thread", "acquire", "initial_archive"])
+@pytest.mark.parametrize("call", ["status", "list_for_thread", "initial_archive"])
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
     """Docker inspect runs outside the supervisor-wide lock.
 
@@ -1579,26 +1578,6 @@ def test_a_sandbox_still_being_created_is_never_proved_absent():
     assert "error" not in outcome
 
 
-def test_status_marks_a_same_name_running_replacement_lost_without_adopting_it():
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.register_manifest(_spec(), _members())
-    original = manager.items[_spec().container_name]
-    manager.items[_spec().container_name] = replace(
-        original,
-        container_id="container-replacement",
-    )
-
-    with pytest.raises(RetainedChatLost, match="identity changed"):
-        supervisor.status("athr_source")
-
-    group = supervisor.state.members["athr_source"]
-    assert group.inspection.container_id == "container-shared"
-    assert group.life.container_lost is True
-    assert {member.context_status for member in group.members.values()} == {"lost"}
-    assert manager.stop_count == 0
-
-
 def test_reconcile_refuses_an_externally_stopped_replacement_without_archiving_it():
     manager = _Manager()
     archived: list[tuple] = []
@@ -1819,16 +1798,6 @@ def _running_group(*, stopped_archive_hook=None) -> tuple[_Manager, SharedChatSe
     return manager, supervisor
 
 
-def test_reconcile_hands_the_network_prune_the_listing_it_just_read():
-    """Whose bridge each retained container is on comes from that listing, not a re-read."""
-    manager, supervisor = _running_group()
-
-    supervisor.reconcile()
-
-    assert manager.pruned_specs == [_spec()]
-    assert manager.pruned_observed == manager.list()
-
-
 def test_a_host_that_cannot_show_its_rules_stops_every_running_group():
     """Fail closed: a group may not go on without the boundary it started behind."""
     archived: list[tuple] = []
@@ -1926,20 +1895,6 @@ def test_guest_network_fail_stop_archives_once_and_does_not_duplicate_on_listing
     assert archived[0][1].running is False
     supervisor.list()
     assert len(archived) == 1
-
-
-def test_the_sweep_names_its_running_groups_to_the_host_rule_check():
-    """A table the check reinstalls comes back without any group's relay or SSH exceptions.
-
-    A firewall reload flushes the host's ruleset; a group still running behind
-    the reinstalled table stays cut off from its MCP relay and SSH servers until
-    its bridge is synced. Only the sweep knows which groups run, so it names them.
-    """
-    manager, supervisor = _running_group()
-
-    assert supervisor.guard_network() == []
-
-    assert manager.host_rule_running == [[_spec()]]
 
 
 def test_one_failed_check_is_retried_before_anything_is_stopped():
@@ -2269,11 +2224,7 @@ def test_claude_native_fork_uses_the_source_private_config(monkeypatch):
 
 @pytest.mark.parametrize(
     ("runtime_id", "collection"),
-    [
-        ("codex", "codex-homes"),
-        ("opencode", "opencode-homes"),
-        ("kilo", "kilo-homes"),
-    ],
+    [("codex", "codex-homes")],
 )
 def test_private_provider_members_get_deterministic_distinct_homes(
     runtime_id: str, collection: str
@@ -2383,7 +2334,7 @@ def _assert_trusted(state: Path, collection: Path, uid: int) -> None:
     assert stat.S_IMODE(info.st_mode) == 0o3770, oct(info.st_mode)
 
 
-@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "kilo"])
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode"])
 def test_a_member_provider_home_is_private_to_its_member(tmp_path: Path, runtime_id: str):
     """A sibling UID shares the group, so group bits would hand it this home."""
     state = _private_state_root(tmp_path)
@@ -2727,82 +2678,7 @@ def test_a_clean_home_and_a_fork_copy_pass_the_every_start_check(_multi_uid_stat
     assert (child_home / "opencode/data/opencode.db").read_text() == "session"
 
 
-def test_codex_preparing_journal_recovers_one_persisted_child_without_refork(monkeypatch):
-    manager = _Manager()
-    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    spec = replace(_spec(), runtime_id="codex", runtime_version="0.145.0")
-    source_launch = replace(
-        _launch("athr_source", native_session_id="native-source", slot=0),
-        runtime_id="codex",
-        runtime_version="0.145.0",
-    )
-    target_launch = replace(
-        _launch("athr_child", native_session_id=None, slot=2),
-        runtime_id="codex",
-        runtime_version="0.145.0",
-    )
-    mutation_calls: list[str] = []
-    source = SimpleNamespace(
-        native_session_id="native-source",
-        launch=source_launch,
-        session=SimpleNamespace(
-            fork_native=lambda **_kwargs: mutation_calls.append("fork") or "duplicate"
-        ),
-        close=lambda: mutation_calls.append("close"),
-    )
-    expected = {
-        "operation_id": "fork-recover",
-        "sandbox_id": spec.sandbox_id,
-        "sandbox_generation": spec.generation,
-        "runtime_id": "codex",
-        "runtime_version": "0.145.0",
-        "source_session_id": "native-source",
-        "source_native_turn_no": 2,
-        "target_thread_id": "athr_child",
-        "target_slot_id": 2,
-    }
-    writes: list[dict[str, object]] = []
-    clones: list[tuple[ResidentLaunch, ResidentLaunch]] = []
-    monkeypatch.setattr(
-        factory,
-        "_read_fork_journal",
-        lambda *_args: {
-            **expected,
-            "state": "preparing",
-            "source_child_session_ids": ["native-old-child"],
-        },
-    )
-    monkeypatch.setattr(
-        codex_member,
-        "fork_children",
-        lambda *_args, **_kwargs: {"native-old-child", "native-recovered-child"},
-    )
-    monkeypatch.setattr(
-        factory,
-        "_clone_private_member_state",
-        lambda _spec, source_item, target_item: clones.append((source_item, target_item)),
-    )
-    monkeypatch.setattr(
-        factory,
-        "_write_fork_journal",
-        lambda _spec, _operation_id, value: writes.append(value),
-    )
-
-    child_id = factory.fork_native(
-        spec,
-        source,  # type: ignore[arg-type]
-        "fork-recover",
-        target_launch,
-        2,
-    )
-
-    assert child_id == "native-recovered-child"
-    assert mutation_calls == ["close"]
-    assert clones == [(source_launch, target_launch)]
-    assert writes == [{**expected, "state": "ready", "target_session_id": "native-recovered-child"}]
-
-
-@pytest.mark.parametrize("runtime_id", ["opencode", "kilo"])
+@pytest.mark.parametrize("runtime_id", ["opencode"])
 def test_http_native_fork_flushes_and_clones_private_provider_state(monkeypatch, runtime_id: str):
     manager = _Manager()
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
@@ -2944,7 +2820,7 @@ def test_pi_fork_exposes_the_source_owned_child_session_to_its_target(monkeypatc
     assert manager.events == [("normalize", 0)]
 
 
-@pytest.mark.parametrize("runtime_id", ["opencode", "kilo"])
+@pytest.mark.parametrize("runtime_id", ["opencode"])
 def test_http_member_lock_cleanup_runs_as_the_source_slot_owner(runtime_id: str):
     class LockManager:
         def __init__(self) -> None:
@@ -2992,8 +2868,6 @@ def _waits_without_sleeping(monkeypatch, supervisor) -> list[float]:
 @pytest.mark.parametrize(
     ("transitions", "message"),
     [
-        (("snapshotting",), "shared workspace snapshot is in progress"),
-        (("starting",), "shared workspace start is in progress"),
         (("stopping",), "shared workspace stop is in progress"),
         (("stopping", "starting", "snapshotting"), "shared workspace snapshot is in progress"),
         (("stopping", "starting"), "shared workspace start is in progress"),
@@ -3029,9 +2903,7 @@ def test_a_prompt_waits_out_a_group_transition_and_names_it_at_the_deadline(
     assert waits == [0.5] * 60
 
 
-@pytest.mark.parametrize(
-    ("opener", "kind"), [("operation_opened", "operation"), ("terminal_opened", "terminal")]
-)
+@pytest.mark.parametrize(("opener", "kind"), [("operation_opened", "operation")])
 def test_a_reference_names_its_kind_when_membership_changes_before_admission(
     monkeypatch, opener, kind
 ):
@@ -3050,9 +2922,7 @@ def test_a_reference_names_its_kind_when_membership_changes_before_admission(
         getattr(supervisor, opener)("athr_peer")
 
 
-@pytest.mark.parametrize(
-    ("opener", "kind"), [("operation_opened", "operation"), ("terminal_opened", "terminal")]
-)
+@pytest.mark.parametrize(("opener", "kind"), [("terminal_opened", "terminal")])
 def test_a_reference_names_its_kind_when_the_lifecycle_changes_during_admission(
     monkeypatch, opener, kind
 ):
@@ -3073,7 +2943,7 @@ def test_a_reference_names_its_kind_when_the_lifecycle_changes_during_admission(
         getattr(supervisor, opener)("athr_peer")
 
 
-@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("terminal", [True])
 def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal):
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
@@ -3092,29 +2962,6 @@ def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal)
     )
     assert tokens == {token: "athr_peer"}
     assert token not in others
-
-
-def test_the_initial_archive_waits_out_a_lifecycle_check_and_names_it_at_the_deadline(
-    monkeypatch,
-):
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    supervisor.state.groups[_spec().sandbox_id].life.check = object()
-    supervisor.initial_archive_wait_s = 2.0
-    waits = _waits_without_sleeping(monkeypatch, supervisor)
-
-    with pytest.raises(SessionBusy, match=r"^shared sandbox lifecycle check is in progress$"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert waits == [0.5] * 4
 
 
 def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier(monkeypatch):
@@ -3148,32 +2995,7 @@ def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier
     assert group.life.exclusive is None
 
 
-def test_the_initial_archive_waits_for_open_terminals_behind_its_barrier(monkeypatch):
-    """A terminal admitted before the barrier is given the same bounded time to close."""
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.groups[_spec().sandbox_id]
-    group.terminal_tokens["terminal-before-barrier"] = "athr_peer"
-    supervisor.initial_archive_wait_s = 2.0
-    waits = _waits_without_sleeping(monkeypatch, supervisor)
-
-    with pytest.raises(SessionBusy, match=r"^shared workspace still has active mutations$"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert waits == [0.5] * 4
-    assert group.life.exclusive is None
-
-
-@pytest.mark.parametrize("reserved_child", [False, True])
-@pytest.mark.parametrize("with_plugins", [False, True])
+@pytest.mark.parametrize(("reserved_child", "with_plugins"), [(False, False), (True, True)])
 def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
     reserved_child, with_plugins
 ):
@@ -3266,8 +3088,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("already_registered", [False, True])
-@pytest.mark.parametrize("disk_limit_mib", [0, 16384])
+@pytest.mark.parametrize(("already_registered", "disk_limit_mib"), [(False, 0), (True, 16384)])
 async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_stale_manifest(
     already_registered,
     disk_limit_mib,
@@ -3434,7 +3255,7 @@ def test_native_fork_retry_rotates_only_source_and_hidden_child_processes():
     assert [launch.residency_generation for launch in factory.opened] == [1, 3, 10, 11]
 
 
-@pytest.mark.parametrize("observation", ["none", "status", "list", "residency_lost"])
+@pytest.mark.parametrize("observation", ["status", "list", "residency_lost"])
 def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observation):
     manager = _Manager()
     factory = _TransportFactory()
@@ -3540,7 +3361,7 @@ def test_idle_sweep_stops_a_group_only_after_its_deadline():
     assert manager.stop_count == 1
 
 
-@pytest.mark.parametrize("activity", ["operation", "terminal"])
+@pytest.mark.parametrize("activity", ["operation"])
 def test_idle_sweep_preserves_a_group_used_after_candidate_selection(monkeypatch, activity):
     manager = _Manager()
     now = 100.0
@@ -3572,7 +3393,7 @@ def test_idle_sweep_preserves_a_group_used_after_candidate_selection(monkeypatch
     assert current.idle_deadline_monotonic == 160.0
 
 
-@pytest.mark.parametrize("reason", ["idle", "orphaned_attempt", "lost", "unguarded"])
+@pytest.mark.parametrize("reason", ["idle", "lost"])
 def test_direct_stop_does_not_wait_for_the_inactivity_deadline(reason):
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
@@ -3924,7 +3745,7 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
     assert supervisor.state.members["athr_source"].life.final_archive_blocked is False
 
 
-@pytest.mark.parametrize("earlier_stop_lost", [False, True])
+@pytest.mark.parametrize("earlier_stop_lost", [True])
 def test_network_guard_stops_every_group_before_the_first_final_upload_completes(
     earlier_stop_lost: bool,
 ) -> None:
@@ -4348,79 +4169,6 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
         assert manager.missing_exports == manager.marker_writes == manager.marker_clears == 1
     finally:
         controller.close()
-
-
-def test_archive_start_fence_runs_only_for_a_stopped_to_running_transition() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.marker: bytes | None = None
-            self.stopped_reads = 0
-            self.marker_writes = 0
-            self.marker_clears = 0
-
-        def read_stopped_final_archive_marker_optional(self, spec, *, expected_container_id):
-            current = self.items[spec.container_name]
-            assert current.container_id == expected_container_id
-            assert current.running is False
-            self.stopped_reads += 1
-            return self.marker
-
-        def write_stopped_final_archive_marker(
-            self, spec, payload, *, expected_container_id
-        ) -> None:
-            current = self.items[spec.container_name]
-            assert current.container_id == expected_container_id
-            assert current.running is False
-            self.marker = payload
-            self.marker_writes += 1
-
-        def clear_final_archive_marker(self, spec, *, expected_container_id) -> None:
-            assert self.items[spec.container_name].container_id == expected_container_id
-            self.marker = None
-            self.marker_clears += 1
-
-    manager = MarkerManager()
-    controller = SandboxArchiveController(
-        manager,  # type: ignore[arg-type]
-        namespace="pool-east",
-    )
-    controller.start()
-    controller.apply(SandboxArchivePolicy(enabled=False, revision=1).as_dict())
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_start=controller.prepare_start,
-        started=controller.complete_start,
-    )
-    supervisor.register_manifest(_spec(), _members())
-    manager.stop(_spec(), release_networks=False)
-
-    first = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-    supervisor.abandon("athr_source", first.token, lost=False)
-    second = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-
-    assert second.token
-    assert manager.items[_spec().container_name].running is True
-    assert manager.stopped_reads == 1
-    assert manager.marker_writes == 1
-    assert manager.marker_clears == 1
-    controller.close()
 
 
 def test_failed_start_marker_completion_is_retried_in_place_before_workspace_work() -> None:

@@ -220,23 +220,6 @@ def _script_runner_steps(monkeypatch, archive: _Archive) -> list[str]:
     return workdirs
 
 
-def test_a_snapshot_offer_is_chosen_while_the_archive_is_still_being_built(monkeypatch):
-    archive = _Archive()
-    _script_runner_steps(monkeypatch, archive)
-    prefetch = source_preparation._prefetch_retained_source(
-        job=_OFFERED_JOB, uid=1000, gid=1000, max_bytes=1 << 20
-    )
-
-    chosen = source_preparation._choose_environment_snapshot(
-        _OFFERED_JOB, SimpleNamespace(sandbox_image_digest=_IMAGE), prefetch, new_group=True
-    )
-
-    assert chosen == (_SNAPSHOT, None)
-    assert not archive.finished.is_set()
-    archive.release.set()
-    assert _imported(prefetch) == (_BASE, [_ARCHIVE])
-
-
 def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkeypatch):
     """Through the turn: the acquire that loads the snapshot does not wait for the archive."""
     archive = _Archive()

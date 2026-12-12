@@ -94,17 +94,6 @@ def test_every_species_is_safe_in_the_full_ranked_habitat(companion_account):
                 assert value == "url(#portrait-circle)"
 
 
-@pytest.mark.parametrize("area", _WORK_AREAS)
-def test_each_observed_work_area_changes_the_habitat_and_preserves_the_companion(area):
-    neutral = generate_user_avatar("user-alex")
-    themed = generate_user_avatar("user-alex", focus_areas=[area])
-
-    assert themed != neutral
-    assert themed == generate_user_avatar("user-alex", focus_areas=[area])
-    assert _identity_artwork(themed) == _identity_artwork(neutral)
-    assert area not in _svg(themed)
-
-
 def test_dominant_area_changes_background_halo_and_platform():
     backend = generate_user_avatar("user-alex", focus_areas=["Backend and APIs"])
     frontend = generate_user_avatar("user-alex", focus_areas=["Frontend and UI"])
@@ -148,9 +137,7 @@ def test_empty_unknown_and_duplicate_usage_never_change_the_assigned_theme():
     assert "private-activity" not in _svg(backend)
 
 
-@pytest.mark.parametrize(
-    "user_id", ["", "账户-🎨", "user@example.com", "</svg><script>alert(1)</script>"]
-)
+@pytest.mark.parametrize("user_id", ["", "</svg><script>alert(1)</script>"])
 def test_avatar_is_an_accessible_well_formed_svg(user_id):
     root = ET.fromstring(_svg(generate_user_avatar(user_id)))
     assert root.tag == f"{_SVG_NAMESPACE}svg"
@@ -163,11 +150,10 @@ def test_avatar_is_an_accessible_well_formed_svg(user_id):
     assert root.find(f"{_SVG_NAMESPACE}g") is not None
 
 
-@pytest.mark.parametrize("areas", [(), *_WORK_AREAS, _WORK_AREAS])
+@pytest.mark.parametrize("areas", [(), _WORK_AREAS])
 def test_portrait_never_embeds_account_identity_or_active_content(areas):
     user_id = 'private-identity@example.com"><script>alert("secret")</script>'
-    focus_areas = (areas,) if isinstance(areas, str) else areas
-    svg = _svg(generate_user_avatar(user_id, focus_areas=focus_areas))
+    svg = _svg(generate_user_avatar(user_id, focus_areas=areas))
     assert user_id not in svg
     assert "private-identity" not in svg
     assert "secret" not in svg

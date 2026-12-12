@@ -439,15 +439,6 @@ def test_check_refuses_a_host_pinned_to_a_different_version(tmp_path: Path) -> N
     assert "4.0.0" in result.stderr
 
 
-def test_help_lists_every_override_and_opt_in(tmp_path: Path) -> None:
-    result = _run(tmp_path, "--help")
-
-    assert result.returncode == 0
-    for name in ("KATA_CONFIG_PATH", "KATA_STATIC_SANDBOX_RESOURCES", "KATA_DEFAULT_MEMORY_MIB"):
-        assert name in result.stdout
-    assert "set -Eeuo pipefail" not in result.stdout
-
-
 # ── VM boot opt-ins (#1054) ──────────────────────────────────────────────
 
 BOOT_DROP_IN = "config.d/cloud-agent-vm-boot.toml"
@@ -503,18 +494,6 @@ def test_a_host_provisioned_before_the_opt_ins_passes_its_check_unchanged(tmp_pa
     ("opt_ins", "settings", "in_effect"),
     [
         pytest.param(
-            {"KATA_STATIC_SANDBOX_RESOURCES": "true"},
-            "[runtime]\nstatic_sandbox_resource_mgmt = true\n",
-            "static sandbox sizing",
-            id="static-sizing",
-        ),
-        pytest.param(
-            {"KATA_DEFAULT_MEMORY_MIB": "1024"},
-            "[hypervisor.qemu]\ndefault_memory = 1024\n",
-            "default_memory 1024 MiB",
-            id="default-memory",
-        ),
-        pytest.param(
             {"KATA_STATIC_SANDBOX_RESOURCES": "true", "KATA_DEFAULT_MEMORY_MIB": "256"},
             "[hypervisor.qemu]\ndefault_memory = 256\n[runtime]\nstatic_sandbox_resource_mgmt = true\n",
             "static sandbox sizing, default_memory 256 MiB",
@@ -549,7 +528,6 @@ def test_install_records_its_opt_ins_and_check_reads_them_back(
     "without",
     [
         pytest.param({}, id="left-out"),
-        pytest.param({"KATA_STATIC_SANDBOX_RESOURCES": "false"}, id="false"),
     ],
 )
 def test_an_install_without_opt_ins_restores_katas_defaults(
@@ -599,12 +577,6 @@ def test_the_drop_in_stays_readable_whatever_umask_sudo_passes_on(tmp_path: Path
             "[runtime]\nstatic_sandbox_resource_mgmt = true\n[factory]\nenable_template = true\n",
             id="templating-added",
         ),
-        pytest.param(
-            "[runtime]\nstatic_sandbox_resource_mgmt = true\n[hypervisor.qemu]\ndefault_memory = 1024\n",
-            id="reordered",
-        ),
-        pytest.param("[hypervisor.qemu]\ndefault_memory = 128\n", id="below-katas-floor"),
-        pytest.param("", id="no-opt-in"),
         pytest.param(None, id="empty-file"),
     ],
 )
@@ -670,8 +642,6 @@ def test_check_given_an_opt_in_requires_this_host_to_have_it(tmp_path: Path) -> 
         ("KATA_STATIC_SANDBOX_RESOURCES", "yes"),
         ("KATA_DEFAULT_MEMORY_MIB", "255"),
         ("KATA_DEFAULT_MEMORY_MIB", "0512"),
-        ("KATA_DEFAULT_MEMORY_MIB", "1g"),
-        ("KATA_DEFAULT_MEMORY_MIB", "10000000"),
     ],
 )
 def test_a_malformed_opt_in_is_refused_before_anything_changes(

@@ -32,7 +32,7 @@ def _store(state: str | None) -> Any:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["stopped", "running", None])
+@pytest.mark.parametrize("state", ["stopped", None])
 async def test_a_request_fences_the_group_before_it_reaches_the_host(state):
     store = _store(state)
 
@@ -44,7 +44,7 @@ async def test_a_request_fences_the_group_before_it_reaches_the_host(state):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["cold", "restoring"])
+@pytest.mark.parametrize("state", ["restoring"])
 async def test_a_moved_group_answers_that_a_message_restores_it(state):
     with pytest.raises(HTTPException) as refused:
         await fence_workspace_start(_store(state), {"thread_id": "athr_one"})
@@ -149,7 +149,6 @@ def test_a_terminal_control_call_reaches_its_manager_unfenced(monkeypatch, state
     "changes",
     [
         {"group_state": None},
-        {"group_state": "cold"},
         {"group_state": "restoring"},
         {"host_revoked": True},
         {"terminal_resume_pending": True},

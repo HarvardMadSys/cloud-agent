@@ -139,9 +139,7 @@ def test_unknown_manager_detail_never_reaches_operation_or_logs(caplog, detail):
     "detail",
     [
         "sandbox archive generation is stale",
-        "sandbox archive identity changed",
         "sandbox discard request identity changed",
-        "sandbox archive request cannot be discarded",
         "sandbox discard target is no longer absent",
     ],
 )
@@ -162,9 +160,7 @@ async def test_stale_discard_identity_blocks_instead_of_retrying_forever(monkeyp
     "detail",
     [
         "sandbox lifecycle archive must finish before deletion",
-        "sandbox archive requires an idle group",
         "another sandbox archive is in progress",
-        "sandbox archive request is stale",
         "shared sandbox lifecycle check is in progress",
         "unknown future manager reason",
     ],

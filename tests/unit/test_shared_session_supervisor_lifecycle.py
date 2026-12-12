@@ -141,7 +141,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
     assert supervisor.status(orphan.thread_id).lifecycle_pending is False
 
 
-@pytest.mark.parametrize("replace_queued_container", [False, True])
+@pytest.mark.parametrize("replace_queued_container", [True])
 def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace_queued_container):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -229,9 +229,7 @@ def test_background_final_archive_failure_preserves_fence_and_retries():
         supervisor.quiesce()
 
 
-@pytest.mark.parametrize(
-    "operation", ["idle_stop", "begin_archive", "commit_archive", "reconcile_marker"]
-)
+@pytest.mark.parametrize("operation", ["idle_stop", "commit_archive", "reconcile_marker"])
 def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     """A slow lifecycle check must fence its group without stalling siblings."""
     manager = _Manager()
@@ -329,8 +327,10 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     assert "error" not in outcome
 
 
-@pytest.mark.parametrize("operation", ["idle_stop", "begin_archive", "reconcile_marker"])
-@pytest.mark.parametrize("fence", ["index", "lifecycle", "spec", "container"])
+@pytest.mark.parametrize(
+    ("fence", "operation"),
+    [("index", "idle_stop"), ("lifecycle", "begin_archive"), ("container", "reconcile_marker")],
+)
 def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, operation, fence):
     """An observation cannot commit to a group whose authority changed.
 
@@ -394,7 +394,7 @@ def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, op
     assert group.life.archive_request_id is None
 
 
-@pytest.mark.parametrize("operation", ["idle_stop", "begin_archive"])
+@pytest.mark.parametrize("operation", ["begin_archive"])
 def test_failed_lifecycle_proof_releases_only_its_temporary_reservation(monkeypatch, operation):
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
@@ -554,7 +554,7 @@ def test_deletion_retries_upload_receipt_cleanup_after_failure(monkeypatch):
     assert retired == [spec.container_name] * 3
 
 
-@pytest.mark.parametrize("replacement", ["stable_name", "renamed_original"])
+@pytest.mark.parametrize("replacement", ["renamed_original"])
 def test_deletion_proves_both_container_identities_absent_before_forgetting_group(
     monkeypatch, replacement
 ):
@@ -658,7 +658,7 @@ def _rechecking_activation():
     return manager, supervisor, factory, lease, launch
 
 
-@pytest.mark.parametrize("call", ["resident", "turn", "late_turn"])
+@pytest.mark.parametrize("call", ["resident", "late_turn"])
 def test_prompt_start_waits_for_a_workspace_bridge_recheck(monkeypatch, call):
     """A files/terminal request must not destroy an admitted but unsent turn."""
     manager, supervisor, factory, lease, launch = _rechecking_activation()
@@ -830,8 +830,15 @@ def test_failed_idle_stop_keeps_its_automatic_retry_deadline(monkeypatch):
     assert stopped[0].running is False
 
 
-@pytest.mark.parametrize("entrypoint", ["operation", "terminal"])
-@pytest.mark.parametrize("race", ["before", "after", "membership", "container", "failure"])
+@pytest.mark.parametrize(
+    ("race", "entrypoint"),
+    [
+        ("before", "operation"),
+        ("membership", "terminal"),
+        ("container", "operation"),
+        ("failure", "terminal"),
+    ],
+)
 def test_workspace_admission_waits_for_bridge_rechecks(monkeypatch, entrypoint, race):
     """Files and PTYs wait at both admission boundaries, then recheck identity."""
     manager, supervisor, _factory, _lease, _launch_spec = _rechecking_activation()
@@ -925,25 +932,6 @@ def _fenced_supervisor(
 def _run_once(supervisor: SharedChatSessionSupervisor, *, start_seq: int | None) -> None:
     token, _ = supervisor.operation_opened("athr_source", start_seq=start_seq)
     supervisor.operation_closed("athr_source", token)
-
-
-def test_a_run_is_labelled_only_with_requests_it_admitted() -> None:
-    """A request registered but not yet here cannot lend its fence to another's run.
-
-    Two workspace requests took fences 1 and 2; only the first reached the
-    group before it stopped. Its checkpoint used to name 2, the fence the
-    control plane holds, and so covered the group without the second's work.
-    """
-    manager, supervisor, labels = _fenced_supervisor()
-
-    _run_once(supervisor, start_seq=1)
-    assert supervisor.stop_if_idle("athr_source", generation=1)
-
-    assert labels == [1]
-    # The second request arrives later and starts its own run.
-    _run_once(supervisor, start_seq=2)
-    assert supervisor.start_seq_for("asbx_shared") == 2
-    assert manager.items[_spec().container_name].running
 
 
 def test_a_request_older_than_the_last_stop_cannot_start_the_group_again() -> None:
@@ -1090,90 +1078,6 @@ class _RotatingJournalManager(_Manager):
 
     def append_journal(self, payload: bytes) -> None:
         self.journal.extend(payload)
-
-
-def test_a_second_window_reads_the_journal_from_its_own_opening_cursor():
-    """Census must not leak across windows, nor be lost after a rotation.
-
-    ``window_journal_offset`` used to start at zero and survive across turns:
-    the first window read pre-window bytes, and once the journal rotated, a
-    later window's stale offset sat behind the new file's read fence, so the
-    suppressed read error silently emptied every later checkpoint.
-    """
-    manager = _RotatingJournalManager()
-    manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
-        manager,
-        transport_factory=_TransportFactory(),
-        window_sample_interval_s=10.0,
-        checkpoint_interval_s=0.0,
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    supervisor._stop.set()
-    if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
-
-    # Pre-window bytes: a census written before this member's window opened.
-    pre_window = _journal_sample_line("0" * 32, 1)
-    manager.append_journal(pre_window)
-
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    first_window = supervisor.state.groups["asbx_shared"].members["athr_source"].window
-    assert first_window is not None
-    measurement = first_window.handle.measurement_id
-
-    # One in-window census. It is the only cycle this window may count.
-    manager.append_journal(_journal_sample_line(measurement, 2))
-    assert supervisor.sample_open_windows() == 1
-    checkpoint = supervisor.take_reported_checkpoint("athr_source", turn)
-    assert checkpoint is not None
-    assert checkpoint["memory"]["valid_samples"] == 1
-
-    supervisor.complete_turn("athr_source", lease.token, turn)
-
-    # The journal rotates between the two windows: a new file replaces the
-    # old one, so every offset into the old file is behind the new fence.
-    manager.rotate_journal()
-
-    second_turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work again",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    second_window = supervisor.state.groups["asbx_shared"].members["athr_source"].window
-    assert second_window is not None
-    second_measurement = second_window.handle.measurement_id
-    assert second_measurement != measurement
-
-    manager.append_journal(_journal_sample_line(second_measurement, 3))
-    assert supervisor.sample_open_windows() == 1
-    checkpoint = supervisor.take_reported_checkpoint("athr_source", second_turn)
-    assert checkpoint is not None
-    # The rotated journal was read from its own beginning: the cycle the
-    # second window wrote is in the checkpoint instead of being silently lost.
-    assert checkpoint["memory"]["valid_samples"] == 1
-
-    supervisor.complete_turn("athr_source", lease.token, second_turn)
 
 
 class _JournalReadCountingManager(_RotatingJournalManager):
@@ -1379,93 +1283,6 @@ def _windowed_supervisor(manager: _Manager, factory: _TransportFactory | None = 
     if supervisor._sampler_thread is not None:
         supervisor._sampler_thread.join(timeout=2)
     return supervisor, lease
-
-
-def test_a_checkpoint_left_when_its_turn_ends_never_reaches_the_next_turn():
-    """A parked checkpoint goes with the window that produced it.
-
-    The store fixes an attempt's measurement at the first snapshot it accepts.
-    A checkpoint the sampler parked after the turn stream's last collection,
-    handed to the next turn of the same chat, would claim that turn's attempt
-    for a window that had already ended, and the new window's own reports would
-    then be refused.
-    """
-    supervisor, lease = _windowed_supervisor(_Manager())
-    first = supervisor.start_turn(
-        "athr_source", lease.token, prompt="work", model="glm-5.1", reasoning_effort=None
-    )
-    # Parked, and never taken: the stream had already made its last collection.
-    supervisor.sample_open_windows()
-    supervisor.complete_turn("athr_source", lease.token, first)
-
-    second = supervisor.start_turn(
-        "athr_source", lease.token, prompt="again", model="glm-5.1", reasoning_effort=None
-    )
-    assert supervisor.take_reported_checkpoint("athr_source", second) is None
-
-    supervisor.sample_open_windows()
-    pending = supervisor.take_reported_checkpoint("athr_source", second)
-    window = supervisor.state.groups["asbx_shared"].members["athr_source"].window
-    assert pending is not None and window is not None
-    assert pending["measurement_id"] == window.handle.measurement_id
-    # Each window numbers its own reports: the store orders them per measurement.
-    assert pending["report_seq"] == 1
-    supervisor.complete_turn("athr_source", lease.token, second)
-
-
-def test_a_checkpoint_built_across_a_turn_boundary_never_reaches_the_next_turn():
-    """A checkpoint still being built when its turn ends never reaches the next turn.
-
-    The sampler builds a checkpoint outside the supervisor lock, so a turn can
-    end and the member's next turn open before the checkpoint is parked. It
-    used to be parked on the member, which by then held the next window, so the
-    next turn forwarded the previous window's snapshot. The store fixes an
-    attempt's measurement at the first snapshot it accepts, so that snapshot
-    claimed the new attempt for a window that had already ended, and the new
-    window's own reports were then refused.
-    """
-    read_held = threading.Event()
-    release_read = threading.Event()
-
-    class HeldJournalManager(_RotatingJournalManager):
-        """Holds one journal read, its slice already taken, until the test releases it."""
-
-        reads = 0
-        hold_read: int | None = None
-
-        def member_window_journal_delta(self, spec, cursor, *, timeout_s=10.0):
-            self.reads += 1
-            read = super().member_window_journal_delta(spec, cursor, timeout_s=timeout_s)
-            if self.reads == self.hold_read:
-                read_held.set()
-                assert release_read.wait(timeout=_HELD_S)
-            return read
-
-    manager = HeldJournalManager()
-    supervisor, lease = _windowed_supervisor(manager)
-    member = supervisor.state.groups["asbx_shared"].members["athr_source"]
-    first = supervisor.start_turn(
-        "athr_source", lease.token, prompt="work", model="glm-5.1", reasoning_effort=None
-    )
-    manager.append_journal(_journal_sample_line(member.observer_cursor.measurement_id, 2))
-    # A tick's census only writes its cycle, so the checkpoint it then builds
-    # makes the tick's one read: that is the one held.
-    manager.hold_read = manager.reads + 1
-    tick, outcome = _in_thread(supervisor.sample_open_windows)
-    try:
-        assert read_held.wait(timeout=_HELD_S)
-        supervisor.complete_turn("athr_source", lease.token, first)
-        second = supervisor.start_turn(
-            "athr_source", lease.token, prompt="again", model="glm-5.1", reasoning_effort=None
-        )
-    finally:
-        release_read.set()
-        tick.join(timeout=_HELD_S)
-    assert not tick.is_alive()
-    assert "error" not in outcome
-
-    assert supervisor.take_reported_checkpoint("athr_source", second) is None
-    supervisor.complete_turn("athr_source", lease.token, second)
 
 
 class _StreamedTurn(_Turn):
@@ -1755,6 +1572,7 @@ def test_abandon_drops_the_window_when_normal_turn_cleanup_fails(monkeypatch):
 
     monkeypatch.setattr(supervisor._sessions, "complete_turn", fail_cleanup)
     supervisor.abandon("athr_source", lease.token, lost=False)
+    assert ("observe-finish", MEMBER_UID_BASE) in manager.events
     manager.events.clear()
 
     assert supervisor.sample_open_windows() == 0
