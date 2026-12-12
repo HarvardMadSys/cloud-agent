@@ -325,24 +325,25 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
 and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
-### Prompt rewrite
+### Automatic prompt optimization
 
-**Rewrite prompt** in the composer sends the draft to the model the composer
-has selected and replaces the draft with a fuller prompt for the owner to
-review. With **Ask clarification questions first**, the model returns two to
-four questions, and the rewrite uses the answers. Nothing is sent to an agent:
-no job or message is created, and the draft is not stored or logged. In a
-conversation, the control is behind the composer's options button.
+**Automatic prompt optimization** in the composer sends the draft to the
+model the composer has selected and replaces the draft with a fuller prompt
+for the owner to review. With **Ask clarification questions first**, the model
+returns two to four questions, and the optimization uses the answers. Nothing
+is sent to an agent: no job or message is created, and the draft is not stored
+or logged. In a conversation, the control is behind the composer's options
+button.
 
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
 listed and verified, the Base URL is guarded, no redirect is followed, and
 only the category of a failure is answered. The owner's key, or a provided
 connection's, is decrypted in the control plane for that one call.
-A rewrite on the owner's own connection is billed by the owner's provider. One
-on a provided model is added to the owner's use of that model. Each owner may
-start 30 rewrites an hour and run one at a time, counted per control-plane
-process.
+An optimization on the owner's own connection is billed by the owner's
+provider. One on a provided model is added to the owner's use of that model.
+Each owner may start 30 optimizations an hour and run one at a time, counted
+per control-plane process.
 
 `POST /v1/agent/prompts/rewrite` takes
 `{prompt, model, model_connection_id, clarify, answers}` and answers
@@ -353,7 +354,7 @@ Refusals: `model_not_available` (409: the model is not listed, verified or
 enabled on that connection), `rewrite_in_progress` (409), `rewrite_limit`
 (429), `rewrite_rate_limited` (429, the provider's own limit),
 `rewrite_provider_failed` (502, the owner's provider), `invalid_rewrite` (502,
-the model's answer was not a rewrite), `model_starting` and
+the model's answer was not an optimized prompt), `model_starting` and
 `rewrite_unavailable` (503), and `invalid_rewrite_request` (422, naming the
 fields). No response echoes the draft.
 

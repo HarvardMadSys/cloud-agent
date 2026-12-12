@@ -109,7 +109,11 @@ it('leads with a failed start and arms only one startup recovery', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'environment.skipStart' }));
   await waitFor(() => expect(skipWorkspaceStart).toHaveBeenCalledWith('job'));
   expect(await screen.findByText('environment.skipArmed')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'environment.skipStart' })).toBeDisabled();
+  // Armed, Skip is marked unavailable, and a second press sends nothing.
+  const skip = screen.getByRole('button', { name: 'environment.skipStart' });
+  expect(skip).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(skip);
+  expect(skipWorkspaceStart).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: 'environment.retryPreparation' }));
   await waitFor(() => expect(retryWorkspaceEnvironment).toHaveBeenCalledWith('job'));
 });
@@ -175,6 +179,100 @@ it('opens the saved environment as it is now in the shared editor', async () => 
   fireEvent.click(await screen.findByRole('button', { name: 'environment.editSaved' }));
   expect(await screen.findByRole('dialog', { name: 'editing Development' })).toBeInTheDocument();
   expect(listEnvironments).toHaveBeenCalledWith('org/repo');
+});
+
+it('keeps focus on the button that opens the editor while the editor loads', async () => {
+  // The editor gives focus back on closing to what had it when it opened.
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue(binding);
+  const listed = deferred<Awaited<ReturnType<typeof listEnvironments>>>();
+  vi.mocked(listEnvironments).mockReturnValueOnce(listed.promise);
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  const edit = await screen.findByRole('button', { name: 'environment.editSaved' });
+  edit.focus();
+  fireEvent.click(edit);
+  expect(edit).toHaveAttribute('aria-disabled', 'true');
+  expect(edit).toBeEnabled();
+  expect(edit).toHaveFocus();
+  fireEvent.click(edit);
+  expect(listEnvironments).toHaveBeenCalledOnce();
+  const blank = {
+    variables: [],
+    setup_script: '',
+    start_script: '',
+    verify_script: '',
+    actions: [],
+  };
+  await act(async () =>
+    listed.resolve({
+      globals: { ...blank, id: null, repo: null, name: 'Global', revision: 0 },
+      environments: [{ ...blank, id: 'env', repo: 'org/repo', name: 'Development', revision: 5 }],
+    }),
+  );
+  expect(screen.getByRole('dialog', { name: 'editing Development' })).toBeInTheDocument();
+  expect(edit).toHaveAttribute('aria-disabled', 'false');
+  expect(edit).toHaveFocus();
+});
+
+/** Press `control` as a keyboard user would: it has focus, and it is clicked. */
+function press(control: HTMLElement) {
+  control.focus();
+  fireEvent.click(control);
+}
+
+/** `control` keeps focus while its request is out, and a second press sends nothing. */
+function expectHeld(control: HTMLElement) {
+  expect(control).toHaveAttribute('aria-disabled', 'true');
+  expect(control).toBeEnabled();
+  expect(control).toHaveFocus();
+  fireEvent.click(control);
+}
+
+it('keeps focus on Skip and Retry while they are sent, then gives it to the name once retried', async () => {
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'start', state: 'failed', output: '', exit_code: 1 }],
+  });
+  const skipped = deferred<Awaited<ReturnType<typeof skipWorkspaceStart>>>();
+  const retried = deferred<Awaited<ReturnType<typeof retryWorkspaceEnvironment>>>();
+  vi.mocked(skipWorkspaceStart).mockReturnValueOnce(skipped.promise);
+  vi.mocked(retryWorkspaceEnvironment).mockReturnValueOnce(retried.promise);
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  const skip = await screen.findByRole('button', { name: 'environment.skipStart' });
+  press(skip);
+  expectHeld(skip);
+  await act(async () => skipped.resolve({}));
+  expectHeld(skip);
+  expect(skipWorkspaceStart).toHaveBeenCalledOnce();
+
+  const retry = screen.getByRole('button', { name: 'environment.retryPreparation' });
+  press(retry);
+  expectHeld(retry);
+  expect(retryWorkspaceEnvironment).toHaveBeenCalledOnce();
+  // Preparation starts again, and the failed step goes with its buttons.
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'setup', state: 'running', output: '' }],
+  });
+  await act(async () => retried.resolve({}));
+  await waitFor(() => expect(retry).not.toBeInTheDocument());
+  expect(screen.getByRole('heading', { name: 'Development' })).toHaveFocus();
+});
+
+it('keeps focus on Refresh while the runtime variables are sent', async () => {
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'setup', state: 'succeeded', output: '' }],
+  });
+  const refreshed = deferred<Awaited<ReturnType<typeof refreshWorkspaceRuntime>>>();
+  vi.mocked(refreshWorkspaceRuntime).mockReturnValueOnce(refreshed.promise);
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  fireEvent.click(await screen.findByText('environment.configuration'));
+  const refresh = screen.getByRole('button', { name: 'environment.refreshRuntime' });
+  press(refresh);
+  expectHeld(refresh);
+  expect(refreshWorkspaceRuntime).toHaveBeenCalledOnce();
+  await act(async () => refreshed.resolve({}));
+  expect(refresh).toHaveFocus();
 });
 
 it('clears a failed read of the environment once a later read succeeds', async () => {
@@ -256,6 +354,32 @@ describe('an action outliving its panel', () => {
     expect(await screen.findByRole('button', { name: 'environment.stop' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'environment.run' })).not.toBeInTheDocument();
     expect(startEnvironmentAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus on Run, and on the Stop that takes its place, while each is sent', async () => {
+    const running = { id: 'run-1', action_id: 'serve', state: 'running', output: '' };
+    const stopped = { ...running, state: 'stopped' };
+    const started = deferred<typeof running>();
+    const stopping = deferred<typeof running>();
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({ ...withAction, action_runs: [] });
+    vi.mocked(startEnvironmentAction).mockReturnValueOnce(started.promise);
+    vi.mocked(stopEnvironmentAction).mockReturnValueOnce(stopping.promise);
+    vi.mocked(getEnvironmentActionRun).mockResolvedValue(running);
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    const button = await screen.findByRole('button', { name: 'environment.run' });
+    press(button);
+    expectHeld(button);
+    expect(startEnvironmentAction).toHaveBeenCalledOnce();
+    await act(async () => started.resolve(running));
+    // The same button now stops the run.
+    expect(button).toHaveTextContent('environment.stop');
+    press(button);
+    expectHeld(button);
+    expect(stopEnvironmentAction).toHaveBeenCalledOnce();
+    vi.mocked(getEnvironmentActionRun).mockResolvedValue(stopped);
+    await act(async () => stopping.resolve(stopped));
+    expect(button).toHaveTextContent('environment.run');
+    expect(button).toHaveFocus();
   });
 
   it('shows the last finished run again, with its output', async () => {

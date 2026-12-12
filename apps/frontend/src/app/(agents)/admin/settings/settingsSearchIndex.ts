@@ -22,6 +22,11 @@ export interface SettingsSearchItem {
   label: string;
   description: string;
   section: string;
+  /**
+   * Its name as a search result, for an item whose words follow the interface's
+   * language; the panel names every other item in English.
+   */
+  opens?: string;
   tab: string;
   targetId: string;
   applicationKey?: string;
@@ -248,6 +253,10 @@ export function providedModelsSearchItem(t: Translator, lang: string): SettingsS
     section: t('adminModels.tab'),
     tab: 'models',
     targetId: PROVIDED_MODELS_TARGET,
+    opens: t('adminModels.search.open', {
+      label: t('adminModels.search.label'),
+      section: t('adminModels.tab'),
+    }),
     keywords: [
       'models',
       'provided models',

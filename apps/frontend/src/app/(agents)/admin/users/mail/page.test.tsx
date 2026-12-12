@@ -77,9 +77,9 @@ describe('mail to one account', () => {
     });
     render(<AccountMailPage />);
     const one = (await screen.findByText('Upgrade')).closest('li')!;
-    expect(within(one).getByText(/^scheduled · 1 recipient · /)).toBeInTheDocument();
+    expect(within(one).getByText(/^Scheduled · 1 recipient · /)).toBeInTheDocument();
     const many = screen.getByText('Survey').closest('li')!;
-    expect(within(many).getByText(/^sent · 3 recipients · /)).toBeInTheDocument();
+    expect(within(many).getByText(/^Sent · 3 recipients · /)).toBeInTheDocument();
     fireEvent.click(within(one).getByRole('button', { name: 'Cancel' }));
     expect(
       within(one).getByText('Cancel this message to 1 account? It will not be sent.'),

@@ -12,11 +12,20 @@ export const accountsEn = {
   ...sessionGateEn,
   'common.loading': 'Loading…',
   'common.retry': 'Retry',
+  // Read after the name of a link that opens in a new tab, which its arrow shows.
+  'common.opensInNewTab': '(opens in a new tab)',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
   // A failure that came with no words of its own, where nothing more is known.
   'common.failed': 'Something went wrong. Try again.',
   // A request that got no answer at all: the reader can check their connection.
   'common.networkError': 'Network error. Please check your connection.',
+  // What a response that is not JSON says, by its status (`ERROR_MESSAGES`),
+  // and a failure with no words at all where a page has none of its own.
+  'common.tooManyRequests': 'Too many requests. Please try again later',
+  'common.timedOut': 'Request timeout. Please try again',
+  'common.unavailable': 'Service temporarily unavailable. Please try again shortly',
+  'common.serverError': 'Server error. Please try again in a moment',
+  'common.unknownError': 'An unknown error occurred. Please try again',
 
   'account.login': 'Sign in',
   'signup.stepAccount': 'Account',

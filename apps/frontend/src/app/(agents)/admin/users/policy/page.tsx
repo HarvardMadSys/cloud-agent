@@ -68,7 +68,7 @@ function DomainList() {
         <input
           className="ui-input min-w-[14rem] flex-1"
           aria-label={t('adminAccounts.policy.domainToAdd')}
-          placeholder="example.edu or *.example.edu"
+          placeholder={t('adminAccounts.policy.domainExample')}
           maxLength={256}
           value={entry}
           onChange={(e) => setEntry(e.target.value)}

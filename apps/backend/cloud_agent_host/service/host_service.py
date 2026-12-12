@@ -16,6 +16,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
@@ -53,6 +55,7 @@ from cloud_agent_host.service.host_capabilities import (
     claim_attestation,
 )
 from cloud_agent_host.service.host_control import (
+    ClaimRefusals,
     WorkWait,
     claim_payload,
     release_turn,
@@ -88,8 +91,6 @@ from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
-
-    import httpx
 
 # Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
@@ -924,6 +925,7 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     # sends its own turn's token.
     host_client = keepalive_client()
     work = _WorkWaiter(base_url=base_url, interval_s=tick_s, client=host_client)
+    refusals = ClaimRefusals(tick_s)
     immediate = False
     rejected = False
     claims = 0
@@ -1075,6 +1077,19 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
                 )
                 time.sleep(tick_s)
                 continue
+            except httpx.HTTPStatusError as exc:
+                # The control plane answered and refused: wait longer each time
+                # it does, and say why only when the reason changes.
+                operation_profiling.discard(measurement)
+                delay, report = refusals.refused(exc.response)
+                if report is not None:
+                    print(
+                        f"agent runner: claim refused: {report}; retrying with backoff",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                time.sleep(delay)
+                continue
             except Exception as exc:
                 operation_profiling.discard(measurement)
                 print(
@@ -1083,6 +1098,9 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
                 time.sleep(tick_s)
                 continue
 
+            recovered = refusals.answered()
+            if recovered is not None:
+                print(f"agent runner: {recovered}", file=sys.stderr, flush=True)
             if payload is None:
                 # Nothing was claimed, so there is no startup to measure and
                 # the poll must not spend a slot.

@@ -15,6 +15,7 @@ limits are defined in :mod:`cloud_agent_host.control_plane_client`.
 
 from __future__ import annotations
 
+import math
 from typing import Any, NamedTuple
 
 import httpx
@@ -28,6 +29,91 @@ logger = get_logger(__name__)
 #: Added to a wait's own timeout for the client's, so the control plane always
 #: answers first.
 _WORK_WAIT_GRACE_S = 10.0
+
+
+#: The longest a refused claim waits before the next. A refusal that persists
+#: (a control plane missing its sandbox manager credential, a database down)
+#: is one an operator has to fix; asking every tick until then only fills the
+#: control plane's access log, and once a minute still notices the fix soon.
+CLAIM_REFUSAL_BACKOFF_CAP_S = 60.0
+
+
+class ClaimRefusals:
+    """How long to wait after each refused claim, and what to report about it.
+
+    A claim the control plane answers with an error status, a 503 above all,
+    is not "nothing to do": the queue may hold work that no host can take
+    until the cause is fixed. The loop used to print the bare HTTP status and
+    ask again after one tick, so a control plane that refused every claim for
+    a day answered thousands of them while the host's log never said why. This
+    keeps the reason the control plane gave, reports it once each time it
+    changes, and doubles the wait from one tick up to
+    :data:`CLAIM_REFUSAL_BACKOFF_CAP_S`, or waits as long as its
+    ``Retry-After`` asks, within the same cap. Any answer that is not a refusal
+    resets it.
+    """
+
+    def __init__(self, tick_s: float, *, cap_s: float = CLAIM_REFUSAL_BACKOFF_CAP_S) -> None:
+        self._tick_s = tick_s
+        self._cap_s = max(cap_s, tick_s)
+        self._count = 0
+        self._reported = ""
+
+    def refused(self, response: httpx.Response) -> tuple[float, str | None]:
+        """Count one refusal; return the wait before the next claim and any new report."""
+        self._count += 1
+        reason = claim_refusal_reason(response)
+        retry_after = _retry_after_seconds(response)
+        if retry_after is not None:
+            delay = retry_after
+        else:
+            delay = self._tick_s * 2 ** min(self._count - 1, 16)
+        delay = min(max(delay, self._tick_s), self._cap_s)
+        report = None
+        if reason != self._reported:
+            self._reported = reason
+            report = reason
+        return delay, report
+
+    def answered(self) -> str | None:
+        """Note an answer that was not a refusal; return a report if claims had been refused."""
+        recovered = self._count
+        self._count = 0
+        self._reported = ""
+        if not recovered:
+            return None
+        return f"claims accepted again after {recovered} refused"
+
+
+def claim_refusal_reason(response: httpx.Response) -> str:
+    """The status and the control plane's own reason for a refused claim.
+
+    The API answers ``{"detail": {"error": {"type", "message"}}}`` or a plain
+    ``{"detail": "..."}``; anything else is reported by its status alone.
+    """
+    status = f"{response.status_code} {response.reason_phrase}".strip()
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return status
+    if isinstance(detail, dict) and isinstance(detail.get("error"), dict):
+        error = detail["error"]
+        kind = str(error.get("type") or "").strip()
+        message = str(error.get("message") or "").strip()
+        return " ".join(part for part in (status, kind and f"({kind})", message) if part)
+    if isinstance(detail, str) and detail.strip():
+        return f"{status} {detail.strip()}"
+    return status
+
+
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    """A ``Retry-After`` given in seconds; the HTTP-date form is not used here."""
+    raw = (response.headers.get("Retry-After") or "").strip()
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 class WorkWait(NamedTuple):

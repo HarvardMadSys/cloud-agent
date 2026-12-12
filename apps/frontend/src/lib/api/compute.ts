@@ -380,6 +380,13 @@ export const validateComputeConnection = (id: string) =>
     `/compute-connections/${encodeURIComponent(id)}/validate`,
     {},
   );
+/** Refused while a server's records or the auto-scaling policy name it. */
+export const removeComputeConnection = (id: string, expectedRevision: number) =>
+  write<{ removed: true }>(
+    `/compute-connections/${encodeURIComponent(id)}`,
+    { expected_revision: expectedRevision },
+    'DELETE',
+  );
 
 export const resolveComputeOperation = (id: string, externalId: string) =>
   write<{ operation: ComputeOperation }>(`/compute-operations/${encodeURIComponent(id)}/resolve`, {

@@ -22,6 +22,7 @@ import CloudLabAutoscaling from './CloudLabAutoscaling';
 import ComputeSetup from './ComputeSetup';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
+import SavedConnections from './SavedConnections';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
@@ -367,6 +368,7 @@ export default function ComputeResources({
           >
             Auto-scaling
           </button>
+          <SavedConnections catalog={catalog} onRemoved={() => void refresh()} />
           <button
             className={buttonClass}
             type="button"

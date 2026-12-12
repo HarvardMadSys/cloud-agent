@@ -20,6 +20,8 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.comingSoon': '即将推出',
   'integrations.adminSetup': '需要管理员配置',
   'integrations.connect': '连接',
+  'integrations.refused.expired': '代码托管授权已过期或无效。',
+  'integrations.refused.failed': '无法完成代码托管授权，请重试。',
   'integrations.configureRepositories': '配置仓库',
   'integrations.manage': '管理',
   'integrations.manageProvider': '管理 {name}',

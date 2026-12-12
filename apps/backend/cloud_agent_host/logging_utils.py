@@ -17,9 +17,10 @@ a no-op once the root logger has handlers.
 :class:`JsonLogFormatter` comes from :mod:`cloud_agent_shared.logging_utils`,
 and the control plane renders with the same class. The runner image ships
 that package but not the web service, so the shared package is the one place
-both can import it from. Host modules pass structured fields the text format
-discards — ``extra={"event": ..., "job_id": ...}`` — so a host that sets
-``AGENT_LOG_FORMAT=json`` gets them, and one that does not is unchanged.
+both can import it from, and :class:`TextLogFormatter` with it. Host modules
+pass structured fields — ``extra={"event": ..., "job_id": ...}``: the text
+format appends them to the line as ``key=value``, and a host that sets
+``AGENT_LOG_FORMAT=json`` gets one object per record instead.
 
 HTTPX logs each request's method and URL at INFO, the level a host logs at.
 The query of a presigned archive URL is its signature, which sends that
@@ -34,7 +35,11 @@ import os
 
 import httpx
 
-from cloud_agent_shared.logging_utils import JsonLogFormatter, adopt_uvicorn_loggers
+from cloud_agent_shared.logging_utils import (
+    JsonLogFormatter,
+    TextLogFormatter,
+    adopt_uvicorn_loggers,
+)
 
 #: Set the host process log level without touching code or flags.
 ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
@@ -43,7 +48,6 @@ ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
 #: format. Set by the operator on the machine, like the level beside it.
 ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
 
-_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 
 #: The logger HTTPX names each request on.
 _HTTPX_LOGGER = "httpx"
@@ -107,7 +111,9 @@ def configure_process_logging(level: str | None = None, log_format: str | None =
             # is not ours to do.
             adopt_uvicorn_loggers()
         return
-    logging.basicConfig(level=resolved, format=_FORMAT)
+    handler = logging.StreamHandler()
+    handler.setFormatter(TextLogFormatter())
+    logging.basicConfig(level=resolved, handlers=[handler])
     if requested != "text":
         get_logger(__name__).warning(
             "unrecognised %s=%r; logging as text", ENV_LOG_FORMAT, requested

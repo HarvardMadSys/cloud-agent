@@ -1,5 +1,6 @@
 'use client';
 
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 
 /**
@@ -15,6 +16,7 @@ import { useT } from '@/components/providers/LocaleProvider';
  */
 export function RenderErrorFallback({ reset }: { reset: () => void }) {
   const t = useT();
+  useDocumentTitle({ key: 'shell.renderError.title' });
   return (
     <div className="flex h-full flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">

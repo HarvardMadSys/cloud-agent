@@ -1025,12 +1025,20 @@ class FakeUpstream:
         """Serve ``tools`` (name to reply text) from one server."""
         self.tools = tools or {"get_issue": "issue 7: a bug"}
         self.calls: list[dict[str, Any]] = []
+        # Methods answered with a web page, as an address that is not the server's answers.
+        self.web_page_for: set[str] = set()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         """Answer one JSON-RPC POST the way a Streamable HTTP server would."""
         body = json.loads(request.content or b"{}")
         self.calls.append({"method": body.get("method"), "params": body.get("params")})
         method = body.get("method")
+        if method in self.web_page_for:
+            return httpx.Response(
+                200,
+                text="<!doctype html><title>Example</title>",
+                headers={"content-type": "text/html"},
+            )
         if method == "initialize":
             result: Any = {
                 "protocolVersion": "2025-11-25",
@@ -1136,6 +1144,35 @@ class TestAgainstARealProtocolHost:
         called = next(call for call in real_host.calls if call["method"] == "tools/call")
         assert called["params"]["name"] == "get_issue"
         assert called["params"]["arguments"] == {"number": 7}
+
+    @pytest.mark.parametrize(
+        "methods",
+        [
+            {protocol.TOOLS_CALL},
+            {protocol.SERVER_DISCOVER, protocol.INITIALIZE, protocol.TOOLS_CALL},
+        ],
+        ids=["the call", "every request"],
+    )
+    async def test_a_call_answered_with_a_web_page_says_so_plainly(
+        self, real_host: FakeUpstream, methods: set[str]
+    ) -> None:
+        """Not in the JSON parser's words: ``invalid JSON: Expecting value: line 1 column 1``."""
+        real_host.web_page_for = methods
+        store = self._store_with_loopback()
+        app = FastAPI()
+        app.include_router(agent_mcp_router.router)
+        app.dependency_overrides[get_storage] = lambda: OneFake(store)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
+            response = await api.post(
+                _HOST_URL,
+                json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
+                headers=_auth(),
+            )
+        assert response.status_code == 200, response.text
+        assert response.json()["error"]["message"] == (
+            "this address answered with something other than an MCP server's JSON (a web "
+            "page, for example): check that it is the MCP server's address"
+        )
 
     async def test_the_catalogue_the_host_reports_is_namespaced(
         self, real_host: FakeUpstream

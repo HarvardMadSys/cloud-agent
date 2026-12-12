@@ -187,6 +187,14 @@ export function popoverContainer(trigger: HTMLElement | null): HTMLElement | nul
   return trigger?.closest<HTMLElement>('[aria-modal="true"], dialog[open]') ?? document.body;
 }
 
+/**
+ * The language the page marks around a trigger. Its menu is portalled out of
+ * the page, and so out of that `lang`: the menu's list says it itself.
+ */
+export function pageLanguage(trigger: HTMLElement | null): string | undefined {
+  return trigger?.closest('[lang]')?.getAttribute('lang') ?? undefined;
+}
+
 /** Scroll only the list to show an option, so a menu never moves the page. */
 export function keepInView(list: HTMLElement | null, option: HTMLElement | null) {
   const viewport = list?.getBoundingClientRect();

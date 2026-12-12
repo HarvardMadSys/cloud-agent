@@ -37,6 +37,16 @@ export function addFailure(cause: unknown, model: string): AddFailure {
 }
 
 /**
+ * Once `model` is added its Add goes: the models whose Add takes focus
+ * instead, nearest first, those after it before those before it. Some may
+ * have gone too, added since and not yet read again.
+ */
+export function nearby(models: readonly string[], model: string): string[] {
+  const at = models.indexOf(model);
+  return [...models.slice(at + 1), ...models.slice(0, Math.max(at, 0)).reverse()];
+}
+
+/**
  * The models one connection could add from what its provider keeps for this
  * service, each with a button that adds it. Adding verifies that one model
  * with the connection's saved key, which uses one hourly check and can take a
@@ -49,6 +59,7 @@ export function OfferedModels({
   onAdded,
   disabled = false,
   heading,
+  focusName,
 }: {
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
@@ -61,6 +72,8 @@ export function OfferedModels({
    * connection's name still names the group for assistive technology.
    */
   heading?: string | null;
+  /** Names each model's Add (`data-focus`), for focus to go to once the card is drawn anew. */
+  focusName?: (model: string) => string;
 }) {
   const t = useT();
   const [adding, setAdding] = useState<string | null>(null);
@@ -108,8 +121,13 @@ export function OfferedModels({
           <li key={model} className="min-w-0">
             <button
               type="button"
-              className="ui-button ui-button-secondary min-h-11 max-w-full whitespace-normal break-all"
-              disabled={disabled || full || adding !== null}
+              data-focus={focusName?.(model)}
+              className="ui-button ui-button-secondary min-h-11 max-w-full whitespace-normal break-all aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              disabled={disabled || full}
+              // Waiting, not disabled, while one is added: a browser takes focus
+              // from a disabled button, and one of these was just pressed. A
+              // press then adds nothing.
+              aria-disabled={adding !== null}
               onClick={() => void addOne(model)}
             >
               {t(adding === model ? 'connections.kept.adding' : 'connections.kept.add', { model })}

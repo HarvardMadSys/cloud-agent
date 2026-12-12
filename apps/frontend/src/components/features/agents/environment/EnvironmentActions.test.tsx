@@ -81,6 +81,33 @@ describe('an action the service would refuse', () => {
     expect(saveEnvironment).not.toHaveBeenCalled();
   });
 
+  it("is one with an earlier one's name, though an environment saved with both opens", async () => {
+    vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
+      ...config,
+      ...value,
+      revision: 2,
+      variables: [],
+    }));
+    // Saved before names had to differ: it opens with both, and saving asks for a new name.
+    open({ ...config, actions: [tests, { ...tests, id: 'again', name: ' TESTS ' }] });
+    expect(screen.getAllByLabelText('environment.actionName')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.variables' }));
+    fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
+      target: { value: 'Renamed' },
+    });
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('environment.actionNameTaken 2 1');
+    expect(screen.getByRole('tab', { name: 'environment.tab.actions' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(saveEnvironment).not.toHaveBeenCalled();
+
+    fireEvent.change(second('environment.actionName'), { target: { value: 'Tests again' } });
+    save();
+    await waitFor(() => expect(saveEnvironment).toHaveBeenCalledOnce());
+  });
+
   it('is sent once every action is whole', async () => {
     vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
       ...config,
@@ -128,4 +155,15 @@ it('refuses a working directory outside the workspace, as the service does', () 
     key: 'environment.actionNameRequired',
     vars: { number: 2 },
   });
+});
+
+it('compares action names as the service does: trimmed, and in any case', () => {
+  const named = (...names: string[]) =>
+    actionProblem(names.map((name, index) => ({ ...tests, id: `a${index}`, name })));
+  expect(named('Tests', 'Serve', ' tests ')).toEqual({
+    key: 'environment.actionNameTaken',
+    vars: { number: 3, first: 1 },
+  });
+  expect(named('Serve', 'SERVE')?.key).toBe('environment.actionNameTaken');
+  expect(named('Tests', 'Tests 2', 'Test')).toBeNull();
 });

@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import AccountPolicyPage from './page';
 
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -20,6 +22,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  localStorage.clear();
+});
+
+describe('the signup domain field', () => {
+  it('shows its example in the administrator’s language, with the same domains', async () => {
+    render(<AccountPolicyPage />);
+    expect(screen.getByRole('textbox', { name: 'Domain to add' })).toHaveAttribute(
+      'placeholder',
+      'example.edu or *.example.edu',
+    );
+    cleanup();
+
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <AccountPolicyPage />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByRole('textbox', { name: '要添加的域名' })).toHaveAttribute(
+      'placeholder',
+      'example.edu 或 *.example.edu',
+    );
+  });
 });
 
 describe('sign-in records', () => {

@@ -17,10 +17,29 @@ import {
 import { APIError } from '@/lib/utils/errors';
 
 import { ModelStatusList } from './ModelStatusList';
-import { OfferedModels } from './OfferedModels';
+import { nearby, OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
 
-const buttonClass = 'ui-button ui-button-secondary min-h-11';
+// While an action on the card runs, its buttons are marked aria-disabled, not
+// disabled: a browser takes focus from a disabled button, and one of them was
+// just pressed. A press then does nothing. They look as disabled ones do.
+const buttonClass =
+  'ui-button ui-button-secondary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
+/** The card's actions in order. A control's `data-focus` is `<connection id>:<control>`. */
+const ACTIONS = ['edit', 'toggle', 'refresh', 'delete'];
+const focusName = (id: string, control: string) => `${id}:${control}`;
+/** An offered model's Add, as a control of the card. */
+const addControl = (model: string) => `add:${model}`;
+
+/**
+ * Where focus goes on the card of `id` once it is drawn: to the first of
+ * `controls` that can take it, else to the card's first action that can. The
+ * page tries them in order.
+ */
+export function cardFocus(id: string, ...controls: string[]): string[] {
+  return [...controls, ...ACTIONS].map((control) => focusName(id, control));
+}
 
 /** Whether a refresh changed any model's declared levels; when they were read is not a change. */
 function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
@@ -90,7 +109,14 @@ function CardOffer({
   disabled: boolean;
 }) {
   if (!offer || !shown) return null;
-  return <OfferedModels offer={offer} add={add} disabled={disabled} />;
+  return (
+    <OfferedModels
+      offer={offer}
+      add={add}
+      disabled={disabled}
+      focusName={(model) => focusName(offer.connection_id, addControl(model))}
+    />
+  );
 }
 
 export function ModelConnectionCard({
@@ -103,6 +129,7 @@ export function ModelConnectionCard({
   onEdit,
   onChange,
   onRefreshed,
+  onRefocus,
   onDelete,
 }: {
   connection: ModelConnection;
@@ -117,6 +144,12 @@ export function ModelConnectionCard({
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
   onRefreshed: (refreshed: Refreshed | null) => void;
+  /**
+   * Gives focus, once the card is drawn, to the first of `controls` that can
+   * take it: the control pressed went with the card its answer drew anew, or
+   * with its confirmation.
+   */
+  onRefocus: (...controls: string[]) => void;
   onDelete: () => void;
 }) {
   const t = useT();
@@ -157,6 +190,7 @@ export function ModelConnectionCard({
       if (!answer) return;
       onChange(answer);
       onRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
+      onRefocus('refresh');
     } finally {
       setRefreshing(false);
     }
@@ -174,6 +208,8 @@ export function ModelConnectionCard({
   async function addOffered(model: string) {
     const changed = await operate(connection.id, () => addConnectionModel(connection.id, model));
     if (changed) onChange(changed);
+    // Its Add goes with it: the next model offered takes focus, else one before.
+    onRefocus(...nearby(offer?.models ?? [], model).map(addControl));
     return changed;
   }
 
@@ -186,6 +222,14 @@ export function ModelConnectionCard({
       await change({ enabled: false });
     }
     setConfirm(null);
+    if (confirm !== 'delete') onRefocus('toggle');
+  }
+
+  /** Closes the confirmation, and gives focus back to the action that opened it. */
+  function cancel() {
+    if (busy) return;
+    setConfirm(null);
+    onRefocus(confirm === 'delete' ? 'delete' : 'toggle');
   }
 
   return (
@@ -202,27 +246,40 @@ export function ModelConnectionCard({
           <button
             ref={editRef}
             type="button"
+            data-focus={focusName(connection.id, 'edit')}
             className={buttonClass}
-            onClick={onEdit}
-            disabled={busy || !available}
+            onClick={() => {
+              if (!busy) onEdit();
+            }}
+            disabled={!available}
+            aria-disabled={busy}
           >
             {t('connections.edit')}
           </button>
           <button
             type="button"
+            data-focus={focusName(connection.id, 'toggle')}
             className={buttonClass}
-            disabled={busy || (!available && !connection.enabled)}
+            disabled={!available && !connection.enabled}
+            aria-disabled={busy}
             onClick={() => {
+              if (busy) return;
               if (connection.enabled) setConfirm('disable');
-              else void run(() => change({ enabled: true }));
+              else
+                void run(async () => {
+                  await change({ enabled: true });
+                  onRefocus('toggle');
+                });
             }}
           >
             {t(connection.enabled ? 'connections.disable' : 'connections.enable')}
           </button>
           <button
             type="button"
+            data-focus={focusName(connection.id, 'refresh')}
             className={buttonClass}
-            disabled={busy || !available}
+            disabled={!available}
+            aria-disabled={busy}
             title={t('connections.refreshEffortsHint')}
             onClick={() => void run(refreshEfforts, refreshFailure)}
           >
@@ -230,9 +287,12 @@ export function ModelConnectionCard({
           </button>
           <button
             type="button"
+            data-focus={focusName(connection.id, 'delete')}
             className={buttonClass}
-            disabled={busy}
-            onClick={() => setConfirm('delete')}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) setConfirm('delete');
+            }}
           >
             {t('connections.delete')}
           </button>
@@ -260,17 +320,12 @@ export function ModelConnectionCard({
             <button
               type="button"
               className={buttonClass}
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => void run(confirmAction)}
             >
               {t('connections.confirm')}
             </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => setConfirm(null)}
-            >
+            <button type="button" className={buttonClass} aria-disabled={busy} onClick={cancel}>
               {t('connections.cancel')}
             </button>
           </div>

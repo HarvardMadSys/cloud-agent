@@ -16,6 +16,7 @@ export const environmentActionsZhCN: Record<keyof typeof environmentActionsEn, s
   'environment.addAction': '添加操作',
   'environment.actionLimit': '一个环境最多可有 {number} 个操作。',
   'environment.actionNameRequired': '请为第 {number} 个操作填写名称。',
+  'environment.actionNameTaken': '请重命名第 {number} 个操作：第 {first} 个操作已使用这个名称。',
   'environment.actionCommandRequired': '请为第 {number} 个操作填写命令。',
   'environment.actionDirectoryInvalid':
     '第 {number} 个操作的工作目录必须在工作区内：请使用相对路径，例如 . 或 apps/web。',

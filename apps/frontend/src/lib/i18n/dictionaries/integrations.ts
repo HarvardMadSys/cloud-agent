@@ -23,6 +23,11 @@ export const integrationsEn = {
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',
+  // Why the service would not finish an authorization, by its codes
+  // (`connectGitHub` and `connectGitLab` in `lib/api/agents/integrations.ts`).
+  'integrations.refused.expired': 'The source-control authorization expired or is invalid.',
+  'integrations.refused.failed':
+    'The source-control authorization could not be completed. Please try again.',
   'integrations.configureRepositories': 'Configure repositories',
   'integrations.manage': 'Manage',
   'integrations.manageProvider': 'Manage {name}',

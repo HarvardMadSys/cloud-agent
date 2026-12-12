@@ -3,6 +3,7 @@
 // its own: the operator's text in a reading column, or a link to where they
 // published it. Laid out like the Team page around it.
 import { useMemo, type ReactNode } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { AccountNotice, BackToLogin } from './AccountFrame';
@@ -12,6 +13,7 @@ import { useAuthOptionsState } from './useAuthOptions';
 
 function Article({ header, children }: { header?: ReactNode; children: ReactNode }) {
   const { t } = useLocale();
+  useDocumentTitle({ key: 'terms.title' });
   return (
     <PublicPageFrame className="bg-surface-muted/60">
       <main className="mx-auto w-full max-w-[1200px] flex-1 px-3 pb-16 pt-6 sm:px-7 sm:pb-20 sm:pt-12">

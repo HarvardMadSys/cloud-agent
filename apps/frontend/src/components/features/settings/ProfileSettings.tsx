@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { APIError } from '@/lib/utils/errors';
@@ -104,16 +104,50 @@ function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: 
   );
 }
 
+/**
+ * Save. Pressing it leaves it nothing to send: while the profile is saved,
+ * once it is, and after a refusal that waits for a reload or another picture.
+ * A browser takes focus from a disabled button, so while Save has focus it is
+ * marked aria-disabled instead, and a press does nothing (the form's save
+ * returns). Once focus moves to another control, it is disabled as before.
+ */
+function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
+  const t = useT();
+  const [focused, setFocused] = useState(false);
+  return (
+    <button
+      type="submit"
+      className="ui-button ui-button-primary ui-focus-ring rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      disabled={!ready && !focused}
+      aria-disabled={!ready && focused}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        // Only for another control: when the window loses focus, Save gets it
+        // back on return.
+        if (event.relatedTarget) setFocused(false);
+      }}
+    >
+      {saving ? t('settings.profile.saving') : t('settings.profile.save')}
+    </button>
+  );
+}
+
 export function ProfileSettings() {
   const { state } = useAuth();
   const t = useT();
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby="profile-heading" className="mt-6">
-      <h2 id="profile-heading" className="mb-3 text-base font-medium text-foreground">
+      <h2
+        ref={heading}
+        id="profile-heading"
+        tabIndex={-1}
+        className="mb-3 text-base font-medium text-foreground focus:outline-none"
+      >
         {t('settings.profile.title')}
       </h2>
       {state.user?.id ? (
-        <ProfileEditor key={state.user.id} userId={state.user.id} />
+        <ProfileEditor key={state.user.id} userId={state.user.id} heading={heading} />
       ) : (
         <p className="text-sm text-muted">{t('settings.profile.signIn')}</p>
       )}
@@ -121,7 +155,14 @@ export function ProfileSettings() {
   );
 }
 
-function ProfileEditor({ userId }: { userId: string }) {
+function ProfileEditor({
+  userId,
+  heading,
+}: {
+  userId: string;
+  /** Takes focus once the alert's Reload or Try again has read the profile. */
+  heading: RefObject<HTMLHeadingElement>;
+}) {
   const t = useT();
   const [saved, setSaved] = useState<UserProfile | null>(null);
   const [firstName, setFirstName] = useState('');
@@ -142,6 +183,13 @@ function ProfileEditor({ userId }: { userId: string }) {
   const imageRefused = isRefused(image, refusedImage, saved?.image_data_url);
   const [notice, setNotice] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<HTMLButtonElement>(null);
+  // The alert's Reload or Try again stays, waiting, until the profile is read
+  // again: a browser takes focus from a disabled button and from one removed.
+  // Read, the alert goes, and focus moves to the section's heading; refused,
+  // the alert says so again, with focus still on its button.
+  const [toHeading, setToHeading] = useState(false);
+  const [failedReads, setFailedReads] = useState(0);
   const reader = useRef<FileReader | null>(null);
   const savingRequest = useRef<AbortController | null>(null);
 
@@ -164,22 +212,34 @@ function ProfileEditor({ userId }: { userId: string }) {
     reader.current = null;
     setReadingImage(false);
     setLoading(true);
-    setError(null);
     setImageError(null);
     setRefusedImage(null);
     setNotice(false);
     void getUserProfile(controller.signal)
       .then((profile) => {
-        if (!controller.signal.aborted) applyProfile(profile);
+        if (controller.signal.aborted) return;
+        applyProfile(profile);
+        setError(null);
+        if (reload) setToHeading(true);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError('load');
+        if (controller.signal.aborted) return;
+        setError('load');
+        setFailedReads((count) => count + 1);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [applyProfile, reload]);
+
+  useEffect(() => {
+    if (!toHeading) return;
+    setToHeading(false);
+    // Focus the owner moved elsewhere meanwhile stays.
+    const active = document.activeElement;
+    if (!active || active === document.body) heading.current?.focus();
+  }, [heading, toHeading]);
 
   useEffect(
     () => () => {
@@ -237,7 +297,10 @@ function ProfileEditor({ userId }: { userId: string }) {
     (firstName.trim() !== saved.first_name ||
       lastName.trim() !== saved.last_name ||
       image !== saved.image_data_url);
-  const disabled = loading || saving || !saved;
+  // While the profile is saved, the name fields are read-only, not disabled:
+  // Enter in one saves, and a browser takes focus from a disabled field.
+  const unloaded = loading || !saved;
+  const disabled = unloaded || saving;
 
   const save = async () => {
     if (
@@ -328,10 +391,15 @@ function ProfileEditor({ userId }: { userId: string }) {
             }}
           />
           <button
+            ref={upload}
             type="button"
-            className="ui-button ui-button-secondary ui-focus-ring shrink-0 rounded-lg"
-            disabled={disabled || readingImage}
-            onClick={() => input.current?.click()}
+            className="ui-button ui-button-secondary ui-focus-ring shrink-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            disabled={disabled}
+            // Waiting, not disabled, while the picked file is read: it keeps focus.
+            aria-disabled={readingImage}
+            onClick={() => {
+              if (!readingImage) input.current?.click();
+            }}
           >
             {readingImage ? t('settings.profile.reading') : t('settings.profile.upload')}
           </button>
@@ -344,6 +412,8 @@ function ProfileEditor({ userId }: { userId: string }) {
                 setImage(null);
                 setImageError(null);
                 setNotice(false);
+                // Remove image goes with the picture: Upload image takes focus.
+                upload.current?.focus();
               }}
             >
               {t('settings.profile.remove')}
@@ -367,7 +437,8 @@ function ProfileEditor({ userId }: { userId: string }) {
           maxLength={100}
           className={INPUT}
           value={firstName}
-          disabled={disabled}
+          disabled={unloaded}
+          readOnly={saving}
           onChange={(event) => {
             setFirstName(event.target.value);
             setNotice(false);
@@ -385,7 +456,8 @@ function ProfileEditor({ userId }: { userId: string }) {
           maxLength={100}
           className={INPUT}
           value={lastName}
-          disabled={disabled}
+          disabled={unloaded}
+          readOnly={saving}
           onChange={(event) => {
             setLastName(event.target.value);
             setNotice(false);
@@ -398,12 +470,16 @@ function ProfileEditor({ userId }: { userId: string }) {
             role="alert"
             className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400"
           >
-            <span>{t(`settings.profile.error.${error}`)}</span>
+            {/* Put there anew by each failed read, to be said again in the same words. */}
+            <span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>
             {error === 'load' || error === 'conflict' ? (
               <button
                 type="button"
-                className="ui-button ui-button-secondary ui-focus-ring rounded-lg"
-                onClick={() => setReload((value) => value + 1)}
+                className="ui-button ui-button-secondary ui-focus-ring rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                aria-disabled={loading}
+                onClick={() => {
+                  if (!loading) setReload((value) => value + 1);
+                }}
               >
                 {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
               </button>
@@ -415,13 +491,10 @@ function ProfileEditor({ userId }: { userId: string }) {
             {t('settings.profile.saved')}
           </p>
         ) : null}
-        <button
-          type="submit"
-          className="ui-button ui-button-primary ui-focus-ring rounded-lg"
-          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
-        >
-          {saving ? t('settings.profile.saving') : t('settings.profile.save')}
-        </button>
+        <SaveButton
+          ready={!disabled && dirty && !readingImage && !imageRefused && error !== 'conflict'}
+          saving={saving}
+        />
       </div>
     </form>
   );

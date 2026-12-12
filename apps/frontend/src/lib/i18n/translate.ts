@@ -1,4 +1,4 @@
-import { noAnswer, ownWords } from '@/lib/utils/errors';
+import { APIError, noAnswer, ownWords } from '@/lib/utils/errors';
 import { en, type TranslationKey } from './dictionaries/en';
 import type { Locale } from './locales';
 
@@ -92,8 +92,11 @@ export type Message = { key: TranslationKey; vars?: TranslationVars } | { text: 
  * the status line of a 5xx, 429 or timeout page that is not JSON, or
  * `safeFetch`'s for a request that got no answer. That last one says it got no
  * answer (`noAnswer`), in the reader's language: they can check their connection.
+ * A refusal the client words itself (`worded`) says the client's words, kept as
+ * their key so that a change of language says them again.
  */
 export function failure(cause: unknown, key: TranslationKey, vars?: TranslationVars): Message {
+  if (cause instanceof APIError && cause.wording) return { key: cause.wording };
   const text = ownWords(cause);
   if (text !== null) return { text };
   return noAnswer(cause) ? { key: 'common.networkError' } : { key, vars };

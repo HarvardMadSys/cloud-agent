@@ -10,6 +10,10 @@ export const BUTTON =
   'rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5';
 export const PRIMARY =
   'rounded-lg bg-crimson px-4 py-2 text-sm font-semibold text-white hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-50';
+// A button pressed to start something is marked aria-disabled while it runs,
+// not disabled: a browser takes focus from a disabled button. A press then
+// does nothing. It looks as a disabled one does.
+export const WAITING = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 /** The modal surface both SSH dialogs share. */
 export function SshDialogFrame({
