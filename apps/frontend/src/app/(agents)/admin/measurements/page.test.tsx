@@ -349,7 +349,7 @@ describe('admin measurements page', () => {
     return within(samples()).findByRole('button', { name: label });
   }
 
-  it('reads the newest run, its timings and its samples, and says they are server-side', async () => {
+  it('reads the newest run, its timings and its samples, says they are server-side, and counts what the summary left out', async () => {
     render(<AdminMeasurementsPage />);
     await sampleButton('File listing');
 
@@ -370,9 +370,25 @@ describe('admin measurements page', () => {
       expect.stringMatching(/none of these is the wait a user saw/),
     );
     expect(within(await timings()).getByText('Run Sep 17, 10:00 UTC · host-a')).toBeInTheDocument();
-    expect(
-      within(await timings()).getByRole('rowheader', { name: 'File listing' }),
-    ).toBeInTheDocument();
+    const fileListing = await within(await timings()).findByRole('rowheader', {
+      name: 'File listing',
+    });
+    expect(fileListing).toBeInTheDocument();
+    // The run's summary counts what it left out rather than hiding it.
+    const summary = fileListing.closest('tr')!;
+    expect(within(summary).getByText('30')).toBeInTheDocument();
+    const excluded = within(summary).getByText('(5 not counted)');
+    expect(excluded).toHaveAttribute(
+      'title',
+      expect.stringMatching(
+        /3 with collection incomplete, 2 not successful.*one sample can be both/,
+      ),
+    );
+    expect(within(summary).getByText('500 µs')).toBeInTheDocument();
+    expect(within(summary).getByText('2.5 ms')).toBeInTheDocument();
+    expect(within(summary).getByText('9 ms')).toBeInTheDocument();
+    expect(within(summary).getByText('20 ms')).toBeInTheDocument();
+    expect(screen.queryByText(/rough figure/)).not.toBeInTheDocument();
     // A writer that lost nothing is not something to read about.
     expect(screen.queryByText(/lost on this server/)).not.toBeInTheDocument();
   });
@@ -662,13 +678,6 @@ describe('admin measurements page', () => {
     );
   });
 
-  it('says nothing is wrong by saying nothing', async () => {
-    search.value = 'measurement=msm_1';
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('table', { name: 'Where the time went' });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
   it('links a sample to its conversation and turn, and a terminal opening to its other requests', async () => {
     vi.mocked(listMeasurements).mockResolvedValue(
       page({
@@ -733,6 +742,8 @@ describe('admin measurements page', () => {
     await sampleButton('File listing');
     search.set('measurement=msm_1');
     await screen.findByRole('table', { name: 'Where the time went' });
+    // A complete sample says nothing is wrong by saying nothing.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(getMeasurement).toHaveBeenCalledTimes(1);
     // Opening a sample is not a new question about the run.
     expect(listMeasurements).toHaveBeenCalledTimes(1);
@@ -774,26 +785,6 @@ describe('admin measurements page', () => {
     });
     expect(await sampleButton('File listing')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load more samples' })).not.toBeInTheDocument();
-  });
-
-  it('summarizes a run with what was left out counted, not hidden', async () => {
-    render(<AdminMeasurementsPage />);
-    const row = (
-      await within(await timings()).findByRole('rowheader', { name: 'File listing' })
-    ).closest('tr')!;
-    expect(within(row).getByText('30')).toBeInTheDocument();
-    const excluded = within(row).getByText('(5 not counted)');
-    expect(excluded).toHaveAttribute(
-      'title',
-      expect.stringMatching(
-        /3 with collection incomplete, 2 not successful.*one sample can be both/,
-      ),
-    );
-    expect(within(row).getByText('500 µs')).toBeInTheDocument();
-    expect(within(row).getByText('2.5 ms')).toBeInTheDocument();
-    expect(within(row).getByText('9 ms')).toBeInTheDocument();
-    expect(within(row).getByText('20 ms')).toBeInTheDocument();
-    expect(screen.queryByText(/rough figure/)).not.toBeInTheDocument();
   });
 
   it('renders a percentile with nothing to compute from as a dash, and flags small samples', async () => {
@@ -941,7 +932,7 @@ describe('measurement collection control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
   }
 
-  it('says off and offers exactly one button, labelled Turn on', async () => {
+  it('says off and offers exactly one button, labelled Turn on, with the sync note in a tooltip and no diagnostics', async () => {
     render(<AdminMeasurementsPage />);
     await screen.findByRole('button', { name: 'Turn on' });
 
@@ -949,6 +940,18 @@ describe('measurement collection control', () => {
     // One button, never two: nothing here offers to stop what is not running.
     expect(within(card()).getAllByRole('button')).toHaveLength(1);
     expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
+
+    // The sync note stays in a tooltip until a change is made here.
+    expect(within(card()).getByText('Measurement off')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^The configuration reaches .*allow up to 30 seconds.*\.$/),
+    );
+    expect(within(card()).queryByText(/allow up to 30 seconds/)).not.toBeInTheDocument();
+
+    expect(card().querySelector('details')).toBeNull();
+    expect(within(card()).queryByText('Mode')).not.toBeInTheDocument();
+    expect(within(card()).queryByText('Revision')).not.toBeInTheDocument();
+    expect(within(card()).queryByText('producer_instance')).not.toBeInTheDocument();
   });
 
   it.each<[ProfilingControlStatus, string, RegExp]>([
@@ -979,7 +982,18 @@ describe('measurement collection control', () => {
     expect(within(card()).queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('opens the inline form on Turn on, with every group on and no host chosen', async () => {
+  it('opens the inline form on Turn on, with every group on, no host chosen, and only enrolled online runners offered', async () => {
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+      runnerPool({
+        hosts: [
+          host({ host: 'host-a' }),
+          host({ host: 'host-b' }),
+          host({ host: 'old-runner', status: 'offline' }),
+          host({ host: 'not-enrolled', enrolled: false }),
+          host({ host: 'draining-runner', status: 'draining' }),
+        ],
+      }),
+    );
     render(<AdminMeasurementsPage />);
     await openForm();
 
@@ -990,33 +1004,12 @@ describe('measurement collection control', () => {
     // Nothing is preselected: the admin chooses, and there is no host default.
     expect(screen.getByLabelText('Host')).toHaveTextContent('Choose a host…');
     expect(screen.queryByLabelText('Duration')).not.toBeInTheDocument();
-    expect(optionNames(screen.getByLabelText('Host'))).toEqual([
-      'Choose a host…',
-      'All hosts',
-      'host-a',
-      'host-b',
-    ]);
-    expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
-  });
-
-  it('offers enrolled online runners without obsolete registrations', async () => {
-    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
-      runnerPool({
-        hosts: [
-          host(),
-          host({ host: 'old-runner', status: 'offline' }),
-          host({ host: 'not-enrolled', enrolled: false }),
-          host({ host: 'draining-runner', status: 'draining' }),
-        ],
-      }),
-    );
-    render(<AdminMeasurementsPage />);
-    await openForm();
+    // A draining runner is still offered; obsolete registrations are not.
     const hosts = optionNames(screen.getByLabelText('Host'));
-    expect(hosts).toContain('host-a');
-    expect(hosts).toContain('draining-runner');
+    expect(hosts).toEqual(['Choose a host…', 'All hosts', 'host-a', 'host-b', 'draining-runner']);
     expect(hosts).not.toContain('old-runner');
     expect(hosts).not.toContain('not-enrolled');
+    expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
   });
 
   it('turns on the chosen operations until turned off, with the revision it read', async () => {
@@ -1063,16 +1056,6 @@ describe('measurement collection control', () => {
     expect(within(card()).getByText(/allow up to 30 seconds/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
-  });
-
-  it('flips the single button to Turn off once the run is in force', async () => {
-    live = control({ status: 'on', run_active: true, run: controlRun() });
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('button', { name: 'Turn off' });
-
-    expect(within(card()).getByText('Measurement on')).toBeInTheDocument();
-    expect(within(card()).getAllByRole('button')).toHaveLength(1);
-    expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
   });
 
   it('sends an all-hosts target as null when All hosts is the choice', async () => {
@@ -1156,9 +1139,13 @@ describe('measurement collection control', () => {
     expect(second[0].request_id).toBe(first[0].request_id);
   });
 
-  it('stops the named run without a confirmation dialog, and draws the answer', async () => {
+  it('stops the named run from its single Turn off button without a dialog, pending until it draws the answer', async () => {
     live = control({ status: 'on', run_active: true, run: controlRun() });
+    let release: () => void = () => {};
     vi.mocked(stopProfilingRun).mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
       live = control({
         revision: 6,
         status: 'off',
@@ -1174,7 +1161,12 @@ describe('measurement collection control', () => {
     const confirm = vi.spyOn(window, 'confirm');
     try {
       render(<AdminMeasurementsPage />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      const turnOff = await screen.findByRole('button', { name: 'Turn off' });
+      // Once the run is in force the single button is Turn off.
+      expect(within(card()).getByText('Measurement on')).toBeInTheDocument();
+      expect(within(card()).getAllByRole('button')).toHaveLength(1);
+      expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
+      fireEvent.click(turnOff);
 
       await waitFor(() => expect(stopProfilingRun).toHaveBeenCalledTimes(1));
       expect(vi.mocked(stopProfilingRun).mock.calls[0][0]).toBe('prun-1');
@@ -1184,6 +1176,13 @@ describe('measurement collection control', () => {
       // No dialog stands between the click and the command.
       expect(confirm).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      // While the write is in flight the button shows the pending verb, disabled.
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled(),
+      );
+      await act(async () => {
+        release();
+      });
 
       expect(await within(card()).findByText('Measurement off')).toBeInTheDocument();
       // An admin's stop is the ordinary one and needs no reason beside it.
@@ -1196,28 +1195,6 @@ describe('measurement collection control', () => {
     } finally {
       confirm.mockRestore();
     }
-  });
-
-  it('shows the pending verb and disables the button while a write is in flight', async () => {
-    live = control({ status: 'on', run_active: true, run: controlRun() });
-    let release: () => void = () => {};
-    vi.mocked(stopProfilingRun).mockImplementation(async () => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      live = control({ revision: 6, status: 'off', run: null, run_active: false });
-      return { control: live, run_id: 'prun-1', revision: 6 };
-    });
-    render(<AdminMeasurementsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled(),
-    );
-    await act(async () => {
-      release();
-    });
-    await screen.findByRole('button', { name: 'Turn on' });
   });
 
   it('hints that nothing has been stored yet while a live run has no samples', async () => {
@@ -1246,22 +1223,6 @@ describe('measurement collection control', () => {
     expect(
       await within(card()).findByText('last run stopped Sep 21, 10:10 UTC (expired)'),
     ).toBeInTheDocument();
-  });
-
-  it('keeps the sync note to a tooltip until a change is made here, and no diagnostics', async () => {
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('button', { name: 'Turn on' });
-
-    expect(within(card()).getByText('Measurement off')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^The configuration reaches .*allow up to 30 seconds.*\.$/),
-    );
-    expect(within(card()).queryByText(/allow up to 30 seconds/)).not.toBeInTheDocument();
-
-    expect(card().querySelector('details')).toBeNull();
-    expect(within(card()).queryByText('Mode')).not.toBeInTheDocument();
-    expect(within(card()).queryByText('Revision')).not.toBeInTheDocument();
-    expect(within(card()).queryByText('producer_instance')).not.toBeInTheDocument();
   });
 
   it('clears the page for a revoked control read rather than showing a state', async () => {
