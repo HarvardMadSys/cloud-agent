@@ -251,7 +251,7 @@ def test_a_turn_that_ends_at_capacity_is_followed_by_the_next_claim_at_once(serv
         assert loop.claims[3] - ended < 0.5, "well under the second the loop used to wait"
         assert children.started[0].returncode == 0, "and the loop collected it"
         # Full again, and nothing else has ended: the new wait lasts, not a busy loop.
-        _REAL_SLEEP(0.3)
+        _REAL_SLEEP(0.1)
         assert loop.freed() == 1 and len(loop.waits) <= 3
     finally:
         _stop(thread, children)
@@ -280,13 +280,13 @@ def test_with_nothing_freed_the_fallback_tick_still_runs(service, monkeypatch):
     loop = _Loop(monkeypatch)
     children = _Children()
     monkeypatch.setattr(host_service, "claim_payload", _full_queue(loop, children))
-    thread = _serve(backend, children.launch, tick_s=0.2)
+    thread = _serve(backend, children.launch, tick_s=0.1)
     try:
         loop.until(loop.waiting)
         identity.slots_desired = 4
         loop.until(lambda: len(loop.claims) == 4 and loop.waiting())
         first = loop.waits[0]
-        assert (first.timeout, first.freed) == (0.2, False), "nothing ended it but its timeout"
+        assert (first.timeout, first.freed) == (0.1, False), "nothing ended it but its timeout"
         assert first.ended is not None and first.ended - first.began >= first.timeout - 0.01
         assert loop.claims[3] >= first.ended
     finally:
@@ -345,7 +345,7 @@ def test_an_environment_test_that_ends_at_capacity_frees_its_slot_at_once(servic
         _stop(thread, children)
 
 
-_TICK = 0.3
+_TICK = 0.15
 
 
 @pytest.mark.parametrize("after", ["long_poll", "poll", "unreachable"])

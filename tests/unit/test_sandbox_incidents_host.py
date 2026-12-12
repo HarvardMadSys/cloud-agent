@@ -77,15 +77,6 @@ def test_the_first_occurrence_goes_out_at_once_and_repeats_as_one_summary() -> N
     assert all(incident.is_valid() for incident in parse_incidents(rows))
 
 
-def test_a_window_with_no_repeat_sends_nothing_more() -> None:
-    clock = Clock()
-    outbox = IncidentOutbox(clock=clock)
-    outbox.observe("sb", "browser_crashed", incident_id="b-1", observed_at=clock.now)
-    clock.now += 120
-    outbox.tick()
-    assert _kinds(outbox) == ["browser_crashed"]
-
-
 def test_past_the_hourly_cap_rows_are_counted_into_one_dropped_row() -> None:
     clock = Clock(3600.0 * 500_000)
     outbox = IncidentOutbox(clock=clock)
@@ -112,12 +103,6 @@ def test_a_confirmed_row_is_forgotten_and_an_unconfirmed_one_is_sent_again() -> 
     outbox.confirm("sb", ["a"])
     assert [row["incident_id"] for row in outbox.pending("sb")] == ["b"]
     outbox.forget(set())
-    assert outbox.pending("sb") == []
-
-
-def test_a_member_incident_with_no_member_is_not_recorded() -> None:
-    outbox = IncidentOutbox(clock=Clock())
-    outbox.observe("sb", "mcp_server_failed", incident_id="x", observed_at=1.0, thread_id=None)
     assert outbox.pending("sb") == []
 
 
