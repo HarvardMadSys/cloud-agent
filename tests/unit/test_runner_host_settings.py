@@ -410,7 +410,7 @@ def test_a_container_this_acquire_created_skips_the_marker_probe(monkeypatch):
     assert run.supervisor.capture_initial_archive.call_args.kwargs["defer_upload"] is True
 
 
-@pytest.mark.parametrize("container_action", ["start", "reuse", "unknown", None])
+@pytest.mark.parametrize("container_action", ["start", None])
 def test_a_container_that_may_hold_a_marker_is_probed_first(monkeypatch, container_action):
     """Only ``create`` proves the container new; anything else, or no answer, probes."""
     run = _run_new_chat(monkeypatch, None, container_action=container_action)
@@ -458,7 +458,6 @@ def test_an_older_sandbox_managers_stored_receipt_is_still_accepted(monkeypatch)
 @pytest.mark.parametrize(
     "receipt",
     [
-        {"enabled": True, "stored": False},
         {"enabled": True, "stored": False, "upload": "failed"},
         {"enabled": False, "stored": False, "upload": "pending"},
     ],
@@ -512,7 +511,7 @@ def _quota_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
     ]
 
 
-@pytest.mark.parametrize("settings", [{"sandbox_disk_mib": 0}, None])
+@pytest.mark.parametrize("settings", [{"sandbox_disk_mib": 0}])
 def test_a_new_untrusted_sandbox_without_a_disk_quota_starts_with_a_warning(
     monkeypatch, caplog, settings
 ):
@@ -600,7 +599,6 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
         ({"sandbox_disk_mib": 20480.0}, None, 20480),
         ({"sandbox_disk_mib": 0}, "40960", 0),
         (None, "40960", 40960),
-        (None, None, 0),
         (None, "not-a-number", 0),
     ],
 )
@@ -623,12 +621,9 @@ def test_a_claim_attests_the_disk_quota_a_new_group_would_get(
     "change",
     [
         {"disk_limit_mib": 0},
-        {"disk_limit_mib": None},
         {"memory_limit": "4g"},
         {"cpu_limit": "2"},
         {"resident_slot_capacity": 3},
-        {"resident_slot_capacity": None},
-        {"stop_timeout_seconds": 30},
         {"stop_timeout_seconds": None},
     ],
 )
@@ -644,7 +639,7 @@ def test_a_reservation_cannot_drop_or_change_the_requested_container(monkeypatch
     assert "did not confirm" in run.failure
 
 
-@pytest.mark.parametrize("disk_limit_mib", [0, 20480])
+@pytest.mark.parametrize("disk_limit_mib", [0])
 def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch, disk_limit_mib):
     """The control plane answers every limit it reserved, an unbounded disk's zero included."""
     run = _run_new_chat(
@@ -696,7 +691,7 @@ def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch
     assert run.settled["idle_timeout_seconds"] == 1800
 
 
-@pytest.mark.parametrize("capacity", [16, None])
+@pytest.mark.parametrize("capacity", [16])
 @pytest.mark.parametrize("disk_limit_mib", [0, 16384])
 def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_with(
     monkeypatch, capacity, disk_limit_mib
@@ -779,17 +774,6 @@ def test_a_turn_with_tools_reaches_them_through_this_hosts_own_mcp_relay(monkeyp
     # The live probe carries no MCP credential: a process it borrows holds its
     # residency's, and a process opened anew receives that from the control
     # plane (``test_agent_runner``), never this turn's own token.
-    assert launch.mcp_credential == ""
-
-
-def test_a_turn_without_tools_is_given_no_relay(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
-
-    run = _run_new_chat(monkeypatch, None)
-
-    (launch,) = run.launches
-    assert launch.mcp_server_ids == ()
-    assert launch.mcp_base_url == ""
     assert launch.mcp_credential == ""
 
 

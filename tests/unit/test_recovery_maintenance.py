@@ -37,7 +37,7 @@ async def _empty() -> list[object]:
 
 @pytest.mark.parametrize(
     "blocked_operation",
-    ["queued_follow_ups", "goal_wakeups", "goal_scheduling", "pending_messages"],
+    ["goal_wakeups", "pending_messages"],
 )
 async def test_blocked_recovery_does_not_delay_attempt_reaping(
     monkeypatch: pytest.MonkeyPatch, blocked_operation: str

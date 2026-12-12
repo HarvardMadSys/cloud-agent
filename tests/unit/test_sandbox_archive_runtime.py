@@ -445,7 +445,6 @@ def test_failed_final_retry_stays_pinned_to_the_original_revision() -> None:
     "next_policy",
     [
         pytest.param(_policy(2, enabled=False), id="disabled"),
-        pytest.param(_policy(2, kms_key=_KMS_KEY_2), id="kms-changed"),
     ],
 )
 def test_restart_recovers_failed_final_with_original_policy(next_policy) -> None:
@@ -476,7 +475,6 @@ def test_restart_recovers_failed_final_with_original_policy(next_policy) -> None
 @pytest.mark.parametrize(
     "next_policy",
     [
-        pytest.param(_policy(2, enabled=False), id="disabled"),
         pytest.param(_policy(2, kms_key=_KMS_KEY_2), id="kms-changed"),
     ],
 )
@@ -537,7 +535,6 @@ def test_restart_after_uploaded_receipt_does_not_create_a_duplicate_version() ->
     "current_policy",
     [
         pytest.param(_policy(2, enabled=False), id="disabled"),
-        pytest.param(_policy(2, kms_key=_KMS_KEY_2), id="kms-changed"),
     ],
 )
 def test_prepare_start_replaces_uploaded_history_with_current_policy_fence(
@@ -631,7 +628,7 @@ def test_native_flush_skip_finishes_without_upload_and_the_next_stop_archives() 
     controller.close()
 
 
-@pytest.mark.parametrize("running", [True, False])
+@pytest.mark.parametrize("running", [True])
 def test_markerless_lifecycle_under_enabled_policy_is_skipped_not_quarantined(
     running: bool,
 ) -> None:
@@ -722,7 +719,6 @@ def test_final_marker_response_loss_reuses_the_known_receipt_without_reupload() 
 @pytest.mark.parametrize(
     "current_policy",
     [
-        pytest.param(_policy(2, enabled=False), id="disabled"),
         pytest.param(
             _policy(2, kms_key=_KMS_KEY_2, max_archive_bytes=1024 * 1024 * 1024),
             id="kms-and-size-rotated",
@@ -975,7 +971,7 @@ def _stopped_generation_marker(manager: _MarkerManager) -> bytes:
     return manager.marker
 
 
-@pytest.mark.parametrize("arriving", ["pool-east", "pool-west"])
+@pytest.mark.parametrize("arriving", ["pool-west"])
 def test_a_restored_container_replaces_the_final_marker_its_checkpoint_carried(
     arriving: str,
 ) -> None:

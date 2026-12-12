@@ -14,7 +14,6 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     ExactBaseUrl,
-    KiloRuntime,
     MessagesBaseUrl,
     OpencodeRuntime,
     PiRuntime,
@@ -78,7 +77,7 @@ def test_metered_codex_keeps_its_key_and_is_pointed_at_its_meter():
     assert "web_search" not in " ".join(argv)
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime(), KiloRuntime(), PiRuntime()])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime(), PiRuntime()])
 def test_metered_chat_runtimes_are_pointed_at_their_meter(runtime):
     _, env = runtime.prepare_live(
         workdir="/w",

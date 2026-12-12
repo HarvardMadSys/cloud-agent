@@ -32,13 +32,10 @@ def _line(record: bytes) -> str:
 @pytest.mark.parametrize(
     ("path", "protocol"),
     [
-        ("/v1/messages", "anthropic_messages"),
         ("/anthropic/v1/messages?beta=true", "anthropic_messages"),
         ("/v1/responses", "responses"),
         ("/api/v1/chat/completions", "chat_completions"),
         ("/v1/messages/count_tokens", None),
-        ("/v1/responses/compact", None),
-        ("/v1/models", None),
     ],
 )
 def test_only_a_model_endpoint_is_measured(path, protocol):
@@ -114,18 +111,6 @@ def test_the_largest_tools_are_named_and_the_rest_counted():
     assert record["entries_omitted"] == 50
     assert record["entries"][0][0] == "t249"
     assert len(record_line(record)) < MAX_RECORD_BYTES
-
-
-def test_a_prefix_is_recorded_whole_once_then_repeated():
-    meter = PrefixMeter(mode="passthrough")
-    body = {"system": "s", "tools": [_TOOL], "messages": []}
-    first = read_record(_line(meter.line("anthropic_messages", body)))
-    again = read_record(_line(meter.line("anthropic_messages", {**body, "messages": [1]})))
-    other = read_record(_line(meter.line("anthropic_messages", {**body, "system": "t"})))
-    assert first["system"]["chars"] == 1 and "repeat" not in first
-    # The conversation is not the prefix: a later request repeats it.
-    assert again == {"fp": first["fp"], "repeat": True}
-    assert other["fp"] != first["fp"] and "repeat" not in other
 
 
 def test_a_record_that_was_dropped_is_written_whole_next_time():

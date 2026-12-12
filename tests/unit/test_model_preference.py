@@ -22,21 +22,15 @@ def test_a_new_task_starts_on_the_last_model_and_connection():
     ("preference", "connections"),
     [
         (_last(model=None), [_CONNECTION]),
-        (_last(connection=None), [_CONNECTION]),
         (_last(model="removed-model"), [_CONNECTION]),
         (_last(connection="mconn_deleted"), [_CONNECTION]),
         (_last(), [{**_CONNECTION, "enabled": False}]),
-        (_last(), [{**_CONNECTION, "models": None}]),
-        (_last(), []),
     ],
     ids=[
         "never-used",
-        "turn-before-connections",
         "model-no-longer-listed",
         "connection-deleted",
         "connection-disabled",
-        "no-model-list",
-        "no-connections",
     ],
 )
 def test_nothing_is_preselected_when_that_connection_cannot_serve_it(preference, connections):

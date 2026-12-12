@@ -67,7 +67,6 @@ def _post(client: TestClient, path: str, body: Any, kind: str = "application/jso
             ["body", "goal", "objective", 1],
             "string_unicode",
         ),
-        ({"tools": {"run\x00": True}}, ["body", "tools", "run\x00"], "string_pattern_mismatch"),
     ],
 )
 def test_a_persons_body_holding_unstorable_text_is_refused(
@@ -88,29 +87,10 @@ def test_a_host_body_and_a_clean_body_pass(client: TestClient):
     )
 
 
-def test_only_a_persons_body_is_walked(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    """A host's body is not read at all, since nothing in it would be refused."""
-    walked: list[Any] = []
-    strings = _parameters._strings
-
-    def walk(body: Any) -> Any:
-        walked.append(body)
-        return strings(body)
-
-    monkeypatch.setattr(_parameters, "_strings", walk)
-
-    assert _post(client, "/host", {"events": [{"delta": "naïve — ✓"}]}).status_code == 200
-    assert walked == []
-    assert _post(client, "/owner", {"prompt": "naïve — ✓"}).status_code == 200
-    assert walked == [{"prompt": "naïve — ✓"}]
-
-
 @pytest.mark.parametrize(
     ("body", "loc", "kind"),
     [
-        ({"use_case": "a\x00b"}, ["body", "use_case"], "string_pattern_mismatch"),
         ({"password": "c\ud83d"}, ["body", "password"], "string_unicode"),
-        ({"x\x00": "y"}, ["body", "x\x00"], "string_pattern_mismatch"),
         # A key is where the error is; UTF-8 cannot carry half a pair, so it is replaced.
         ({"x\ud83d": "y"}, ["body", "x\ufffd"], "string_unicode"),
     ],

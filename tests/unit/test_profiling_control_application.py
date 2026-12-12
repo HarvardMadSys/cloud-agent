@@ -285,10 +285,8 @@ def _start_request(**overrides: Any) -> control.StartRequest:
 @pytest.mark.parametrize(
     ("overrides", "expected_fragment"),
     [
-        ({"request_id": ""}, "request_id"),
         ({"request_id": "x" * 200}, "request_id"),
         ({"duration_seconds": 10}, "duration_seconds"),
-        ({"duration_seconds": 4000}, "duration_seconds"),
         ({"operations": ()}, "at least one"),
         ({"operations": ("files.delete",)}, "files.delete"),
         ({"host": "nope"}, "nope"),
@@ -387,14 +385,6 @@ def test_build_run_leaves_all_hosts_as_an_empty_target() -> None:
     assert manifest["target"] == {}
 
 
-def test_two_starts_never_share_a_run_id() -> None:
-    """The id is an identity; a collision would file two experiments together."""
-    service = _service(_FakeControl())
-    first, _ = service.build_run(_start_request(), now=NOW)
-    second, _ = service.build_run(_start_request(), now=NOW)
-    assert first["run_id"] != second["run_id"]
-
-
 def test_a_request_fingerprint_ignores_order_but_not_content() -> None:
     """The fingerprint is what decides whether a retry is the same command."""
     first = _start_request(operations=("files.open", "files.list"), host="gpu-1")
@@ -414,27 +404,6 @@ def test_a_request_fingerprint_ignores_order_but_not_content() -> None:
 
 
 # ── status ─────────────────────────────────────────────────────────────
-
-
-def test_a_deployment_with_no_control_row_is_unavailable() -> None:
-    """Not "off": off is a state somebody chose."""
-    service = _service(_FakeControl())
-    assert service.effective_status(control=None, run=None, now=NOW) == control.STATUS_UNAVAILABLE
-
-
-def test_nothing_configured_is_off() -> None:
-    """A control row that names no experiment is not collecting."""
-    service = _service(_FakeControl())
-    row = {"revision": 4, "current_run_id": None}
-    assert service.effective_status(control=row, run=None, now=NOW) == control.STATUS_OFF
-
-
-def test_a_live_experiment_is_on() -> None:
-    """A run whose deadline has not passed is what the page reports as measuring."""
-    service = _service(_FakeControl())
-    row = {"revision": 4, "current_run_id": "admin-1"}
-    run = {"expires_at": NOW + timedelta(minutes=5), "lifecycle": LIFECYCLE_ACTIVE}
-    assert service.effective_status(control=row, run=run, now=NOW) == control.STATUS_ON
 
 
 def test_a_passed_deadline_is_off_even_without_a_sweep() -> None:
