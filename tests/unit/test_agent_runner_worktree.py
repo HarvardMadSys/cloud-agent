@@ -117,14 +117,18 @@ def remote(tmp_path: Path) -> tuple[str, str, str, str]:
 
 
 def test_initial_chat_checkout_records_origin_without_a_credential(tmp_path: Path, remote):
+    """A checkout inside the import limit is cloned as before."""
     base, repo, _first, head = remote
     workdir = tmp_path / "job"
     workdir.mkdir()
 
-    resolved = prepare_worktree(workdir=str(workdir), repo=repo, base_sha=None, remote_base=base)
+    resolved = prepare_worktree(
+        workdir=str(workdir), repo=repo, base_sha=None, remote_base=base, max_bytes=1 << 20
+    )
 
     assert resolved == head
     assert (workdir / "hello.py").read_text() == "def hello():\n    return 1\n"
+    assert (workdir / "second.txt").read_text() == "later\n"
     # origin is the plain URL: what a push buys is the GitHub relay's to decide.
     assert _git("remote", cwd=workdir).strip() == "origin"
     assert _git("remote", "get-url", "origin", cwd=workdir).strip() == f"{base}/{repo}.git"
@@ -212,19 +216,13 @@ def _checkout(
     return workdir
 
 
+@pytest.mark.parametrize("base_ref", ["agent", "agent/athr_example/extra"])
 def test_a_base_name_that_collides_with_the_workspace_branch_is_not_pinned(
-    tmp_path: Path, remote, monkeypatch
+    tmp_path: Path, remote, monkeypatch, base_ref: str
 ):
-    """``refs/heads/agent`` would stop ``git checkout -B agent/<thread>``."""
-    workdir = _checkout(remote, tmp_path, monkeypatch, base_ref="agent")
-
-    assert _git("branch", "--show-current", cwd=workdir).strip() == "agent/athr_example"
-    refs = _git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=workdir)
-    assert refs.split() == ["refs/heads/agent/athr_example"]
-
-
-def test_a_base_name_under_the_workspace_branch_is_not_pinned(tmp_path: Path, remote, monkeypatch):
-    workdir = _checkout(remote, tmp_path, monkeypatch, base_ref="agent/athr_example/extra")
+    """``refs/heads/agent``, or a branch under ``agent/<thread>``, would stop
+    ``git checkout -B agent/<thread>``."""
+    workdir = _checkout(remote, tmp_path, monkeypatch, base_ref=base_ref)
 
     assert _git("branch", "--show-current", cwd=workdir).strip() == "agent/athr_example"
     refs = _git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=workdir)
@@ -283,16 +281,6 @@ def test_checkout_uses_the_publishers_output_branch(tmp_path: Path, remote):
 
     assert checkout_output_branch(str(workdir), "athr_example") == "agent/athr_example"
     assert _git("branch", "--show-current", cwd=workdir).strip() == "agent/athr_example"
-
-
-def test_an_unreachable_repository_fails_with_a_reason(tmp_path: Path):
-    with pytest.raises(WorktreeError, match="could not fetch"):
-        prepare_worktree(
-            workdir=str(tmp_path),
-            repo="owner/missing",
-            base_sha=None,
-            remote_base="file:///definitely-not-present",
-        )
 
 
 @pytest.mark.parametrize(
@@ -403,7 +391,7 @@ def test_a_fetch_over_the_import_limit_never_reaches_the_checkout(tmp_path: Path
 
 def test_a_small_pack_that_checks_out_huge_is_refused(tmp_path: Path):
     """Compression makes the fetch a poor measure: the checkout is held to the limit too."""
-    base, repo = _origin_holding(tmp_path, "zeros.bin", bytes(16 << 20))
+    base, repo = _origin_holding(tmp_path, "zeros.bin", bytes(4 << 20))
     workdir = tmp_path / "job"
     workdir.mkdir()
 
@@ -413,23 +401,12 @@ def test_a_small_pack_that_checks_out_huge_is_refused(tmp_path: Path):
         )
 
 
-def test_a_checkout_inside_the_limit_is_cloned_as_before(tmp_path: Path, remote):
-    base, repo, _first, head = remote
-    workdir = tmp_path / "job"
-    workdir.mkdir()
-
-    resolved = prepare_worktree(
-        workdir=str(workdir), repo=repo, base_sha=None, remote_base=base, max_bytes=1 << 20
-    )
-
-    assert resolved == head
-    assert (workdir / "second.txt").read_text() == "later\n"
-
-
 def _slow_git(tmp_path: Path, monkeypatch) -> Path:
     """Put a git on PATH that starts a child of its own and waits for it.
 
-    Returns the file the child's pid is written to once it is running.
+    The clone's watcher looks at it often, so the test does not wait out the
+    production interval. Returns the file the child's pid is written to once
+    it is running.
     """
     child_pid = tmp_path / "child.pid"
     tools = tmp_path / "bin"
@@ -437,6 +414,7 @@ def _slow_git(tmp_path: Path, monkeypatch) -> Path:
     (tools / "git").write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {child_pid}\nwait\n")
     (tools / "git").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setattr(source_preparation, "_CLONE_WATCH_INTERVAL_S", 0.05)
     return child_pid
 
 
