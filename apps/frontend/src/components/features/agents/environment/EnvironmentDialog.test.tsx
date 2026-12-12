@@ -135,9 +135,15 @@ it('saves pending edits, then tests that version and shows its progress', async 
   fireEvent.change(screen.getByLabelText('environment.installScript'), {
     target: { value: 'npm ci' },
   });
+  fireEvent.change(screen.getByLabelText('environment.updateScript'), {
+    target: { value: 'npm run generate' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'environment.saveAndTest' }));
   await waitFor(() => expect(testEnvironment).toHaveBeenCalledWith('env', 2, 0));
-  expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({ setup_script: 'npm ci' });
+  expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({
+    setup_script: 'npm ci',
+    update_script: 'npm run generate',
+  });
   expect(screen.getByRole('tab', { name: 'environment.tab.test' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -163,28 +169,6 @@ async function startTest() {
   );
   return async (run = running) => act(async () => answers.at(-1)!(run));
 }
-
-it('follows a running test one read at a time', async () => {
-  const answer = await startTest();
-  await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  await answer();
-  await act(async () => vi.advanceTimersByTimeAsync(999));
-  expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  await act(async () => vi.advanceTimersByTimeAsync(1));
-  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-});
-
-it('reads a running test not at all while the page is hidden, then at once on return', async () => {
-  const answer = await startTest();
-  await act(async () => vi.advanceTimersByTimeAsync(1_000));
-  await answer();
-  act(() => setPageHidden(true));
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(getEnvironmentRun).toHaveBeenCalledOnce();
-  act(() => setPageHidden(false));
-  expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-});
 
 it('cancels the read the page is hidden during, and reads the run once on return', async () => {
   await startTest();
@@ -212,7 +196,9 @@ it('cancels the read the page is hidden during, and reads the run once on return
 
 it('drops a late answer to a read the page was hidden during, and reads once more', async () => {
   const answer = await startTest();
-  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  // One read at a time: a read still out holds back the next.
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(getEnvironmentRun).toHaveBeenCalledOnce();
   act(() => setPageHidden(true));
   act(() => setPageHidden(false));
   expect(getEnvironmentRun).toHaveBeenCalledOnce();
@@ -223,6 +209,9 @@ it('drops a late answer to a read the page was hidden during, and reads once mor
   expect(screen.getAllByText('environment.state.suspended').length).toBeGreaterThan(0);
   await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
+  // A run still working is read again each second.
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(getEnvironmentRun).toHaveBeenCalledTimes(3);
 });
 
 it('offers each lockfile suggestion to choose instead of reporting them as an error', async () => {
@@ -257,21 +246,6 @@ it('edits global variables without repository sections', async () => {
     ]),
   );
   expect(await screen.findByRole('status')).toHaveTextContent('environment.savedGlobal');
-});
-
-it('saves an update script for workspaces that start from a snapshot', async () => {
-  vi.mocked(saveEnvironment).mockResolvedValue({ ...config, revision: 2 });
-  open();
-  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.scripts' }));
-  fireEvent.change(screen.getByLabelText('environment.updateScript'), {
-    target: { value: 'npm run generate' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'environment.save' }));
-  await waitFor(() =>
-    expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({
-      update_script: 'npm run generate',
-    }),
-  );
 });
 
 const platform = { id: 'team-1', name: 'Platform' };

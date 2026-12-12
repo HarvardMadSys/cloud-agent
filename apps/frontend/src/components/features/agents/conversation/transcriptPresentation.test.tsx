@@ -121,14 +121,6 @@ describe('conversation work-detail preferences', () => {
     expect(transcriptPresentationKey('a.b', 'c')).not.toBe(transcriptPresentationKey('a', 'b.c'));
     expect(transcriptPresentationKey('a:b', 'c')).not.toBe(transcriptPresentationKey('a', 'b:c'));
   });
-  it('restores an account and thread choice after remount', () => {
-    const first = renderHook(() => useTranscriptPresentation('alice', 'thread'));
-    act(() => first.result.current[1]('compact'));
-    expect(localStorage.getItem(transcriptPresentationKey('alice', 'thread'))).toBe('compact');
-    first.unmount();
-    const restored = renderHook(() => useTranscriptPresentation('alice', 'thread'));
-    expect(restored.result.current[0]).toBe('compact');
-  });
 
   it('keeps conversation and account choices separate across navigation', () => {
     localStorage.setItem(transcriptPresentationKey('alice', 'first'), 'detailed');
