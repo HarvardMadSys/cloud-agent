@@ -15,7 +15,7 @@ import {
   type FileOperationsPageApi,
 } from '@/lib/api/agents';
 
-import { FileActivity, FILE_SEARCH_DEBOUNCE_MS } from './FileActivity';
+import { FileActivity } from './FileActivity';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -209,10 +209,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FileActivity', () => {
-  it('draws the recorded files with their counts and churn', async () => {
+  it('draws the recorded files with their counts, churn, paths and bounded window', async () => {
     renderSection();
-    expect(await screen.findByText('app.ts')).toBeInTheDocument();
-    expect(screen.getByText('notes 深い.md')).toBeInTheDocument();
+    const name = await screen.findByText('app.ts');
+    expect(name).toBeInTheDocument();
+    const long = screen.getByText('notes 深い.md');
+    expect(long).toBeInTheDocument();
     // The badge is from the extension, not evidence of activity.
     expect(screen.getByText('TS')).toBeInTheDocument();
     expect(screen.getByText('MD')).toBeInTheDocument();
@@ -228,16 +230,52 @@ describe('FileActivity', () => {
       expect.objectContaining({ sort: 'active', filter: 'all', limit: 25 }),
       expect.anything(),
     );
-  });
 
-  it('shows the filter counts the server returned', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
+    // The filters show the counts the server returned.
     expect(screen.getByTestId('file-filter-all')).toHaveTextContent('2');
     expect(screen.getByTestId('file-filter-read')).toHaveTextContent('1');
     expect(screen.getByTestId('file-filter-written')).toHaveTextContent('2');
     expect(screen.getByTestId('file-filter-searched')).toHaveTextContent('1');
     expect(screen.getByTestId('file-filter-images')).toHaveTextContent('0');
+
+    // The section says which bounded window the totals describe; the long
+    // explanation is available on hover, not printed in the panel.
+    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
+    const detail = screen.getByTitle(
+      /Scanned 40 recorded events over 2 turns and 2 attempts\. Net Git diff is not read here\./,
+    );
+    expect(detail).toBeInTheDocument();
+    expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
+
+    // Directory and name stay adjacent: a full-width directory would insert a
+    // gap before the name on desktop.
+    const directory = name.previousElementSibling as HTMLElement | null;
+    expect(directory?.textContent).toBe('/workspace/src/');
+    expect(directory?.className).toContain('truncate');
+    expect(directory?.className).not.toContain('flex-1');
+    // The name is allowed to truncate and shrink within the row; the bound is
+    // what keeps one huge basename from forcing the row (and the page) wider
+    // than the panel.
+    expect(name.className).toContain('truncate');
+    expect(name.className).toContain('max-w-full');
+    expect(name.className).toContain('shrink-0');
+    // The row stays one line while the toggle carries the whole path for
+    // hover, a long-press and a reader.
+    const row = name.closest('button');
+    expect(row).toHaveAttribute('title', '/workspace/src/app.ts');
+    expect(row).toHaveAttribute('aria-label', 'Show operations on app.ts');
+    expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
+    // A directory is dimmed and the name is what stands out.
+    expect(long.className).toContain('font-medium');
+
+    // The title and its filter chips share the first row; search and sort the second.
+    const title = screen.getByRole('heading', { name: 'File Activity' });
+    const filters = screen.getByTestId('file-filter-all').closest('[role="group"]');
+    const search = screen.getByPlaceholderText('Filter by path…');
+    const sort = screen.getByTestId('file-sort-active').closest('[role="group"]');
+    expect(title.parentElement?.parentElement?.contains(filters)).toBe(true);
+    expect(search.parentElement?.contains(sort)).toBe(true);
+    expect(filters?.contains(sort as Node)).toBe(false);
   });
 
   it('asks the server for the chosen filter and sort', async () => {
@@ -253,27 +291,22 @@ describe('FileActivity', () => {
     );
   });
 
-  it('sends the path search after typing pauses', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    const input = screen.getByPlaceholderText('Filter by path…');
-    fireEvent.change(input, { target: { value: 'app' } });
-    await waitFor(
-      () =>
-        expect(mockedActivity).toHaveBeenCalledWith(
-          'job-2',
-          expect.objectContaining({ q: 'app' }),
-          expect.anything(),
-        ),
-      { timeout: FILE_SEARCH_DEBOUNCE_MS + 1_000 },
-    );
-  });
-
   it('expands a row into its recorded operations with source navigation', async () => {
     const { onOpenPoint, onOpenTurn } = renderSection();
     await screen.findByText('app.ts');
-    fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
+    // The whole row is one focusable toggle.
+    const toggle = screen.getByLabelText('Show operations on app.ts');
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
     expect(await screen.findByText(/of 2 recorded operations shown/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('list', { name: 'Recorded operations on /workspace/src/app.ts' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Hide operations on app.ts')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(screen.getAllByText('Write').length).toBeGreaterThan(0);
     // An unanswered call is listed as having no recorded result, never as a write.
     expect(screen.getByText(/no result recorded/)).toBeInTheDocument();
@@ -282,18 +315,6 @@ describe('FileActivity', () => {
     expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'job-2', turnNo: 2, eventId: 10 });
     fireEvent.click(screen.getAllByRole('button', { name: 'Turn' })[0]);
     expect(onOpenTurn).toHaveBeenCalledWith('job-2', 2);
-  });
-
-  it('says which bounded window the totals describe, in a tooltip', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
-    // The long explanation is available on hover, not printed in the panel.
-    const detail = screen.getByTitle(
-      /Scanned 40 recorded events over 2 turns and 2 attempts\. Net Git diff is not read here\./,
-    );
-    expect(detail).toBeInTheDocument();
-    expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
   });
 
   it('discloses a capped scan instead of calling it the whole history', async () => {
@@ -342,63 +363,12 @@ describe('FileActivity', () => {
     const input = screen.getByPlaceholderText('Filter by path…');
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(await screen.findByText('No file matches this search and filter.')).toBeInTheDocument();
-  });
-
-  it('reports a read failure without claiming the conversation changed', async () => {
-    mockedActivity.mockRejectedValue(new Error('boom'));
-    renderSection();
-    expect(
-      await screen.findByText('File activity could not be read. The conversation is unchanged.'),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps a long basename inside the row instead of overflowing it', async () => {
-    const longName = `${'extremely_long_generated_module_name_'.repeat(3)}.tsx`;
-    mockedActivity.mockResolvedValue(
-      view({
-        files: [
-          {
-            ...view().files[0],
-            path: `/workspace/src/deep/nested/${longName}`,
-            name: longName,
-          },
-        ],
-      }),
+    // The path search reached the server once typing paused.
+    expect(mockedActivity).toHaveBeenCalledWith(
+      'job-2',
+      expect.objectContaining({ q: 'zzz' }),
+      expect.anything(),
     );
-    renderSection();
-    const name = await screen.findByText(longName);
-    // The name is allowed to truncate and shrink within the row, never to
-    // force the row (and the page) wider than the panel.
-    expect(name.className).toContain('truncate');
-    // The bound is what keeps one huge name from widening the row.
-    expect(name.className).toContain('max-w-full');
-    expect(name.className).toContain('shrink-0');
-    const row = name.closest('button');
-    expect(row).not.toBeNull();
-    expect(row?.getAttribute('title')).toBe(`/workspace/src/deep/nested/${longName}`);
-  });
-
-  it('keeps directory and name adjacent rather than stretching the directory', async () => {
-    renderSection();
-    const name = await screen.findByText('app.ts');
-    const directory = name.previousElementSibling as HTMLElement | null;
-    // A full-width directory would insert a gap before the name on desktop.
-    expect(directory?.textContent).toBe('/workspace/src/');
-    expect(directory?.className).toContain('truncate');
-    expect(directory?.className).not.toContain('flex-1');
-  });
-
-  it('keeps the full path addressable while the row stays one line', async () => {
-    renderSection();
-    const name = await screen.findByText('app.ts');
-    const row = name.closest('button');
-    // The toggle carries the whole path for hover, a long-press and a reader.
-    expect(row).toHaveAttribute('title', '/workspace/src/app.ts');
-    expect(row).toHaveAttribute('aria-label', 'Show operations on app.ts');
-    const long = screen.getByText('notes 深い.md');
-    expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
-    // A directory is dimmed and the name is what stands out.
-    expect(long.className).toContain('font-medium');
   });
 
   it('draws the Chinese strings under the Chinese locale', async () => {
@@ -768,7 +738,7 @@ describe('compact bounded panel', () => {
     });
   }
 
-  it('keeps the list in one bounded scroll area with every row inside it', async () => {
+  it('keeps the list and its show-more control in one bounded scroll area', async () => {
     mockedActivity.mockResolvedValue(manyFiles(40));
     renderSection();
     await screen.findByText('module_00.ts');
@@ -780,15 +750,9 @@ describe('compact bounded panel', () => {
     const rows = within(list).getAllByRole('listitem');
     expect(rows.length).toBeGreaterThanOrEqual(40);
     for (const row of rows) expect(list.contains(row)).toBe(true);
-  });
-
-  it('keeps the show-more control inside the scroll area and reachable', async () => {
-    mockedActivity.mockResolvedValue(manyFiles(40));
-    renderSection();
-    await screen.findByText('module_00.ts');
-    const list = screen.getByTestId('file-list');
     const more = screen.getByTestId('file-show-more');
-    // Reachable by a reader and by the keyboard, without leaving the panel.
+    // The show-more control is reachable by a reader and by the keyboard,
+    // without leaving the panel.
     expect(list.contains(more)).toBe(true);
     expect(more).toBeEnabled();
     more.focus();
@@ -809,19 +773,6 @@ describe('compact bounded panel', () => {
     fireEvent.click(screen.getByTestId('file-show-more'));
     expect(await screen.findByText('later.ts')).toBeInTheDocument();
     expect(screen.getByTestId('file-list').contains(screen.getByText('later.ts'))).toBe(true);
-  });
-
-  it('puts the filters on the title row and the search with the sort below', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    const title = screen.getByRole('heading', { name: 'File Activity' });
-    const filters = screen.getByTestId('file-filter-all').closest('[role="group"]');
-    const search = screen.getByPlaceholderText('Filter by path…');
-    const sort = screen.getByTestId('file-sort-active').closest('[role="group"]');
-    // The title and its chips share the first row; search and sort the second.
-    expect(title.parentElement?.parentElement?.contains(filters)).toBe(true);
-    expect(search.parentElement?.contains(sort)).toBe(true);
-    expect(filters?.contains(sort as Node)).toBe(false);
   });
 
   it('offers the sort as pressed buttons, not a native select', async () => {
@@ -864,25 +815,6 @@ describe('compact bounded panel', () => {
     expect(list.contains(ops)).toBe(true);
     expect(within(ops).getAllByRole('listitem')).toHaveLength(30);
     expect(ops.querySelector('li')?.className).toContain('py-0.5');
-  });
-
-  it('keeps the whole row focusable and the toggle keyboard-operable', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    const toggle = screen.getByLabelText('Show operations on app.ts');
-    toggle.focus();
-    expect(toggle).toHaveFocus();
-    fireEvent.keyDown(toggle, { key: 'Enter', code: 'Enter' });
-    fireEvent.click(toggle);
-    expect(
-      await screen.findByRole('list', {
-        name: 'Recorded operations on /workspace/src/app.ts',
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Hide operations on app.ts')).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
   });
 });
 

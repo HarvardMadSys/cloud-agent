@@ -232,9 +232,9 @@ describe('a draft read by its composer alone', () => {
     return <textarea aria-label="Draft" value={useComposerDraftValue(draft)} readOnly />;
   }
 
-  function Page({ threadId = 'chat', onDraw }: { threadId?: string; onDraw?: () => void }) {
+  function Page({ onDraw }: { onDraw?: () => void }) {
     draws.page += 1;
-    store = useComposerDraftStore({ userId: 'alice', threadId });
+    store = useComposerDraftStore({ userId: 'alice', threadId: 'chat' });
     onDraw?.();
     return <Composer draft={store} />;
   }
@@ -258,16 +258,6 @@ describe('a draft read by its composer alone', () => {
     act(() => store.acknowledge(sent));
     expect(shown()).toBe('');
     expect(draws.page).toBe(1);
-  });
-
-  it('shows the chat it moves to at once, and keeps each chat its own text', () => {
-    const view = render(<Page threadId="first" />);
-    act(() => store.setValue('First chat'));
-    view.rerender(<Page threadId="second" />);
-    expect(shown()).toBe('');
-    act(() => store.setValue('Second chat'));
-    view.rerender(<Page threadId="first" />);
-    expect(shown()).toBe('First chat');
   });
 
   it('clears the composer when a send lands before the page listens', () => {

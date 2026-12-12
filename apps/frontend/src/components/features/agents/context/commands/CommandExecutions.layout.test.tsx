@@ -130,7 +130,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('compact Command Executions card', () => {
-  it('bounds the card and scrolls the list inside it, not the page', async () => {
+  it('bounds the card and scrolls the list and the programs inside it, not the page', async () => {
     mocked.mockResolvedValue(page(Array.from({ length: 40 }, (_, index) => execution(index))));
     renderSection();
     // The card's heading renders before the first page; wait for the rows.
@@ -144,42 +144,20 @@ describe('compact Command Executions card', () => {
     expect(list.className).toContain('overscroll-contain');
     expect(list.className).toContain('flex-1');
     expect(list.className).toContain('min-h-[120px]');
-  });
 
-  it('keeps the programs list independently scrollable and bounded', async () => {
-    mocked.mockResolvedValue(page(Array.from({ length: 6 }, (_, index) => execution(index))));
-    renderSection();
-    const programs = await screen.findByRole('list', {
-      name: /Programs/,
-    });
+    // The programs list is independently scrollable and bounded.
+    const programs = screen.getByRole('list', { name: /Programs/ });
     expect(programs.className).toContain('overflow-y-auto');
     expect(programs.className).toContain('overscroll-contain');
     expect(programs.className).toContain('min-h-0');
-  });
-
-  it('puts the filter chips in the same header as the title, before the toolbar', async () => {
-    mocked.mockResolvedValue(page([execution(0)]));
-    renderSection();
-    const heading = await screen.findByRole('heading', { name: 'Command Executions' });
-    const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
-    // Both live in the card's first row.
-    expect(heading.parentElement).toBe(filters.parentElement);
-    const search = screen.getByRole('searchbox', {
-      name: 'Filter commands by text, working directory or program',
-    });
-    // The search sits after the header, in the list column.
-    expect(heading.parentElement!.contains(search)).toBe(false);
-  });
-
-  it('keeps Attention before Programs in the rail', async () => {
-    mocked.mockResolvedValue(page([execution(0)]));
-    renderSection();
-    // The rail fills only once the first page has loaded.
-    const attention = await screen.findByRole('heading', { name: 'Attention' });
-    const programs = screen.getByRole('heading', { name: /Programs ·/ });
-    expect(
-      attention.compareDocumentPosition(programs) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // Each program share is a thin track inside its row.
+    const first = within(programs).getAllByRole('button')[0];
+    expect(first.className).toContain('relative');
+    const track = first.querySelector('[aria-hidden="true"]') as HTMLElement | null;
+    expect(track).not.toBeNull();
+    expect(track!.className).toContain('absolute');
+    expect(track!.className).toContain('h-px');
+    expect(track!.getAttribute('style')).toContain('width');
   });
 
   it('keeps the expanded output inside the bounded list', async () => {
@@ -290,24 +268,26 @@ describe('compact Command Executions card', () => {
     ).toBeInTheDocument();
   });
 
-  it('draws each program share as a thin track inside its row', async () => {
-    mocked.mockResolvedValue(page([execution(0), execution(1)]));
-    renderSection();
-    const programs = await screen.findByRole('list', { name: /Programs/ });
-    const first = within(programs).getAllByRole('button')[0];
-    expect(first.className).toContain('relative');
-    const track = first.querySelector('[aria-hidden="true"]') as HTMLElement | null;
-    expect(track).not.toBeNull();
-    expect(track!.className).toContain('absolute');
-    expect(track!.className).toContain('h-px');
-    expect(track!.getAttribute('style')).toContain('width');
-  });
-
-  it('collapses the rail on a narrow card and keeps the list primary', async () => {
+  it('puts the chips in the header and Attention before Programs, and collapses the rail on a narrow card', async () => {
     mocked.mockResolvedValue(page([execution(0)]));
     renderSection();
-    // Collapsed with its contents loaded, not merely before they arrive.
-    await screen.findByRole('heading', { name: 'Attention' });
+    // The rail fills only once the first page has loaded; it is collapsed with
+    // its contents loaded, not merely before they arrive.
+    const attention = await screen.findByRole('heading', { name: 'Attention' });
+    const programs = screen.getByRole('heading', { name: /Programs ·/ });
+    expect(
+      attention.compareDocumentPosition(programs) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The filter chips live in the card's first row with the title.
+    const heading = screen.getByRole('heading', { name: 'Command Executions' });
+    const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
+    expect(heading.parentElement).toBe(filters.parentElement);
+    const search = screen.getByRole('searchbox', {
+      name: 'Filter commands by text, working directory or program',
+    });
+    // The search sits after the header, in the list column.
+    expect(heading.parentElement!.contains(search)).toBe(false);
+
     const toggle = screen.getByRole('button', { name: 'Details' });
     const rail = document.getElementById(toggle.getAttribute('aria-controls')!)!;
     expect(toggle).toHaveAttribute('aria-expanded', 'false');

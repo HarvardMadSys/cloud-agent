@@ -415,11 +415,8 @@ describe('ContextView', () => {
     }
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '#1' })).not.toBeInTheDocument();
-  });
 
-  it('names the latest request as observed, never as the live window', async () => {
-    show();
-    await screen.findByRole('heading', { name: 'Latest observed request' });
+    // The latest request is named as observed, never as the live window.
     const latest = card('Latest observed request');
     expect(within(latest).getByText('2,010')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
@@ -434,6 +431,32 @@ describe('ContextView', () => {
       ),
     ).toBeInTheDocument();
     expect(within(await fact('Largest request')).getByText('60K · Turn 1')).toBeInTheDocument();
+
+    // Provider input, the CLI account and the reconstruction are kept apart.
+    expect(await screen.findByText(/Reported input: 2,010/)).toBeInTheDocument();
+    expect(screen.getByText(/not more content/)).toBeInTheDocument();
+    // Claude's start-up names: counted as names, never sized, never live.
+    expect(
+      screen.getByText(
+        /^Named by Claude Code when turn \d+ started\..*the platform does not ask\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
+    expect(screen.getByText('2 named')).toBeInTheDocument();
+    // Named by the CLI as not exposed, and listed by the browser as not recorded.
+    expect(screen.getAllByText('System prompt')).toHaveLength(2);
+    expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
+    expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
+    expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Starts after the compaction in turn 2\. The CLI can keep some recent messages/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
+    expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
+    // A clipped item is flagged on its category's row before it is opened.
+    expect(screen.getByRole('button', { name: /Tool results/ })).toHaveTextContent('1 clipped');
   });
 
   it('shows a reported window as a share of it', async () => {
@@ -704,35 +727,7 @@ describe('ContextView', () => {
     );
   });
 
-  it('keeps provider input, the CLI account and the reconstruction apart', async () => {
-    show();
-    expect(await screen.findByText(/Reported input: 2,010/)).toBeInTheDocument();
-    expect(screen.getByText(/not more content/)).toBeInTheDocument();
-    // Claude's start-up names: counted as names, never sized, never live.
-    expect(
-      screen.getByText(
-        /^Named by Claude Code when turn \d+ started\..*the platform does not ask\.$/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
-    expect(screen.getByText('2 named')).toBeInTheDocument();
-    // Named by the CLI as not exposed, and listed by the browser as not recorded.
-    expect(screen.getAllByText('System prompt')).toHaveLength(2);
-    expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
-    expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
-    expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Starts after the compaction in turn 2\. The CLI can keep some recent messages/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
-    expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
-    // A clipped item is flagged on its category's row before it is opened.
-    expect(screen.getByRole('button', { name: /Tool results/ })).toHaveTextContent('1 clipped');
-  });
-
-  it('expands an item into its stored text and opens its step or turn', async () => {
+  it('filters the reconstruction by category, expands an item into its stored text and opens its step or turn', async () => {
     vi.mocked(getEventContent).mockResolvedValue({
       event_id: 777,
       event_type: 'tool_result',
@@ -744,7 +739,14 @@ describe('ContextView', () => {
       next_offset: null,
     });
     const { onOpenPoint, onOpenTurn } = show();
-    fireEvent.click(await screen.findByRole('button', { name: /Tool results/, expanded: false }));
+    const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
+    expect(row).toHaveTextContent('≈1,000');
+    expect(screen.queryByText('line line line')).not.toBeInTheDocument();
+    fireEvent.click(row);
+    expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();
+    expect(screen.getByText('line line line')).toBeInTheDocument();
+    // System prompt and tool schemas are never recorded: said so, never 0.
+    expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Show content' }));
     expect(await screen.findByText('中文 output')).toBeInTheDocument();
     expect(getEventContent).toHaveBeenCalledWith('j2', 777, 0);
@@ -841,18 +843,6 @@ describe('ContextView', () => {
         /before this request\. Requests of this turn since then: 2; what they added is not in it\. A compaction later in this turn replaced part of what is listed here\./,
       ),
     ).toBeInTheDocument();
-  });
-
-  it('filters the reconstruction by category', async () => {
-    show();
-    const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
-    expect(row).toHaveTextContent('≈1,000');
-    expect(screen.queryByText('line line line')).not.toBeInTheDocument();
-    fireEvent.click(row);
-    expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();
-    expect(screen.getByText('line line line')).toBeInTheDocument();
-    // System prompt and tool schemas are never recorded: said so, never 0.
-    expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
   });
 });
 
