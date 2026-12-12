@@ -294,7 +294,8 @@ dispatches and synchronization prefer the self-hosted pools: the first job of
 each workflow asks the API whether a `chameleon` or `image-verify-arm64`
 runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
 when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
-(Administration: read); without it every such job runs hosted. CI's runner and
+(Administration: read); without it the general jobs use `chameleon` without
+asking and the ARM64 jobs run hosted. CI's runner and
 tunnel image cells and Real-Kata qualification use `chameleon` only. The
 sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
 every event: the sandbox build, the image loaded uncompressed and the copies
