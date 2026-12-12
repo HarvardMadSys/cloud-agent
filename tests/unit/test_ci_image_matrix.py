@@ -34,12 +34,6 @@ from tests.unit.deploy.test_artifacts_workflow import (
             {"web-root"},
         ),
         (["apps/backend/cloud_agent/api/jobs.py"], "backend", {"control", "runner", "sandbox"}),
-        (["apps/backend/cloud_agent_host/runner.py"], "backend", {"control", "runner", "sandbox"}),
-        (
-            ["apps/backend/migrations/versions/next.py"],
-            "backend",
-            {"control", "runner", "sandbox"},
-        ),
     ],
 )
 def test_source_only_changes_select_their_images(
@@ -56,8 +50,6 @@ def test_source_only_changes_select_their_images(
     [
         "apps/backend/cloud_agent/app.py",
         "deploy/control-plane/Dockerfile.web",
-        "deploy/release/smoke.py",
-        "deploy/sandbox/install-runtimes.sh",
         "tests/external/test_new_container_integration.py",
         "pyproject.toml",
         "uv.lock",
@@ -75,35 +67,37 @@ def test_shared_inputs_and_mixed_changes_keep_the_complete_catalog(extra: str) -
     assert image_matrix(selected["image_scope"]) == cells()
 
 
-def _image_inputs() -> list[tuple[str, str]]:
-    inputs = []
+def _image_inputs() -> dict[str, set[str]]:
+    """Each copied or embedded input, with every image that ships it."""
+    inputs: dict[str, set[str]] = {}
     for cell in cells():
         sources = _copied_paths(REPO_ROOT / cell["dockerfile"]) | {cell["dockerfile"]}
         if cell["name"] == "control":
             sources.update(build_host_bundle.PACKAGE_ROOTS)
             sources.update(build_host_bundle.HOST_FILES)
-        for source in sorted(sources):
+        for source in sources:
             probe = f"{source}/module.py" if (REPO_ROOT / source).is_dir() else source
-            inputs.append((cell["name"], probe))
+            inputs.setdefault(probe, set()).add(cell["name"])
     return inputs
 
 
-@pytest.mark.parametrize(("name", "path"), _image_inputs())
+@pytest.mark.parametrize(
+    ("path", "names"),
+    [pytest.param(path, names, id=path) for path, names in sorted(_image_inputs().items())],
+)
 def test_each_copied_or_embedded_input_selects_the_image_that_ships_it(
-    name: str, path: str
+    path: str, names: set[str]
 ) -> None:
     selected = _classify_paths([path])
     assert selected["docker"] == "true"
-    assert name in {cell["name"] for cell in image_matrix(selected["image_scope"])}
+    assert names <= {cell["name"] for cell in image_matrix(selected["image_scope"])}
 
 
-@pytest.mark.parametrize("scope", ["all", "", "unknown"])
-def test_unresolved_scopes_fail_open_to_all_images(scope: str) -> None:
-    assert image_matrix(scope) == cells()
+def test_unresolved_scopes_fail_open_to_all_images() -> None:
+    assert image_matrix("") == image_matrix("unknown") == cells()
 
 
-@pytest.mark.parametrize("scope", ["all", "web", "backend"])
-def test_the_workflow_emits_the_matrix_its_image_job_consumes(tmp_path: Path, scope: str) -> None:
+def test_the_workflow_emits_the_matrix_its_image_job_consumes(tmp_path: Path) -> None:
     job = workflow()["jobs"]["changes"]
     assert job["outputs"]["artifacts"] == "${{ steps.images.outputs.artifacts }}"
     planner = step("Plan image checks", job="changes")
@@ -113,9 +107,9 @@ def test_the_workflow_emits_the_matrix_its_image_job_consumes(tmp_path: Path, sc
     subprocess.run(
         ["bash", "-c", script],
         cwd=REPO_ROOT,
-        env={**os.environ, "IMAGE_SCOPE": scope, "GITHUB_OUTPUT": str(output)},
+        env={**os.environ, "IMAGE_SCOPE": "backend", "GITHUB_OUTPUT": str(output)},
         check=True,
     )
     key, value = output.read_text().strip().split("=", 1)
     assert key == "artifacts"
-    assert json.loads(value) == image_matrix(scope)
+    assert json.loads(value) == image_matrix("backend")

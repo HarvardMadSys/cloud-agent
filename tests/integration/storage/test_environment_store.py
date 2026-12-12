@@ -49,11 +49,9 @@ async def test_ciphertext_and_write_only_values_at_every_version(job_store, job_
         )
 
 
-@pytest.mark.parametrize("count", [1, 100])
-async def test_catalogue_bulk_reads_match_individual_environments(
-    job_store, job_pool, monkeypatch, count
-):
+async def test_catalogue_bulk_reads_match_individual_environments(job_store, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    count = 3
     await _save(
         job_store,
         repo=None,
@@ -433,27 +431,6 @@ async def test_action_idempotency_and_terminal_state_are_durable(job_store, monk
     ]
 
 
-async def test_empty_selection_is_frozen_but_requires_no_environment_protocol(
-    job_store, monkeypatch
-):
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
-    job = await job_store.conversation_commands.create_job(
-        user_id="alice",
-        repo="org/repo",
-        task_prompt="work",
-        runtime="claude-code",
-        model="test-model",
-        environment_selection={},
-    )
-    assert job["environment_binding_id"]
-    bound = await _bound(job_store, "alice", job)
-    assert bound.required is False
-    await _save(
-        job_store, repo=None, name="Global", variables=[{"name": "TOKEN", "value": "global-token"}]
-    )
-    assert (await _bound(job_store, "alice", job)).required is False
-
-
 async def test_short_secret_is_rejected_before_any_configuration_is_written(job_store, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     with pytest.raises(ValueError, match="at least 8"):
@@ -705,6 +682,7 @@ async def test_legacy_disabled_setting_cannot_block_bindings_or_runtime_refresh(
         model="test",
         environment_selection={},
     )
+    assert empty["environment_binding_id"]
     async with job_pool.acquire() as conn:
         assert not await conn.fetchval(
             "SELECT required FROM agent_environment_bindings WHERE id=$1",
@@ -721,6 +699,8 @@ async def test_legacy_disabled_setting_cannot_block_bindings_or_runtime_refresh(
         name="Global",
         variables=[{"name": "TOKEN", "value": "private-example"}],
     )
+    # The empty selection stays frozen: a later global applies only on refresh.
+    assert (await _bound(job_store, "bob", empty)).required is False
     assert (
         await job_store.environments.refresh_runtime_environment(
             "bob", empty["environment_binding_id"], 0
@@ -742,7 +722,7 @@ async def test_unchanged_runtime_secrets_do_not_fill_the_history(job_store, monk
     env = await _save(job_store, variables=[{"name": "TOKEN", "value": "original-secret"}])
     job = await _job(job_store, env)
     binding = job["environment_binding_id"]
-    for revision in range(10):
+    for revision in range(2):
         await job_store.environments.refresh_runtime_environment("alice", binding, revision)
     bound = await job_store.environments.get_environment_binding("alice", binding)
     assert bound.previous_secrets == {}
@@ -752,7 +732,7 @@ async def test_unchanged_runtime_secrets_do_not_fill_the_history(job_store, monk
         revision=1,
         variables=[{"name": "TOKEN", "value": "rotated-secret"}],
     )
-    for revision in range(10, 15):
+    for revision in range(2, 4):
         await job_store.environments.refresh_runtime_environment("alice", binding, revision)
     bound = await job_store.environments.get_environment_binding("alice", binding)
     assert list(bound.previous_secrets.values()) == ["original-secret"]

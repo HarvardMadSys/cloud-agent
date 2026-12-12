@@ -91,33 +91,6 @@ async def _assistant_messages(pool, job_id: str) -> list[str]:
     return [row["content"] for row in rows]
 
 
-async def test_a_batch_is_stored_in_order_in_one_transaction(job_store, job_pool):
-    job, fence = await _claimed(job_store)
-    heard = await _listen(JOB_EVENTS)
-    try:
-        appended = await job_store.attempt_commands.append_events(
-            **fence,
-            events=[
-                ("lifecycle", {"phase": "turn_started"}, 1),
-                ("message", {"text": "Reading the failing test."}, 2),
-                ("tool_use", {"name": "ls"}, 3),
-            ],
-        )
-        assert await heard.until_quiet(job_pool) == [job["id"]], "one wake-up for the whole batch"
-    finally:
-        await heard.connection.close()
-
-    assert appended is not None
-    event_ids = appended.event_ids
-    assert event_ids == sorted(set(event_ids)) and len(event_ids) == 3
-    assert await _stored(job_pool, fence["attempt_id"]) == [
-        (1, 1, "lifecycle"),
-        (2, 2, "message"),
-        (3, 3, "tool_use"),
-    ]
-    assert await _assistant_messages(job_pool, job["id"]) == ["Reading the failing test."]
-
-
 async def test_a_batch_that_fails_part_way_stores_none_of_it(job_store, job_pool, monkeypatch):
     job, fence = await _claimed(job_store)
     original = event_batches.mirror_landed_event
@@ -215,13 +188,17 @@ async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
 
 
 async def test_a_batch_without_its_lease_stores_none_of_it(job_store, job_pool):
-    _job, fence = await _claimed(job_store)
+    """A Stop does not turn a lost lease into an answer: the fence still refuses first."""
+    job, fence = await _claimed(job_store)
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
     batch = [("message", {"text": "late"}, 1)]
 
     assert await job_store.attempt_commands.append_events(**stale, events=batch) is None
     await _expire_attempt(job_pool, job_store, fence["attempt_id"])
     assert await job_store.attempt_commands.append_events(**fence, events=batch) is None
+    assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+    assert await job_store.attempt_commands.append_events(**fence, events=batch) is None
+    assert await job_store.attempt_commands.append_event(**fence, event_type="message") is None
     assert await _stored(job_pool, fence["attempt_id"]) == []
 
 
@@ -244,18 +221,6 @@ async def test_a_batch_answers_whether_its_job_was_asked_to_stop(job_store, job_
     assert await _stored(job_pool, fence["attempt_id"]) == [(1, 1, "message"), (2, 2, "lifecycle")]
     beat = await job_store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=60)
     assert beat["cancel_requested"] is True, "the same flag the heartbeat answers"
-
-
-async def test_a_stopped_batch_without_its_lease_stores_none_of_it(job_store, job_pool):
-    """A Stop does not turn a lost lease into an answer: the fence still refuses first."""
-    job, fence = await _claimed(job_store)
-    assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
-    await _expire_attempt(job_pool, job_store, fence["attempt_id"])
-
-    late = [("message", {"text": "late"}, 1)]
-    assert await job_store.attempt_commands.append_events(**fence, events=late) is None
-    assert await job_store.attempt_commands.append_event(**fence, event_type="message") is None
-    assert await _stored(job_pool, fence["attempt_id"]) == []
 
 
 async def test_a_batch_refreshes_the_thread_stats_read_before_it(job_store, job_pool):

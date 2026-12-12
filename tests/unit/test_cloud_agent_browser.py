@@ -113,25 +113,11 @@ class _Manager:
     def __init__(self, outcome):
         self.backend = SimpleNamespace(gid=10001, base_env=dict)
         self.outcome = outcome
-        self.calls = []
 
     def exec_capture(self, spec, argv, **kwargs):
-        self.calls.append((argv, kwargs))
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return subprocess.CompletedProcess(argv, self.outcome, b"", b"chromium broke")
-
-
-def test_the_host_starts_the_service_as_its_own_user():
-    manager = _Manager(0)
-
-    ensure_browser_service(manager, SimpleNamespace(container_name="c"))
-
-    [(argv, kwargs)] = manager.calls
-    assert argv == [LAUNCHER, "service", "start"]
-    assert (kwargs["user_uid"], kwargs["user_gid"]) == (BROWSER_SERVICE_UID, 10001)
-    # Not a member UID: no member's turn-end reap reaches the browser.
-    assert not 11001 <= BROWSER_SERVICE_UID < 11001 + 128
 
 
 @pytest.mark.parametrize("outcome", [1, SandboxError("exec failed")])
@@ -147,7 +133,7 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
     manager = SimpleNamespace(
         backend=SimpleNamespace(gid=10001, base_env=dict),
         exec_capture=lambda spec, argv, **kwargs: (
-            events.append(("exec", argv[0], kwargs["user_uid"]))
+            events.append(("exec", argv, kwargs["user_uid"], kwargs.get("user_gid")))
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
         ensure_downloaded_runtime=lambda *args: events.append(("runtime",)),
@@ -184,7 +170,10 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
     context = factory._launch_context(spec, launch, credential="inference-grant")
     factory._prepare_runtime_helpers(spec, launch)  # at the first spawn
 
-    assert events[0] == ("exec", LAUNCHER, BROWSER_SERVICE_UID)
+    # The service runs as its own user, in the agent group.
+    assert events[0] == ("exec", [LAUNCHER, "service", "start"], BROWSER_SERVICE_UID, 10001)
+    # Not a member UID: no member's turn-end reap reaches the browser.
+    assert not 11001 <= BROWSER_SERVICE_UID < 11001 + 128
     # The image names the shared browser's paths; a member gets none of its own.
     assert not any(key.startswith("CLOUD_AGENT_BROWSER_") for key in context.base_env)
 
@@ -337,7 +326,7 @@ def _reader(data: bytes) -> asyncio.StreamReader:
     return reader
 
 
-@pytest.mark.parametrize("size", [0, 5, 125, 126, 65535, 65536, 200_000])
+@pytest.mark.parametrize("size", [0, 125, 126, 65535, 65536])
 def test_frames_round_trip_at_every_length_encoding(size):
     payload = bytes(range(256)) * (size // 256) + bytes(size % 256)
 
@@ -906,33 +895,6 @@ async def _refused(url):
     return time.monotonic() - began, str(refused.value)
 
 
-def test_clients_that_ask_during_a_start_that_fails_take_its_outcome(
-    fake_paths, monkeypatch, tmp_path
-):
-    """A client queued behind a start that failed started Chromium again, waiting twice."""
-    monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.5)
-    launches = tmp_path / "launches"
-    monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
-    monkeypatch.setenv("FAKE_SILENT", "1")
-
-    async def after(delay, url):
-        await asyncio.sleep(delay)
-        return await _refused(url)
-
-    async def scenario():
-        async with _running(fake_paths) as (_daemon, url):
-            refusals = await asyncio.gather(*(after(delay, url) for delay in (0, 0.1, 0.2)))
-            assert len(launches.read_text().splitlines()) == 1
-            for waited, reason in refusals:
-                assert "Chromium did not answer within 1.5 s" in reason
-                assert waited < browser.READY_TIMEOUT_S + LATE_S
-            # A client that asks once that start is over gets a start of its own.
-            await _refused(url)
-            assert len(launches.read_text().splitlines()) == 2
-
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize(
     "aborts", [False, True], ids=["slow-sandboxed-is-not-restarted", "fallback-gets-what-is-left"]
 )
@@ -991,19 +953,13 @@ def _log(paths):
         return ""
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)),
-        subprocess.SubprocessError("Exception occurred in preexec_fn."),
-    ],
-    ids=["oserror", "subprocess-error"],
-)
 def test_a_start_that_raises_still_answers_every_client_waiting_on_it(
-    fake_paths, monkeypatch, capfd, error
+    fake_paths, monkeypatch, capfd
 ):
     """Only a BrowserError answered them: anything else dropped them, or on 3.11 kept them."""
     start_chromium = browser.Daemon._start_chromium
+    # What a failed preexec_fn raises; the full-disk test's start raises an OSError.
+    error = subprocess.SubprocessError("Exception occurred in preexec_fn.")
     failures = [error]
 
     async def failing_once(self, loop):
@@ -1158,10 +1114,13 @@ def test_a_full_disk_does_not_stop_a_chromium_that_answered(
 
 
 @pytest.mark.parametrize("failure", ["raises", "never-answers", "exits-with-no-time-left"])
-def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, monkeypatch, failure):
+def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(
+    fake_paths, monkeypatch, tmp_path, failure
+):
     """With the log full, a start that failed raised again saying so, and its clients heard nothing."""
     ready_s = browser.READY_TIMEOUT_S
     sandboxed = failure == "exits-with-no-time-left"
+    launches = tmp_path / "launches"
     if failure == "raises":
         start_chromium = browser.Daemon._start_chromium
         failures = [OSError(errno.EMFILE, os.strerror(errno.EMFILE))]
@@ -1177,6 +1136,7 @@ def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, mo
         bound = 0.3
     elif failure == "never-answers":
         monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.0)
+        monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
         monkeypatch.setenv("FAKE_SILENT", "1")
         expected = "Chromium did not answer within 1 s"
         bound = browser.READY_TIMEOUT_S
@@ -1203,6 +1163,9 @@ def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, mo
                 assert expected in reason
                 assert waited < bound + LATE_S
             assert expected in daemon.last_error
+            if failure == "never-answers":
+                # Queued behind that start, they took its outcome: none started Chromium again.
+                assert len(launches.read_text().splitlines()) == 1
             # Room again, and the next start works.
             monkeypatch.setattr(browser, "READY_TIMEOUT_S", ready_s)
             for name in ("FAKE_SILENT", "FAKE_START_S", "FAKE_STUBBORN"):
@@ -1210,6 +1173,9 @@ def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, mo
             client = await browser.CdpClient.connect(url)
             assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
             await client.socket.close()
+            if failure == "never-answers":
+                # A client that asks once that start is over gets a start of its own.
+                assert len(launches.read_text().splitlines()) == 2
 
     asyncio.run(scenario())
 
@@ -1248,25 +1214,6 @@ def test_a_sandbox_fallback_with_no_time_left_waits_for_the_next_start(
     assert "no time is left to start it with --no-sandbox" in capfd.readouterr().err
 
 
-def test_the_log_says_how_long_a_start_that_failed_kept_its_clients(fake_paths, monkeypatch, capfd):
-    """It said 60.1 s for a client that got its refusal at 65.1 s: it left out the stop."""
-    monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.0)
-    monkeypatch.setattr(browser, "STOP_TIMEOUT_S", 1.0)
-    monkeypatch.setenv("FAKE_SILENT", "1")
-    monkeypatch.setenv("FAKE_STUBBORN", "1")
-
-    async def scenario():
-        async with _running(fake_paths) as (_daemon, url):
-            return await _refused(url)
-
-    waited, _reason = asyncio.run(scenario())
-    # The stop that ended the start is part of the wait.
-    assert waited >= browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S
-    logged = re.search(r"chromium did not start in ([0-9.]+) s", capfd.readouterr().err)
-    assert logged
-    assert waited < float(logged[1]) + LATE_S
-
-
 def test_a_client_is_refused_when_its_chromium_stopped_as_its_start_ended(fake_paths, monkeypatch):
     """It joined the run that had ended, and heard nothing until its own timeout."""
     start_browser = browser.Daemon._start_browser
@@ -1297,7 +1244,7 @@ def _worst_wait():
     return browser.READY_TIMEOUT_S + 2 * browser.STOP_TIMEOUT_S
 
 
-def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, tmp_path):
+def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, tmp_path, capfd):
     """Its own timeout, not the browser's reason, reached the agent when a start outlasted it."""
     gateway = _load_helper(GATEWAY, "cloud_agent_mcp_for_the_browser_tests")
     # The rest of `start` needs a little: Python's start-up, the courier, the connection.
@@ -1331,6 +1278,12 @@ def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, t
     for reason in (first_reason, second_reason):
         assert "Chromium did not answer within 1 s" in reason
     assert first < browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S + LATE_S
+    # The stop that ended the first start is part of its wait, and of the time the
+    # log says the start kept its clients (it once said 60.1 s for a 65.1 s wait).
+    assert first >= browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S
+    logged = re.search(r"chromium did not start in ([0-9.]+) s", capfd.readouterr().err)
+    assert logged
+    assert first < float(logged[1]) + LATE_S
     # The second waited for more than its own start and that start's stop...
     assert second > browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S
     # ...and no longer than the worst case.

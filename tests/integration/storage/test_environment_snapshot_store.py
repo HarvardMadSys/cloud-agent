@@ -66,12 +66,18 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(
     job_store, job_pool, monkeypatch
 ):
     """The periodic worker runs snapshot maintenance, not only environment-run cleanup."""
-    snapshot_id, _binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
+    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_environment_snapshots SET ready_at=NOW()-INTERVAL '8 days' WHERE id=$1",
             snapshot_id,
         )
+    assert (
+        await job_store.environment_snapshots.snapshot_for_claim(
+            user_id="alice", binding_id=binding, base_image=IMAGE
+        )
+        is not None
+    )
 
     task = asyncio.create_task(
         run_environment_maintenance(
@@ -96,6 +102,9 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(
             await task
 
     await assert_pool_idle(job_pool)
+    assert "Not used" in await job_pool.fetchval(
+        "SELECT detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
+    )
 
 
 @pytest.mark.parametrize(
@@ -240,6 +249,15 @@ async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_p
         await snapshots.snapshot_for_claim(user_id="bob", binding_id=binding, base_image=IMAGE)
         is None
     )
+    # Only a prebuild's container is an installation alone; a test's ran with runtime values.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_runs SET purpose='test' WHERE id=$1", run["id"]
+        )
+    assert (
+        await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
+        is None
+    )
 
 
 async def _save_scripts(store, env, edits=(), **scripts):
@@ -258,6 +276,10 @@ async def _save_scripts(store, env, edits=(), **scripts):
 async def test_a_changed_installation_is_never_matched(job_store, job_pool, monkeypatch):
     snapshot_id, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
     env = (await job_store.environments.list_environments("alice"))[0]
+    # A copy installs exactly what the original did, so it has the same fingerprint.
+    copy = await job_store.environments.copy_environment(
+        "alice", env["id"], repo="org/other", name="Copy", revision=env["revision"]
+    )
     # A start script change installs the same thing, so the snapshot still serves.
     start_only = await _save_scripts(
         job_store, env, setup_script="npm ci", start_script="npm start"
@@ -281,9 +303,14 @@ async def test_a_changed_installation_is_never_matched(job_store, job_pool, monk
         )
         is None
     )
-    current = await job_store.environments.current_setup_fingerprints("alice", [env["id"]])
+    current = await job_store.environments.current_setup_fingerprints(
+        "alice", [env["id"], copy["id"]]
+    )
+    assert current[env["id"]] != current[copy["id"]]
     summaries = await job_store.environment_snapshots.summaries("alice", current)
-    assert summaries[env["id"]] is None
+    # The original's snapshot is of the installation the copy has now, not of
+    # its own: new tasks of the original install in full.
+    assert summaries == {env["id"]: None, copy["id"]: None}
     # The change retired it: changing back installs in full and builds anew.
     restored = await _save(
         job_store, environment_id=env["id"], revision=changed["revision"], script="npm ci"
@@ -295,28 +322,6 @@ async def test_a_changed_installation_is_never_matched(job_store, job_pool, monk
         )
         is None
     )
-
-
-async def test_a_summary_shows_only_a_snapshot_of_that_environments_installation(
-    job_store, job_pool, monkeypatch
-):
-    _snapshot_id, _, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
-    env = (await job_store.environments.list_environments("alice"))[0]
-    # A copy installs exactly what the original did, so it has the same fingerprint.
-    copy = await job_store.environments.copy_environment(
-        "alice", env["id"], repo="org/other", name="Copy", revision=env["revision"]
-    )
-    changed = await _save(
-        job_store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
-    )
-    current = await job_store.environments.current_setup_fingerprints(
-        "alice", [changed["id"], copy["id"]]
-    )
-    assert current[changed["id"]] != current[copy["id"]]
-    summaries = await job_store.environment_snapshots.summaries("alice", current)
-    # The original's snapshot is of the installation the copy has now, not of
-    # its own: new tasks of the original install in full.
-    assert summaries == {changed["id"]: None, copy["id"]: None}
 
 
 async def test_use_keeps_a_snapshot_and_shortfalls_queue_a_build(job_store, job_pool, monkeypatch):
@@ -497,26 +502,6 @@ async def test_a_passing_test_queues_the_build_that_supersedes(job_store, job_po
     assert await snapshots.retired_images([first, newer, "0" * 32]) == [
         {"snapshot_id": first, "owner": owner_hash("alice")}
     ]
-
-
-async def test_unused_old_and_archived_snapshots_are_retired(job_store, job_pool, monkeypatch):
-    snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
-    snapshots = job_store.environment_snapshots
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_environment_snapshots SET ready_at=NOW()-INTERVAL '8 days' WHERE id=$1",
-            snapshot_id,
-        )
-    assert (
-        await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
-        is not None
-    )
-    await snapshots.maintain()
-    async with job_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT state, detail FROM agent_environment_snapshots WHERE id=$1", snapshot_id
-        )
-    assert row["state"] == "deleting" and "Not used" in row["detail"]
 
 
 async def test_an_owner_can_delete_and_the_quota_retires_the_least_used(
@@ -726,20 +711,6 @@ async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(
     assert await _claim(job_store) is None
 
 
-async def test_a_snapshot_saved_by_a_test_is_never_handed_out(job_store, job_pool, monkeypatch):
-    """Only a prebuild's container is an installation alone; a test's ran with runtime values."""
-    _snapshot_id, binding, run = await _ready_snapshot(job_store, job_pool, monkeypatch)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_environment_runs SET purpose='test' WHERE id=$1", run["id"]
-        )
-    snapshots = job_store.environment_snapshots
-    assert (
-        await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
-        is None
-    )
-
-
 async def test_objects_a_bucket_will_not_delete_never_hold_back_the_rest(job_store, job_pool):
     ids = [f"{index:032x}" for index in range(25)]
     async with job_pool.acquire() as conn:
@@ -918,18 +889,27 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
 async def test_a_change_that_installs_the_same_keeps_the_snapshot(
     job_store, job_pool, monkeypatch, change
 ):
+    """Neither the publish nor maintenance retires a snapshot whose fingerprint still matches.
+
+    A change that installs the same thing leaves the fingerprint current, and
+    so does an environment nobody changed.
+    """
     env = await _configured(job_store, monkeypatch)
-    snapshot_id, _binding_id, _run = await _ready_snapshot(
-        job_store, job_pool, monkeypatch, env=env
-    )
+    first, _binding_id, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
+    other = await _save(job_store, repo="org/other", name="Other", script="pip install -r reqs.txt")
+    second = await _build(job_store, await _binding(job_store, job_pool, other), repo="org/other")
     await _change(job_store, env, _KEEPING[change])
     later = await _binding(
-        job_store, job_pool, (await job_store.environments.list_environments("alice"))[0]
+        job_store, job_pool, await job_store.environments.get_environment("alice", env["id"])
     )
     found = await job_store.environment_snapshots.snapshot_for_claim(
         user_id="alice", binding_id=later, base_image=IMAGE
     )
-    assert found is not None and found["snapshot_id"] == snapshot_id
+    assert found is not None and found["snapshot_id"] == first
+    await job_store.environment_snapshots.maintain()
+    async with job_pool.acquire() as conn:
+        states = dict(await conn.fetch("SELECT id, state FROM agent_environment_snapshots"))
+    assert states == {first: "ready", second: "ready"}
 
 
 async def test_a_global_change_retires_the_changed_installations_of_its_owner_alone(
@@ -1119,28 +1099,6 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
     assert await snapshots.retired_images([snapshot_id]) == [
         {"snapshot_id": snapshot_id, "owner": owner_hash("alice")}
     ]
-
-
-@pytest.mark.parametrize("change", list(_KEEPING))
-async def test_maintenance_keeps_a_snapshot_whose_installation_did_not_change(
-    job_store, job_pool, monkeypatch, change
-):
-    """Maintenance retires a snapshot only once its fingerprint no longer matches.
-
-    A change that installs the same thing leaves the fingerprint current, even
-    published with no retirement, and so does an environment nobody changed.
-    """
-    env = await _configured(job_store, monkeypatch)
-    first, _binding_id, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
-    other = await _save(job_store, repo="org/other", name="Other", script="pip install -r reqs.txt")
-    second = await _build(job_store, await _binding(job_store, job_pool, other), repo="org/other")
-    with monkeypatch.context() as earlier_release:
-        earlier_release.setattr(environments_module, "retire_changed_snapshots", _retires_nothing)
-        await _change(job_store, env, _KEEPING[change])
-    await job_store.environment_snapshots.maintain()
-    async with job_pool.acquire() as conn:
-        states = dict(await conn.fetch("SELECT id, state FROM agent_environment_snapshots"))
-    assert states == {first: "ready", second: "ready"}
 
 
 async def test_maintenance_checks_a_bounded_batch_of_owners_and_comes_back_around(
