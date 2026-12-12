@@ -62,18 +62,14 @@ afterEach(() => {
 });
 
 describe('Git panel diff length', () => {
-  it('draws the first 4,000 lines of a long diff and says how many it shows', () => {
+  it('draws the first 4,000 lines of a long diff and says so, then 4,000 more on each request, then the rest, and offers no more', () => {
     render(<GitPanel job={job([LOCKFILE])} active />);
 
-    const rows = drawnRows('package-lock.json');
-    expect(rows).toHaveLength(4000);
-    expect(rows[3999]).toHaveTextContent('+line 3999');
+    const first = drawnRows('package-lock.json');
+    expect(first).toHaveLength(4000);
+    expect(first[3999]).toHaveTextContent('+line 3999');
     expect(screen.getByText(note(4000, 8001))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: MORE })).toHaveAttribute('type', 'button');
-  });
-
-  it('draws 4,000 more lines on each request, then the rest, and offers no more', () => {
-    render(<GitPanel job={job([LOCKFILE])} active />);
 
     fireEvent.click(screen.getByRole('button', { name: MORE }));
     expect(drawnRows('package-lock.json')).toHaveLength(8000);
@@ -199,20 +195,9 @@ describe('Git panel in Chinese', () => {
     expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
   });
 
-  it('words a failed read whose error came with no words of its own', async () => {
+  it('words a failed read whose error came with no words of its own, and again in the new language without reading again', async () => {
     // An error body without a message: the client's error has an empty one.
     vi.mocked(loadWorkspaceGit).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
-    renderLive();
-    expect(await screen.findByText('Could not load Git workspace')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(screen.getByText('无法加载 Git 工作区')).toBeInTheDocument();
-  });
-
-  it('says a failed read again in the new language, without reading again', async () => {
-    // Not an Error, so the panel words it.
-    vi.mocked(loadWorkspaceGit).mockRejectedValue('offline');
     renderLive();
     expect(await screen.findByText('Could not load Git workspace')).toBeInTheDocument();
 

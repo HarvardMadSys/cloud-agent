@@ -57,15 +57,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('GoalBar', () => {
-  it('names the band, so it is not one of two anonymous status regions', () => {
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    expect(screen.getByRole('status', { name: 'Goal' })).toBeInTheDocument();
-  });
-
   it('counts the rounds that ran, and names no total for a goal without one', () => {
     // "2/10" reported a limit nobody had set, and made "no limit" — the
     // ordinary case — impossible to say.
     render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
+    // Named, so it is not one of two anonymous status regions.
+    expect(screen.getByRole('status', { name: 'Goal' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for next round');
     expect(screen.getByRole('status')).toHaveTextContent('2 rounds run');
     expect(screen.getByRole('status')).not.toHaveTextContent('/');
@@ -82,31 +79,6 @@ describe('GoalBar', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent('2 of at most 10 rounds');
-  });
-
-  it('shows the objective it is working toward, not just its state', () => {
-    // A status line alone leaves the owner to guess which goal it describes.
-    render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal({ objective: 'ship the release notes' })}
-        state={idle}
-        onChanged={() => {}}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'ship the release notes' })).toBeInTheDocument();
-  });
-
-  it('says a round is in flight rather than looking idle', () => {
-    render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal()}
-        state={{ live: true, repairing: false }}
-        onChanged={() => {}}
-      />,
-    );
-    expect(screen.getByRole('status')).toHaveTextContent('In progress');
   });
 
   it('names a repair round as its own state, not as more work', () => {
@@ -283,13 +255,25 @@ describe('GoalBar', () => {
 // each one does — and, more importantly, what it does not do — is behaviour
 // worth pinning down.
 describe('GoalBar controls', () => {
-  it('keeps only Pause and the options trigger visible until the menu opens', () => {
+  it('keeps only Pause and the options trigger visible until the menu opens, and says what each control does', () => {
     render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
     expect(screen.getByRole('button', { name: 'Pause' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Pause' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/round in flight/),
+    );
     expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
     const trigger = screen.getByRole('button', { name: 'Goal options' });
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const hints: [string, RegExp][] = [
+      ['Edit goal', /round in flight is left alone/],
+      ['Clear goal', /chat and its history stay/],
+    ];
+    for (const [name, hint] of hints) {
+      const control = screen.getByRole('menuitem', { name });
+      expect(control.getAttribute('title')).toMatch(hint);
+    }
     expect(screen.getByRole('menuitem', { name: 'Edit goal' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'Clear goal' })).toHaveFocus();
@@ -310,16 +294,6 @@ describe('GoalBar controls', () => {
     expect(clearAgentGoal).not.toHaveBeenCalled();
   });
 
-  it('returns focus to the menu trigger when an edit is cancelled', () => {
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    const trigger = screen.getByRole('button', { name: 'Goal options' });
-    fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
-    expect(screen.getByLabelText('Objective')).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(trigger).toHaveFocus();
-  });
-
   it('names a pause that needs input separately from an ordinary user pause', () => {
     render(
       <GoalBar
@@ -334,23 +308,6 @@ describe('GoalBar controls', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
   });
 
-  it('names every control and says what it does', () => {
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Pause' })).toHaveAttribute(
-      'title',
-      expect.stringMatching(/round in flight/),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
-    const hints: [string, RegExp][] = [
-      ['Edit goal', /round in flight is left alone/],
-      ['Clear goal', /chat and its history stay/],
-    ];
-    for (const [name, hint] of hints) {
-      const control = screen.getByRole('menuitem', { name });
-      expect(control.getAttribute('title')).toMatch(hint);
-    }
-  });
-
   it('pauses the goal without stopping the round already running', async () => {
     const onChanged = vi.fn();
     render(
@@ -361,6 +318,8 @@ describe('GoalBar controls', () => {
         onChanged={onChanged}
       />,
     );
+    // A round in flight is said, rather than looking idle.
+    expect(screen.getByRole('status')).toHaveTextContent('In progress');
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(pauseAgentGoal).toHaveBeenCalledWith('thread_1'));
     expect(onChanged).toHaveBeenCalled();
@@ -390,12 +349,15 @@ describe('GoalBar controls', () => {
     expect(pauseAgentGoal).not.toHaveBeenCalled();
   });
 
-  it('closes the editor on Cancel and abandons what was typed', async () => {
+  it('closes the editor on Cancel, abandons what was typed, and returns focus to the menu trigger', async () => {
     render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
+    const trigger = screen.getByRole('button', { name: 'Goal options' });
+    fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
+    expect(screen.getByLabelText('Objective')).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Objective'), { target: { value: 'never mind' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(trigger).toHaveFocus();
     expect(screen.queryByLabelText('Objective')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'make `pytest` pass' })).toBeInTheDocument();
     expect(setAgentGoal).not.toHaveBeenCalled();
@@ -566,26 +528,6 @@ describe('GoalBar controls', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the goal');
   });
 
-  it('reads the goal back after a version conflict instead of overwriting', async () => {
-    const onChanged = vi.fn();
-    vi.mocked(setAgentGoal).mockRejectedValue(
-      new APIError('goal_revision_conflict', 'This goal changed while you were editing it.'),
-    );
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={onChanged} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
-    fireEvent.change(screen.getByLabelText('Objective'), {
-      target: { value: 'ship the release notes' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    // The revision this band holds is exactly what the server refused, so the
-    // goal has to be re-read before the owner can try again.
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This goal changed while you were editing it.',
-    );
-  });
-
   it('keeps the editor open, and the words in it, when an edit is refused', async () => {
     vi.mocked(setAgentGoal).mockRejectedValueOnce(new Error('goal service unavailable'));
     render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
@@ -606,15 +548,16 @@ describe('GoalBar controls', () => {
     await waitFor(() => expect(screen.queryByLabelText('Objective')).not.toBeInTheDocument());
   });
 
-  it('keeps the draft through the re-read a conflict forces', async () => {
+  it('reads the goal back after a version conflict, and keeps the draft through the re-read', async () => {
     // A 409 makes the page re-read the goal, and the re-read moves the band's
     // objective under the open editor. Typing the other tab's goal over this
     // owner's words would throw away the retry the open editor exists to allow.
+    const onChanged = vi.fn();
     vi.mocked(setAgentGoal).mockRejectedValueOnce(
       new APIError('goal_revision_conflict', 'This goal changed while you were editing it.'),
     );
     const { rerender } = render(
-      <GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />,
+      <GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={onChanged} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit goal' }));
@@ -623,6 +566,12 @@ describe('GoalBar controls', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setAgentGoal).toHaveBeenCalledTimes(1));
+    // The revision this band holds is exactly what the server refused, so the
+    // goal has to be re-read before the owner can try again.
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This goal changed while you were editing it.',
+    );
 
     // What the other tab wrote, arriving as the re-read the refusal caused.
     rerender(
@@ -630,7 +579,7 @@ describe('GoalBar controls', () => {
         threadId="thread_1"
         goal={goal({ objective: 'the other tab’s objective', revision: 4 })}
         state={idle}
-        onChanged={() => {}}
+        onChanged={onChanged}
       />,
     );
 
