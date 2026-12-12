@@ -31,13 +31,6 @@ async def stage(store, path="notes.md", *, user_id="user-1", content=b"hello"):
     )
 
 
-async def test_a_staged_upload_reports_its_size_and_never_its_bytes(job_store):
-    row = await stage(job_store, content=b"hello world")
-    assert row["size_bytes"] == 11
-    assert "content" not in row
-    assert row["job_id"] is None
-
-
 async def test_uploads_are_scoped_to_their_owner(job_store):
     mine = await stage(job_store)
     assert (
@@ -59,12 +52,14 @@ async def test_an_oversized_file_is_refused_by_the_store_as_well(job_store):
         await stage(job_store, content=b"")
 
 
-async def test_the_staging_quota_counts_bytes_not_only_files(job_store):
-    # Four files of 5 MB fit the 20 MB total; a fifth does not.
+async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypatch):
+    # Four files at the per-file limit fit the total; a fifth does not.
+    monkeypatch.setattr(attachment_repository, "attachment_max_file_bytes", lambda: 5)
+    monkeypatch.setattr(attachment_repository, "attachment_max_total_bytes", lambda: 20)
     for index in range(4):
-        await stage(job_store, f"{index}.bin", content=b"x" * MAX_ATTACHMENT_FILE_BYTES)
-    with pytest.raises(AttachmentError):
-        await stage(job_store, "5.bin", content=b"x" * MAX_ATTACHMENT_FILE_BYTES)
+        await stage(job_store, f"{index}.bin", content=b"x" * 5)
+    with pytest.raises(AttachmentError, match="no more than 20 bytes"):
+        await stage(job_store, "5.bin", content=b"x" * 5)
 
 
 async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_store, monkeypatch):
@@ -87,6 +82,10 @@ async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_st
 
 async def test_creating_a_job_binds_its_uploads_and_frees_the_staging_quota(job_pool, job_store):
     staged = await stage(job_store)
+    # A staged upload reports its size, never its bytes, and belongs to no job yet.
+    assert staged["size_bytes"] == 5
+    assert "content" not in staged
+    assert staged["job_id"] is None
     manifest = await resolve_attachments(
         job_store.attachments, user_id="user-1", attachment_ids=[staged["id"]]
     )
@@ -105,15 +104,7 @@ async def test_creating_a_job_binds_its_uploads_and_frees_the_staging_quota(job_
     assert job["attachments"] == [
         {"id": staged["id"], "path": "notes.md", "size_bytes": 5, "content_type": "text/plain"}
     ]
-
-
-async def test_a_second_submission_cannot_take_uploads_a_job_already_holds(job_store):
-    """Both resolve, both create — and the loser must not keep a broken job."""
-    staged = await stage(job_store)
-    manifest = await resolve_attachments(
-        job_store.attachments, user_id="user-1", attachment_ids=[staged["id"]]
-    )
-    await _create_job(job_store, attachments=manifest)
+    # A second submission that resolved the same uploads must not take them too.
     with pytest.raises(AttachmentError):
         await _create_job(job_store, attachments=manifest)
 

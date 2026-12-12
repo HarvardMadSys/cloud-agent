@@ -133,19 +133,6 @@ async def test_no_detail_is_stored_as_absent_rather_than_as_null(
     assert is_null is True
 
 
-async def test_a_failed_action_is_recorded_rather_than_skipped(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """A trail that keeps only what worked is not a trail."""
-    row_id = await _record(store, success=False)
-
-    async with pool.acquire() as conn:
-        success = await conn.fetchval(
-            "SELECT success FROM agent_admin_audit_log WHERE id = $1", row_id
-        )
-    assert success is False
-
-
 async def test_the_actor_and_the_target_are_separate_columns(
     store: PostgresAuditRepository, pool
 ) -> None:
@@ -157,22 +144,6 @@ async def test_the_actor_and_the_target_are_separate_columns(
     assert row is not None
     assert row["actor_id"] == _ACTOR
     assert row["target_user_id"] is None
-
-
-async def test_recording_twice_appends_rather_than_replaces(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """There is no code here that updates or deletes a row, and this pins that."""
-    first = await _record(store, action="agent.runner_host.drain")
-    second = await _record(store, action="agent.runner_host.forget")
-
-    assert first != second
-    async with pool.acquire() as conn:
-        actions = await conn.fetch("SELECT action FROM agent_admin_audit_log ORDER BY id")
-    assert [row["action"] for row in actions] == [
-        "agent.runner_host.drain",
-        "agent.runner_host.forget",
-    ]
 
 
 async def _actions(log: PostgresAuditLogRepository, **query) -> list[str]:
@@ -306,8 +277,10 @@ async def test_a_row_stores_what_it_acted_on_and_its_outcome(
         store, action="agent.local_account.reject", target_user_id="new-1", reason="not a member"
     )
 
+    # Three rows: a failed action is recorded rather than skipped.
     reject, start, delete = await log.list_admin_actions(limit=10)
 
+    assert start["success"] is False
     assert (delete["target_type"], delete["target_id"]) == ("sandbox", "asbx_1")
     assert (delete["outcome"], delete["correlation_id"]) == ("requested", "req-1")
     assert delete["result"] is None
