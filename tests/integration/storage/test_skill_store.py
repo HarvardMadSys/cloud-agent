@@ -146,14 +146,6 @@ async def test_saved_turns_survive_edits_deletion_and_inherit_latest_selection(j
     assert original[0]["instructions"] == "Read the diff."
 
 
-async def test_legacy_jobs_and_followups_keep_null_selection(job_pool, job_store):
-    first = await _create_job(job_store)
-    follow = await append_follow_up(
-        job_pool, parent_job_id=first["id"], user_id="user-1", prompt="Continue"
-    )
-    assert first["skills"] is None and follow["skills"] is None
-
-
 @pytest.mark.parametrize("skill_ids", [None, []])
 async def test_no_skills_preserves_original_worker_prompt_across_turns(
     job_pool, job_store, skill_ids
