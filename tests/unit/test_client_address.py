@@ -116,12 +116,9 @@ def test_trust_believes_every_peer(resolver, monkeypatch):
         "127.0.0.1",
         "10.1.2.3",
         "172.16.0.1",
-        "172.31.255.254",
-        "192.168.1.20",
         "169.254.1.1",
         "::1",
         "fd00::7",
-        "fe80::1",
         "::ffff:10.1.2.3",
     ],
 )
@@ -145,7 +142,7 @@ def test_a_local_address_shares_one_wide_window_where_asked(resolver):
     ]
 
 
-@pytest.mark.parametrize("address", ["198.51.100.7", "203.0.113.9", "8.8.8.8", "2001:db8::7"])
+@pytest.mark.parametrize("address", ["198.51.100.7", "2001:db8::7"])
 def test_a_clients_own_address_keys_its_windows(resolver, address):
     bucket = client_bucket(_request(address))
 

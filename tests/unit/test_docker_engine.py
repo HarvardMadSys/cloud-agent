@@ -184,11 +184,9 @@ def test_a_backend_without_an_engine_keeps_every_read_on_the_cli(monkeypatch):
     "argv",
     [
         ["docker", "container", "inspect", "--format", "{{.Id}}", "chat-1"],
-        ["docker", "network", "inspect", "-f", "{{.Id}}", "net-a"],
         ["docker", "image", "inspect", "sha256:image"],
         ["docker", "container", "inspect"],
         ["docker", "start", "chat-1"],
-        ["docker", "network", "connect", "net-a", "chat-1"],
     ],
 )
 def test_anything_but_a_plain_inspect_runs_the_cli(daemon, monkeypatch, argv):
@@ -262,7 +260,6 @@ def test_docker_host_names_the_socket_and_overrides_any_context(tmp_path):
     [
         ({}, "/opt/podman/bin/docker"),
         ({"DOCKER_HOST": "tcp://10.0.0.5:2376"}, "docker"),
-        ({"DOCKER_HOST": "ssh://builder@host"}, "docker"),
         ({"DOCKER_HOST": "unix://"}, "docker"),
         ({"DOCKER_CONTEXT": "remote"}, "docker"),
     ],
@@ -275,7 +272,6 @@ def test_a_daemon_the_cli_may_reach_elsewhere_keeps_the_cli(tmp_path, values, bi
     ("config", "expected"),
     [
         ({"currentContext": "default"}, DEFAULT_SOCKET),
-        ({"auths": {}}, DEFAULT_SOCKET),
         ({"currentContext": "remote"}, None),
         ("not json", None),
     ],

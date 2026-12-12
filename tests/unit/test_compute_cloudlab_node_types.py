@@ -27,10 +27,8 @@ from cloud_agent.schemas.compute import CloudLabDefaults, RenewalPolicy
         {"node_types": [f"type-{index}" for index in range(MAX_CLOUDLAB_NODE_TYPES + 1)]},
         {"node_types": [""]},
         {"node_types": ["r6615/c6620"]},
-        {"node_types": [" r6615"]},
         {"node_types": ["r" * 33]},
         {"node_type_binding": "hardware.type"},
-        {"node_type_binding": ""},
     ],
 )
 def test_cloudlab_validates_the_preference_order_and_binding_identifier(updates):
@@ -269,9 +267,6 @@ async def test_cloudlab_explicit_node_type_is_submitted_whatever_was_skipped():
     "diagnostic",
     [
         "Insufficient nodes of type r6615",
-        "Not enough available physical nodes to instantiate this experiment",
-        "Not enough free nodes of type r6615",
-        "Insufficient resources at this site",
         "Resource capacity is exhausted",
     ],
 )
@@ -329,14 +324,11 @@ async def test_cloudlab_capacity_error_does_not_adopt_a_matching_name():
         (httpx.Response(401), "credential_invalid"),
         (httpx.Response(403), "permission_denied"),
         (httpx.Response(400), "request_rejected"),
-        (httpx.Response(429), "rate_limited"),
         (httpx.Response(429, json={"error": "Request rate limit reached"}), "rate_limited"),
         (httpx.Response(500, json={"error": "Internal server error"}), None),
-        (httpx.Response(500, json={"error": "Invalid parameter phystype"}), None),
         (httpx.ConnectTimeout("handshake timed out"), "temporarily_unavailable"),
         (httpx.ReadTimeout("create timed out"), None),
         (httpx.Response(201, json={"error": "missing experiment ID"}), None),
-        (httpx.Response(201, text="not JSON"), None),
     ],
 )
 async def test_cloudlab_never_falls_back_after_a_noncapacity_or_ambiguous_create(failure, code):

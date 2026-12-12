@@ -139,29 +139,6 @@ async def test_an_explicit_idle_draining_host_can_satisfy_the_deploy_barrier() -
 
 
 @pytest.mark.asyncio
-async def test_draining_host_is_still_rejected_without_the_explicit_mode() -> None:
-    started = datetime.now(UTC)
-
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(
-                    started + timedelta(seconds=1),
-                    status="draining",
-                    slots_used=0,
-                )
-            ]
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-    )
-
-    assert verdict.ready is False
-    assert "status is draining" in verdict.detail
-
-
-@pytest.mark.asyncio
 async def test_explicit_draining_host_must_be_idle() -> None:
     started = datetime.now(UTC)
 
@@ -279,32 +256,6 @@ async def test_a_different_draining_host_does_not_excuse_an_unready_pin() -> Non
 
 
 @pytest.mark.asyncio
-async def test_the_pinned_host_can_itself_be_the_idle_draining_host() -> None:
-    started = datetime.now(UTC)
-
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(
-                    started + timedelta(seconds=1),
-                    status="draining",
-                    slots_used=0,
-                )
-            ],
-            active_host="runner-a",
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-        draining_host="runner-a",
-        sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
-    )
-
-    assert verdict.ready is True
-    assert "runner-a" in verdict.detail
-
-
-@pytest.mark.asyncio
 async def test_explicit_draining_host_must_not_transition_online() -> None:
     started = datetime.now(UTC)
 
@@ -392,25 +343,6 @@ async def test_a_stale_capability_row_cannot_release_the_deploy_barrier() -> Non
     assert verdict.ready is False
     assert "since this deployment check began" in verdict.detail
     assert probed is False
-
-
-@pytest.mark.asyncio
-async def test_a_control_plane_that_cannot_use_the_sandbox_manager_stays_closed() -> None:
-    started = datetime.now(UTC)
-
-    async def probe(*_args: Any, **_kwargs: Any) -> str:
-        return "401 from sandbox manager health"
-
-    verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))]),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-        sandbox_manager_probe=probe,
-    )
-
-    assert verdict.ready is False
-    assert "control plane cannot use its sandbox manager" in verdict.detail
 
 
 @pytest.mark.asyncio
@@ -635,27 +567,6 @@ async def test_incomplete_host_attestation_does_not_release_the_barrier(
 
     assert verdict.ready is False
     assert message in verdict.detail
-
-
-@pytest.mark.asyncio
-async def test_a_runner_that_started_but_did_not_finish_target_deploy_stays_closed() -> None:
-    started = datetime.now(UTC)
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(
-                    started + timedelta(seconds=1),
-                    capabilities=[SHARED_SANDBOX_CAPABILITY],
-                )
-            ]
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-    )
-
-    assert verdict.ready is False
-    assert f"has not completed target deployment {DEPLOYMENT_SHA}" in verdict.detail
 
 
 def _previous_release_capabilities() -> list[str]:

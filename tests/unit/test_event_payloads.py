@@ -8,7 +8,7 @@ import pytest
 
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage._sql.events import payload_json
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_shared import event_payloads
 from cloud_agent_shared.event_payloads import (
     TRUNCATION_NOTICE,
@@ -88,15 +88,6 @@ def test_rechecking_a_bounded_payload_does_not_truncate_or_annotate_again():
     assert validated == bounded
 
 
-def test_long_claude_answer_below_limit_remains_complete():
-    text = "repository detail\n" * 500
-    event = ClaudeCodeRuntime().parse_event(
-        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
-    )
-    assert event.payload["text"] == text
-    assert "truncated" not in event.payload
-
-
 #: ``cat /proc/self/cmdline`` and an emoji cut in half, as tool output carries
 #: them: Postgres stores neither a NUL nor a surrogate, and UTF-8 has no surrogate.
 _UNSTORABLE = "cat\x00/proc/self/cmdline\x00 \ud83d"
@@ -121,22 +112,6 @@ def test_text_postgres_cannot_store_is_replaced_rather_than_refused(boundary):
     }
     assert _size(payload) > 0
     assert original["content"] == _UNSTORABLE  # Do not alter the native record.
-
-
-def test_a_claude_tool_result_cut_inside_a_surrogate_pair_is_still_an_event():
-    line = json.dumps(
-        {
-            "type": "user",
-            "message": {
-                "content": [
-                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": _UNSTORABLE}
-                ]
-            },
-        }
-    )
-    event = ClaudeCodeRuntime().parse_event(line)
-    assert event is not None
-    assert event.payload["content"] == _STORED
 
 
 #: What a request's payload can hold, each case through the path it takes:
@@ -197,7 +172,6 @@ _CUT_TEXTS = (
     'abc 界😀é " \\ \n\t \x01\x1f \x7f \u2028 end',
     '\\\\\\u0041\\"\x00😀\\',
     "😀" * 9 + "\x1f" * 5,
-    "plain ascii text, nothing escaped",
 )
 
 

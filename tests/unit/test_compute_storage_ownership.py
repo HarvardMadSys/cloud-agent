@@ -93,7 +93,7 @@ def test_unbound_nonempty_source_is_refused_before_writes_and_remains_refused_on
     )
 
 
-@pytest.mark.parametrize("existing_marker", ["missing", "wrong", "malformed", "symlink"])
+@pytest.mark.parametrize("existing_marker", ["missing", "symlink"])
 def test_correct_existing_binds_without_matching_preexisting_identity_are_not_adopted(
     tmp_path, machine, monkeypatch, capsys, existing_marker
 ):

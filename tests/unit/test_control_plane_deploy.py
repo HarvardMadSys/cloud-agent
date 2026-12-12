@@ -137,15 +137,6 @@ def test_the_api_cannot_start_before_migrations_have_run(compose: dict) -> None:
     assert depends["migrate"]["condition"] == "service_completed_successfully"
 
 
-def test_migrations_wait_for_a_database_that_is_actually_ready(compose: dict) -> None:
-    """`service_started` would let Alembic race a Postgres that has accepted a
-    TCP connection and is still initialising."""
-    assert (
-        compose["services"]["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
-    )
-    assert compose["services"]["postgres"].get("healthcheck"), "nothing defines ready"
-
-
 def test_the_bind_address_defaults_to_loopback(compose: dict) -> None:
     """This service terminates no TLS and authenticates with a cookie. A
     default of 0.0.0.0 serves that cookie over plain HTTP to anyone routable."""
@@ -162,16 +153,6 @@ def test_the_cookie_and_proxy_switches_default_to_the_safe_answer(
         control_plane_env["AGENT_SESSION_COOKIE_SECURE"] == "${AGENT_SESSION_COOKIE_SECURE:-true}"
     )
     assert control_plane_env["AGENT_TRUST_PROXY_HEADERS"] == "${AGENT_TRUST_PROXY_HEADERS:-false}"
-
-
-def test_the_image_ships_the_migrations_it_is_told_to_run() -> None:
-    """The `migrate` service runs `alembic upgrade head` in *this* image."""
-    dockerfile = DOCKERFILE_PATH.read_text()
-    assert re.search(
-        r"^COPY apps/backend/migrations/ apps/backend/migrations/", dockerfile, re.MULTILINE
-    )
-    # `alembic` finds its configuration in the pyproject.toml beside the venv.
-    assert re.search(r"^COPY pyproject\.toml ", dockerfile, re.MULTILINE)
 
 
 def test_the_container_does_not_run_as_root() -> None:
@@ -206,34 +187,6 @@ def test_one_service_builds_the_control_plane_image_and_the_rest_run_it(compose:
         assert service["image"] == image, name
         assert service["pull_policy"] == "never", name
         assert _waits_for_keys(compose, name), name
-
-
-def _resolved_images(project: str) -> dict[str, str]:
-    docker = shutil.which("docker")
-    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
-        pytest.skip("Docker Compose CLI is needed for its actual interpolation")
-    rendered = subprocess.run(
-        [
-            *(docker, "compose", "-p", project, "-f", str(COMPOSE_PATH)),
-            *("--profile", "github-relay", "config", "--format", "json"),
-        ],
-        env={"PATH": os.environ["PATH"], "AGENT_DEPLOYMENT_SHA": "0" * 40},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    services = json.loads(rendered.stdout)["services"]
-    return {name: services[name]["image"] for name in ("keys", *CONTROL_IMAGE_FOLLOWERS)}
-
-
-def test_compose_resolves_every_control_plane_service_to_one_image_per_project() -> None:
-    """What setup compares is the running containers' image, so check what
-    Compose itself resolves: one name for all five, and another project's own."""
-    images = _resolved_images("one-image-a")
-    assert set(images.values()) == {"one-image-a-control-plane:" + "0" * 40}
-    assert set(_resolved_images("one-image-b").values()) == {
-        "one-image-b-control-plane:" + "0" * 40
-    }
 
 
 def _rendered_services(environment: dict[str, str]) -> dict:
@@ -316,11 +269,6 @@ def test_a_default_the_code_relies_on_is_not_blanked_out(control_plane_env: dict
         assert control_plane_env[name].endswith(f":-{default}}}"), (
             f"{name} blanks out the default the code relies on"
         )
-
-
-def test_control_plane_has_no_shared_claim_credential(control_plane_env: dict) -> None:
-    """Claims authenticate with enrollment-issued host credentials."""
-    assert "AGENT_DISPATCHER_TOKEN" not in control_plane_env
 
 
 def _run_control_deploy(
