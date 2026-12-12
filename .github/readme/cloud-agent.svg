@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="70" viewBox="9 14 46 36" role="img" aria-labelledby="title">
+  <title id="title">Cloud Agent</title>
+  <!-- A cloud holding a terminal prompt: an agent in its own sandbox, waiting
+       for the next instruction. Harvard crimson, as in madsys.svg and the web
+       app's icon (apps/frontend/src/app/icon.svg); the lighter crimson and
+       GitHub's dark canvas in its dark theme. -->
+  <style>
+    .cloud { fill: #a51c30; } .prompt { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .cloud { fill: #f18b9b; } .prompt { stroke: #0d1117; }
+    }
+  </style>
+  <g class="cloud">
+    <rect x="10" y="33" width="40" height="16" rx="8"/>
+    <circle cx="22" cy="33" r="10"/>
+    <circle cx="35" cy="28" r="13"/>
+    <circle cx="44" cy="39" r="10"/>
+  </g>
+  <path class="prompt" d="M23 30.5l6 5l-6 5M33 40.5h8" fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

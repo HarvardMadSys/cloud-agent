@@ -27,8 +27,9 @@ describe.each(['', '/agents'])('the middleware under the base path %j', (basePat
     '/login',
     '/settings/models',
     '/settings/models?connected=1',
-    // Paths beside the build's assets. The app ships no icon, so these render
-    // a conversation's page or the not-found page, documents like any other.
+    // Paths beside the build's assets. The app's icon is `app/icon.svg`, not
+    // `/favicon.ico`, so these render a conversation's page or the not-found
+    // page, documents like any other.
     '/favicon.ico',
     '/favicon.icon',
     '/faviconXico',

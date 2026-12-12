@@ -1,3 +1,5 @@
+<img src=".github/readme/cloud-agent.svg" height="70" alt="Cloud Agent logo: a cloud holding a terminal prompt">
+
 # HybridInference Cloud Agent
 
 <p>

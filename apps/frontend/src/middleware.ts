@@ -38,7 +38,7 @@ export const config = {
   // Only the assets themselves are skipped: the files under `_next/static/`,
   // where Next answers a missing one with plain text, and the image optimizer
   // at exactly `_next/image`. A bare prefix would also skip pages beside them,
-  // and with no icon of its own the app renders `/favicon.ico` or
+  // and the app renders `/favicon.ico` (its icon is `app/icon.svg`) or
   // `/_next/static-x` as a page, which would then have no policy at all.
   // `middleware.test.ts` checks the paths with Next's own matcher.
   matcher: ['/', '/((?!_next/static/|_next/image$).*)'],

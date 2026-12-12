@@ -699,9 +699,9 @@ function assertStaticSecurityHeaders(where, headers) {
  * script the policy is there to refuse. The mount point is checked as well as
  * a page under it, because that is the path a `basePath`-relative matcher can
  * miss while every other one matches. So are pages beside the build's assets,
- * which a matcher that skips the assets by prefix misses too: with no icon of
- * its own, the app renders `/favicon.ico` as a conversation's page and the
- * other two as its not-found page.
+ * which a matcher that skips the assets by prefix misses too: its icon is
+ * `app/icon.svg`, so the app renders `/favicon.ico` as a conversation's page
+ * and the other two as its not-found page.
  */
 async function assertSecurityHeaders(variant) {
   const server = await startServer(DEPLOYMENTS[0].env);
