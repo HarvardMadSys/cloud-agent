@@ -101,8 +101,9 @@ async def test_a_memberships_native_session_locator_is_never_blank(job_pool, job
 
 _TABLES = ("agent_attempts", "agent_thread_sandbox_memberships")
 #: The plan check's history: conversations, the live ones among them, and the
-#: live residencies already past their lease.
-_CONVERSATIONS = 6000
+#: live residencies already past their lease. Below about 1,300 conversations
+#: the planner scans every group even for the right statement.
+_CONVERSATIONS = 3000
 _LIVE = 150
 _EXPIRED = 20
 _REAP_PAGE = 10

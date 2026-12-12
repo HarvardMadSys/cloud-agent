@@ -209,6 +209,12 @@ async def test_retained_owner_is_used_even_when_new_chats_are_pinned_elsewhere(j
     parent, _, _ = await _reserve_shared_chat(job_store)
     # The task is queued again on its retained owner, as after a lease retry.
     await job_pool.execute("UPDATE agent_jobs SET state = 'queued' WHERE id = $1", parent["id"])
+    # Its retained owner runs it, so it is never autoscaling pressure.
+    pressure = await job_store.host_pool.autoscaling_observation(
+        expected_deployment_sha="test-deployment"
+    )
+    assert pressure["runnable_new_group_jobs"] == 0
+    assert pressure["unmatched_new_group_jobs"] == 0
     await _age(job_pool)
     await job_store.host_pool.register_host(host="new-host", credential_hash="new", slots_total=3)
     await job_pool.execute("UPDATE agent_runner_policy SET active_host = 'new-host' WHERE id")
@@ -348,18 +354,6 @@ async def test_autoscaling_observation_keeps_queue_and_slots_in_one_snapshot(job
     assert snapshot["unmatched_new_group_jobs"] == 0
 
 
-async def test_retained_queue_never_creates_autoscaling_pressure(job_pool, job_store):
-    parent, _, _ = await _reserve_shared_chat(job_store)
-    await job_pool.execute("UPDATE agent_jobs SET state='queued' WHERE id=$1", parent["id"])
-
-    snapshot = await job_store.host_pool.autoscaling_observation(
-        expected_deployment_sha="test-deployment"
-    )
-
-    assert snapshot["runnable_new_group_jobs"] == 0
-    assert snapshot["unmatched_new_group_jobs"] == 0
-
-
 async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(job_pool, job_store):
     """A turn waiting out its claim backoff, or a goal round in a deleted chat, is no demand.
 
@@ -405,19 +399,6 @@ async def test_autoscaling_demand_is_only_what_a_claim_would_hand_out(job_pool, 
     assert snapshot["backoff_new_group_jobs"] == 0
 
 
-async def test_autoscaling_does_not_treat_incompatible_manual_slots_as_capacity(job_store):
-    await _create_job(job_store, execution_profile="untrusted-kata-v1")
-    await _host(job_store, slots=3, sandbox_runtime="runc")
-
-    snapshot = await job_store.host_pool.autoscaling_observation(
-        expected_deployment_sha="test-deployment"
-    )
-
-    assert snapshot["fresh_effective_free_slots"] == 3
-    assert snapshot["unmatched_new_group_jobs"] == 1
-    assert snapshot["autoscaling_template_hosts"] == []
-
-
 async def test_autoscaling_requires_kata_for_untrusted_work(job_store):
     await _create_job(job_store, execution_profile="untrusted-kata-v1")
     await _host(job_store, slots=1, sandbox_runtime="runc")
@@ -427,6 +408,7 @@ async def test_autoscaling_requires_kata_for_untrusted_work(job_store):
     )
     assert docker["fresh_effective_free_slots"] == 1
     assert docker["unmatched_new_group_jobs"] == 1
+    assert docker["autoscaling_template_hosts"] == []
 
     await job_store.host_pool.record_host_heartbeat(
         host="runner-a",

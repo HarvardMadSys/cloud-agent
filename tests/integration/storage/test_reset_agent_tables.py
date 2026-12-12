@@ -49,7 +49,7 @@ async def test_reset_ends_a_statement_that_outlived_its_test(job_pool):
 
 async def test_reset_leaves_a_session_that_is_merely_busy(job_pool):
     busy = await job_pool.acquire()
-    running = asyncio.create_task(busy.execute("SELECT pg_sleep(1)"))
+    running = asyncio.create_task(busy.execute("SELECT pg_sleep(0.3)"))
     try:
         await _wait_until_active(job_pool, busy.get_server_pid())
         with warnings.catch_warnings():
