@@ -17,6 +17,7 @@ import { Picker } from '../composer/Picker';
 import { ThreadStatsBar } from '../conversation/ThreadStatsBar';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
+import { droppedFiles } from '../attachments/droppedFiles';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
 import { hasLostContext, workspaceStarted } from '../conversationJob';
@@ -314,6 +315,7 @@ export function JobComposer({
                 if (contextLost || submitting) return;
                 setReadingFiles(true);
                 void filesFromDataTransfer(event.dataTransfer)
+                  .then((dropped) => droppedFiles(dropped, setActionError, t))
                   .then(attachments.add)
                   .catch(() => {
                     // The browser could not list what was dropped: its words

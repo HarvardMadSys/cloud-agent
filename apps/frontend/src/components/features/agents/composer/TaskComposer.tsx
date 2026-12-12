@@ -38,6 +38,7 @@ import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { PluginSelectionDialog, SkillSelectionDialog } from '../job-detail/LazyPanels';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
+import { droppedFiles } from '../attachments/droppedFiles';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
 import { GOAL_COMMAND_PREFIX, useGoalCommand } from '../goal/useGoalCommand';
 import { useComposerMcp } from '../mcp/useComposerMcp';
@@ -668,9 +669,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           setDropping(false);
           setReadingDrops((count) => count + 1);
           void filesFromDataTransfer(event.dataTransfer)
-            .then((files) => {
-              if (files.length) attachments.add(files);
-            })
+            .then((dropped) => attachments.add(droppedFiles(dropped, setError, t)))
+            .catch(() => setError(t('attach.dropFailed')))
             .finally(() => setReadingDrops((count) => count - 1));
         }}
         className={`ui-composer ui-composer-hero ${
