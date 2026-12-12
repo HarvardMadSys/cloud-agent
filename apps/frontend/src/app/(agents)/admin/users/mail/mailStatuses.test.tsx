@@ -10,8 +10,8 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import AccountMailPage from './page';
 
 // The list of messages says each message's status, and each recipient's, in
-// the page's language: a label, never the code the service keeps. English
-// keeps the words the line has always read.
+// the page's language: a label, never the code the service keeps, capitalised
+// in English like the page's other labels.
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
@@ -123,12 +123,23 @@ describe('the list of messages, in Chinese', () => {
 });
 
 describe('the list of messages, in English', () => {
-  it('reads as it always has', async () => {
+  it('names each status as a capitalised word', async () => {
     render(<AccountMailPage />);
-    expect(await screen.findByText(/^scheduled · 3 recipients · for /)).toBeInTheDocument();
-    expect(within(message('cancelled')).getByText(/^cancelled · 3 recipients · /)).toBeVisible();
+    expect(await screen.findByText(/^Scheduled · 3 recipients · for /)).toBeInTheDocument();
+    for (const [status, label] of [
+      ['sending', 'Sending'],
+      ['sent', 'Sent'],
+      ['failed', 'Failed'],
+      ['cancelled', 'Cancelled'],
+    ]) {
+      expect(
+        within(message(status)).getByText(new RegExp(`^${label} · 3 recipients · `)),
+      ).toBeVisible();
+    }
     showRecipients('sent', 'Recipients');
-    expect(await screen.findByText('person2@example.test · failed (mailbox full)')).toBeVisible();
-    expect(screen.getByText('person3@example.test · skipped')).toBeInTheDocument();
+    expect(await screen.findByText('person1@example.test · Sent')).toBeVisible();
+    expect(screen.getByText('person2@example.test · Failed (mailbox full)')).toBeVisible();
+    expect(screen.getByText('person3@example.test · Skipped')).toBeInTheDocument();
+    expect(screen.getByText('person4@example.test · Pending')).toBeInTheDocument();
   });
 });
