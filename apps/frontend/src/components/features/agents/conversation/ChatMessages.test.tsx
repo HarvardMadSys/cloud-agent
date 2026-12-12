@@ -49,14 +49,17 @@ describe('per-message actions', () => {
 });
 
 describe('an automatic round', () => {
-  it('is a system marker, not a message somebody sent', () => {
-    round({ source: 'goal', round: 3 });
+  it('is a system marker, not a message somebody sent, and says nothing when it reliably made no report', () => {
+    round({ source: 'goal', round: 3, reportParse: 'absent' });
     expect(screen.getByText('Round 3 · automatic')).toBeInTheDocument();
     // The generated body is kept for anyone who wants to read it, but it sits
     // behind the marker: nobody typed it, so it gets no user bubble and none of
     // a bubble's actions.
     expect(screen.getByText(ROUND.content).closest('details')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy message' })).not.toBeInTheDocument();
+    expect(screen.queryByText('complete')).not.toBeInTheDocument();
+    expect(screen.queryByText('needs input')).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
   });
 
   it('names a repair round rather than calling it work', () => {
@@ -94,13 +97,6 @@ describe('an automatic round', () => {
       expect(screen.queryByText('complete')).not.toBeInTheDocument();
     },
   );
-
-  it('says nothing about a round that reliably made no report', () => {
-    round({ source: 'goal', round: 2, reportParse: 'absent' });
-    expect(screen.queryByText('complete')).not.toBeInTheDocument();
-    expect(screen.queryByText('needs input')).not.toBeInTheDocument();
-    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
-  });
 });
 
 describe("a first run's milestones", () => {
@@ -1249,29 +1245,25 @@ describe('transcript work details', () => {
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
   });
 
-  it('keeps semantic chips visible in Standard while Compact folds completed process', () => {
-    const { rerender } = render(
-      <EventList
-        events={[call, answer]}
-        jobId="done"
-        completed
-        presentation="standard"
-        renderEvent={renderEvent}
-      />,
-    );
+  it('keeps semantic chips visible and inspectable in Standard while Compact folds completed process', () => {
+    const inspect = vi.fn();
+    const props = {
+      events: [call, answer],
+      jobId: 'done',
+      completed: true,
+      onInspectEvent: inspect,
+      renderEvent,
+    };
+    const { rerender } = render(<EventList {...props} presentation="standard" />);
     expect(screen.getByTitle('Bash: npm test · Result received')).toBeVisible();
     expect(screen.getByText('npm test')).toBeVisible();
+    expect(screen.getByText('Result received')).toBeVisible();
     expect(screen.queryByText('Checks passed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    rerender(
-      <EventList
-        events={[call, answer]}
-        jobId="done"
-        completed
-        presentation="compact"
-        renderEvent={renderEvent}
-      />,
-    );
+    // The descriptive summary opens the existing inspector with its original event and job.
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: npm test' }));
+    expect(inspect).toHaveBeenCalledWith(call, 'done');
+    rerender(<EventList {...props} presentation="compact" />);
     expect(screen.queryByText('Bash')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show process (1)' })).toBeVisible();
     expect(screen.getByText('The change is ready.')).toBeVisible();
@@ -1372,22 +1364,6 @@ describe('transcript work details', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByText('Waiting for result')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-  });
-
-  it('opens the existing inspector from a descriptive summary with its original event and job', () => {
-    const inspect = vi.fn();
-    render(
-      <EventList
-        events={[call]}
-        jobId="historical"
-        presentation="standard"
-        onInspectEvent={inspect}
-        renderEvent={renderEvent}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: npm test' }));
-    expect(inspect).toHaveBeenCalledWith(call, 'historical');
-    expect(screen.getByText('Result received')).toBeVisible();
   });
 
   it('expands task cards and their recorded details with detailed mode even when overview cards are elsewhere', () => {
