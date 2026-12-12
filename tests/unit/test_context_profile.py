@@ -151,7 +151,9 @@ def _codex(method: str, params: dict[str, Any], **owner: str) -> dict[str, Any]:
     return {"notification": {"method": method, "params": params}, **owner}
 
 
-def _codex_usage(total: int, last_input: int, cached: int, out: int, window: int | None):
+def _codex_usage(
+    total: int, last_input: int, cached: int, out: int, window: int | None, write: int = 0
+):
     return {
         "turnId": "t1",
         "tokenUsage": {
@@ -159,7 +161,7 @@ def _codex_usage(total: int, last_input: int, cached: int, out: int, window: int
             "last": {
                 "inputTokens": last_input,
                 "cachedInputTokens": cached,
-                "cacheWriteInputTokens": 0,
+                "cacheWriteInputTokens": write,
                 "outputTokens": out,
             },
             "modelContextWindow": window,
@@ -194,6 +196,13 @@ def test_codex_token_usage_is_the_last_request_with_its_window():
     assert profile["requests"][0][6] == 200
     assert profile["summary"]["context_window"] == 272_000
     assert profile["subagent_requests"] == 1
+
+
+def test_codex_input_already_holds_its_cache_writes():
+    usage = _codex_usage(1500, 10_000, 8_000, 300, None, write=500)
+    profile = _profile(_events(("raw", _codex("thread/tokenUsage/updated", usage))))
+
+    assert profile["requests"][0][3:7] == [10_000, 8_000, 500, 1_500]
 
 
 def test_codex_compaction_item_and_deprecated_notification_count_once():

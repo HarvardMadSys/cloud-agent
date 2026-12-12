@@ -49,7 +49,11 @@ def _attempt(*, job_id: str = "job-1", offset: float = 0.0) -> dict:
 
 
 def _summarize_through_persisted_rollups(
-    *, job_ids: list[str], attempts: list[dict], events: list[dict]
+    *,
+    job_ids: list[str],
+    attempts: list[dict],
+    events: list[dict],
+    runtimes: dict[str, str | None] | None = None,
 ):
     grouped: dict[tuple[str, int], list[dict]] = {}
     for event in events:
@@ -73,7 +77,9 @@ def _summarize_through_persisted_rollups(
                 payload=payload,
             )
         )
-    return summarize_thread_rollups(job_ids=job_ids, attempts=attempts, rollups=rollups)
+    return summarize_thread_rollups(
+        job_ids=job_ids, attempts=attempts, rollups=rollups, runtimes=runtimes
+    )
 
 
 def test_persisted_attempt_rollups_match_the_legacy_reducer_bit_for_bit() -> None:
@@ -327,6 +333,7 @@ def test_claude_usage_shape_is_summed() -> None:
                         "input_tokens": 100,
                         "output_tokens": 10,
                         "cache_read_input_tokens": 300,
+                        "cache_creation_input_tokens": 0,
                     },
                 },
                 offset=1,
@@ -335,10 +342,19 @@ def test_claude_usage_shape_is_summed() -> None:
             _event(
                 seq=3,
                 event_type="message",
-                payload={"text": "ok", "usage": {"input_tokens": 100, "output_tokens": 40}},
+                payload={
+                    "text": "ok",
+                    "usage": {
+                        "input_tokens": 100,
+                        "output_tokens": 40,
+                        "cache_read_input_tokens": 0,
+                        "cache_creation_input_tokens": 0,
+                    },
+                },
                 offset=4,
             ),
         ],
+        runtimes={"job-1": "claude-code"},
     )
 
     assert stats.input_tokens == 200
@@ -346,6 +362,68 @@ def test_claude_usage_shape_is_summed() -> None:
     assert stats.cache_read_tokens == 300
     assert stats.cache_hit_ratio == 0.6  # 300 cached of 500 total input
     assert stats.tokens_source == "runtime"
+
+
+@pytest.mark.parametrize(
+    ("runtime", "events", "split", "ratio"),
+    [
+        (
+            "codex",
+            [
+                _event(
+                    seq=1,
+                    event_type="usage",
+                    payload={"input_tokens": 1000, "cache_read_tokens": 800, "output_tokens": 5},
+                )
+            ],
+            (200, 800, None),
+            0.8,
+        ),
+        (
+            "claude-code",
+            [
+                _event(
+                    seq=1,
+                    event_type="message",
+                    payload={
+                        "usage_id": "msg_1",
+                        "usage": {
+                            "input_tokens": 10,
+                            "cache_read_input_tokens": 90,
+                            "cache_creation_input_tokens": 0,
+                            "output_tokens": 1,
+                        },
+                    },
+                ),
+                _event(
+                    seq=2,
+                    attempt_id=2,
+                    event_type="lifecycle",
+                    payload={
+                        "usage_scope": "attempt",
+                        "usage": {
+                            "input_tokens": 20,
+                            "cache_read_input_tokens": 60,
+                            "cache_creation_input_tokens": 20,
+                            "output_tokens": 3,
+                        },
+                    },
+                ),
+            ],
+            (30, 150, 20),
+            0.75,
+        ),
+    ],
+)
+def test_input_splits_by_runtime_the_same_from_events_and_rollups(
+    runtime: str, events: list[dict], split: tuple, ratio: float
+) -> None:
+    kwargs = {"job_ids": ["job-1"], "attempts": [_attempt()], "events": events}
+    stats = summarize_thread(**kwargs, runtimes={"job-1": runtime})
+
+    assert _summarize_through_persisted_rollups(**kwargs, runtimes={"job-1": runtime}) == stats
+    parts = (stats.uncached_input_tokens, stats.cache_read_tokens, stats.cache_write_tokens)
+    assert (parts, stats.cache_hit_ratio) == (split, ratio)
 
 
 def test_named_pi_responses_still_add() -> None:
