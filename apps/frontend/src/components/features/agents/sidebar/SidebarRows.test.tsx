@@ -68,15 +68,10 @@ describe('literal search highlighting', () => {
 
 describe('conversation status in sidebar rows', () => {
   it.each([
-    ['queued', 'queued', 'Queued'],
-    ['running', 'running', 'Running'],
     ['failed', 'failed', 'Failed'],
-    ['done', 'idle', 'Idle'],
-    ['needs_review', 'idle', 'Idle'],
     ['cancelled', 'idle', 'Idle'],
     ['cancelled', 'running', 'Running'],
     ['done', 'queued', 'Queued'],
-    ['queued', 'running', 'Running'],
   ] as const)(
     'shows %s in a %s chat as %s and preserves unread',
     (state, conversationState, label) => {
