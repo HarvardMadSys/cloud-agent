@@ -91,7 +91,7 @@ describe('FloatingActivityWindow', () => {
     ['top left', -40, -40, { left: 360, top: 76, width: 424, height: 520 }],
     ['top right', 40, -40, { left: 400, top: 76, width: 424, height: 520 }],
     ['bottom left', -40, 40, { left: 360, top: 116, width: 424, height: 520 }],
-    ['bottom right', 40, 40, { left: 400, top: 116, width: 424, height: 520 }],
+    // Bottom right: the hide-and-restore test below resizes from it the same way.
   ] as const)('resizes from %s while anchoring the opposite edges', (edge, dx, dy, expected) => {
     render(<Harness />);
     drag(moveHandle(), -200, 100);
@@ -144,6 +144,8 @@ describe('FloatingActivityWindow', () => {
     drag(moveHandle(), -200, 100);
     drag(resizeHandle('bottom right'), 40, 40);
     const adjusted = box();
+    // Resizing from bottom right anchors the opposite edges.
+    expect(adjusted).toEqual({ left: 400, top: 116, width: 424, height: 520 });
     view.rerender(<Harness visible={false} />);
     expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
     view.rerender(<Harness />);
