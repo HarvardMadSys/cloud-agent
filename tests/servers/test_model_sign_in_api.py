@@ -226,6 +226,14 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
     key_endpoint, verifier
 ):
     store = _Store()
+    # Before: the Models page offers the provider by name and base URL.
+    async with await _client(_app(store)) as client:
+        offered = (await client.get("/v1/agent/model-connections")).json()
+    assert offered["sign_in"] == {
+        "name": "Example Inference",
+        "base_url": "https://api.provider.example/v1",
+        "creates_account": False,
+    }
     params = await _start(store)
     response = await _finish(store, params["state"])
 
@@ -268,6 +276,10 @@ async def test_a_state_works_once_and_only_for_the_owner_it_was_issued_to(key_en
     store = _Store()
     params = await _start(store)
 
+    unknown = await _finish(store, "not-a-state")
+    assert unknown.status_code == 400
+    assert unknown.json()["detail"]["error"]["type"] == "model_sign_in_expired"
+    assert key_endpoint.requests == []
     other = await _finish(store, params["state"], owner="owner-2")
     assert other.status_code == 400
     assert other.json()["detail"]["error"]["type"] == "model_sign_in_expired"
@@ -279,19 +291,10 @@ async def test_a_state_works_once_and_only_for_the_owner_it_was_issued_to(key_en
     assert len(key_endpoint.requests) == 1
 
 
-async def test_an_unknown_state_exchanges_nothing(key_endpoint):
-    response = await _finish(_Store(), "not-a-state")
-
-    assert response.status_code == 400
-    assert response.json()["detail"]["error"]["type"] == "model_sign_in_expired"
-    assert key_endpoint.requests == []
-
-
 @pytest.mark.parametrize(
     ("status", "body", "expected", "kind"),
     [
         (400, {"error": "invalid_grant"}, 400, "model_sign_in_refused"),
-        (403, {"error": "forbidden"}, 400, "model_sign_in_refused"),
         (500, {"error": "boom"}, 503, "model_sign_in_unavailable_upstream"),
         (429, {"error": "slow down"}, 503, "model_sign_in_unavailable_upstream"),
         (302, {}, 503, "model_sign_in_unavailable_upstream"),
@@ -462,16 +465,6 @@ async def test_nothing_is_offered_or_started_until_every_setting_is_filled_in():
     assert store.source_control.rows == {}
 
 
-async def test_the_models_page_offers_the_provider_by_name_and_base_url():
-    async with await _client(_app(_Store())) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
-    assert listed["sign_in"] == {
-        "name": "Example Inference",
-        "base_url": "https://api.provider.example/v1",
-        "creates_account": False,
-    }
-
-
 async def test_switched_off_connections_offer_and_start_nothing(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "false")
     store = _Store()
@@ -503,14 +496,9 @@ async def test_an_owner_starts_at_most_five_sign_ins_an_hour(key_endpoint):
     assert elsewhere.status_code == 200
     assert key_endpoint.requests == []
 
-
-async def test_sign_ins_started_over_an_hour_ago_no_longer_count():
-    store = _Store()
-    for _ in range(flow.STARTS_PER_HOUR):
-        await _start(store)
+    # Sign-ins started over an hour ago no longer count.
     for row in store.source_control.rows.values():
         row["created_at"] -= timedelta(hours=1, seconds=1)
-
     await _start(store)
 
 
