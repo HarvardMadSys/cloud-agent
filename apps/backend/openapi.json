@@ -8447,6 +8447,17 @@
             ],
             "title": "Cache Read Tokens"
           },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
           "failed_tool_calls": {
             "title": "Failed Tool Calls",
             "type": "integer"
@@ -8522,6 +8533,17 @@
           "turns": {
             "title": "Turns",
             "type": "integer"
+          },
+          "uncached_input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncached Input Tokens"
           },
           "wall_seconds": {
             "title": "Wall Seconds",

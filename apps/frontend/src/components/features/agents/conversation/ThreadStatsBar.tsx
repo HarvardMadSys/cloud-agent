@@ -105,6 +105,37 @@ interface Segment {
   title: string;
 }
 
+// The server's split of input by cache, formatted; null when it has none.
+function splitInput(stats: AgentThreadStatsApi): Record<string, string> | null {
+  const uncached = stats.uncached_input_tokens;
+  const read = stats.cache_read_tokens;
+  const written = stats.cache_write_tokens ?? 0;
+  if (uncached === null || read === null) return null;
+  const count = formatCount(uncached + read + written);
+  const cached = formatCount(read);
+  const writes = formatCount(written);
+  if (!count || !cached || !writes || !formatCount(uncached)) return null;
+  // Codex reports a missing cache write as 0, so a 0 may mean unknown.
+  return written > 0 ? { count, cached, written: writes } : { count, cached };
+}
+
+// The raw input counter means different things per runtime, so it is shown
+// only when the server could not split it.
+function tokenSegment(stats: AgentThreadStatsApi, t: Translator): Segment | null {
+  const split = splitInput(stats);
+  const raw = formatCount(stats.input_tokens);
+  const output = formatCount(stats.output_tokens);
+  const input = split
+    ? t(split.written ? 'threadStats.inputCacheWrite' : 'threadStats.inputCache', split)
+    : raw && t('threadStats.input', { count: raw });
+  const text = [input, output && t('threadStats.output', { count: output })]
+    .filter(Boolean)
+    .join(' · ');
+  if (!text) return null;
+  const title = t(split ? 'threadStats.tokensSplitTitle' : 'threadStats.tokensTitle');
+  return { key: 'tokens', text, title };
+}
+
 /**
  * Build the bar's segments, dropping any whose numbers are unavailable.
  *
@@ -161,19 +192,9 @@ export function statSegments(stats: AgentThreadStatsApi, t: Translator): Segment
     });
   }
 
-  const input = formatCount(stats.input_tokens);
-  const output = formatCount(stats.output_tokens);
-  if (input || output) {
-    segments.push({
-      key: 'tokens',
-      text: [
-        input && t('threadStats.input', { count: input }),
-        output && t('threadStats.output', { count: output }),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      title: t('threadStats.tokensTitle'),
-    });
+  const tokens = tokenSegment(stats, t);
+  if (tokens) {
+    segments.push(tokens);
   } else if (stats.tokens_source === 'unavailable' && stats.turns > 0) {
     segments.push({
       key: 'tokens',
