@@ -10,12 +10,14 @@ as a crash and names nothing the owner can change.
 from __future__ import annotations
 
 import errno
+import json
 import socket
 import ssl
 from typing import Any
 
 import httpx
 import pytest
+from tests.unit.test_mcp_connections_api import FakeStore, _client, _seed
 
 from cloud_agent.api import mcp_authorization
 from cloud_agent.domain.errors import Refused
@@ -37,6 +39,12 @@ _RAW = ("errno", "name or service not known", "connect call failed", "all connec
 #: own network widens the policy the same way.
 _LOCAL = EgressPolicy(allow_private=True, allow_plain_http=True)
 _REFUSED = "the connection was refused; check that the server is running at that address"
+#: A site's home page, where the MCP server's JSON was expected.
+_WEB_PAGE = b"<!doctype html><html><head><title>Example</title></head><body>Welcome</body></html>"
+_NOT_JSON = (
+    "this address answered with something other than an MCP server's JSON (a web "
+    "page, for example): check that it is the MCP server's address"
+)
 
 
 def _plain(message: str) -> str:
@@ -68,8 +76,10 @@ def _closed_port() -> int:
         return int(probe.getsockname()[1])
 
 
-def _transport(url: str, policy: EgressPolicy) -> StreamableHttpTransport:
-    """A connection to ``url`` with the client production builds for it."""
+def _transport(
+    url: str, policy: EgressPolicy, client: httpx.AsyncClient | None = None
+) -> StreamableHttpTransport:
+    """A connection to ``url`` with ``client``, or else the client production builds for it."""
     config = RemoteTransportConfig(
         endpoint=normalize_url(url),
         auth=AuthProfile(kind=AuthKind.NONE),
@@ -78,7 +88,7 @@ def _transport(url: str, policy: EgressPolicy) -> StreamableHttpTransport:
         headers={},
         protocol_version="",
     )
-    return StreamableHttpTransport(config, build_client(config), owns_client=True)
+    return StreamableHttpTransport(config, client or build_client(config), owns_client=True)
 
 
 def _refused_dial() -> BaseException:
@@ -240,3 +250,62 @@ async def test_a_registration_endpoint_that_refuses_the_connection() -> None:
     assert _plain(str(raised.value.message)) == (
         f"the authorization server could not be reached: {_REFUSED}"
     )
+
+
+def _answering(body: bytes) -> httpx.AsyncClient:
+    """A client whose every request is answered 200 with ``body``, as a web server answers."""
+    return httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, content=body, headers={"content-type": "text/html"}
+            )
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "parsed"),
+    [(_WEB_PAGE, json.JSONDecodeError), (b"\x80 not text", UnicodeDecodeError)],
+    ids=["web page", "not text"],
+)
+async def test_a_reply_that_is_not_json_is_said_plainly(body: bytes, parsed: type) -> None:
+    """Not in the parser's words: ``invalid JSON: Expecting value: line 1 column 1 (char 0)``."""
+    transport = _transport(
+        "https://127.0.0.1:9/mcp", EgressPolicy(allow_private=True), _answering(body)
+    )
+    try:
+        with pytest.raises(TransportError) as raised:
+            await transport.request("tools/list")
+    finally:
+        await transport.aclose()
+    assert str(raised.value) == _NOT_JSON
+    assert raised.value.kind == "protocol_incompatible"
+    # Raised from the parser's error, so a logged traceback keeps its words.
+    assert isinstance(raised.value.__cause__, parsed)
+
+
+@pytest.mark.parametrize("body", [_WEB_PAGE, b"\x80 not text"], ids=["web page", "not text"])
+def test_testing_an_address_that_answers_with_a_web_page(
+    monkeypatch: pytest.MonkeyPatch, body: bytes
+) -> None:
+    """Test, through the host and the transport production uses, answers in plain words."""
+    store = FakeStore()
+    connection_id = _seed(
+        store,
+        url="https://127.0.0.1:9/mcp",
+        auth_kind="none",
+        auth_config={},
+        access_token_ciphertext=None,
+    )
+    monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
+    monkeypatch.setattr("cloud_agent.mcp.transports.build_client", lambda config: _answering(body))
+    with _client(store) as client:
+        result = client.post(f"/v1/agent/mcp/connections/{connection_id}/test").json()
+
+    assert (result["ok"], result["error_kind"], result["message"]) == (
+        False,
+        "protocol_incompatible",
+        _NOT_JSON,
+    )
+    # The connection's card reads the same words.
+    assert store.connections[connection_id]["error_detail"] == _NOT_JSON
