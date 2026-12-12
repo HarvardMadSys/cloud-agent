@@ -44,20 +44,18 @@ def _signed(claims: dict[str, Any]) -> str:
 
 
 def test_round_trip_preserves_the_fencing_triple():
-    """A minted token parses back to exactly the triple it was bound to."""
+    """A minted token parses back to exactly the triple it was bound to.
+
+    It carries the agent prefix, so it can't be confused with an API key.
+    """
     token = mint_worker_token(job_id="ajob_abc", attempt_id=7, lease_generation=3)
+    assert token.startswith("ajt.")
     assert parse_worker_token(token) == {
         "job_id": "ajob_abc",
         "attempt_id": 7,
         "lease_generation": 3,
         "scope": "full",
     }
-
-
-def test_tokens_are_domain_prefixed():
-    """Tokens carry the agent prefix so they can't be confused with API keys."""
-    token = mint_worker_token(job_id="ajob_abc", attempt_id=1, lease_generation=1)
-    assert token.startswith("ajt.")
 
 
 def test_tampering_with_claims_is_rejected():
@@ -92,52 +90,22 @@ def test_malformed_tokens_raise(bad):
         parse_worker_token(bad)
 
 
-def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
-    """``mcp`` was the per-attempt tool credential every claim carried.
+@pytest.mark.parametrize("scope", ["mcp", "model", "admin"])
+def test_a_scope_that_is_not_implemented_is_neither_minted_nor_parsed(scope):
+    """Minting refuses the scope, and a token naming it does not parse at all.
 
-    No host read it once each member's CLI held its residency's MCP credential
-    (#974), and the relay no longer accepts it. Minting refuses the scope, and a
-    correctly signed old ``mcp`` token no longer parses at all rather than
-    parsing into a scope nothing accepts.
+    ``mcp`` was the per-attempt tool credential every claim carried: no host
+    read it once each member's CLI held its residency's MCP credential (#974),
+    and the relay no longer accepts it. ``model`` was the pre-grant sandbox
+    credential; the H4 cutover ended it (#822), though a job started before it
+    would still carry one. ``admin`` was never implemented. The token is signed
+    correctly on purpose: the refusal must be the scope check, not a signature
+    failure, rather than parsing into a scope nothing accepts.
     """
     with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
+        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope=scope)
     with pytest.raises(InvalidAgentToken, match="unknown scope"):
-        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
-
-
-def test_the_retired_model_scope_is_no_longer_minted_or_parsed():
-    """``model`` was the pre-grant sandbox credential; the cutover ended it (#822).
-
-    Minting refuses it, and an old signed ``model`` token — the shape a job
-    started before the H4 cutover would still carry — no longer parses at all
-    rather than parsing into a scope nothing accepts.
-    """
-    from cloud_agent.tokens import (
-        _TOKEN_PREFIX,
-        InvalidAgentToken,
-        _b64encode,
-        _signing_key,
-    )
-
-    with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="model")
-
-    import hashlib
-    import hmac
-    import json
-
-    payload = json.dumps(
-        {"j": "j", "a": 1, "g": 1, "s": "model"},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode()
-    # Signed correctly on purpose: the refusal below must be the scope check,
-    # not a signature failure.
-    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    legacy = f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(legacy)
+        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": scope}))
 
 
 def test_scope_is_signed_not_advisory():
@@ -150,12 +118,6 @@ def test_scope_is_signed_not_advisory():
     forged = ".".join([mcp.split(".")[0], full.split(".")[1], mcp.split(".")[2]])
     with pytest.raises(InvalidAgentToken):
         parse_worker_token(forged)
-
-
-def test_unknown_scope_is_rejected():
-    """A signed token naming a scope we do not implement is refused."""
-    with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="admin")
 
 
 def test_a_residency_credential_names_the_residency_and_is_stable():

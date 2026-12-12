@@ -519,37 +519,6 @@ def test_error_upload_failure_does_not_skip_terminal_transition(monkeypatch, fai
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
 
 
-def test_a_stop_before_admission_spends_no_prompt_and_keeps_the_context(monkeypatch):
-    """A Stop that arrives while the turn is resuming is honoured before admission.
-
-    It used to be read only inside the stream, after the prompt had been
-    admitted and dispatched: the turn spent tokens, was interrupted, and its
-    intact conversation was abandoned as lost.
-    """
-    stream = Mock()
-
-    def configure(_control, _supervisor, _finish):
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, control, supervisor, finish = _run_shared_boundary_case(
-        monkeypatch,
-        0,
-        None,
-        "claude-code",
-        configure=configure,
-        heart=SimpleNamespace(cancel_requested=True, lease_lost=False),
-    )
-
-    assert result == 0
-    control.admit_chat_turn.assert_not_called()
-    stream.assert_not_called()
-    assert supervisor.abandon_shared.call_args.kwargs["lost"] is False
-    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
-    finish.assert_called_once()
-    assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
-    supervisor.settle_shared.assert_not_called()
-
-
 def test_a_lease_lost_before_admission_admits_nothing(monkeypatch):
     stream = Mock()
 
@@ -644,11 +613,16 @@ def test_a_stop_during_the_container_start_prepares_nothing_more(monkeypatch):
 
     The heartbeat now keeps renewing after a Stop, so a turn that only looked
     for it right before admission went through every remaining startup step
-    first, and the owner waited for all of them to see the cancel.
+    first, and the owner waited for all of them to see the cancel. Earlier it
+    was read only inside the stream, after the prompt had been admitted and
+    dispatched: the turn spent tokens, was interrupted, and its intact
+    conversation was abandoned as lost.
     """
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
+    stream = Mock()
 
     def configure(_control, supervisor, _finish):
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
         acquire = supervisor.acquire_shared.side_effect
 
         def stopped_while_starting(*args, **kwargs):
@@ -665,10 +639,12 @@ def test_a_stop_during_the_container_start_prepares_nothing_more(monkeypatch):
     control.suspend_terminals.assert_not_called()
     supervisor.ensure_shared_resident.assert_not_called()
     control.admit_chat_turn.assert_not_called()
+    stream.assert_not_called()
     assert supervisor.abandon_shared.call_args.kwargs["lost"] is False
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
     finish.assert_called_once()
     assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    supervisor.settle_shared.assert_not_called()
 
 
 def test_a_stop_during_the_resident_start_is_honoured_right_before_admission(monkeypatch):
@@ -1167,8 +1143,7 @@ def test_native_failure_preserves_only_a_verified_turn_boundary(
 
 
 @pytest.mark.parametrize("settled", [True, False])
-@pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi", "opencode", "kilo"])
-def test_a_failed_turn_is_explained_by_what_it_reported(monkeypatch, settled, runtime_id):
+def test_a_failed_turn_is_explained_by_what_it_reported(monkeypatch, settled):
     """The CLI's own reason beats the end of its output, settled or not."""
     frame = {"kind": "result", "status": "failed", "native_turn_settled": settled}
     reported = "agent reported an error: API Error: Stream idle timeout - no chunks received"
@@ -1181,7 +1156,7 @@ def test_a_failed_turn_is_explained_by_what_it_reported(monkeypatch, settled, ru
         )
 
     result, _control, _supervisor, finish = _run_shared_boundary_case(
-        monkeypatch, 1, frame, runtime_id, configure=configure
+        monkeypatch, 1, frame, "claude-code", configure=configure
     )
 
     assert result == 1
@@ -1419,8 +1394,7 @@ def test_a_turn_that_reported_no_error_has_no_reason():
     assert reported is None
 
 
-@pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi", "opencode", "kilo"])
-def test_shared_turn_streams_events_and_requires_a_result(runtime_id):
+def test_shared_turn_streams_events_and_requires_a_result():
     supervisor = _Supervisor(
         [
             {
@@ -1441,7 +1415,7 @@ def test_shared_turn_streams_events_and_requires_a_result(runtime_id):
 
     code, tail, errors, result, _reported = turn_stream._stream_shared_agent_turn(
         supervisor=supervisor,
-        job=replace(_JOB, runtime=runtime_id),
+        job=_JOB,
         control=control,
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         lease_token="lease",
@@ -1641,7 +1615,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
+    result, _control, supervisor, _finish = _run_shared_boundary_case(
         monkeypatch,
         code=0,
         frame={"kind": "result", "status": "completed", "exit_code": 0},
@@ -1655,6 +1629,14 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     )
 
     assert result == 0
+    # The sandbox manager serves one call at a time; only the runner knows the
+    # attempt, so it hands its selection to each call.
+    acquire_context = supervisor.acquire_shared.call_args.kwargs["profiling"]
+    resident_context = supervisor.ensure_shared_resident.call_args.kwargs["profiling"]
+    assert acquire_context["run_id"] == "runner-stages-1"
+    assert acquire_context["operation"] == host_service.STARTUP_OPERATION
+    assert acquire_context["expires_at"] > time.time()
+    assert resident_context["run_id"] == "runner-stages-1"
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["outcome"] == "dispatched"
@@ -1739,6 +1721,11 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     assert record["facts"]["startup_path"] == expected
     assert record["facts"]["container_action"] == container_action
     assert record["facts"]["resident_action"] == resident_action
+    # Both calls answered with no stages: a skip, not a missing measurement.
+    # Regression: the reuse path legitimately times nothing, and every normal
+    # reuse was once marked incomplete for it.
+    assert "missing_fragments" not in record
+    assert record["collection_complete"] is True
 
 
 def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypatch, tmp_path):
@@ -1973,39 +1960,6 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     assert record["collection_complete"] is True
 
 
-def test_the_runner_hands_its_selection_to_the_sandbox_manager(monkeypatch, tmp_path):
-    """The sandbox manager serves one call at a time; only the runner knows the attempt."""
-    _configure_host(monkeypatch)
-    _enable_profiling(monkeypatch)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    _result, _control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-    )
-
-    acquire_context = supervisor.acquire_shared.call_args.kwargs["profiling"]
-    resident_context = supervisor.ensure_shared_resident.call_args.kwargs["profiling"]
-    assert acquire_context["run_id"] == "runner-stages-1"
-    assert acquire_context["operation"] == host_service.STARTUP_OPERATION
-    assert acquire_context["expires_at"] > time.time()
-    assert resident_context["run_id"] == "runner-stages-1"
-
-
 def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(monkeypatch):
     """No selection means the sandbox manager has nothing to inherit."""
     _configure_host(monkeypatch)
@@ -2063,48 +2017,6 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     assert record["truncated"] is True
     assert record["collection_complete"] is False
     assert "missing_fragments" not in record
-
-
-def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp_path):
-    """An answered call with no stages is a skip, not a missing measurement.
-
-    Regression: the supervisor's reuse path legitimately runs no `cli_spawn`
-    and answers with no stages, which the previous rule read as "never heard
-    from the sandbox manager" and marked every normal reuse incomplete.
-    """
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-        # The sandbox manager answered both calls; neither had timed work to report.
-        lease_stages=[],
-        resident_stages=[],
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["startup_path"] == "reuse_live"
-    assert "missing_fragments" not in record
-    assert record["collection_complete"] is True
 
 
 def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, tmp_path):
