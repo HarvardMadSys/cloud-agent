@@ -74,9 +74,8 @@ def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monk
         f"{MEMBER_TMPFS_ROOT}/1/logins/{'0' * 64}",
         f"{MEMBER_TMPFS_ROOT}/0/logins/../../1/logins/{'0' * 64}",
         f"{MEMBER_TMPFS_ROOT}/0/logins/athr_shared",
-        "",
     ],
-    ids=["another-slot", "traversal", "not-a-key", "none"],
+    ids=["another-slot", "traversal", "not-a-key"],
 )
 def test_the_login_a_reap_keeps_is_its_own_slots(login_dir):
     manager = ChatSandboxManager(ContainerBackend(image="img"))

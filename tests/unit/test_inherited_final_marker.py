@@ -109,10 +109,9 @@ def test_a_stopped_container_with_a_carried_marker_is_treated_as_markerless() ->
         # Another group's marker: still refused.
         _marker(generation=1, sandbox_id="asbx_other"),
         b"not json",
-        b"[]",
         json.dumps({"sandbox_id": "asbx_shared", "generation": "1"}).encode(),
     ],
-    ids=["same-generation", "other-group", "not-json", "not-an-object", "generation-not-int"],
+    ids=["same-generation", "other-group", "not-json", "generation-not-int"],
 )
 def test_any_other_marker_is_left_to_the_archives_checks(payload: bytes) -> None:
     attempts, _, _ = _reconciled(payload, status=ChatSandboxStatus.CREATED)

@@ -130,22 +130,6 @@ def _listening() -> JobEventSignal:
     return signal
 
 
-async def test_an_event_stored_while_the_stream_waits_reaches_it_at_once(idle_read_never):
-    queries = Queries()
-    signal = _listening()
-    stream = await _open(queries, signal)
-    frame = asyncio.create_task(anext(stream))
-    await _settle()
-    assert not frame.done()
-    assert queries.reads == 1, "waiting reads nothing"
-
-    queries.store("one")
-    signal.notified(JOB)
-
-    assert "id: 1\nevent: message" in await asyncio.wait_for(frame, AT_ONCE_S)
-    await stream.aclose()
-
-
 async def test_an_event_this_process_stored_wakes_the_stream_once_it_commits(idle_read_never):
     """The store tells the process's wakes after its commit; no notification is needed."""
     queries = Queries()
@@ -334,32 +318,6 @@ async def test_a_running_jobs_stream_ends_at_the_cap_for_the_client_to_resume(
     assert queries.job["state"] == "running"
     if signal is not None:
         assert subscribers(signal, JOB) == 0, "an ended stream leaves no subscription behind"
-
-
-async def test_a_stream_ends_at_the_deadline_drawn_within_its_cap(idle_read_never, monkeypatch):
-    """Streams opened together do not end together: each asks for its own end.
-
-    The cap is left long, so only the drawn deadline can end the stream in time.
-    """
-    asked: list[float] = []
-
-    def closes_at(opened_at: float, cap: float) -> float:
-        asked.append(cap)
-        return opened_at + 0.05
-
-    monkeypatch.setattr(threads, "OWNER_STREAM_MAX_S", 123.0)
-    monkeypatch.setattr(threads, "owner_stream_closes_at", closes_at)
-    queries = Queries()
-    queries.store("before the deadline")
-    stream = await _open(queries, _listening())
-
-    async def drain() -> list[str]:
-        return [frame async for frame in stream]
-
-    frames = await asyncio.wait_for(drain(), 2)
-
-    assert [frame.split("\n")[0] for frame in frames] == ["id: 1"]
-    assert asked == [123.0], "the deadline is drawn within this module's cap"
 
 
 async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):

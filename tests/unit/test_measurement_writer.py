@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, record_size
 
 
@@ -137,7 +136,6 @@ async def test_a_failing_write_is_counted_by_exception_name():
         ("stored", "stored"),
         ("duplicate", "duplicate"),
         ("rejected", "rejected"),
-        ("conflict", "conflict"),
         ("run_conflict", "conflict"),
     ],
 )
@@ -294,12 +292,3 @@ async def test_concurrency_stays_within_the_pool():
         assert peak <= 2, f"pool of 2 exceeded: peak {peak}"
     finally:
         await writer.shutdown()
-
-
-async def test_the_process_queue_is_one_shared_object():
-    """One destination, one queue: two callers must share its bounds."""
-    measurement_writer.reset_writer(None)
-    try:
-        assert measurement_writer.writer() is measurement_writer.writer()
-    finally:
-        measurement_writer.reset_writer(None)

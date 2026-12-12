@@ -4,9 +4,10 @@ The formatter and the uvicorn hand-over live once, in
 ``cloud_agent_shared.logging_utils``, which both images ship. Each package
 still configures its own process logging, and those two functions have
 already diverged: the control plane keeps its handler for admin settings, and
-the host configures once from its entrypoint. So every case here runs against
-both packages' ``logging_utils``. That parametrisation keeps the two
-entrypoints from producing different logs without anyone noticing.
+the host configures once from its entrypoint. So every configuration case
+here runs against both packages' ``logging_utils``. That parametrisation keeps
+the two entrypoints from producing different logs without anyone noticing.
+The formatter cases run once against the shared class both packages re-export.
 
 The format exists because the text format renders ``%(message)s`` and nothing
 else, so the ``extra={"event": ..., "job_id": ...}`` fields that call sites
@@ -75,6 +76,7 @@ def _pristine_root():
         root.setLevel(saved_level)
 
 
+@pytest.mark.parametrize("module", [shared], ids=["shared"])
 def test_extra_fields_land_at_the_top_level(module) -> None:
     """The point of the format: `jq .duration_ms` has to reach the value."""
     with _isolated_logger(module, "extras") as (logger, stream):
@@ -93,6 +95,7 @@ def test_extra_fields_land_at_the_top_level(module) -> None:
     assert payload["time"].endswith("+00:00")
 
 
+@pytest.mark.parametrize("module", [shared], ids=["shared"])
 def test_the_stdlib_envelope_is_not_reported_as_caller_data(module) -> None:
     """Only what a caller passed shows up beside the four envelope keys."""
     with _isolated_logger(module, "envelope") as (logger, stream):
@@ -102,6 +105,7 @@ def test_the_stdlib_envelope_is_not_reported_as_caller_data(module) -> None:
     assert set(payload) == {"time", "level", "logger", "message", "event"}
 
 
+@pytest.mark.parametrize("module", [shared], ids=["shared"])
 def test_a_value_json_cannot_encode_is_rendered_rather_than_raised(module) -> None:
     """A formatter that raises loses the record and prints from inside logging."""
 
@@ -115,6 +119,7 @@ def test_a_value_json_cannot_encode_is_rendered_rather_than_raised(module) -> No
     assert json.loads(stream.getvalue())["detail"] == "<opaque>"
 
 
+@pytest.mark.parametrize("module", [shared], ids=["shared"])
 def test_an_exception_is_carried_in_the_object(module) -> None:
     with _isolated_logger(module, "exc") as (logger, stream):
         try:

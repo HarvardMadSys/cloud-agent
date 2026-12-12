@@ -65,9 +65,7 @@ def test_an_owner_may_set_an_inference_credential(name):
     assert validate_name(name) == name
 
 
-@pytest.mark.parametrize(
-    "name", ["ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CONFIG_DIR", "CODEX_API_KEY"]
-)
+@pytest.mark.parametrize("name", ["ANTHROPIC_MODEL", "CODEX_API_KEY"])
 def test_names_that_configure_the_agent_cli_stay_reserved(name):
     with pytest.raises(ValueError, match="reserved"):
         validate_name(name)

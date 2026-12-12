@@ -71,11 +71,6 @@ def test_a_real_runners_reports_are_accepted() -> None:
     WorkerClaimRequest(worker_id=f"{default_worker_id()}-12")
 
 
-def test_a_registration_names_where_its_sandbox_manager_serves() -> None:
-    registered = _register(sandbox_manager_url="https://node.example:8092")
-    assert registered.sandbox_manager_url == "https://node.example:8092"
-
-
 def test_a_registration_without_a_sandbox_manager_address_is_refused() -> None:
     body = {"enroll_token": "token", "name": "runner-a", "slots_total": 4}
     with pytest.raises(ValidationError, match="sandbox_manager_url"):

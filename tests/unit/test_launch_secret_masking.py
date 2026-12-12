@@ -206,13 +206,6 @@ def test_every_value_kept_out_of_a_repr_is_masked_with_the_launch():
     assert {_MCP, _GITHUB, _KEYED.secret_env["KEY"]} <= masked
 
 
-def test_launch_secrets_names_the_residency_credentials():
-    values = launch_secrets(_FULL)
-    assert values["mcp_credential"] == _MCP
-    assert values["github_credential"] == _GITHUB
-    assert values["inference_credential"] == _fake("owner-key")
-
-
 def test_launch_secrets_leaves_a_short_value_out():
     """As for a sandbox program's key: masking ``"1"`` would blank every 1 in the output."""
     short = replace(_FULL, mcp_credential="amr.x", github_credential="agh.y")

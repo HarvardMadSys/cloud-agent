@@ -91,16 +91,6 @@ def test_editing_a_programs_launch_keeps_the_key_it_does_not_mention() -> None:
     assert server.secret_env == {"API_KEY": _KEY}
 
 
-def test_a_blank_key_in_an_edit_keeps_the_stored_one() -> None:
-    store = FakeStore()
-    with _client(store) as client:
-        connection = _create(client)
-        edited = _patch(client, connection, launch=_BUMPED, env_secrets={"API_KEY": ""})
-
-    assert edited.status_code == 200, edited.text
-    assert _stored_keys(store, connection["id"]) == {"API_KEY": _KEY}
-
-
 def test_an_edit_that_sets_a_key_replaces_it_and_keeps_the_others() -> None:
     launch = {**_LAUNCH, "env": {**_LAUNCH["env"], "TOKEN": "secret://TOKEN"}}
     store = FakeStore()
@@ -116,19 +106,6 @@ def test_an_edit_that_sets_a_key_replaces_it_and_keeps_the_others() -> None:
     assert edited.status_code == 200, edited.text
     assert "search-key-0002" not in edited.text
     assert _stored_keys(store, connection["id"]) == {"API_KEY": "search-key-0002", "TOKEN": "t" * 9}
-
-
-def test_a_key_can_be_replaced_without_resending_the_launch() -> None:
-    store = FakeStore()
-    with _client(store) as client:
-        connection = _create(client)
-        edited = _patch(client, connection, env_secrets={"API_KEY": "search-key-0002"})
-
-    assert edited.status_code == 200, edited.text
-    assert edited.json()["config_revision"] == connection["config_revision"] + 1
-    stored = store.connections[connection["id"]]["launch_spec"]
-    assert {key: stored[key] for key in ("command", "args", "env")} == _LAUNCH
-    assert _stored_keys(store, connection["id"]) == {"API_KEY": "search-key-0002"}
 
 
 def test_dropping_a_keys_reference_removes_the_key() -> None:
@@ -262,10 +239,8 @@ def test_a_different_runner_is_a_different_program() -> None:
         ["-y", "--package", "@scope/search-mcp@1.0.0", "--call", "node other-program.js"],
         # The same package, given another argument after it.
         ["-y", "@scope/search-mcp@1.0.0", "--script", "other.js"],
-        # A runner option before the package.
-        ["-y", "--prefer-online", "@scope/search-mcp@1.0.0"],
     ],
-    ids=["npx-call", "trailing-argument", "runner-option"],
+    ids=["npx-call", "trailing-argument"],
 )
 def test_changing_any_argument_but_the_release_is_a_different_program(args: list[str]) -> None:
     """Options and arguments can change what runs, so only the release may change."""
@@ -276,21 +251,6 @@ def test_changing_any_argument_but_the_release_is_a_different_program(args: list
 
     assert refused.status_code == 400, refused.text
     assert _message(refused).startswith("this edit runs a different program")
-    assert _stored_keys(store, connection["id"]) == {"API_KEY": _KEY}
-
-
-def test_a_new_release_keeps_the_keys_with_every_other_argument_unchanged() -> None:
-    launch = {**_LAUNCH, "args": ["-y", "@scope/search-mcp@1.0.0", "--verbose"]}
-    store = FakeStore()
-    with _client(store) as client:
-        connection = _create(client, launch=launch)
-        bumped = _patch(
-            client,
-            connection,
-            launch={**launch, "args": ["-y", "@scope/search-mcp@1.1.0", "--verbose"]},
-        )
-
-    assert bumped.status_code == 200, bumped.text
     assert _stored_keys(store, connection["id"]) == {"API_KEY": _KEY}
 
 

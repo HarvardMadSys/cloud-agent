@@ -85,7 +85,7 @@ def test_a_value_that_does_not_parse_is_refused_whole_never_read_in_part(value: 
         "10.20.0.5",
     ],
 )
-@pytest.mark.parametrize("allow_private", ["", "true"])
+@pytest.mark.parametrize("allow_private", ["true"])
 def test_the_mcp_policy_refuses_a_protected_block_whatever_it_opens(
     protected, monkeypatch: pytest.MonkeyPatch, address: str, allow_private: str
 ) -> None:

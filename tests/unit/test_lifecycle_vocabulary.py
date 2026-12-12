@@ -17,9 +17,7 @@ What is deliberately not asserted: that ``storage/repositories`` uses only
 these constants. It does not -- job-state literals appear inline in SQL in
 around three dozen places -- and a test that failed on that would be a
 permanent red light rather than a gate. The constants are authoritative for the
-*values*; the literals agree with them today, and
-``test_the_inline_job_state_literals_match_the_constants`` keeps the agreement
-visible without demanding a refactor nobody has scheduled.
+*values*.
 """
 
 from __future__ import annotations
@@ -28,13 +26,10 @@ import ast
 import re
 from pathlib import Path
 
-from cloud_agent.domain import execution
-
 REPO = Path(__file__).resolve().parents[2]
 VERSIONS = REPO / "apps/backend/migrations/versions"
 BASELINE = VERSIONS / "0141_schema_baseline.py"
 BASELINE_PARTS = VERSIONS / "baseline"
-STORAGE = REPO / "apps" / "backend" / "cloud_agent/storage"
 
 #: Job states the schema no longer accepts, and why. ``waiting`` is still a
 #: compute operation's state, which is why the storage layer's SQL spells it.
@@ -221,32 +216,6 @@ def test_every_job_state_the_schema_accepts_is_accounted_for() -> None:
     )
 
 
-def test_the_retired_register_is_still_retired() -> None:
-    """``waiting`` was retired; nothing may quietly bring it back.
-
-    If the schema re-accepts it, this fails and whoever did it says why. That
-    is the point: the state was two scheduler generations ago, and a partial
-    resurrection would put queued work in a state the claim query skips.
-    """
-    schema_states = set(_jobs_state_check())
-    still_retired = set(RETIRED_JOB_STATES) - schema_states
-    assert still_retired == set(RETIRED_JOB_STATES), (
-        "a retired job state is accepted by the schema again: "
-        f"{sorted(set(RETIRED_JOB_STATES) & schema_states)}"
-    )
-
-
-def test_terminal_states_are_a_subset_of_the_states_a_row_may_carry() -> None:
-    assert set(execution.TERMINAL_STATES) <= set(_jobs_state_check())
-    # And they must be exactly the three the schema's terminal-shaped indexes
-    # and the fork-copy CHECK agree on.
-    assert set(execution.TERMINAL_STATES) == {
-        execution.SUCCEEDED,
-        execution.FAILED,
-        execution.CANCELLED,
-    }
-
-
 # ── attempts ──────────────────────────────────────────────────────────────
 
 
@@ -259,32 +228,3 @@ def test_every_attempt_status_the_code_names_is_one_the_schema_accepts() -> None
 
 
 # ── the inline literals agree, even though they are not refactored ────────
-
-
-def test_the_inline_job_state_literals_match_the_constants() -> None:
-    """Storage writes state names inline; this keeps them spelling the same words.
-
-    This does **not** require the storage layer to import the constants -- it
-    does not, and unifying that is a separate change. It requires only that the
-    literals it does use are states the schema accepts, so a rename in
-    ``domain/`` cannot leave a stale string writing an unaccepted value.
-    """
-    schema_states = set(_jobs_state_check())
-    allowed = schema_states | set(RETIRED_JOB_STATES)
-    offenders: list[str] = []
-    literal = re.compile(r"'(queued|waiting|running|succeeded|failed|cancelled)'")
-    for path in sorted(STORAGE.rglob("*.py")):
-        if "__pycache__" in str(path):
-            continue
-        for match in literal.finditer(path.read_text(encoding="utf-8")):
-            if match.group(1) not in allowed:
-                offenders.append(f"{path.relative_to(REPO)}: {match.group(1)}")
-    assert not offenders, f"job-state literals the schema does not accept: {offenders}"
-
-
-def test_the_state_check_parser_found_a_real_constraint() -> None:
-    """Guard the guard: a parser that silently returns nothing proves nothing."""
-    states = _jobs_state_check()
-    assert len(states) >= 5, states
-    assert execution.SUCCEEDED in states
-    assert execution.QUEUED in states

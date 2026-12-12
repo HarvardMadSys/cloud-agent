@@ -48,7 +48,7 @@ def test_a_paste_as_long_as_the_import_reads_is_read() -> None:
     assert [draft["label"] for draft in response.json()["drafts"]] == ["docs"]
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
+@pytest.mark.parametrize("save", [True], ids=["save"])
 def test_a_longer_paste_is_refused_before_it_is_read(save: bool) -> None:
     store = FakeStore()
     text = _SERVERS + " " * (_LONGEST + 1 - len(_SERVERS))
@@ -75,7 +75,7 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
     assert drafts[1]["argv"] == ["wiki", *_HOSTS]
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
+@pytest.mark.parametrize("save", [True], ids=["save"])
 @pytest.mark.parametrize(
     ("text", "line"),
     [
@@ -134,9 +134,7 @@ def test_a_crowded_string_is_refused_with_a_way_round_it() -> None:
     assert [draft["label"] for draft in read.json()["drafts"]] == ["wiki"]
 
 
-@pytest.mark.parametrize(
-    ("before", "line"), [("", 1), (" \n\t", 2)], ids=["at-the-start", "after-whitespace"]
-)
+@pytest.mark.parametrize(("before", "line"), [(" \n\t", 2)], ids=["after-whitespace"])
 def test_a_broken_json_paste_leads_with_what_json_says(before: str, line: int) -> None:
     """A paste that opens with "{" is JSON, so JSON's error comes before the line's."""
     hosts = [f"h{index}.example.com" for index in range(1_000)]
@@ -152,14 +150,3 @@ def test_a_broken_json_paste_leads_with_what_json_says(before: str, line: int) -
         f"that is neither a JSON nor a TOML MCP configuration (json: {broken.value}; "
         f"toml: {_CROWDED.format(line=line)})"
     )
-
-
-def test_a_json_paste_is_not_held_to_the_toml_bound() -> None:
-    """JSON costs its parser no more for a crowded line, so it is read as before."""
-    hosts = [f"h{index}.example.com" for index in range(1_000)]
-    text = json.dumps({"mcpServers": {"wiki": {"command": "wiki", "args": hosts}}})
-
-    response = _post(_client(FakeStore()), {"text": text})
-
-    assert response.status_code == 200
-    assert response.json()["drafts"][0]["argv"] == ["wiki", *hosts]

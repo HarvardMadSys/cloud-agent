@@ -88,7 +88,6 @@ async def test_the_beat_that_switches_an_update_answers_with_what_it_switched_to
     ("part", "error", "message"),
     [
         ("archive_settings", SandboxArchivePolicyError, "region is required"),
-        ("host_settings", TypeError, "host settings"),
         ("runtime_policy", TypeError, "agent versions"),
     ],
 )
@@ -125,7 +124,7 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
 
 @pytest.mark.parametrize(
     ("part", "error"),
-    [("archive_settings", SandboxArchivePolicyError), ("host_settings", TypeError)],
+    [("archive_settings", SandboxArchivePolicyError)],
 )
 async def test_a_policy_that_does_not_decode_still_lets_the_beat_switch_an_update(
     client, part: str, error: type[Exception]

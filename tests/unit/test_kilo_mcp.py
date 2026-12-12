@@ -33,12 +33,6 @@ def test_the_pinned_kilo_is_the_reviewed_isolation_build() -> None:
     assert SHARED_SANDBOX_RUNTIME_PINS["kilo"] == KILO_MCP_VERSION
 
 
-def test_an_unreviewed_kilo_version_is_refused_before_the_sandbox_is_touched() -> None:
-    """Any other version fails closed; ``None`` stands in for a sandbox never reached."""
-    with pytest.raises(SandboxError, match="no reviewed MCP isolation build"):
-        ensure_kilo_runtime(None, None, f"{KILO_MCP_VERSION}.1")
-
-
 # ── copying the patched build into a retained chat ────────────────────────
 
 

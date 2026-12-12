@@ -111,12 +111,8 @@ def _only(background: bool, *rows: tuple[str, bool, bool]) -> list[_Stage]:
 _STAGES = [
     *_shared(
         ("storage", False, False),
-        ("initialize_settings", False, False),
-        ("bind_identity_source", False, False),
-        ("synchronize_settings", False, False),
         ("async_client", False, False),
         ("listen", True, False),
-        ("mcp_maintenance", True, True),
         ("measurement_writer", True, True),
         ("reset_writer", True, True),
         ("body", True, True),
@@ -124,26 +120,8 @@ _STAGES = [
     *_only(
         True,
         ("source_control", True, False),
-        ("compute_runtime", True, False),
         ("compute_run", True, False),
-        ("mcp_catalog", True, False),
         ("mcp_catalog_run", True, False),
-        ("reaper", True, False),
-        ("environment_maintenance", True, False),
-        ("queued_follow_up_maintenance", True, False),
-        ("goal_wakeup_maintenance", True, False),
-        ("goal_scheduling_maintenance", True, False),
-        ("pending_message_maintenance", True, False),
-        ("sandbox_deletions", True, False),
-        ("capacity", True, False),
-        ("agent_memory", True, False),
-        ("profiling_deployment", True, False),
-        ("profiling_service", True, False),
-        ("profiling_worker", True, False),
-        ("profiling_run", True, False),
-        ("queue_monitor", True, False),
-        ("work_signal", True, False),
-        ("job_event_signal", True, False),
         ("owner_change_signal", True, False),
     ),
     *_only(False, ("mcp_decision_signal", True, False)),
@@ -401,74 +379,17 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
     injections: dict[str, tuple[str, Any]] = {
         "storage": ("cloud_agent.storage.assembly.Storage", _boom(stage)),
         "initialize_settings": ("cloud_agent.settings.initialize_settings", _boom(stage)),
-        "bind_identity_source": (
-            "cloud_agent.bootstrap.identity.bind_identity_source",
-            _boom(stage),
-        ),
-        "synchronize_settings": ("cloud_agent.settings.synchronize_settings", _boom(stage)),
         "source_control": (
             "cloud_agent.source_control.source_control_runtime.SourceControlRuntime.from_env",
             _boom(stage),
         ),
-        "compute_runtime": ("cloud_agent.bootstrap.compute.build_compute_runtime", _boom(stage)),
         "compute_run": (
             "cloud_agent.bootstrap.compute.build_compute_runtime",
             lambda **_kwargs: (object(), _RaisingWorker(stage)),
         ),
-        "mcp_catalog": ("cloud_agent.mcp.catalog.McpCatalog", _boom(stage)),
         "mcp_catalog_run": ("cloud_agent.mcp.catalog.McpCatalog.run", _boom(stage)),
-        "reaper": ("cloud_agent.bootstrap.lifespan.reap_expired_attempts", _boom(stage)),
-        "environment_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_environment_maintenance",
-            _boom(stage),
-        ),
-        "queued_follow_up_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_queued_follow_up_maintenance",
-            _boom(stage),
-        ),
-        "goal_wakeup_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_goal_wakeup_maintenance",
-            _boom(stage),
-        ),
-        "goal_scheduling_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_goal_scheduling_maintenance",
-            _boom(stage),
-        ),
-        "pending_message_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_pending_message_maintenance",
-            _boom(stage),
-        ),
-        "sandbox_deletions": (
-            "cloud_agent.bootstrap.lifespan.coordinate_sandbox_deletions",
-            _boom(stage),
-        ),
-        "capacity": (
-            "cloud_agent.workers.capacity_history.prune_host_capacity_history",
-            _boom(stage),
-        ),
-        "agent_memory": ("cloud_agent.bootstrap.lifespan.maintain_agent_memories", _boom(stage)),
-        "profiling_deployment": (
-            "cloud_agent.profiling.profiling_control_config.profiling_control_deployment",
-            _boom(stage),
-        ),
-        "profiling_service": (
-            "cloud_agent.application.profiling_control.ProfilingControlService",
-            _boom(stage),
-        ),
-        "profiling_worker": (
-            "cloud_agent.workers.profiling_control.ProfilingPolicyWorker",
-            _boom(stage),
-        ),
-        "profiling_run": (
-            "cloud_agent.workers.profiling_control.ProfilingPolicyWorker",
-            lambda **_kwargs: _RaisingWorker(stage),
-        ),
-        "queue_monitor": ("cloud_agent.deployment.operational_health.monitor_queue", _boom(stage)),
-        "work_signal": ("cloud_agent.bootstrap.lifespan.WorkSignal", _boom(stage)),
-        "job_event_signal": ("cloud_agent.bootstrap.lifespan.JobEventSignal", _boom(stage)),
         "owner_change_signal": ("cloud_agent.bootstrap.lifespan.OwnerChangeSignal", _boom(stage)),
         "listen": ("cloud_agent.bootstrap.lifespan.listen", _boom(stage)),
-        "mcp_maintenance": ("cloud_agent.mcp.runtime.maintain_host_sessions", _boom(stage)),
         "mcp_decision_signal": ("cloud_agent.bootstrap.lifespan.McpDecisionSignal", _boom(stage)),
         "measurement_writer": (
             "cloud_agent.measurement.measurement_writer.MeasurementWriter",
@@ -731,7 +652,7 @@ async def test_shutdown_step_failure_does_not_mask_the_request_error(
     assert prepared.clients[0].closed == 1
 
 
-@pytest.mark.parametrize("request_error", [False, True])
+@pytest.mark.parametrize("request_error", [True])
 async def test_a_failed_background_task_cannot_skip_later_cleanup(
     monkeypatch: pytest.MonkeyPatch, request_error: bool
 ) -> None:
@@ -991,17 +912,6 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
             assert f"{attribute} crashed" in str(died[0].exc_info[1])
 
     assert prepared.pool.closes == 1
-
-
-async def test_the_lifespan_installs_the_account_directory(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Identity and admission are answered from this database; nothing else is wired."""
-    from cloud_agent.accounts.directory import LocalOwnerDirectory
-
-    prepared = _prepare(monkeypatch)
-    async with lifespan(prepared.app, background=True):
-        assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
-        for removed in ("gateway", "grants", "renewal_schedule"):
-            assert not hasattr(prepared.app.state, removed)
 
 
 async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:

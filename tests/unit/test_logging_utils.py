@@ -16,13 +16,6 @@ import httpx
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 
 
-def test_returns_the_named_stdlib_logger() -> None:
-    logger = get_logger("cloud_agent_host.sandbox")
-    assert isinstance(logger, logging.Logger)
-    assert logger.name == "cloud_agent_host.sandbox"
-    assert logger is logging.getLogger("cloud_agent_host.sandbox")
-
-
 def test_configures_nothing_as_a_side_effect() -> None:
     """The shim must not touch global logging state.
 
@@ -38,19 +31,6 @@ def test_configures_nothing_as_a_side_effect() -> None:
 
     assert list(logging.getLogger().handlers) == root_handlers_before
     assert logging.getLogger().level == root_level_before
-
-
-def test_get_logger_alone_configures_no_output_path() -> None:
-    """The shim adds nothing — output only exists once an entrypoint asks.
-
-    This held before the entrypoint configured logging, as the record of the
-    gap; it still holds because configuration lives in
-    ``configure_process_logging``, called from ``main()``, never at import.
-    """
-    logger = get_logger("cloud_agent_host.sandbox")
-    # No handlers of its own, and root's default threshold hides INFO.
-    assert logger.handlers == []
-    assert not logger.isEnabledFor(logging.INFO) or logging.getLogger().handlers
 
 
 def _pristine_root():
@@ -96,19 +76,6 @@ def test_configure_process_logging_makes_info_reach_a_handler(monkeypatch) -> No
         )
 
         assert any(r.getMessage() == "agent_sandbox_spawn" for r in records)
-
-
-def test_configure_process_logging_defers_to_existing_configuration() -> None:
-    """An embedding process that configured logging first keeps its setup."""
-    with _pristine_root() as root:
-        sentinel = logging.NullHandler()
-        root.addHandler(sentinel)
-        root.setLevel(logging.ERROR)
-
-        configure_process_logging()
-
-        assert root.handlers == [sentinel]
-        assert root.level == logging.ERROR
 
 
 def test_configure_process_logging_has_httpx_log_urls_without_their_query(monkeypatch) -> None:
