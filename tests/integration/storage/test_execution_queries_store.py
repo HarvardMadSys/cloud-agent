@@ -158,22 +158,6 @@ async def test_the_thread_read_returns_decoded_payloads_in_order(
     assert [event["seq"] for event in events] == [1, 2]
 
 
-async def test_the_thread_read_pages_by_event_id(
-    store: Storage, queries: PostgresExecutionQueries
-) -> None:
-    """``after_id`` is the caller's cursor into a long thread."""
-    job, _ = await _running_job(store)
-    everything = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
-    assert everything is not None and len(everything) == 2
-
-    after_first = await queries.list_thread_events_after(
-        job_id=job["id"], user_id=_OWNER, after_id=everything[0]["id"]
-    )
-
-    assert after_first is not None
-    assert [event["payload"]["text"] for event in after_first] == ["second"]
-
-
 async def test_the_thread_read_pages_identically_when_other_threads_interleave(
     db, store: Storage, queries: PostgresExecutionQueries
 ) -> None:

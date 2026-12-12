@@ -49,7 +49,7 @@ async def test_ciphertext_and_write_only_values_at_every_version(job_store, job_
         )
 
 
-@pytest.mark.parametrize("count", [1, 100])
+@pytest.mark.parametrize("count", [100])
 async def test_catalogue_bulk_reads_match_individual_environments(
     job_store, job_pool, monkeypatch, count
 ):

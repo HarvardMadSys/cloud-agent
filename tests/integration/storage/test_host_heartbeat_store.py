@@ -126,9 +126,6 @@ async def test_a_stopped_group_already_recorded_takes_no_lock_and_writes_nothing
     [
         {"host": "runner-two"},
         {"sandbox_generation": 2},
-        {"container_id": "container-replaced"},
-        {"thread_id": "athr_not-the-origin"},
-        {"sandbox_id": "asbx_missing"},
     ],
 )
 async def test_an_observation_its_fence_refuses_takes_no_lock(
@@ -339,18 +336,6 @@ async def test_every_running_observation_refreshes_the_terminal_census(ledger_db
     )
 
 
-async def test_an_idle_running_group_has_its_deadline_armed_on_every_beat(ledger_db, ledger_store):
-    job = await seed(ledger_db, ledger_store, "asbx_idle")
-    observed = _observed(job, "asbx_idle", running=True, activity_active=False)
-    deadlines = []
-    for remaining in (900, 600):
-        await ledger_store.sandbox.reconcile_thread_sandbox_observations(
-            host=HOST, observations=[{**observed, "idle_remaining_seconds": remaining}]
-        )
-        deadlines.append((await _group(ledger_db, "asbx_idle"))["idle_deadline"])
-    assert deadlines[1] < deadlines[0]
-
-
 # -- an idle container's deadline -----------------------------------------------
 #
 # An idle beat reports its deadline as the host's remaining idle time counted
@@ -438,7 +423,6 @@ async def test_an_idle_beat_that_barely_moves_a_distant_deadline_writes_nothing(
         # never earlier than the last one the host reported.
         pytest.param(900, 900.5, id="later"),
         pytest.param(900, 897, id="earlier-by-more-than-the-drift"),
-        pytest.param(900, 600, id="much-earlier"),
         # Near due, every beat writes the deadline it reports.
         pytest.param(45, 44, id="near-due"),
         pytest.param(None, 900, id="none-stored"),

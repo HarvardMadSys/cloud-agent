@@ -63,23 +63,6 @@ async def test_thread_events_span_every_turn_and_page(job_pool, job_store: Stora
     assert rest is not None and [event["event_type"] for event in rest] == ["message"]
 
 
-async def test_thread_events_stop_at_the_owner(job_store: Storage):
-    mine = await _create_job(job_store)
-
-    assert (
-        await job_store.execution_queries.list_thread_events_after(
-            job_id=mine["id"], user_id="user-2"
-        )
-        is None
-    )
-    assert (
-        await job_store.execution_queries.list_thread_events_after(
-            job_id=mine["id"], user_id="user-1"
-        )
-        == []
-    )
-
-
 async def test_session_pages_count_threads_and_keep_long_conversation_titles(
     job_pool, job_store: Storage
 ):

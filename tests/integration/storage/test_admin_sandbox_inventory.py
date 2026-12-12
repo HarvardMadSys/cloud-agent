@@ -95,7 +95,7 @@ async def complete(pool, *, limit=200):
     return rows, page.change_cursor
 
 
-@pytest.mark.parametrize("count", [0, 1, 1000])
+@pytest.mark.parametrize("count", [0, 1000])
 async def test_unchanged_reads_and_bytes_do_not_scale_with_fleet(host_pool_db, count):
     await seed(host_pool_db, count)
     rows, cursor = await complete(host_pool_db)

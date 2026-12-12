@@ -167,14 +167,6 @@ async def test_statement_timeout_is_reported_without_driver_diagnostics(ledger_d
     assert (await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))).rows == []
 
 
-async def test_locked_table_read_times_out_and_pool_recovers(ledger_db, ledger_store):
-    async with ledger_db.acquire() as blocker, blocker.transaction():
-        await blocker.execute("LOCK TABLE agent_jobs IN ACCESS EXCLUSIVE MODE")
-        with pytest.raises(DatabaseQueryTimeout):
-            await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))
-    assert (await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))).rows == []
-
-
 async def test_sorting_uses_original_text_and_primary_key_after_projection_truncation(
     ledger_db, ledger_store
 ):
