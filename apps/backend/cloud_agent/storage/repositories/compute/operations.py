@@ -254,7 +254,7 @@ class OperationsMixin(ComputeRepositoryBase):
         retry_after_seconds: float | None = None,
     ) -> bool:
         """Commit a fenced result and relinquish the external-call lease."""
-        if state not in {"waiting", "blocked", "succeeded", "failed", "unknown"}:
+        if state not in {"waiting", "blocked", "succeeded", "failed", "cancelled", "unknown"}:
             raise StorageConflict(ConflictCode.INVALID_OPERATION_STATE)
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
@@ -266,7 +266,7 @@ class OperationsMixin(ComputeRepositoryBase):
                 """UPDATE agent_compute_operations
                 SET state=$4,step=$5,message=$6,result=result || $7::jsonb,
                     next_attempt_at=clock_timestamp()+make_interval(secs=>$8),lease_expires_at=NULL,worker_id=NULL,
-                    updated_at=NOW(),completed_at=CASE WHEN $4 IN ('succeeded','failed') THEN NOW() ELSE NULL END
+                    updated_at=NOW(),completed_at=CASE WHEN $4 IN ('succeeded','failed','cancelled') THEN NOW() ELSE NULL END
                 WHERE id=$1 AND generation=$2 AND worker_id=$3 AND state='running'
                   AND lease_expires_at>clock_timestamp() RETURNING id,allocation_id,kind""",
                 operation_id,
