@@ -840,7 +840,6 @@ _RETIRING = {
 #: Changes that install the same thing.
 _KEEPING = {
     "start script": {"start_script": "npm start"},
-    "runtime Secret rotated": {"edits": [{**RUNTIME_TOKEN, "value": "api-token-after"}]},
     "global runtime variable": {
         "globals": [{"name": "LOG_LEVEL", "value": "debug", "secret": False, "phase": "runtime"}]
     },

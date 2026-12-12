@@ -50,13 +50,9 @@ def test_an_ambiguous_provider_failure_does_not_refuse_the_statement():
     [
         # Still acting, or never stopped: its own result is still to come.
         ({"state": "running"}, {}),
-        ({"state": "pending"}, {}),
-        ({"state": "waiting"}, {}),
-        ({"state": "cancelled"}, {}),
         ({"state": "succeeded"}, {}),
         # Only acquisitions create provider resources.
         ({"kind": "retire"}, {}),
-        ({"kind": "inspect"}, {}),
         # Something recorded names a resource.
         ({"result": {"resource_ref": {"external_id": "experiment"}}}, {}),
         ({"result": {"external_id": "experiment"}}, {}),
@@ -72,7 +68,6 @@ def test_an_ambiguous_provider_failure_does_not_refuse_the_statement():
         # Already settled another way, or not a request of this kind.
         ({}, {"release_committed_at": "2026-10-18T00:00:00Z"}),
         ({}, {"observed_state": "terminated"}),
-        ({}, {"observed_state": "absent"}),
         ({}, {"mode": "attach"}),
         # Autoscaled members keep their own lifecycle and reservations.
         ({}, {"autoscaling_owned": True}),

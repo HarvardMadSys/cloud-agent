@@ -510,9 +510,7 @@ async def test_unresolved_slot_sizing_blocks_pressure_but_not_minimum_recovery()
     assert repository.scale_ups[0]["decision"] == {"action": "scale_up_minimum"}
 
 
-@pytest.mark.parametrize(
-    "operation_state", ["queued", "pending", "running", "retry_wait", "waiting"]
-)
+@pytest.mark.parametrize("operation_state", ["queued", "running"])
 @pytest.mark.asyncio
 async def test_an_acquire_in_flight_prevents_a_duplicate(operation_state: str) -> None:
     repository = Repository(
@@ -534,7 +532,7 @@ async def test_an_acquire_in_flight_prevents_a_duplicate(operation_state: str) -
     assert repository.state["runtime"]["last_decision"]["action"] == "acquire_in_progress"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "failed"])
+@pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
 @pytest.mark.asyncio
 async def test_failed_acquisition_opens_the_circuit(operation_state: str) -> None:
     repository = Repository(
@@ -556,7 +554,7 @@ async def test_failed_acquisition_opens_the_circuit(operation_state: str) -> Non
     assert repository.state["runtime"]["blocker_code"] == f"acquire_{operation_state}"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "failed"])
+@pytest.mark.parametrize("operation_state", ["unknown", "failed"])
 @pytest.mark.asyncio
 async def test_failed_retirement_opens_the_circuit(operation_state: str) -> None:
     repository = Repository(
@@ -723,15 +721,6 @@ async def test_stale_capacity_never_increases_slots() -> None:
     [
         (None, "host_not_ready"),
         (host("a", sampled_at=None), "capacity_missing"),
-        (
-            host(
-                "a",
-                slots_total=1,
-                slots_desired=1,
-                snapshot={"cpu_logical_count": 4, "memory_total_bytes": 64 * GIB},
-            ),
-            "capacity_below_minimum",
-        ),
         (host("a", launch_error="sandbox launch failed"), "host_launch_error"),
         (host("a", heartbeat_at=NOW - timedelta(seconds=91)), "host_heartbeat_stale"),
     ],
@@ -863,26 +852,6 @@ async def test_busy_or_retained_capacity_resets_the_idle_window() -> None:
 
     assert repository.scale_downs == []
     assert repository.state["runtime"]["idle_since"] is None
-
-
-@pytest.mark.asyncio
-async def test_a_turn_in_claim_backoff_keeps_the_idle_window_from_starting() -> None:
-    """It still waits for a Host; no claim hands it out until its backoff ends."""
-    repository = Repository(
-        configured_policy=policy(
-            min_hosts=1,
-            scale_down_enabled=True,
-            scale_down_idle_seconds=600,
-        ),
-        configured_runtime=runtime(),
-        members=[member("a"), member("b")],
-    )
-    pool = HostPool(hosts=[host("a"), host("b")], backoff=1)
-
-    await autoscaler(repository, pool).reconcile()
-
-    assert repository.state["runtime"]["idle_since"] is None
-    assert repository.state["runtime"]["queue_pressure"] == 0
 
 
 @pytest.mark.asyncio

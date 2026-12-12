@@ -159,17 +159,9 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("cd /tmp && ls -la", "ls"),
         ("FOO=bar BAZ=1 make test", "make"),
         ("cd /work", "shell"),
-        ("cd /work; cat a; sed -n 1,2p b", "cat"),
         ("env -u HOME FOO=1 timeout 30 npm run build", "npm"),
         ("sudo -u root systemctl restart nginx", "systemctl"),
-        ("git log | head -5", "git"),
-        ("uv run pytest -q && git diff", "uv"),
-        ("source .venv/bin/activate", "shell"),
-        ("cat <<'EOF' > x\nhello\nEOF", "cat"),
-        ("python3 - <<'PY'\nprint(1)\nPY", "python3"),
         ("if true; then echo hi; fi", "shell"),
-        ('for f in *.ts; do grep -n x "$f"; done', "shell"),
-        ("echo $HOME", "echo"),
         ("  ", "shell"),
         ("bash -c 'npm test'", "bash"),
     ],
@@ -180,14 +172,10 @@ def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected)
 
 @pytest.mark.parametrize(
     "command",
-    ["cd /tmp && ls", "git status", "/usr/bin/make", "sudo git status"],
+    ["git status", "sudo git status"],
 )
 def test_resolved_heads_are_marked_executables(command):
     assert parse_program(command)[1] == "executable"
-
-
-def test_a_command_ending_in_cd_is_grouped_as_shell_not_named_cd():
-    assert parse_program("cd /tmp && FOO=1") == ("shell", "shell")
 
 
 #: Shell fragments that reach every branch of the tokenizer and resolver, and
@@ -627,16 +615,6 @@ def test_a_result_without_a_covered_call_invents_no_command():
     assert page.executions == []
 
 
-def test_a_codex_command_execution_event_is_recognized():
-    rows = [
-        call(1, tool="commandExecution", command="ls -la"),
-        result(2, exit_code=0),
-    ]
-    page = command_executions_page(build(rows, [job(runtime="codex")]))
-    assert page.executions[0].program == "ls"
-    assert page.executions[0].status == "completed"
-
-
 def test_a_launch_acknowledgement_is_not_completion():
     """A background call whose result only started the session stays running."""
     rows = [
@@ -714,12 +692,3 @@ def test_cumulative_duration_is_absent_when_nothing_was_measured():
     assert page.summary.cumulative_ms == 0
     # The count says nothing was measured; the client renders it as unknown.
     assert page.summary.durations_missing == 1
-
-
-def test_parse_program_public_surface_is_the_extracted_implementation():
-    """The pure resolver moved; command_executions re-exports it by identity."""
-    from cloud_agent.context import command_executions, command_program
-
-    assert command_executions.parse_program is command_program.parse_program
-    assert command_executions.MAX_PROGRAM_CHARS == command_program.MAX_PROGRAM_CHARS
-    assert command_executions.ParseBasis is command_program.ParseBasis

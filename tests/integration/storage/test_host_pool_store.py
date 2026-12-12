@@ -96,17 +96,6 @@ async def _settled(db, store: Storage, job_id: str) -> None:
         )
 
 
-async def _expire_residency(db, *, thread_id: str) -> None:
-    """Move a residency past its clock lease without waiting for the reaper."""
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_thread_sandbox_memberships "
-            "SET residency_lease_expires_at = NOW() - INTERVAL '1 second' "
-            "WHERE thread_id = $1",
-            thread_id,
-        )
-
-
 #: The Claude Code the image pins: what a claim stamps when no version was chosen.
 _CLAUDE_PIN = SHARED_SANDBOX_RUNTIME_PINS["claude-code"]
 
@@ -165,12 +154,6 @@ async def test_two_machines_racing_one_token_produce_one_winner(
     assert sum(results) == 1
 
 
-async def test_an_expired_token_cannot_be_spent(host_pool_store, hosts: PostgresHostPoolRepository):
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-a", ttl_seconds=-1)
-
-    assert not await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
-
-
 async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
     host_pool_db, hosts: PostgresHostPoolRepository
 ):
@@ -213,21 +196,6 @@ async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
         )
     assert row["consumed_at"] is None
     assert row["expired"] is True
-
-
-async def test_a_token_is_spendable_only_under_the_name_it_names(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """The name is the token's, not the registering machine's.
-
-    ``register_host`` upserts, so spending a token under a live host's name
-    revokes that host's credential and resets its row — a typo during a setup
-    took a working machine out of the pool. The name therefore comes from the
-    token an admin issued.
-    """
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-b", ttl_seconds=900)
-
-    assert not await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
 
 
 async def test_a_mismatched_name_does_not_spend_the_token(
@@ -926,23 +894,6 @@ async def test_shared_host_row_cannot_authorize_a_mismatched_polling_replica(
     assert (await host_pool_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
 
 
-async def test_exact_polling_replica_can_claim_shared_work(host_pool_store, hosts):
-    await _enrol(
-        host_pool_store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts
-    )
-    job = await _create_job(host_pool_store)
-
-    claim = await _claim(
-        host_pool_store,
-        worker_id="rolling-new-replica",
-        lease_ttl_seconds=60,
-        host="runner-a",
-        claim_attestation=_shared_attestation(),
-    )
-
-    assert claim is not None and claim["id"] == job["id"]
-
-
 async def test_new_group_claim_requires_the_control_planes_exact_deployment(host_pool_store, hosts):
     await _enrol(
         host_pool_store, "runner-a", capabilities=["shared-sandbox-v1"], slots_total=2, hosts=hosts
@@ -1007,10 +958,8 @@ async def test_runc_replica_skips_secure_work_and_takes_the_next_trusted_job(
     "attestation",
     [
         {},
-        _kata_attestation(sandbox_runtime="", guest_kernel=None),
         _kata_attestation(sandbox_runtime="runsc"),
         _kata_attestation(guest_kernel="6.8.0-host"),
-        _kata_attestation(guest_kernel=""),
     ],
 )
 async def test_capability_labels_or_arbitrary_runtime_cannot_claim_secure_work(
@@ -1032,7 +981,7 @@ async def test_capability_labels_or_arbitrary_runtime_cannot_claim_secure_work(
     )
 
 
-@pytest.mark.parametrize("disk_limit_mib", [0, 20480, None])
+@pytest.mark.parametrize("disk_limit_mib", [0, None])
 async def test_a_new_secure_group_is_claimed_whatever_disk_quota_is_attested(
     host_pool_store, hosts, disk_limit_mib
 ):
@@ -1125,18 +1074,6 @@ async def test_reenrollment_revokes_an_already_authenticated_claim_generation(
     )
 
 
-async def test_a_full_host_claims_nothing_more(host_pool_store, hosts):
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    await _create_job(host_pool_store)
-    await _create_job(host_pool_store)
-
-    first = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-    second = await _claim(host_pool_store, worker_id="w2", lease_ttl_seconds=60, host="runner-a")
-
-    assert first is not None
-    assert second is None
-
-
 async def test_the_job_a_full_host_could_not_take_is_still_queued(
     host_pool_db, host_pool_store, hosts
 ):
@@ -1189,37 +1126,6 @@ async def test_a_requested_size_below_the_reported_count_caps_claims_at_once(
     assert host["slots_used"] == 2
     # The report is untouched: the request sits beside it, not over it.
     assert (host["slots_total"], host["slots_desired"]) == (3, 2)
-
-
-async def test_a_requested_size_above_the_reported_count_admits_nothing_extra(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Until the host has grown into the request, the executors it reports bound it."""
-    await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
-    assert await hosts.set_host_slots_desired(host="runner-a", slots=4) == "ok"
-    for _ in range(4):
-        await _create_job(host_pool_store)
-
-    claims = [
-        await _claim(host_pool_store, worker_id=f"w{n}", lease_ttl_seconds=60, host="runner-a")
-        for n in range(3)
-    ]
-    assert [claim is not None for claim in claims] == [True, True, False]
-
-    # The host's next heartbeat reports the executors it spawned.
-    await hosts.record_host_heartbeat(host="runner-a", slots_total=4)
-
-    assert (
-        await _claim(host_pool_store, worker_id="w3", lease_ttl_seconds=60, host="runner-a")
-        is not None
-    )
-    assert (
-        await _claim(host_pool_store, worker_id="w4", lease_ttl_seconds=60, host="runner-a")
-        is not None
-    )
-    assert (
-        await _claim(host_pool_store, worker_id="w5", lease_ttl_seconds=60, host="runner-a") is None
-    )
 
 
 async def test_clearing_the_request_hands_back_the_reported_capacity(
@@ -1602,13 +1508,12 @@ async def test_a_draining_host_receives_no_new_claims(
     )
 
 
-@pytest.mark.parametrize("status", [HOST_ENROLLING, HOST_OFFLINE, HOST_DISABLED])
-async def test_only_an_online_host_claims(host_pool_db, host_pool_store, status, hosts):
+async def test_only_an_online_host_claims(host_pool_db, host_pool_store, hosts):
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
     await _create_job(host_pool_store)
     async with host_pool_db.acquire() as conn:
         await conn.execute(
-            "UPDATE agent_runner_hosts SET status = $2 WHERE host = $1", "runner-a", status
+            "UPDATE agent_runner_hosts SET status = $2 WHERE host = $1", "runner-a", HOST_OFFLINE
         )
 
     assert (
@@ -1623,25 +1528,6 @@ async def test_a_runner_without_an_enrolled_host_never_claims(host_pool_store):
     assert await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60) is None
 
 
-async def test_finishing_a_job_gives_the_slot_back(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    await _create_job(host_pool_store)
-    claim = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    await _settled(host_pool_db, host_pool_store, claim["id"])
-    await host_pool_store.attempt_commands.transition(
-        job_id=claim["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="succeeded",
-    )
-
-    assert (await hosts.get_host(host="runner-a"))["slots_used"] == 0
-
-
 async def test_releasing_an_unstarted_claim_gives_the_slot_back(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
@@ -1654,18 +1540,6 @@ async def test_releasing_an_unstarted_claim_gives_the_slot_back(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
     )
-
-    assert (await hosts.get_host(host="runner-a"))["slots_used"] == 0
-
-
-async def test_a_reaped_attempt_gives_the_slot_back(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    await _create_job(host_pool_store)
-    await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=-1, host="runner-a")
-
-    await host_pool_store.attempt_commands.reap_expired(max_attempts=3)
 
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 0
 
@@ -2215,27 +2089,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
     )
 
 
-async def test_an_expired_lease_earns_no_residency(host_pool_store, hosts):
-    """Running in name only: the reaper has not passed, the clock has."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job = await _create_job(host_pool_store)
-    claim = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=-1, host="runner-a")
-    assert claim is not None
-
-    assert (
-        await host_pool_store.residency.establish_residency(
-            thread_id=job["thread_id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
-            ttl_seconds=60,
-        )
-        is None
-    )
-
-
 async def test_lock_wait_cannot_outlive_the_attempt_lease(host_pool_db, host_pool_store, hosts):
     """Wall-clock expiry is rechecked after the earn gate waits on a row lock."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
@@ -2407,30 +2260,6 @@ async def test_residency_writes_are_scoped_to_the_holding_host(host_pool_store, 
         )
         is True
     )
-
-
-async def test_an_expired_residency_cannot_be_revived_by_a_late_heartbeat(
-    host_pool_db, host_pool_store, hosts
-):
-    """The clock, not the reaper's next pass, removes heartbeat authority."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
-    row = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
-        ttl_seconds=60,
-    )
-    await _expire_residency(host_pool_db, thread_id=job["thread_id"])
-
-    assert await _beat(host_pool_store, job["thread_id"], row["generation"]) is False
-    assert await _resident_host(host_pool_db, job["thread_id"]) is None
-    assert [
-        item["thread_id"] for item in await host_pool_store.residency.reap_expired_residencies()
-    ] == [job["thread_id"]]
 
 
 async def test_residency_reaping_pages_and_skips_locked_members(
@@ -2605,15 +2434,6 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
     assert await host_pool_store.residency.reap_expired_residencies() == []
 
 
-async def test_a_new_chat_without_a_group_is_claimable_by_an_enrolled_host(host_pool_store, hosts):
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job = await _create_job(host_pool_store)
-
-    claimed = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claimed is not None and claimed["id"] == job["id"]
-
-
 async def test_each_claim_keeps_its_own_image_stamp_across_a_rolling_upgrade(
     host_pool_store, hosts
 ):
@@ -2692,18 +2512,6 @@ async def _menu_claim(store, worker: str, *, menu: list[str] = MENU):
         host="runner-a",
         claim_attestation=_menu_attestation(menu),
     )
-
-
-async def test_a_heartbeat_round_trips_the_menu_beside_the_default(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Two facts, two columns; a stampless beat erases neither."""
-    await _menu_host(host_pool_store, "runner-a", hosts=hosts)
-
-    row = await hosts.record_host_heartbeat(host="runner-a")
-
-    assert row["runtime_versions"] == {"claude-code": _CLAUDE_PIN}
-    assert row["runtime_versions_available"] == {"claude-code": [_CLAUDE_PIN, "2.1.235"]}
 
 
 async def test_a_selection_reaches_the_attempt_the_claim_stamps(

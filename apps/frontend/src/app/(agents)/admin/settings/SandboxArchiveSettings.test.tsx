@@ -26,8 +26,9 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('S3 bucket')).not.toHaveAttribute('readonly');
     expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('placeholder', 'my-archive-bucket');
     expect(screen.getByLabelText('S3 bucket')).toHaveAccessibleDescription(
-      'Archives go to s3://archive-bucket/cloud-agent/sandbox. Checkpoints and snapshots ' +
-        'stored in a previous bucket are not restored after a change.',
+      'Archives go to s3://archive-bucket/cloud-agent/sandbox. Choose the bucket once: it ' +
+        'cannot be changed after the first checkpoint or environment snapshot is stored ' +
+        'there, and moving a deployment to another bucket is not supported.',
     );
     expect(screen.getByLabelText('AWS access key ID')).toBeInTheDocument();
     expect(screen.getByLabelText('AWS secret access key')).toHaveAttribute('type', 'password');
@@ -115,6 +116,75 @@ describe('sandbox archive settings card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0].s3_uri).toBe('s3://example-archives/cloud-agent/sandbox');
+  });
+
+  describe('a refused bucket change', () => {
+    const refusal = {
+      bucket: 'example-archives',
+      message: 'The archive bucket cannot be changed: 1 environment snapshot is stored there.',
+      revision: 7,
+    };
+
+    /** The card at revision 7, its draft naming `bucket`, then told the change was refused. */
+    function refused(bucket = 'example-archives', over: Partial<SandboxArchiveSettings> = {}) {
+      const view = render(
+        <SandboxArchiveSettingsCard settings={settings(over)} busy={false} onSave={vi.fn()} />,
+      );
+      fireEvent.change(screen.getByLabelText('S3 bucket'), { target: { value: bucket } });
+      view.rerender(
+        <SandboxArchiveSettingsCard
+          settings={settings(over)}
+          busy={false}
+          refusal={refusal}
+          onSave={vi.fn()}
+        />,
+      );
+      return { ...view, field: screen.getByLabelText('S3 bucket') };
+    }
+
+    it('is said beside the bucket while the draft still names it', () => {
+      const { field } = refused();
+
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal.message));
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+
+      // Another bucket is a new request; the refusal was about this one.
+      fireEvent.change(field, { target: { value: 'example-archives-2' } });
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // Back at the refused bucket, the refusal applies again.
+      fireEvent.change(field, { target: { value: 'example-archives' } });
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+    });
+
+    it('stays when the draft turns archives off, which does not free the bucket', () => {
+      const { field } = refused('example-archives', { enabled: true });
+
+      fireEvent.click(screen.getByLabelText('Enable sandbox archives'));
+
+      expect(screen.getByLabelText('Enable sandbox archives')).not.toBeChecked();
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
+    });
+
+    it('goes once the refused bucket is the saved one', () => {
+      const { field, rerender } = refused();
+
+      // Another administrator saved that bucket since.
+      rerender(
+        <SandboxArchiveSettingsCard
+          settings={settings({ s3_uri: 's3://example-archives/cloud-agent/sandbox', revision: 8 })}
+          busy={false}
+          refusal={refusal}
+          onSave={vi.fn()}
+        />,
+      );
+
+      expect(field).toHaveValue('example-archives');
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.queryByText(refusal.message)).not.toBeInTheDocument();
+    });
   });
 
   it.each([

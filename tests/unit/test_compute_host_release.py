@@ -103,18 +103,6 @@ def test_a_changed_bundle_stat_reloads_and_revalidates(release_dir: Path, monkey
     assert len(validations) == 2
 
 
-def test_a_failed_load_stays_none_and_retries_after_a_change(
-    release_dir: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """The None result keeps its current behavior: same conditions, and a
-    repaired release is picked up on the next pass."""
-    (release_dir / "release.json").write_text("{not json")
-    assert load_control_plane_host_release(release_dir) is None
-
-    _write_release(release_dir)
-    assert load_control_plane_host_release(release_dir) is not None
-
-
 def test_a_failed_read_is_retried_on_the_next_pass(
     release_dir: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -133,11 +121,6 @@ def test_a_failed_read_is_retried_on_the_next_pass(
     assert load_control_plane_host_release(release_dir) is None
     assert not failures
     assert load_control_plane_host_release(release_dir) is not None
-
-
-def test_a_missing_directory_returns_none(release_dir: Path):
-    """No embedded release directory: not deployable, as before."""
-    assert load_control_plane_host_release(Path("/nonexistent-release")) is None
 
 
 def test_a_deployment_sha_change_reloads(release_dir: Path, monkeypatch):

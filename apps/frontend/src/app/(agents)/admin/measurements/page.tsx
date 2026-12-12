@@ -200,7 +200,7 @@ function MeasurementsView() {
   const runKnown = selection.run !== null || records || runs.data !== null || runs.error !== null;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Measurements"

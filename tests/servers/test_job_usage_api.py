@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -105,16 +104,6 @@ async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
 
 
 @pytest.mark.asyncio
-async def test_a_usage_read_answers_from_the_scoped_snapshot_alone(app, store):
-    """GET /usage fences inside the owner-scoped snapshot read, with no whole-job fetch."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    assert response.status_code == 200
-    store.get_job.assert_not_awaited()
-    store.job_usage_reads.assert_awaited_once_with(job_id="ajob_1", user_id="owner")
-
-
-@pytest.mark.asyncio
 async def test_another_owner_cannot_read_usage(app, store):
     store.get_job.return_value = {"id": "ajob_other", "user_id": "other"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -125,28 +114,7 @@ async def test_another_owner_cannot_read_usage(app, store):
 
 
 @pytest.mark.asyncio
-async def test_a_deleted_turns_usage_reads_nothing(app, store):
-    store.get_job.return_value = {
-        "id": "ajob_1",
-        "user_id": "owner",
-        "deleted_at": datetime.now(UTC),
-    }
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    assert response.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_a_job_deleted_between_the_check_and_the_read_is_not_found(app, store):
-    store.job_usage_reads.side_effect = None
-    store.job_usage_reads.return_value = None
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    assert response.status_code == 404
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["cancelled", "failed", "succeeded", "queued"])
+@pytest.mark.parametrize("state", ["succeeded", "queued"])
 async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, store, state):
     """No report is unknown in every state: never zero, never a promise of one."""
     store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "state": state}

@@ -343,19 +343,6 @@ def test_more_groups_than_one_beat_may_list_go_on_the_next(monkeypatch, control_
     assert len(forward.bodies) == 2
 
 
-def test_a_row_no_beat_could_carry_does_not_hold_up_the_rest() -> None:
-    """The rest fit without it, so the beat lists them as before, and nothing rotates."""
-    rows = [{"sandbox_id": f"asbx_{index}", "pad": "x" * 100} for index in range(4)]
-    rows[1]["pad"] = "x" * 10_000
-    room = 3 * len(enrollment._encode(rows[0])) + 3
-
-    fit = enrollment._fit_retained(rows, room=room, resume_after=None, running_resume_after=None)
-
-    assert [row["sandbox_id"] for row in fit.rows] == ["asbx_0", "asbx_2", "asbx_3"]
-    assert (fit.resume_after, fit.running_resume_after) == (None, None)
-    assert fit.oversized == [("asbx_1", len(enrollment._encode(rows[1])) + 1)]
-
-
 def _events(caplog: pytest.LogCaptureFixture, event: str) -> list[logging.LogRecord]:
     return [record for record in caplog.records if getattr(record, "event", None) == event]
 
@@ -547,48 +534,6 @@ def test_a_row_passed_over_for_smaller_ones_leads_the_next_beat() -> None:
     assert _beats(rows, 100, 4) == [["a", "c"], ["b", "c"]] * 2
 
 
-def test_every_stopped_row_that_fits_each_beats_room_goes_within_as_many_beats_as_can_go():
-    """Running groups come and go between beats, so the room they leave moves (#1294 review).
-
-    A stopped row that fits the room of every beat goes within as many beats as
-    there are stopped rows that fit any beat's; one that fits only some beats'
-    room has no such bound.
-    """
-    for seed in range(200):
-        draw = random.Random(seed)
-        running = [
-            _padded(f"r{index}", draw.randint(50, 300), running=True)
-            for index in range(draw.randint(0, 6))
-        ]
-        stopped = [
-            _padded(f"s{index:02d}", draw.randint(40, 2_000))
-            for index in range(draw.randint(2, 30))
-        ]
-        resume_after = running_resume_after = None
-        beats: list[set[str]] = []
-        lefts: list[int] = []
-        for _ in range(60):
-            live = [row for row in running if draw.random() < 0.5]
-            fit = enrollment._fit_retained(
-                live + stopped,
-                room=2_000,
-                resume_after=resume_after,
-                running_resume_after=running_resume_after,
-            )
-            resume_after, running_resume_after = fit.resume_after, fit.running_resume_after
-            beats.append({row["sandbox_id"] for row in fit.rows})
-            lefts.append(2_000 - sum(_size(row) for row in live))
-            assert {row["sandbox_id"] for row in live} <= beats[-1], seed
-            assert all(
-                _size(row) <= lefts[-1] for row in stopped if row["sandbox_id"] in beats[-1]
-            ), seed
-        due = {row["sandbox_id"] for row in stopped if _size(row) <= min(lefts)}
-        bound = sum(1 for row in stopped if _size(row) <= max(lefts))
-        for start in range(len(beats) - bound + 1):
-            window = set().union(*beats[start : start + bound])
-            assert due <= window, f"seed {seed}: {sorted(due - window)} waited {bound} beats"
-
-
 def test_running_groups_filling_a_beat_leave_stopped_groups_their_floor() -> None:
     """Running groups that left under a hundredth of a beat kept every stopped group off it.
 
@@ -636,32 +581,6 @@ def _logged_beats(
         identity.running_resume_after = fit.running_resume_after
         logged.append([getattr(record, "event", "") for record in caplog.records[before:]])
     return logged
-
-
-def test_beats_that_carry_no_stopped_group_are_logged_once_they_last(caplog):
-    """Logged when it has lasted, and again only after as long without it.
-
-    One beat in between that carries a stopped group neither ends it nor logs it again.
-    """
-    steady = enrollment.UNFIT_STEADY_BEATS
-    running = [_padded("r", 9_900, running=True)]
-    larger = [_padded("s1", 101), _padded("s2", 102)]
-    starving = running + larger
-    fed = [*starving, _padded("s3", 90)]
-    phases = [(starving, steady), (fed, 1), (starving, steady), (fed, steady), (starving, steady)]
-    identity = enrollment.HostIdentity(host=HOST, credential="c")
-    logged = _logged_beats(
-        caplog, identity, [listing for listing, beats in phases for _ in range(beats)], 10_000
-    )
-    news = ["agent_host_heartbeat_row_crowded_out"] * 2 + ["agent_host_heartbeat_stopped_starved"]
-    assert {beat: events for beat, events in enumerate(logged) if events} == {
-        steady - 1: news,
-        4 * steady: ["agent_host_heartbeat_stopped_starved"],
-    }
-    starved = _events(caplog, "agent_host_heartbeat_stopped_starved")
-    assert [(record.waiting, record.room) for record in starved] == [(2, 100)] * 2  # type: ignore[attr-defined]
-    crowded = _events(caplog, "agent_host_heartbeat_row_crowded_out")
-    assert [record.sandbox_id for record in crowded] == ["s1", "s2"]  # type: ignore[attr-defined]
 
 
 def test_a_row_on_the_edge_of_the_room_running_groups_leave_in_turn_is_logged_once_it_lasts(

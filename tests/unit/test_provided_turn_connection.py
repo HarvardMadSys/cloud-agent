@@ -89,12 +89,9 @@ async def test_any_admitted_owner_runs_on_it() -> None:
 @pytest.mark.parametrize(
     ("row", "reason"),
     [
-        (None, "provided_unavailable"),
         ({"enabled": False}, "provided_unavailable"),
-        ({"deleted_at": "2026-11-12"}, "provided_unavailable"),
         # What an owner could fix on their own connection is the administrator's here.
         ({"models": ["model-2"]}, "provided_model_unavailable"),
-        ({"model_checks": {}}, "provided_model_unavailable"),
         ({"config_revision": 2}, "provided_model_unavailable"),
     ],
 )

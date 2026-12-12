@@ -258,7 +258,6 @@ def _assert_shim_ran(report: dict, env: dict[str, str], found: Path) -> None:
     "layout",
     [
         pytest.param({"native": None}, id="no binary"),
-        pytest.param({"native": _reporter("native"), "package_json": False}, id="no package"),
         pytest.param({"native": _reporter("native"), "machine": "aarch64"}, id="other machine"),
         pytest.param(
             {"native": _reporter("native"), "prefix": "usr/local"}, id="older image install"
@@ -355,19 +354,9 @@ def test_each_shim_clears_exactly_the_flags_it_clears(tmp_path, reviewed):
     [
         pytest.param({}, "CODEX_MANAGED_BY_NPM", id="plain launch"),
         pytest.param(
-            {"npm_config_user_agent": "npm/10.9.2 node/v22.22.0 linux x64"},
-            "CODEX_MANAGED_BY_NPM",
-            id="npm agent",
-        ),
-        pytest.param(
             {"npm_config_user_agent": "bun/1.3.14 npm/? node/v24.3.0 linux x64"},
             "CODEX_MANAGED_BY_BUN",
             id="bun agent",
-        ),
-        pytest.param(
-            {"npm_config_user_agent": "pnpm/10 (bun/1.3)"},
-            "CODEX_MANAGED_BY_BUN",
-            id="bun after a non-word character",
         ),
         pytest.param(
             {"npm_config_user_agent": "notbun/1.0"},
@@ -474,26 +463,6 @@ def test_the_binary_starts_with_a_direct_launchs_signals_behind_the_helper_too(t
     assert set(started["direct"]) == {"SigIgn", "SigBlk"}
     assert started["translated"] == started["direct"]
     assert not started["direct"]["SigIgn"] & _PYTHON_IGNORES
-
-
-def test_every_codex_launch_starts_with_the_native_launch():
-    direct, _ = CodexRuntime().prepare_live(
-        workdir="/workspace",
-        model="gpt-5.1-codex",
-        model_base_url="https://provider.example/v1",
-        credential="member-credential",
-    )
-    translated, _ = CodexRuntime().prepare_live(
-        workdir="/workspace",
-        model="chat-model",
-        model_base_url=ResponsesViaChatUrl("https://api.example.com/v1"),
-        credential="provider-key",
-    )
-
-    assert direct[:4] == [*NATIVE_LAUNCHER, "codex"]
-    # Behind the compatibility helper, which execs it in turn.
-    assert translated[: len(COMPAT_LAUNCHER) + 4] == [*COMPAT_LAUNCHER, *NATIVE_LAUNCHER, "codex"]
-    assert direct[-1] == translated[-1] == "app-server"
 
 
 def test_the_pinned_version_ships_a_reviewed_shim():

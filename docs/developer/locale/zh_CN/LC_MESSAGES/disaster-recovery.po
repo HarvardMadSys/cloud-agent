@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 01:40+0000\n"
+"POT-Creation-Date: 2026-12-11 03:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/disaster-recovery.md:1
 msgid "Backup and recovery"
@@ -417,10 +417,25 @@ msgstr ""
 " Postgres 恢复原生上下文。"
 
 #: ../developer/disaster-recovery.md:186
+msgid ""
+"A checkpoint is restored only from the archive bucket it was written to, "
+"by the exact object version its record names, and the record does not "
+"name a bucket: a restore reads the bucket the archive policy names now. "
+"So a recovery set must keep that bucket, with its versioning, its object "
+"versions and the access the policy uses to read it. Restore into a "
+"deployment whose policy names the same bucket. Copying the objects to "
+"another bucket does not keep their versions, and once a checkpoint or "
+"environment snapshot is stored the control plane refuses to change the "
+"bucket; moving a deployment to another bucket is not supported ([Sandbox "
+"archives](operations.md#sandbox-archives))."
+msgstr ""
+"检查点只能从写入它的那个归档存储桶恢复，按其记录指明的确切对象版本读取，而记录里并不写明存储桶：恢复时读取的是归档策略当前指定的存储桶。所以恢复集必须保留这个存储桶，连同它的版本控制、对象版本，以及策略读取它所用的访问权限。要恢复到策略指定同一个存储桶的部署中。把对象复制到另一个存储桶不会保留它们的版本；而且一旦存有检查点或环境快照，控制平面就会拒绝更换存储桶；不支持把部署迁移到另一个存储桶（[沙箱归档](operations.md#sandbox-archives)）。"
+
+#: ../developer/disaster-recovery.md:196
 msgid "Recover a previous artifact release"
 msgstr "恢复到上一个产物发布"
 
-#: ../developer/disaster-recovery.md:188
+#: ../developer/disaster-recovery.md:198
 msgid ""
 "The host deployer is handed one release and does not restore an older "
 "manifest by itself. Keep each previous verified release in its own "
@@ -430,7 +445,7 @@ msgstr ""
 "主机部署程序每次只拿到一个版本，不会自己恢复旧的清单。把之前每个经过验证的版本连同审查过的锁文件，各自放在 `DEPLOY_ROOT` "
 "之外一个不可变的目录中，绝不要用失败的候选版本覆盖它。"
 
-#: ../developer/disaster-recovery.md:193
+#: ../developer/disaster-recovery.md:203
 msgid ""
 "Before rolling back, verify the previous manifest's pinned hash, the "
 "recipe hash, registry digests, platforms and labels, and the deployment "
@@ -449,13 +464,13 @@ msgstr ""
 " `upgrade head`，而 Alembic 会拒绝未知的更新版本，所以要先在隔离环境中对照当前 schema 验证。如果被拒绝，不要删除或"
 " stamp 迁移历史；请使用经过明确测试的兼容配方，或做一次停止所有写入方的完整恢复。"
 
-#: ../developer/disaster-recovery.md:204
+#: ../developer/disaster-recovery.md:214
 msgid ""
 "For a compatible rollback, on **each** machine select its previously "
 "verified directory and stable deployment root:"
 msgstr "确认兼容、准备回滚时，在**每台**机器上指定它之前验证过的发布目录和固定的部署根目录："
 
-#: ../developer/disaster-recovery.md:215
+#: ../developer/disaster-recovery.md:225
 #, python-brace-format
 msgid ""
 "Then run the [phased deployment sequence](releases.md#rolling-out-both-"
@@ -475,4 +490,3 @@ msgstr ""
 "`\"${RECOVERY_RELEASE}/recipe/deploy/host/deploy.sh\"`：准备两台机器，准备数据库，激活主机，再激活控制平面。所有确切代号和隔离检查依然有效。完成后，读取两个"
 " `.deployed-sha` 文件和主机就绪状态，在重新开放流量之前确认保留会话续接和 sandbox manager "
 "访问正常，并把这次事件记为候选版本上线失败，即使上一个版本已重新提供服务。"
-

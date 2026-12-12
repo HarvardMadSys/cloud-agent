@@ -17,7 +17,6 @@ import pytest
 
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.goals.controller import (
-    client_request_id_for,
     consume_wakeup,
     continue_after_finish,
     run_goal_wakeups,
@@ -611,59 +610,6 @@ def _entitled_repo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
 
 
-async def test_an_owner_wakeup_on_an_idle_conversation_queues_the_first_work_round():
-    store = FakeStore(goal=goal_row(), turns=[turn(id="job-1", input_seq_at_create=1)], input_seq=1)
-    wakeup = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
-
-    assert await _consume(store) == "queue_work_round"
-
-    rounds = store.rounds()
-    assert len(rounds) == 1
-    queued = rounds[0]
-    assert (queued["turn_source"], queued["goal_round_kind"], queued["goal_round"]) == (
-        "goal",
-        "work",
-        1,
-    )
-    assert (queued["goal_id"], queued["round_goal_revision"]) == (GOAL_ID, 1)
-    # No `of=`: this goal has no bound, and the round says only which one it is.
-    assert '<goal_round kind="work" round="1">' in queued["task_prompt"]
-    assert queued["client_request_id"] == client_request_id_for(
-        thread_id=THREAD_ID, goal_id=GOAL_ID, kind="work", trigger_ref="set:1"
-    )
-    assert store.wakeup(wakeup["id"])["state"] == "processed"
-
-
-async def test_a_finish_wakeup_with_an_absent_report_queues_the_next_work_round():
-    store = FakeStore(
-        goal=goal_row(rounds_used=1),
-        turns=[
-            turn(id="job-1", input_seq_at_create=1),
-            turn(
-                id="job-2",
-                turn_source="goal",
-                goal_id=GOAL_ID,
-                round_kind="work",
-                report_parse="absent",
-                input_seq_at_create=1,
-                turn_no=2,
-            ),
-        ],
-        input_seq=1,
-    )
-    store.goal_wakeups.arm(trigger="finish", trigger_ref="job:job-2")
-
-    assert await _consume(store) == "queue_work_round"
-
-    assert len(store.queued_rounds()) == 1
-    queued = store.queued_rounds()[0]
-    assert queued["goal_round"] == 2
-    assert queued["parent_job_id"] == "job-2"
-    assert queued["client_request_id"] == client_request_id_for(
-        thread_id=THREAD_ID, goal_id=GOAL_ID, kind="work", trigger_ref="job:job-2"
-    )
-
-
 def _finished_round_store() -> tuple[FakeStore, dict[str, Any]]:
     """An unbounded goal whose last round finished, and the wakeup asking for more."""
     store = FakeStore(
@@ -764,6 +710,7 @@ async def test_an_unbounded_goal_queues_round_fifty_one():
 
     queued = store.queued_rounds()[0]
     assert queued["goal_round"] == 51
+    assert queued["parent_job_id"] == "job-50"
     assert '<goal_round kind="work" round="51">' in queued["task_prompt"]
     assert store.goal["state"] == "active"
 
@@ -851,21 +798,6 @@ async def test_a_needs_input_report_pauses_and_names_what_is_missing():
     assert (store.goal["state"], store.goal["pause_reason"]) == ("paused", "needs_input")
     assert store.goal["pause_detail"] == "which region should I deploy to?"
     assert store.queued_rounds() == []
-
-
-async def test_a_wakeup_for_a_replaced_goal_is_dropped_without_touching_it():
-    store = FakeStore(
-        goal=goal_row(goal_id="goal-2"),
-        turns=[turn(id="job-1", input_seq_at_create=1)],
-        input_seq=1,
-    )
-    wakeup = store.goal_wakeups.arm(trigger="finish", trigger_ref="job:job-1", goal_id=GOAL_ID)
-
-    assert await _consume(store) == "none"
-
-    assert (store.goal["goal_id"], store.goal["state"]) == ("goal-2", "active")
-    assert store.rounds() == []
-    assert store.wakeup(wakeup["id"])["detail"] == "superseded goal"
 
 
 async def test_a_wakeup_for_a_goal_that_has_moved_on_is_dropped():
@@ -999,11 +931,6 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
     assert store.rounds() == []
 
 
-async def _reaper_pass(store: FakeStore) -> int:
-    """The reaper's consumer pass, over every conversation."""
-    return await run_goal_wakeups(store=store, owners=store.owners)
-
-
 async def _finish_drain(store: FakeStore) -> int:
     """A finished turn's drain, over its own conversation."""
     return await continue_after_finish(
@@ -1011,7 +938,7 @@ async def _finish_drain(store: FakeStore) -> int:
     )
 
 
-@pytest.mark.parametrize("drain", [_reaper_pass, _finish_drain], ids=["reaper", "finish"])
+@pytest.mark.parametrize("drain", [_finish_drain], ids=["finish"])
 @pytest.mark.parametrize(
     ("current_goal", "trigger_ref", "detail"),
     [

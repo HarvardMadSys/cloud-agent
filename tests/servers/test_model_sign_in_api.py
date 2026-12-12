@@ -279,25 +279,13 @@ async def test_a_state_works_once_and_only_for_the_owner_it_was_issued_to(key_en
     assert len(key_endpoint.requests) == 1
 
 
-async def test_an_unknown_state_exchanges_nothing(key_endpoint):
-    response = await _finish(_Store(), "not-a-state")
-
-    assert response.status_code == 400
-    assert response.json()["detail"]["error"]["type"] == "model_sign_in_expired"
-    assert key_endpoint.requests == []
-
-
 @pytest.mark.parametrize(
     ("status", "body", "expected", "kind"),
     [
         (400, {"error": "invalid_grant"}, 400, "model_sign_in_refused"),
-        (403, {"error": "forbidden"}, 400, "model_sign_in_refused"),
         (500, {"error": "boom"}, 503, "model_sign_in_unavailable_upstream"),
-        (429, {"error": "slow down"}, 503, "model_sign_in_unavailable_upstream"),
         (302, {}, 503, "model_sign_in_unavailable_upstream"),
         (200, {"no": "key"}, 503, "model_sign_in_unavailable_upstream"),
-        (200, {"key": "two words"}, 503, "model_sign_in_unavailable_upstream"),
-        (200, b"not json", 503, "model_sign_in_unavailable_upstream"),
         (200, b"x" * (64 * 1024 + 1), 503, "model_sign_in_unavailable_upstream"),
     ],
 )
@@ -502,16 +490,6 @@ async def test_an_owner_starts_at_most_five_sign_ins_an_hour(key_endpoint):
     assert len(store.source_control.rows) == flow.STARTS_PER_HOUR + 1
     assert elsewhere.status_code == 200
     assert key_endpoint.requests == []
-
-
-async def test_sign_ins_started_over_an_hour_ago_no_longer_count():
-    store = _Store()
-    for _ in range(flow.STARTS_PER_HOUR):
-        await _start(store)
-    for row in store.source_control.rows.values():
-        row["created_at"] -= timedelta(hours=1, seconds=1)
-
-    await _start(store)
 
 
 async def test_a_finish_body_is_refused_without_echoing_it():

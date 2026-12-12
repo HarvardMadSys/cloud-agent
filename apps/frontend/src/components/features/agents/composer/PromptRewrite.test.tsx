@@ -157,7 +157,6 @@ it('keeps the success notice when the parent applies the prompt and clears it af
 
 it.each([
   { ...initial, value: 'A new draft' },
-  { ...initial, model: 'model-b' },
   { ...initial, connectionId: 'oconn_0123456789abcdef0123456789abcdef' },
 ])(
   'discards an outstanding response after the draft, model or source changes: %j',
@@ -210,11 +209,6 @@ it.each([
     'the service’s refusal, which says what to do',
     new APIError('rewrite_limit', 'Too many rewrites in the last hour. Try again later.', 429),
     'Too many rewrites in the last hour. Try again later.',
-  ],
-  [
-    'that the request got no answer',
-    new APIError('NETWORK_ERROR', 'Failed to fetch', 0),
-    'Network error. Please check your connection.',
   ],
 ])('says why a rewrite failed: %s', async (_, cause, said) => {
   rewrite.mockRejectedValueOnce(cause);

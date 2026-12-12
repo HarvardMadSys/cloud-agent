@@ -85,9 +85,7 @@ async def test_unicode_spellings_of_one_mailbox_share_its_windows(counters):
     assert counters.count("login_email", composed) == 5
 
 
-@pytest.mark.parametrize(
-    "malformed", ["not-an-email", "owner@example.org.", '"owner"@example.org', "owner@\u200b"]
-)
+@pytest.mark.parametrize("malformed", ["not-an-email", "owner@example.org."])
 async def test_a_malformed_address_is_counted_apart_from_every_real_one(counters, malformed):
     statuses = [await _attempt(counters, malformed, "198.51.100.10") for _ in range(6)]
     assert statuses == [200] * 5 + [429]

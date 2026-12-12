@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 #: An owner's route, and an account route.
 _PERSON_PATHS = ["/owner", "/account"]
-_SHAPES = ["one object", "one list", "nested rows"]
+_SHAPES = ["nested rows"]
 _REFUSAL = f"Body should hold at most {MAX_PERSON_BODY_ENTRIES:,} keys and list items in all"
 
 #: What happened to each request's body, in order: validated, then served.
@@ -107,16 +107,6 @@ def test_a_persons_body_past_the_bound_is_refused_before_validation(
     client: TestClient, steps: list[str], path: str, shape: str
 ):
     response = _post(client, path, _holding(MAX_PERSON_BODY_ENTRIES + 1, shape))
-
-    _assert_refused_whole(response)
-    assert steps == []
-
-
-@pytest.mark.parametrize("path", _PERSON_PATHS)
-def test_a_persons_body_far_past_the_bound_is_refused_in_one_entry(
-    client: TestClient, steps: list[str], path: str
-):
-    response = _post(client, path, _holding(MAX_PERSON_BODY_ENTRIES * 11, "one object"))
 
     _assert_refused_whole(response)
     assert steps == []

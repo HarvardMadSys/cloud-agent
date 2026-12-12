@@ -3,7 +3,7 @@
 // page at a time. Cancelling a scheduled message is confirmed first.
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import {
   MAIL_PAGE,
@@ -14,6 +14,7 @@ import {
   type MailEntry,
   type MailRecipient,
 } from '@/lib/api/accountAdmin';
+import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
@@ -126,13 +127,18 @@ function listed(entry: MailEntry, t: Translator) {
   };
 }
 
-function entryTime(entry: Pick<MailEntry, 'created_at' | 'scheduled_at'>, t: Translator): string {
-  if (!entry.scheduled_at) return new Date(entry.created_at).toLocaleString();
-  return t('adminAccounts.mail.for', { when: new Date(entry.scheduled_at).toLocaleString() });
+/** When a message was queued, or is to be sent, in the administrator's language. */
+function entryTime(
+  entry: Pick<MailEntry, 'created_at' | 'scheduled_at'>,
+  t: Translator,
+  locale: Locale,
+): string {
+  if (!entry.scheduled_at) return new Date(entry.created_at).toLocaleString(locale);
+  return t('adminAccounts.mail.for', { when: new Date(entry.scheduled_at).toLocaleString(locale) });
 }
 
 function MailList({ reload }: { reload: number }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const [entries, setEntries] = useState<MailEntry[] | null>(null);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -178,7 +184,7 @@ function MailList({ reload }: { reload: number }) {
                   {
                     status: entry.status,
                     count: entry.recipient_count,
-                    when: entryTime(entry, t),
+                    when: entryTime(entry, t, locale),
                   },
                 )}
               </span>

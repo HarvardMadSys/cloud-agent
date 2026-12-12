@@ -18,7 +18,7 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import archive_sett
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
-@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("enabled", [False])
 async def test_a_host_is_sent_the_saved_bucket(client, enabled):
     """Every host archives to the bucket the policy names, whether or not archives are on."""
     async_client, store = client

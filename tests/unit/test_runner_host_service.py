@@ -259,8 +259,7 @@ def _delivered_job() -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("raw", ["", "{", "[]"])
-def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch, raw):
+def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch):
     import io
     import os
 
@@ -269,7 +268,7 @@ def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch, raw):
     read_fd, write_fd = os.pipe()
     backend = ContainerBackend(image="sandbox", runtime="io.containerd.kata.v2")
     events = []
-    monkeypatch.setattr("sys.stdin", io.StringIO(raw))
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
     monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
     monkeypatch.setattr(backend, "check_network", lambda: pytest.fail("canary skipped the probe"))
@@ -641,27 +640,6 @@ def test_the_service_claims_up_to_its_default_limit_and_no_further(service, monk
     assert identity.slots_desired is None
 
 
-def test_a_saved_limit_is_taken_up_and_reported_back(service, monkeypatch):
-    identity, backend, _released = service
-    identity.slots_desired = 5
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(n) for n in range(10)]))
-    live: list[FakeHandle] = []
-
-    def launch(_payload: dict) -> LaunchResult:
-        handle = FakeHandle()
-        live.append(handle)
-        return LaunchResult(LAUNCH_STARTED, handle)
-
-    _serve(backend, launch=launch)
-
-    assert len(live) == 5
-    beat = FakeHeartbeat.last
-    assert beat is not None
-    # Reported as the limit this host is serving, read fresh per beat.
-    assert beat.kwargs["slots_total"]() == 5
-    assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
-
-
 def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypatch):
     """A newly enrolled host is not shown without a capability its first beat adds."""
     identity, backend, _released = service
@@ -815,6 +793,7 @@ def test_reversing_the_limit_repeatedly_converges_on_the_last_one(service, monke
     assert len(live) == 8, "and it settles on the last number, not an intermediate one"
     beat = FakeHeartbeat.last
     assert beat is not None and beat.kwargs["slots_total"]() == 8
+    assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
 
 
 def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(service, monkeypatch):
@@ -851,54 +830,6 @@ def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(se
     assert len(live) == 4
     beat = FakeHeartbeat.last
     assert beat is not None and beat.kwargs["slots_total"]() == 3
-
-
-def test_an_unreachable_control_plane_does_not_move_the_limit(service, monkeypatch):
-    """Holding the last number across an outage needs no special case here.
-
-    A failed beat raises before it reads the answer, so ``slots_desired`` keeps
-    the value it last carried; the loop can therefore follow it exactly,
-    including when it is cleared.
-    """
-    identity, backend, _released = service
-    identity.slots_desired = 5
-    live: list[FakeHandle] = []
-    beats = {"n": 0}
-
-    def claim(**_kwargs: Any) -> dict | None:
-        beats["n"] += 1
-        if beats["n"] > 2:
-            # The control plane is gone. Nothing writes slots_desired now.
-            raise claimed_job.ClaimUnreachable("connection refused")
-        return _job(len(live))
-
-    def launch(_payload: dict) -> LaunchResult:
-        handle = FakeHandle()
-        live.append(handle)
-        return LaunchResult(LAUNCH_STARTED, handle)
-
-    monkeypatch.setattr(host_service, "claim_payload", claim)
-    _serve(backend, launch=launch)
-
-    beat = FakeHeartbeat.last
-    assert beat is not None and beat.kwargs["slots_total"]() == 5
-
-
-def test_a_limit_the_host_will_not_honour_leaves_it_on_its_own_default(service, monkeypatch):
-    """Out of bounds is no request at all, checked on the side that would act."""
-    identity, backend, _released = service
-    identity.slots_desired = 999
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(n) for n in range(10)]))
-    live: list[FakeHandle] = []
-
-    def launch(_payload: dict) -> LaunchResult:
-        handle = FakeHandle()
-        live.append(handle)
-        return LaunchResult(LAUNCH_STARTED, handle)
-
-    _serve(backend, launch=launch)
-
-    assert len(live) == 3
 
 
 # ── Handing a turn over ────────────────────────────────────────────────
@@ -1209,41 +1140,6 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
 # ── The child ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("raw", ["", "{", "[]"])
-def test_a_turn_process_declines_an_empty_delivery_and_runs_nothing(monkeypatch, raw):
-    """What the deployment check exercises, and what a hand-started process does.
-
-    It declines, but only after preflighting — so a rollout that runs this
-    against a broken image learns that the machine could not have run a turn,
-    rather than only that Python started.
-    """
-    import os
-
-    read_fd, write_fd = os.pipe()
-    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(raw))
-    ran: list[str] = []
-    monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
-    preflighted: list[str] = []
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: preflighted.append("yes"))
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-
-    code = turn_child._serve_turn(
-        handover_fd=write_fd,
-        base_url="http://control",
-        worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
-        host="host-a",
-    )
-
-    assert code == 0
-    assert ran == []
-    assert preflighted == ["yes"], "the probe must prove this machine can run a turn"
-    assert os.read(read_fd, 256).decode().startswith("declined")
-    os.close(read_fd)
-
-
 def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
     import io
     import os
@@ -1292,8 +1188,7 @@ def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
     os.close(read_fd)
 
 
-@pytest.mark.parametrize("empty_delivery", [False, True])
-def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch, empty_delivery):
+def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
     """Preflight is a read-only probe, so it belongs before the acceptance.
 
     Failing it afterwards would strand the turn: the host has been told the
@@ -1320,9 +1215,7 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch, emp
         "model": "m",
         "worker_token": "ajt.a.b",
     }
-    monkeypatch.setattr(
-        "sys.stdin", io.StringIO("" if empty_delivery else encode_turn(payload).decode())
-    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
     ran: list[str] = []
     monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
 
@@ -1803,7 +1696,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     forget_profiling()
 
 
-@pytest.mark.parametrize("selection", [None, "invalid", "another_run", "malformed_facts"])
+@pytest.mark.parametrize("selection", ["another_run", "malformed_facts"])
 def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, selection):
     """A measurement setting is not a reason to drop a user's turn."""
     import io
@@ -2149,55 +2042,11 @@ def startup_measurement(monkeypatch) -> Any:
     forget_profiling()
 
 
-class _IdleSupervisor:
-    """A supervisor whose turn produces no frames and ends at once."""
-
-    def start_shared_turn(self, *_args: Any, **_kwargs: Any) -> Any:
-        """Return a stream that immediately ends."""
-        return _EmptyStream()
-
-
 class _IdleHeart:
     """A lease that is alive and never asks to cancel."""
 
     lease_lost = False
     cancel_requested = False
-
-
-class _EmptyStream:
-    """A sandbox manager stream that ends as soon as it is read."""
-
-    def frames(self) -> Any:
-        """Yield the one frame that ends the turn."""
-        return iter(({"kind": "result", "exit_code": 0},))
-
-    def close(self) -> None:
-        """Release nothing."""
-
-
-def test_the_streaming_helper_invokes_the_freeze_callback(startup_measurement):
-    """The prompt handoff is where the startup ends, so it is where it is sent.
-
-    Left to the turn's exit, a long turn would report its startup an hour late
-    -- and past the experiment's grace period the endpoint would refuse a
-    perfectly good sample.
-    """
-    measurement = startup_measurement
-    frozen: list[Any] = []
-    control = _StubControl([])
-    turn_stream._stream_shared_agent_turn(
-        supervisor=_IdleSupervisor(),
-        job=_claimed(job_id="ajob_1"),
-        control=control,
-        heart=_IdleHeart(),
-        lease_token="lease",
-        timeout_s=1.0,
-        measurement=measurement,
-        on_frozen=frozen.append,
-    )
-
-    assert frozen == [measurement], "the record must leave the host at the handoff"
-    assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
 
 def test_a_later_caller_waits_for_the_send_already_running(

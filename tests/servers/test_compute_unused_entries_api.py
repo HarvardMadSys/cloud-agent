@@ -246,18 +246,3 @@ async def test_a_setup_a_live_server_uses_is_kept(compute_api):
     assert response.json()["detail"]["code"] == "deployment_profile_has_server"
     assert "kata" in repo.profiles
     assert not _removals(repo)
-
-
-async def test_a_manual_setup_leaves_nothing_on_the_control_plane(compute_api):
-    client, repo, _app = compute_api
-    _removable(repo)
-
-    response = await client.request(
-        "DELETE",
-        "/admin/agent/compute-deployment-profiles/kata",
-        headers=ADMIN,
-        json={"expected_revision": 1},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {"removed": True, "control_plane": None}

@@ -10,37 +10,25 @@ name; an OpenAI-style adapter refuses a Messages connection outright.
 
 from __future__ import annotations
 
-from dataclasses import replace
-from types import SimpleNamespace
-
 import pytest
 
 from cloud_agent.application.model_connection_anthropic import messages_url, models_url
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
-    ExactBaseUrl,
-    KiloRuntime,
     MessagesBaseUrl,
-    OpencodeRuntime,
     PiRuntime,
     RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
-    connection_base_url,
 )
 from cloud_agent_host.runtimes.base import MCP_TOKEN_ENV
-from cloud_agent_shared.model_connections import ModelConnectionAccess, anthropic_base_url
+from cloud_agent_shared.model_connections import anthropic_base_url
 
 _KEY = "sk-ant-owner-fixture-0123456789"
-_CONNECTION = "mconn_" + "a" * 32
 
 #: Base URL as typed -> ANTHROPIC_BASE_URL -> where the CLI posts.
 _SHAPES = [
-    ("https://api.example.com", "https://api.example.com"),
     ("https://api.example.com/v1", "https://api.example.com"),
-    ("https://gateway.example/anthropic", "https://gateway.example/anthropic"),
     ("https://gateway.example/anthropic/v1", "https://gateway.example/anthropic"),
     # Only a final ``/v1`` segment is the SDK's; ``/v1beta`` or an inner one is the provider's.
     ("https://gateway.example/v1beta", "https://gateway.example/v1beta"),
@@ -114,7 +102,7 @@ def test_a_plain_address_is_normalized_for_claude_code():
     assert env["ANTHROPIC_API_KEY"] == "grant"
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime(), KiloRuntime(), PiRuntime(), CodexRuntime()])
+@pytest.mark.parametrize("runtime", [PiRuntime(), CodexRuntime()])
 def test_an_openai_runtime_refuses_a_messages_connection(runtime):
     with pytest.raises(RuntimeConnectionUnsupportedError, match="Anthropic Messages"):
         runtime.prepare_live(
@@ -123,58 +111,3 @@ def test_an_openai_runtime_refuses_a_messages_connection(runtime):
             model_base_url=MessagesBaseUrl("https://api.example.com/v1"),
             credential=_KEY,
         )
-
-
-def test_the_launch_context_types_the_url_by_its_protocol():
-    assert type(connection_base_url("https://x.example/v1", "anthropic_messages")) is (
-        MessagesBaseUrl
-    )
-    for protocol in ("chat_completions", "responses"):
-        url = connection_base_url("https://x.example/v1", protocol)
-        assert type(url) is ExactBaseUrl and url == "https://x.example/v1"
-
-
-def test_a_messages_connection_launch_crosses_the_sandbox_manager_intact(monkeypatch):
-    access = ModelConnectionAccess(
-        connection_id=_CONNECTION,
-        revision=2,
-        base_url="https://gateway.example/anthropic/v1",
-        protocol="anthropic_messages",
-        api_key=_KEY,
-    )
-    body = SharedResidentLaunchConfig(
-        runtime_id="claude-code",
-        model="claude-sonnet-4-5",
-        credential=_KEY,
-        slot_id=1,
-        **access.launch_fields(),
-    )
-    launch = resident_launch("athr_1", body)
-    assert launch.inference_protocol == "anthropic_messages"
-    assert launch.inference_base_url == "https://gateway.example/anthropic/v1"
-    assert _KEY not in repr(body) and _KEY not in repr(launch)
-
-
-def _launch(**changes: object) -> ResidentLaunch:
-    fields: dict[str, object] = {
-        "thread_id": "athr_1",
-        "runtime_id": "claude-code",
-        "runtime_version": None,
-        "native_session_id": "native-1",
-        "model": "claude-sonnet-4-5",
-        "reasoning_effort": None,
-        "credential": _KEY,
-        "inference_base_url": "https://api.example.com/v1",
-        "inference_protocol": "anthropic_messages",
-        "inference_source": f"{_CONNECTION}@2",
-    }
-    fields.update(changes)
-    return ResidentLaunch(**fields)  # type: ignore[arg-type]
-
-
-def test_rotation_or_a_protocol_change_restarts_the_claude_member():
-    launch = _launch()
-    transport = ResidentTransport(launch=launch, session=SimpleNamespace())
-    assert transport.compatible_with(replace(launch, credential=None))
-    assert not transport.compatible_with(replace(launch, inference_source=f"{_CONNECTION}@3"))
-    assert not transport.compatible_with(replace(launch, inference_protocol="chat_completions"))

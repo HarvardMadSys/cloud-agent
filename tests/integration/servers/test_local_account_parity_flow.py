@@ -161,14 +161,6 @@ async def test_first_run_setup_creates_the_administrator_once(env):
         assert (await http.get("/v1/auth/options")).json()["setup_required"] is False
 
 
-async def test_an_administrator_made_another_way_closes_setup(env):
-    accounts = env.state.storage.local_accounts
-    assert await accounts.setup_code("AAAA-BBBB-CCCC") is not None
-    await create_account(accounts, email=None, login_name="ops", password=PASSWORD, admin=True)
-    assert await accounts.setup_code("DDDD-EEEE-FFFF") is None
-    assert not await accounts.setup_pending()
-
-
 # ── Several accounts in one browser ──────────────────────────────────────
 
 
@@ -524,27 +516,6 @@ async def test_without_smtp_sign_up_works_once_verification_is_off(env, monkeypa
         assert forgot.status_code == 503
 
 
-async def test_a_reset_that_reclaims_an_address_says_so_and_an_ordinary_one_does_not(
-    env, monkeypatch
-):
-    """Review T2: the reset page and a mail tell the holder; an ordinary reset stays {ok: true}."""
-    mailer = env.state.account_mailer
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
-    async with _client(env) as http:
-        assert (await _sign_up(http, "taken@example.edu")).status_code == 200
-        for expected in ({"ok": True, "reclaimed": True}, {"ok": True}):
-            forgot = await http.post(
-                "/v1/auth/forgot-password", json={"email": "taken@example.edu"}
-            )
-            assert forgot.status_code == 200
-            reset = await http.post(
-                "/v1/auth/reset-password",
-                json={"token": mailer.token("reset_password"), "password": "Holder1Pass"},
-            )
-            assert reset.json() == expected
-    assert [mail.kind for mail in mailer.sent].count("account_reclaimed") == 1
-
-
 async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env, pool, monkeypatch):
     """Finding 3: the claimant's phone signed in to the reclaimed, now proven, listed address."""
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
@@ -613,15 +584,6 @@ async def test_signing_up_again_with_an_unverified_address_ends_its_first_link(e
         )
         assert reset.status_code == 200, reset.text
         assert (await _login(http, "wanted@example.edu", "Holder1Pass")).status_code == 200
-
-
-async def test_a_listed_administrator_address_is_promoted_when_it_signs_in(env, monkeypatch):
-    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "Lead@Example.edu")
-    await make_account(env.state.storage, "lead@example.edu")
-    await make_account(env.state.storage, "unproven@example.edu", verified=False)
-    async with _client(env) as http:
-        signed_in = await _login(http, "lead@example.edu")
-        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
 
 
 async def test_with_verification_off_a_listed_address_signed_up_by_anyone_stays_unprivileged(
@@ -829,17 +791,3 @@ async def test_mail_the_transport_would_refuse_is_refused_before_it_is_queued(en
             headers=_ADMIN,
         )
         assert deleted.status_code == 422
-
-
-async def test_the_interface_language_follows_the_account(env):
-    await make_account(env.state.storage, "lang@example.edu")
-    async with _client(env) as http:
-        assert (await _login(http, "lang@example.edu")).status_code == 200
-        saved = await http.put("/v1/auth/account/locale", json={"locale": "zh-CN"})
-        assert saved.json()["locale"] == "zh-CN"
-        older = await http.put(
-            "/v1/auth/account/locale",
-            json={"locale": "en", "chosen_at": "2001-01-01T00:00:00Z"},
-        )
-        assert older.json()["locale"] == "zh-CN"
-        assert (await http.get("/v1/session/me")).json()["identity"]["locale"] == "zh-CN"

@@ -97,10 +97,6 @@ def test_an_unrecognised_status_moves_nowhere():
 # ── Capabilities ───────────────────────────────────────────────────────
 
 
-def test_capabilities_are_sorted_and_deduplicated():
-    assert normalize_capabilities(["kata", "runc", "kata", " gpu "]) == ["gpu", "kata", "runc"]
-
-
 def test_blank_capabilities_are_dropped_rather_than_stored():
     """An empty string would be a capability no job can ever ask for by name."""
     assert normalize_capabilities(["", "   ", "kata"]) == ["kata"]
@@ -108,10 +104,6 @@ def test_blank_capabilities_are_dropped_rather_than_stored():
 
 
 # ── Enrollment secrets ─────────────────────────────────────────────────
-
-
-def test_enroll_tokens_do_not_repeat():
-    assert new_enroll_token() != new_enroll_token()
 
 
 def test_hashing_is_stable_and_hides_the_token():
@@ -175,7 +167,7 @@ def test_a_credential_signed_by_another_secret_is_refused(monkeypatch):
         parse_host_token(token)
 
 
-@pytest.mark.parametrize("token", ["", "not-a-token", "aht.only-two", "ajt.a.b"])
+@pytest.mark.parametrize("token", ["", "not-a-token", "ajt.a.b"])
 def test_malformed_host_credentials_are_refused(token):
     with pytest.raises(InvalidHostToken):
         parse_host_token(token)

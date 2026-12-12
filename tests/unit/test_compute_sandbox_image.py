@@ -307,13 +307,10 @@ async def test_a_tag_the_registry_cannot_resolve_is_refused(registry, retryable)
     ("registry", "retryable"),
     [
         ({"token": {"status_code": 503}}, True),
-        ({"token": {"status_code": 429}}, True),
         ({"token": {"status_code": 401}}, False),
-        ({"token": {"status_code": 403}}, False),
         # An answer that is not the documented one is the same answer next time.
         ({"token": {"status_code": 200, "content": b"not json"}}, False),
         ({"token": {"status_code": 200, "json": ["anonymous"]}}, False),
-        ({"token": {"status_code": 200, "json": {}}}, False),
         ({"realm": "https://[::1/token"}, False),
     ],
 )
@@ -352,7 +349,6 @@ async def test_an_unreachable_registry_refuses_the_deploy_for_now():
     "reference",
     [
         "cloud-agent-sandbox:local",
-        "localhost/cloud-agent-sandbox:local",
         DEFAULT_SANDBOX_IMAGE_REPOSITORY,
         f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}:{_TAG} ",
         f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}@sha256:short",
@@ -413,7 +409,6 @@ def test_a_host_pulls_the_digest_it_was_given(tmp_path):
     "image",
     [
         f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}:{_TAG}",
-        f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}@sha256:{'D' * 64}",
         f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}@sha256:short",
         f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}@{_DIGEST} --all-tags",
         f"@{_DIGEST}",

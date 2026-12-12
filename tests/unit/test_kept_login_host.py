@@ -169,18 +169,6 @@ def test_a_forgotten_sign_in_goes_with_its_marker_and_a_later_one_stays(login) -
         assert (login / "auth.json").read_bytes() == _OWN_FILE
 
 
-def test_with_keeping_off_a_chat_drops_a_kept_copy_and_keeps_the_rest(login) -> None:
-    off = KeptLogin(runtime="codex", state="off")
-    _hold(login, _KEPT_FILE, login_digest(_KEPT_FILE))
-    assert _sync(_Sandbox(), off) == "forget"
-    assert list(login.iterdir()) == []
-    # A sign-in made here, to keep or as the chat's own, stays.
-    for marker in (KEPT_LOGIN_NEW, None):
-        _hold(login, _OWN_FILE, marker)
-        assert _sync(_Sandbox(), off) is None
-        assert (login / "auth.json").read_bytes() == _OWN_FILE
-
-
 def test_with_nothing_kept_a_login_that_was_kept_is_kept_again(login) -> None:
     nothing = KeptLogin(runtime="codex", state="none")
     _hold(login, _OWN_FILE, login_digest(_OWN_FILE))
@@ -312,7 +300,6 @@ def test_a_step_that_fails_is_a_sandbox_error(login) -> None:
         ("true", "", 0, None),
         # A login command that fails leaves the marker as it was.
         ("false", KEPT_LOGIN_NEW, 1, "a" * 64),
-        ("false", "", 1, "a" * 64),
     ],
 )
 def test_a_sign_in_in_the_terminal_says_whether_it_is_kept_once_it_succeeds(

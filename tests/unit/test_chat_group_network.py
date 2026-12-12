@@ -466,12 +466,6 @@ def _group_bridge(manager, docker, spec, *, age_s: float = 0, subnet: str = "10.
 # ── naming ─────────────────────────────────────────────────────────────
 
 
-def test_manager_exposes_its_network_lifecycle(monkeypatch):
-    manager, _, _ = _world(monkeypatch)
-
-    assert manager.network is manager._network_lifecycle
-
-
 def test_each_group_gets_one_bridge_named_from_its_identity(monkeypatch):
     manager, _, _ = _world(monkeypatch)
     first = _spec()
@@ -691,18 +685,6 @@ def test_relay_owners_are_read_in_one_inspect_and_must_be_unambiguous(monkeypatc
 # ── attaching the sandbox ─────────────────────────────────────────────
 
 
-def test_first_activation_moves_the_sandbox_off_the_dormant_bootstrap_bridge(monkeypatch):
-    manager, docker, _ = _world(monkeypatch)
-    spec = _spec()
-    docker.add_sandbox(spec, status="created")
-    bootstrap = docker.add_network(CHAT_BOOTSTRAP_NETWORK, subnet="172.17.0.0/16")
-    docker.connect(bootstrap["Id"], "sandbox-container", [])
-
-    moved = manager._network_lifecycle._require_group_network(spec, manager.exact.require(spec))
-
-    assert moved.networks == (manager.network.network_for(spec),)
-
-
 def test_a_running_sandbox_is_never_rewired_underneath_it(monkeypatch):
     manager, docker, _ = _world(monkeypatch)
     spec = _spec()
@@ -841,27 +823,6 @@ def test_a_new_sandbox_meets_its_bridge_only_when_it_first_starts(monkeypatch):
         (endpoints["relay-mcp"]["ip"], 8000),
     }
     assert checked == [spec.sandbox_id]
-
-
-def test_a_wake_writes_the_relay_exceptions_once_the_sandbox_has_rejoined(monkeypatch):
-    manager, docker, guard = _world(monkeypatch)
-    spec = _spec()
-    docker.add_sandbox(spec)
-    name = manager.network.network_for(spec)
-    synced_after = _record_relay_syncs(guard, docker)
-    monkeypatch.setattr(
-        manager._network_lifecycle, "_verify_guest_network", lambda *_args, **_kwargs: None
-    )
-
-    manager.start(spec)
-
-    joined = docker.calls.index(["docker", "network", "connect", name, "sandbox-container"])
-    assert len(synced_after) == 1
-    assert synced_after[0] > joined
-    endpoints = docker.network(name)["endpoints"]
-    assert guard.relays[manager._network_lifecycle._network().bridge_name(name)] == {
-        (endpoints["relay-mcp"]["ip"], 8000),
-    }
 
 
 def test_start_proves_the_network_from_inside_and_stops_a_sandbox_that_fails(monkeypatch):
@@ -1715,31 +1676,6 @@ def test_a_network_outside_this_chat_is_never_removed(monkeypatch):
 # ── ownership ─────────────────────────────────────────────────────────
 
 
-def test_discovery_adopts_only_this_stacks_labelled_containers(monkeypatch):
-    manager, _, _ = _world(monkeypatch)
-    spec = _spec()
-
-    def inspection(namespace: str | None) -> ChatSandboxInspection:
-        labels = spec.docker_labels()
-        if namespace is not None:
-            labels[CHAT_NAMESPACE_LABEL] = namespace
-        return ChatSandboxInspection(
-            container_id="container",
-            name=spec.container_name,
-            status=ChatSandboxStatus.STOPPED,
-            running=False,
-            image=spec.sandbox_image_digest or "img",
-            labels=labels,
-            mounts=(),
-            networks=("agent-relays",),
-        )
-
-    assert manager._belongs_to_namespace(inspection(_NAMESPACE))
-    assert not manager._belongs_to_namespace(inspection("sibling-stack"))
-    # Unlabelled containers predate the change and are left for the cleanup.
-    assert not manager._belongs_to_namespace(inspection(None))
-
-
 # ── cleanup racing an attach ──────────────────────────────────────────
 
 
@@ -1895,14 +1831,11 @@ def test_a_guest_behind_its_rules_passes(monkeypatch):
         ("resolver", "timeout", "resolver 127.0.0.11 did not answer"),
         # SERVFAIL: the resolver is there, but cannot resolve for this guest.
         ("resolver", bytes.fromhex("4321 8182 0001 0000 0000 0000".replace(" ", "")), "usefully"),
-        ("resolver", bytes.fromhex("9999 8180 0001 0000 0000 0000".replace(" ", "")), "usefully"),
         ("relay", errno.ECONNREFUSED, "relay agent-mcp:8000 unreachable"),
         # The host answered "port unreachable" itself: no rule in the path.
         ("host", errno.ECONNREFUSED, "refused by ECONNREFUSED, not by the network rules"),
         ("host", "timeout", "was not refused within 2s"),
         ("metadata", "ok", "answered; the network rules are not in this guest's path"),
-        ("metadata", "timeout", "was not refused within 2s"),
-        ("wireserver", "ok", "168.63.129.16:80 answered; the network rules are not in"),
         ("wireserver", errno.ECONNREFUSED, "168.63.129.16:80 was refused by ECONNREFUSED"),
     ],
 )

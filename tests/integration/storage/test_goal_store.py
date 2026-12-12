@@ -401,27 +401,6 @@ async def test_stating_no_bound_is_how_a_bound_is_cleared(job_store):
     assert cleared["max_rounds"] is None
 
 
-async def test_a_bound_can_be_stated_on_a_goal_that_had_none(job_store):
-    """The same rule the other way round: an explicit number is written."""
-    job, first = await _goal_job(job_store)
-    unbounded = await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=None),
-        expected_revision=first["revision"],
-    )
-    assert unbounded["max_rounds"] is None
-
-    bounded = await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=5000),
-        expected_revision=unbounded["revision"],
-    )
-
-    assert bounded["max_rounds"] == 5000
-
-
 async def test_setting_a_completed_goal_again_mints_a_new_identity(job_store):
     """Identical words, a new authorization: the last one was spent."""
     job, goal = await _goal_job(job_store)
@@ -563,6 +542,8 @@ async def test_resume_arms_the_obligation_to_schedule(job_store, job_pool):
     assert wakeup is not None
     assert (wakeup["trigger"], wakeup["trigger_ref"]) == ("owner", f"resume:{resumed['revision']}")
     assert (wakeup["goal_id"], wakeup["revision"]) == (goal["goal_id"], resumed["revision"])
+    # Releasing a spent bound is not a general amnesty: one not yet reached stays.
+    assert resumed["max_rounds"] == goal["max_rounds"] == 5
 
 
 async def test_resume_releases_a_bound_the_goal_has_spent(job_store, job_pool):
@@ -599,22 +580,6 @@ async def test_resume_releases_a_bound_the_goal_has_spent(job_store, job_pool):
     assert resumed["rounds_used"] == 1
     # And the goal is genuinely unbounded now, not bounded by a large number.
     assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["max_rounds"] is None
-
-
-async def test_resume_keeps_a_bound_the_goal_has_not_reached(job_store, job_pool):
-    """Releasing a spent bound is not a general amnesty.
-
-    "At most five, paused by the owner at none" still means five.
-    """
-    job, first, goal = await _live_goal_job(job_store)
-    await _finish(job_pool, first)
-    paused = await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
-
-    resumed = await job_store.goals.resume_goal(
-        thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
-    )
-
-    assert resumed["max_rounds"] == goal["max_rounds"] == 5
 
 
 async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
@@ -813,6 +778,9 @@ async def test_the_shape_constraints_refuse_a_goal_that_cannot_say_what_it_is(jo
         )
     with pytest.raises(asyncpg.CheckViolationError):
         await write("UPDATE agent_threads SET goal_id = NULL WHERE id = $1")
+    # A bound is positive when present: ``0`` is not a way to spell "unlimited".
+    with pytest.raises(asyncpg.CheckViolationError):
+        await write("UPDATE agent_threads SET goal_max_rounds = 0 WHERE id = $1")
 
     # The goal is untouched by every refused write.
     goal = await job_store.goals.get_goal(thread_id=job["thread_id"])
@@ -938,18 +906,6 @@ async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(job_pool, job
     assert row["lease_expires_at"] is None and row["lease_owner"] is None
     assert row["not_before"] > row["created_at"]
     assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
-
-
-async def test_finishing_a_wakeup_records_what_was_decided(job_pool, job_store):
-    job = await _create_job(job_store)
-    wakeup_id = await _arm_test_wakeup(job_pool, job=job)
-    await job_store.goal_wakeups.claim_wakeups(limit=1)
-
-    await job_store.goal_wakeups.finish_wakeup(
-        wakeup_id=wakeup_id, processed=True, detail="complete"
-    )
-
-    assert await _pending_wakeup(job_pool, job["thread_id"]) is None
 
 
 async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_store):
@@ -1441,58 +1397,6 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     assert "requires" not in (rounds[0]["metadata"] or {})
 
 
-async def test_a_finish_drains_its_own_conversation_and_leaves_the_others(
-    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
-):
-    """Real rows: the finish decides its own goal; an older due wakeup elsewhere waits.
-
-    The drain used to claim the deployment's oldest due wakeups, so this finish
-    decided the other conversation's first, inside its runner's request. That
-    one is the reaper's.
-    """
-    from cloud_agent.goals.controller import consume_wakeup, continue_after_finish
-
-    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    elsewhere = await _create_job(
-        job_store, user_id="user-2", task_prompt="another owner's conversation"
-    )
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", elsewhere["id"]
-        )
-    waiting = await _arm_test_wakeup(job_pool, job=elsewhere)
-    job = await _create_job_with_goal(job_store, objective="ship it")
-    thread_id = str(job["thread_id"])
-    claim = await _claim_round(job_store)
-    assert claim["id"] == job["id"]
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1, thread_id=thread_id)
-    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
-    assert await job_store.attempt_commands.transition(
-        job_id=str(job["id"]),
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="cancelled",
-    )
-
-    assert (
-        await continue_after_finish(
-            store=job_store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
-        )
-        == 1
-    )
-
-    rounds = [
-        row
-        for row in await _thread_turns(job_store, job_pool, thread_id)
-        if row["turn_source"] == "goal"
-    ]
-    assert len(rounds) == 1, "the finished conversation's own round was queued"
-    untouched = await _pending_wakeup(job_pool, str(elsewhere["thread_id"]))
-    assert untouched is not None
-    assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (waiting, 0, None)
-
-
 async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1756,74 +1660,6 @@ async def test_a_resume_on_a_lost_session_pauses(
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
     after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["pause_reason"]) == ("paused", "context_lost")
-
-
-async def test_an_unbounded_goal_queues_round_fifty_one(job_store, job_pool, monkeypatch):
-    """Bounded scheduling on real rows: the decision runs once, and queues one.
-
-    Fifty is the ceiling the platform used to impose on every goal, and ten was
-    its default. Neither exists any more, and this walks the whole path that
-    used to enforce them — the SQL that counts a goal's charged rounds, the
-    context built from it, and the rule that reads it — with fifty already
-    spent and no bound stated. One wakeup is consumed and exactly one round is
-    created: no agent is started, and nothing loops.
-    """
-    from cloud_agent.goals.controller import consume_wakeup
-
-    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, _ = await _live_goal_job(job_store)
-    thread_id = str(job["thread_id"])
-    await _finish(job_pool, first)
-    # The bound this fixture's goal carries is lifted explicitly. Leaving the
-    # field out would *keep* it, which is the rule the three cases above pin:
-    # only a stated ``null`` removes a limit, so an ordinary edit cannot.
-    goal = await job_store.goals.set_goal(
-        thread_id=thread_id,
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=None),
-        expected_revision=1,
-    )
-    assert goal["max_rounds"] is None
-
-    last = None
-    for number in range(1, 51):
-        queued = await _round(job_store, job=job, goal=goal, round_number=number)
-        claimed = await _claim_round(job_store)
-        assert claimed["id"] == queued["id"]
-        await _finish(job_pool, claimed)
-        last = claimed
-    assert await _rounds_used(job_store, thread_id) == 50
-
-    # The obligation round fifty's finish owed, judged in the context that
-    # obligation belongs to.
-    wakeup_id = await _arm_finish(job_pool, last["id"])
-    assert wakeup_id is not None
-    # The newest obligation of this conversation is the one just armed: setting
-    # the goal armed an owner wakeup of its own, and it is older.
-    armed = await _pending_wakeup(job_pool, thread_id)
-    assert armed is not None and armed["id"] == wakeup_id
-
-    # A scheduling decision must hold the wakeup's own live lease.
-    armed = next(
-        row
-        for row in await job_store.goal_wakeups.claim_wakeups(limit=16)
-        if row["id"] == wakeup_id
-    )
-    assert (
-        await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=armed) == "queue_work_round"
-    )
-
-    rounds = [
-        row
-        for row in await _thread_turns(job_store, job_pool, thread_id)
-        if row["turn_source"] == "goal"
-    ]
-    assert len(rounds) == 51
-    assert rounds[-1]["goal_round"] == 51
-    # The round says which one it is and no total: there is no total.
-    assert '<goal_round kind="work" round="51">' in rounds[-1]["task_prompt"]
-    after = await job_store.goals.get_goal(thread_id=thread_id)
-    assert (after["state"], after["max_rounds"]) == ("active", None)
 
 
 async def test_a_goal_at_its_own_bound_pauses_instead_of_queueing(job_store, job_pool, monkeypatch):

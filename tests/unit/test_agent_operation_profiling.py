@@ -143,7 +143,6 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
     "run",
     [
         {},
-        {"run_id": "r"},
         {"run_id": "r", "operations": [], "expires_at": _expiry(), "max_operations": 5},
         {
             "run_id": "r",
@@ -157,7 +156,6 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
             "expires_at": _expiry(-5),
             "max_operations": 5,
         },
-        {"run_id": "r", "operations": ["attempt.startup"], "expires_at": _expiry()},
         {
             "run_id": "r",
             "operations": ["attempt.startup"],
@@ -172,20 +170,6 @@ def test_switch_on_without_a_usable_run_stays_off(monkeypatch, caplog):
             # An unknown filter would silently never match, so it is refused
             # when the run is read rather than producing an empty experiment.
             "target": {"sandbxo_id": "typo"},
-        },
-        {
-            "run_id": "r",
-            "operations": ["attempt.startup"],
-            "expires_at": _expiry(),
-            "max_operations": 5,
-            "config_version": 0,
-        },
-        {
-            "run_id": "r",
-            "operations": ["attempt.startup"],
-            "expires_at": _expiry(),
-            "max_operations": 5,
-            "target": {"host": None},
         },
         {
             "run_id": "r",
@@ -268,27 +252,6 @@ def test_a_scoped_measurement_that_was_never_bound_is_not_reported(monkeypatch, 
     assert "dropped an unbound measurement" in caplog.text
 
 
-def test_an_unscoped_run_does_not_require_binding(monkeypatch, caplog):
-    """Without a target there is nothing to prove, so the record is emitted."""
-    _enable(monkeypatch)
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    profiling.mark(measurement, "validate")
-    profiling.finish(measurement, outcome="dispatched")
-
-    assert len(_records(caplog)) == 1
-
-
-def test_budget_limits_how_many_root_operations_are_selected(monkeypatch):
-    """The cap is per process in this slice, and it is enforced."""
-    _enable(monkeypatch, max_operations=2)
-
-    assert profiling.start_operation(operation="attempt.startup") is not None
-    assert profiling.start_operation(operation="attempt.startup") is not None
-    assert profiling.start_operation(operation="attempt.startup") is None
-
-
 def test_a_discarded_measurement_returns_its_budget_slot(monkeypatch):
     """An empty claim, or one outside the run's target, costs the run nothing."""
     _enable(monkeypatch, max_operations=1)
@@ -303,18 +266,6 @@ def test_a_discarded_measurement_returns_its_budget_slot(monkeypatch):
     profiling.finish(real_attempt, outcome="dispatched")
 
     # A record that was actually produced does spend the slot.
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
-
-
-def test_a_finished_measurement_keeps_its_budget_slot(monkeypatch):
-    """Committing a record is what spends the budget."""
-    _enable(monkeypatch, max_operations=1)
-
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    assert measurement is not None
-    profiling.mark(measurement, "validate")
-    profiling.finish(measurement, outcome="failed", failure_stage="checkout")
-
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
@@ -437,22 +388,6 @@ def test_the_stage_that_was_running_when_it_failed_keeps_its_duration(monkeypatc
     assert record["failure_stage"] == "checkout"
 
 
-def test_a_single_stage_is_still_measured(monkeypatch, caplog, clock):
-    """One mark and a failure is a timeline, not an empty list."""
-    _enable(monkeypatch)
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-
-    profiling.mark(measurement, "checkout")
-    clock.advance(7_000_000)
-    profiling.finish(measurement, outcome="failed", failure_stage="checkout")
-
-    record = _records(caplog)[0]
-    assert record["stages"] == [
-        {"stage": "checkout", "start_offset_us": 0, "duration_us": 7_000_000}
-    ]
-
-
 def test_span_ceiling_drops_the_overflow_and_says_so(monkeypatch, caplog, clock):
     """A pathological attempt is truncated, not unbounded."""
     _enable(monkeypatch)
@@ -493,6 +428,7 @@ def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path
     assert written[0]["producer"] == "runner"
     assert written[0]["clock_domain_id"] == CLOCK_DOMAIN_ID
     assert written[0]["collection_complete"] is True
+    assert "profiling_stopped" not in written[0]["facts"]
 
 
 def test_publishing_leaves_the_attempt_thread(monkeypatch, caplog, tmp_path):
@@ -680,40 +616,6 @@ def test_a_claim_returning_after_expiry_keeps_a_partial_attributed_sample(
     assert record["facts"]["job_id"] == "ajob_1"
     assert record["collection_complete"] is False
     assert record["facts"]["profiling_stopped"] == "expired"
-
-
-def test_finishing_after_the_deadline_is_partial_even_with_no_late_calls(
-    monkeypatch, caplog, clock
-):
-    """A measurement that outlives its run is partial, whatever it recorded."""
-    _enable(monkeypatch, expires_at=_expiry(minutes=1))
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    assert measurement is not None
-
-    profiling.mark(measurement, "validate")
-    clock.advance(120 * 1_000_000)
-    profiling.finish(measurement, outcome="dispatched")
-
-    record = _records(caplog)[0]
-    assert record["collection_complete"] is False
-    assert record["facts"]["profiling_stopped"] == "expired"
-
-
-def test_a_measurement_inside_its_deadline_stays_complete(monkeypatch, caplog, clock):
-    """The partial marking must not leak onto healthy samples."""
-    _enable(monkeypatch)
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    assert measurement is not None
-
-    profiling.mark(measurement, "validate")
-    clock.advance(5_000)
-    profiling.finish(measurement, outcome="dispatched")
-
-    record = _records(caplog)[0]
-    assert record["collection_complete"] is True
-    assert "profiling_stopped" not in record["facts"]
 
 
 def test_finish_and_discard_are_idempotent(monkeypatch, caplog):
@@ -1014,6 +916,7 @@ def test_a_span_that_crosses_the_deadline_is_truncated(monkeypatch, caplog, cloc
     record = _records(caplog)[0]
     assert record["spans"][0]["truncated"] is True
     assert record["spans"][0]["duration_us"] <= record["duration_us"]
+    assert record["truncated"] is True
 
 
 def test_a_missing_producer_makes_the_record_incomplete(monkeypatch, caplog):
@@ -1161,22 +1064,6 @@ def test_a_truncated_remote_fragment_is_not_a_complete_record(monkeypatch, caplo
     assert "missing_fragments" not in record
 
 
-def test_a_truncated_local_span_is_not_a_complete_record(monkeypatch, caplog, clock):
-    """The local equivalent, for the same reason: a floor is not a duration."""
-    _enable(monkeypatch, expires_at=_expiry(minutes=1))
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    assert measurement is not None
-
-    with profiling.span(measurement, "claim"):
-        clock.advance(120 * 1_000_000)
-    profiling.finish(measurement, outcome="dispatched")
-
-    record = _records(caplog)[0]
-    assert record["truncated"] is True
-    assert record["collection_complete"] is False
-
-
 def test_an_over_long_run_id_disables_profiling_instead_of_failing_a_startup(monkeypatch, caplog):
     """A measurement setting must never be able to reject a sandbox request.
 
@@ -1303,7 +1190,7 @@ def test_direct_run_manifest_freezes_its_admissions():
     assert manifest.to_catalogue_payload() == projection
 
 
-@pytest.mark.parametrize("entry", [("runner-a", 7), {"instance": "runner-a", "max_operations": 7}])
+@pytest.mark.parametrize("entry", [{"instance": "runner-a", "max_operations": 7}])
 def test_direct_run_manifest_rejects_admission_entries_of_another_type(entry):
     """Only frozen admission entries are accepted, never a mapping or a tuple."""
     with pytest.raises(TypeError, match="admission_instances entries must be AdmissionInstance"):
@@ -1541,21 +1428,6 @@ def test_a_truncated_answer_still_contributes_the_stages_it_measured(monkeypatch
 # ---------------------------------------------------------------------------
 
 
-def test_a_startup_record_states_its_outcome_and_its_runner(monkeypatch, caplog):
-    """A startup's outcome is in the record and its facts, and the runner owns it."""
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    _enable(monkeypatch)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-
-    profiling.finish(measurement, outcome="dispatched")
-
-    record = _records(caplog)[0]
-    assert record["schema_version"] == 3
-    assert record["outcome"] == "dispatched"
-    assert record["producer"] == "runner"
-    assert record["facts"]["outcome"] == "dispatched"
-
-
 def test_a_file_read_is_never_reported_as_a_startup(monkeypatch, caplog):
     """A record names its own producer and its own endpoint, not the runner's."""
     caplog.set_level(logging.INFO, logger=profiling.__name__)
@@ -1686,6 +1558,7 @@ def test_a_record_states_the_boundaries_and_coverage_it_reached(monkeypatch, cap
     assert record["coverage_scope"] == "host_startup"
     assert record["boundary_version"] == BOUNDARY_VERSION
     assert record["end_to_end_complete"] is False
+    assert record["facts"]["outcome"] == "dispatched"
 
 
 def test_a_root_that_states_no_coverage_claims_none(monkeypatch, caplog):

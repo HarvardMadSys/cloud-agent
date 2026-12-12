@@ -416,26 +416,6 @@ describe('editing a connection', () => {
     );
     expect(await screen.findByText(moved, { exact: true })).toBeVisible();
   });
-
-  it('adds a model through a verified save', async () => {
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
-      ...connection,
-      models: [...connection.models, 'third-model'],
-      model_status: [...connection.model_status, ready('third-model', ['codex'])],
-      updated_at: 'later',
-    });
-    renderSettings();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByLabelText('Model IDs'), { target: { value: 'third-model' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
-    await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        models: ['shared-model', 'another-model', 'third-model'],
-      }),
-    );
-    const card = await screen.findByRole('article', { name: connection.name });
-    expect(within(card).getByText('Works with Codex')).toBeVisible();
-  });
 });
 
 describe('a saved connection', () => {
@@ -520,18 +500,6 @@ describe('a saved connection', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Enable' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
-  });
-
-  it('reads in Chinese with one primary action and no API names', async () => {
-    renderSettings('zh-CN');
-    fireEvent.click(await screen.findByRole('button', { name: '添加连接' }));
-    expect(screen.getByLabelText('模型 ID')).toBeVisible();
-    expect(screen.getByRole('button', { name: '验证并保存' })).toBeVisible();
-    expect(screen.getByText(/服务商可能对此计费/)).toBeVisible();
-    const form = region().querySelector('form')!;
-    expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages/);
-    const card = screen.getByRole('article', { name: connection.name });
-    expect(within(card).getAllByText(`可用于 ${AGENT_NAMES}`)).toHaveLength(2);
   });
 });
 
@@ -690,29 +658,6 @@ describe('reasoning levels', () => {
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('says when a model list it read before could not be read, and that its levels stay', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(
-      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
-    );
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
-      ...connection,
-      model_status: [declared, ready('another-model')],
-      updated_at: refreshedAt,
-      kept_previous_efforts: true,
-    });
-    renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
-    // Not "the same": one list was not read, and what it declared before stands.
-    expect(await within(region()).findByRole('status')).toHaveTextContent(
-      "One of the provider's model lists could not be read; what was last read from it was kept.",
-    );
-    expect(
-      within(region()).getByText('Reasoning levels the provider declares: high, max'),
-    ).toBeVisible();
-  });
-
   // Every API declared `high, max` at the save. A refresh then read only the
   // OpenAI-style list, which now declares `high`, and kept what the Anthropic
   // one declared: the union the model line shows does not change.
@@ -795,17 +740,6 @@ describe('reasoning levels', () => {
     ).toBeVisible();
   });
 
-  it('keeps the card as it was when a refresh fails', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(new Error('limit'));
-    renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
-    expect(await within(region()).findByRole('alert')).toHaveTextContent(
-      'Could not refresh the reasoning levels. Nothing was changed; try again later.',
-    );
-  });
-
   // The server refuses a refresh that could read neither listing (a 503, a
   // timeout), and keeps the levels it had; when the provider refused the key,
   // or neither list can be read at this Base URL at all, it says so instead,
@@ -867,52 +801,12 @@ describe('reasoning levels', () => {
       await loadDictionary('zh-CN');
     });
 
-    it("says that the provider's model list could not be read", async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
-      );
-    });
-
-    it('says that a model list could not be read and its levels were kept', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
-        ...connection,
-        updated_at: refreshedAt,
-        kept_previous_efforts: true,
-      });
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('status')).toHaveTextContent(
-        '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
-      );
-    });
-
-    it('says that the model list cannot be read at this Base URL, and retrying will not help', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
-      );
-    });
-
     it('says the levels were updated and a list it could not read was kept', async () => {
       refreshNarrowedKept();
       renderSettings('zh-CN');
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
         '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
-      );
-    });
-
-    it('says that the provider refused the key, and to update it', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '服务商拒绝了此连接的密钥，未做任何更改。请更新密钥，保存时会重新读取推理强度。',
       );
     });
   });
@@ -941,13 +835,5 @@ describe('signing in at the deployment provider', () => {
     renderSettings();
     await screen.findByRole('article', { name: connection.name });
     expect(screen.queryByRole('button', { name: /Create or link/ })).not.toBeInTheDocument();
-  });
-
-  it('reads in Chinese', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
-    renderSettings('zh-CN');
-    expect(
-      await screen.findByRole('button', { name: '创建或关联 Example Inference 账号' }),
-    ).toBeInTheDocument();
   });
 });

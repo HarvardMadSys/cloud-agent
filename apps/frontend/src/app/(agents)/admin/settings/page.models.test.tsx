@@ -5,8 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listOperatorModelConnections } from '@/lib/api/adminOperatorModels';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 
 import AdminSettingsPage from './page';
 import { providedList, refusal } from './providedModelsTestFixtures';
@@ -150,21 +153,6 @@ describe('the Models tab of admin Settings', () => {
     expect(listOperatorModelConnections).toHaveBeenCalledTimes(1);
   });
 
-  it('is reached with the arrow keys from the Sandbox tab after it', async () => {
-    render(<AdminSettingsPage />);
-    const sandbox = screen.getByRole('tab', { name: 'Sandbox' });
-    fireEvent.click(sandbox);
-    sandbox.focus();
-    fireEvent.keyDown(sandbox, { key: 'ArrowUp' });
-    const models = screen.getByRole('tab', { name: 'Models' });
-    expect(models).toHaveFocus();
-    expect(models).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(models, { key: 'ArrowRight' });
-    expect(sandbox).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(models).toHaveFocus();
-  });
-
   it('opens from a link, and keeps what it loaded while another tab is shown', async () => {
     window.history.replaceState(null, '', '/admin/settings?tab=models');
     render(<AdminSettingsPage />);
@@ -212,5 +200,33 @@ describe('the Models tab of admin Settings', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Models' }));
     expect(await screen.findByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  });
+
+  it("is marked in the administrator's language, on a page that is English otherwise", async () => {
+    await loadDictionary('zh-CN');
+    window.localStorage.clear();
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <AdminSettingsPage />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    const lang = (element: Element) => element.closest('[lang]')?.getAttribute('lang');
+    const tab = await screen.findByRole('tab', { name: '模型' });
+    expect(lang(tab)).toBe('zh-Hans');
+    expect(lang(screen.getByRole('tab', { name: 'Sandbox' }))).toBe('en');
+    expect(lang(screen.getByRole('searchbox', { name: 'Search settings' }))).toBe('en');
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), {
+      target: { value: '提供的模型' },
+    });
+    const results = screen.getByRole('region', { name: 'Settings search results' });
+    expect(lang(within(results).getByText('提供的模型'))).toBe('zh-Hans');
+    expect(lang(within(results).getByText('模型'))).toBe('zh-Hans');
+
+    fireEvent.click(tab);
+    expect(lang(await screen.findByRole('heading', { name: '本部署提供的模型' }))).toBe('zh-Hans');
+    window.localStorage.clear();
   });
 });

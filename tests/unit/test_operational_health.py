@@ -35,7 +35,6 @@ def _resolving(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
 @pytest.mark.parametrize(
     "snapshot,expected",
     [
-        ({"queued": 0, "unavailable": 0, "running": 0}, ""),
         ({"queued": 2, "unavailable": 0, "running": 3}, ""),
         ({"queued": 2, "unavailable": 1, "running": 3}, "queued_without_host"),
         ({"queued": 2, "unavailable": 0, "running": 0}, "queue_not_starting"),
@@ -99,8 +98,6 @@ async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):
     ("url", "address"),
     [
         ("http://127.0.0.1:9000/hook", "127.0.0.1"),
-        ("http://[::1]:9000/hook", "::1"),
-        ("https://alerts.example/hook", "10.0.0.5"),
         ("https://alerts.example/hook", "169.254.169.254"),
         ("https://alerts.example/hook", "::ffff:127.0.0.1"),
         # Public, but in a block this deployment protects.

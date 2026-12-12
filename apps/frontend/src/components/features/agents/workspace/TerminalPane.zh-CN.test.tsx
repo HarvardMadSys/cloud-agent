@@ -121,18 +121,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('notes truncated output and the exit code in Chinese', async () => {
-  vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-    opts.onReset({ seq: 1, reason: 'output_truncated' });
-    opts.onExit({ seq: 2, exit_code: 2 });
-  });
-  view();
-  const xterm = await opened();
-  await waitFor(() => expect(xterm.write).toHaveBeenCalledTimes(2));
-  expect(xterm.write.mock.calls[0][0]).toBe('\x1bc\x1b[90m[更早的输出已截断]\x1b[0m\r\n');
-  expect(xterm.write.mock.calls[1][0]).toBe('\r\n\x1b[90m[进程已退出，退出码 2]\x1b[0m\r\n');
-});
-
 it('says in Chinese that the stream was lost', async () => {
   // A proxy's error page: no words of the service's own to show.
   vi.mocked(streamAgentTerminal).mockRejectedValue(

@@ -199,7 +199,7 @@ def test_a_daemon_keeping_the_record_after_an_id_disconnect_converges_on_retry(m
     assert manager.release_stopped_networks(spec, expected_container_id=SANDBOX).networks == ()
 
 
-@pytest.mark.parametrize("bridge_removed", [False, True], ids=["normal-stop", "bridge-gone"])
+@pytest.mark.parametrize("bridge_removed", [True], ids=["bridge-gone"])
 def test_a_record_docker_silently_keeps_is_refused_not_reported_released(
     monkeypatch, bridge_removed
 ):

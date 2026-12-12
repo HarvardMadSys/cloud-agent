@@ -492,7 +492,9 @@ export default function ComputeResources({
           }}
         >
           <ComputeSetup
+            catalog={catalog}
             connections={connections}
+            onConnectionSaved={saveConnectionInList}
             onSaved={() => {
               addReturnFocus.current = 'title';
               setAddSetupOpen(false);
@@ -526,7 +528,9 @@ export default function ComputeResources({
           </div>
           {addSetupOpen && (
             <ComputeSetup
+              catalog={catalog}
               connections={connections}
+              onConnectionSaved={saveConnectionInList}
               onSaved={() => {
                 addReturnFocus.current = 'title';
                 setAddSetupOpen(false);

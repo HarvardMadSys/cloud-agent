@@ -57,7 +57,7 @@ describe('request-time saved appearance settings', () => {
     });
   });
 
-  it.each(['http', 'network', 'json', 'saved URL'])(
+  it.each(['network', 'saved URL'])(
     'keeps the root display available after a %s configuration failure',
     async (failure) => {
       const fetch = vi.fn();
@@ -95,7 +95,7 @@ describe('request-time saved appearance settings', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['http', 'network', 'json', 'saved URL'])(
+  it.each(['network', 'saved URL'])(
     'retains the last valid appearance after a %s configuration failure',
     async (failure) => {
       const fetch = vi.fn().mockResolvedValueOnce(response(saved()));

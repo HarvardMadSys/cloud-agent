@@ -26,6 +26,8 @@ export interface SettingsSearchItem {
   targetId: string;
   applicationKey?: string;
   keywords?: string[];
+  /** The language of its words, where it is not the page's English. */
+  lang?: string;
 }
 
 interface StaticSearchField {
@@ -98,7 +100,7 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 's3_uri',
     label: 'S3 bucket',
     description:
-      'Archives go to s3://<bucket>/cloud-agent/sandbox. Checkpoints and snapshots stored in a previous bucket are not restored after a change.',
+      'Archives go to s3://<bucket>/cloud-agent/sandbox. Choose the bucket once: it cannot be changed after the first checkpoint or environment snapshot is stored there, and moving a deployment to another bucket is not supported.',
     keywords: ['destination', 's3'],
   },
   {
@@ -234,12 +236,13 @@ export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
 
 /**
  * The Models tab, as search finds it. Its text follows the administrator's
- * language like the tab does, and the words an administrator would look for
- * lead to it in either.
+ * language like the tab does, `lang` says which, and the words an
+ * administrator would look for lead to it in either.
  */
-export function providedModelsSearchItem(t: Translator): SettingsSearchItem {
+export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
+    lang,
     label: t('adminModels.search.label'),
     description: t('adminModels.search.description'),
     section: t('adminModels.tab'),

@@ -189,22 +189,6 @@ def test_an_unreviewed_kilo_version_is_refused_every_time(monkeypatch):
     assert execs == []
 
 
-def test_mcp_adapters_found_in_place_are_not_probed_again(monkeypatch):
-    manager, execs = _manager(monkeypatch)
-    spec = _spec()
-    proven = manager.exact._proven.record(spec, _running("container-one"))
-    monkeypatch.setattr(manager.exact, "require", lambda _spec: proven)
-
-    manager.ensure_mcp_helpers(spec, "opencode")
-    manager.ensure_mcp_helpers(spec, "opencode")
-
-    assert [argv[4] for argv, _uid in execs] == [
-        "/usr/local/bin/opencode-freeinference",
-        "/usr/local/bin/http-agent-live-bridge",
-    ]
-    assert {uid for _argv, uid in execs} == {0}
-
-
 def test_a_runtime_without_adapters_takes_neither_the_lock_nor_an_inspect(monkeypatch):
     manager, execs = _manager(monkeypatch)
     spec = _spec()

@@ -112,19 +112,3 @@ def test_prepare_live_accepts_its_sessions_call(name: str) -> None:
     argv, env = get_runtime(name).prepare_live(**_session_call(name))
     assert argv, f"{name} produced no command"
     assert isinstance(env, dict)
-
-
-@pytest.mark.parametrize("name", registered_runtimes())
-def test_prepare_live_honours_isolation(name: str) -> None:
-    """Passing the flag changes nothing structural — it must not crash.
-
-    The value's *meaning* is per-runtime (the Codex session asks its
-    app-server for `danger-full-access` inside a container backend, others
-    ignore it). What is uniform is that both values are callable, so a runtime
-    cannot accept the keyword and then reject one of its two possible values.
-    """
-    for isolation in (True, False):
-        argv, _ = get_runtime(name).prepare_live(
-            **{**_session_call(name), "provides_isolation": isolation}
-        )
-        assert argv

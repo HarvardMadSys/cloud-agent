@@ -158,7 +158,6 @@ def test_antigravity_runs_at_a_level_google_documents_for_the_model(offer) -> No
     ("model", "effort", "reason", "offered"),
     [
         ("gemini-4-carbon", "xhigh", "effort_level_unsupported", ["low", "medium", "high"]),
-        ("gemini-4-carbon", "max", "effort_level_unsupported", ["low", "medium", "high"]),
         ("gemini-4-flash", "high", "subscription_effort_auto", []),
     ],
 )

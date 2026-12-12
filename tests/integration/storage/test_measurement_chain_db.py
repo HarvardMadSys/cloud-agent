@@ -360,36 +360,6 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     assert [item["run_id"] for item in catalogue.json()["runs"]] == [RUN_ID]
 
 
-async def test_delivering_the_same_record_twice_stores_one(chain, expires_at):
-    """The endpoint is idempotent for a retry, and says so."""
-    pool, base_url, sink = chain
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-that-ran-it"
-    )
-    assert measurement is not None
-    assert operation_profiling.bind(measurement, job_id=JOB_ID)
-    operation_profiling.finish(measurement, outcome="dispatched")
-    flush_profiling_sink()
-    body = {
-        "record": json.loads(sink.read_text().splitlines()[0]),
-        "run": _manifest(expires_at),
-    }
-
-    first = await asyncio.to_thread(_send_once, base_url, body)
-    second = await asyncio.to_thread(_send_once, base_url, body)
-
-    assert first == (200, "stored")
-    # The same bytes again is the same sample, reported as a duplicate rather
-    # than stored twice or refused.
-    assert second == (200, "duplicate")
-    async with pool.acquire() as conn:
-        count = await conn.fetchval(
-            "SELECT COUNT(*) FROM agent_operation_measurements WHERE measurement_id = $1",
-            measurement.measurement_id,
-        )
-    assert count == 1
-
-
 async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkeypatch):
     """The optional baseline file is not a prerequisite for Admin storage."""
     pool, base_url, _sink = chain

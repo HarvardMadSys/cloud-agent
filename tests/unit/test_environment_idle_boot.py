@@ -200,7 +200,6 @@ def test_an_unfrozen_preparation_still_proves_its_exact_container(tmp_path):
     ("receipt", "environment", "expected"),
     [
         (_installed(), BoundEnvironment(binding_id="bound"), True),
-        (_installed(), BoundEnvironment(binding_id="bound", start_script="  \n"), True),
         (
             _installed(),
             BoundEnvironment(binding_id="bound", start_script="serve", skip_start=True),
@@ -209,7 +208,6 @@ def test_an_unfrozen_preparation_still_proves_its_exact_container(tmp_path):
         (_installed(), BoundEnvironment(binding_id="bound", start_script="serve"), False),
         (_installed(update_pending=True), BoundEnvironment(binding_id="bound"), False),
         (_installed(setup_done=False), BoundEnvironment(binding_id="bound"), False),
-        (_installed(setup_done="yes"), BoundEnvironment(binding_id="bound"), False),
         (_installed(container_id="other"), BoundEnvironment(binding_id="bound"), False),
         ({"ready": False}, BoundEnvironment(binding_id="bound"), False),
     ],

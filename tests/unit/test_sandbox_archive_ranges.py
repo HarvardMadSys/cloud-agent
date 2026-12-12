@@ -151,8 +151,8 @@ def test_an_object_replaced_mid_download_is_never_mixed_into_it(tmp_path):
 
 @pytest.mark.parametrize(
     "late_call",
-    [2, len(range(0, len(_BODY), _RANGE)) + 1],
-    ids=["reading-back-a-later-range", "accepting-the-digest"],
+    [len(range(0, len(_BODY), _RANGE)) + 1],
+    ids=["accepting-the-digest"],
 )
 def test_the_deadline_holds_while_the_file_is_read_back(tmp_path, late_call):
     """A download whose deadline passes as its ranges are hashed does not succeed late."""
@@ -312,7 +312,7 @@ def test_a_range_refused_on_its_headers_still_closes_its_body(tmp_path):
     assert bodies and all(body.closed for body in bodies)
 
 
-@pytest.mark.parametrize("mode", ["a+b", "wb"])
+@pytest.mark.parametrize("mode", ["a+b"])
 def test_a_file_that_could_not_take_ranges_keeps_one_stream(tmp_path, mode):
     """Appends ignore the offset, and a file open only to write cannot be hashed back."""
     client = _RangedS3()

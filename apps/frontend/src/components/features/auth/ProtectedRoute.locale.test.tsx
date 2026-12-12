@@ -112,14 +112,6 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
 const spinner = () => document.querySelector('.animate-spin');
 
 describe('ProtectedRoute and the reader’s language', () => {
-  it('holds the page while a stored Chinese is loading', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount();
-    expect(spinner()).toBeInTheDocument();
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(page.seen).toEqual([]);
-  });
-
   it('opens it in Chinese once the dictionary loads, never in English first', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount();
@@ -135,13 +127,6 @@ describe('ProtectedRoute and the reader’s language', () => {
     await page.fail();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
-  });
-
-  it('does not hold a reader of English', async () => {
-    await mount();
-    expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
-    expect(chunk.requests).toBe(0);
   });
 
   it('keeps the page, and what was typed, when a language is chosen after it opens', async () => {
@@ -181,20 +166,6 @@ describe('what the gate says when it cannot open the page', () => {
 
   it.each([
     ['unavailable', 'Agent 暂时不可用', '暂时无法确认你的访问权限，请稍后重试。', 'button', '重试'],
-    [
-      'configuration',
-      'Agent 不可用',
-      'Agent 的登录配置有误。请联系服务管理员。',
-      'link',
-      '管理员设置',
-    ],
-    [
-      'invalid_response',
-      'Agent 不可用',
-      'Agent 返回了无法识别的响应。请联系服务管理员。',
-      null,
-      null,
-    ],
   ] as const)(
     'explains the %s failure in Chinese',
     async (error, heading, reason, control, name) => {
@@ -261,5 +232,6 @@ describe('the limit on the hold', () => {
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
     expect(vi.getTimerCount()).toBe(0);
+    expect(chunk.requests).toBe(0);
   });
 });

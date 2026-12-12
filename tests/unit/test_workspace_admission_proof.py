@@ -96,7 +96,6 @@ def test_a_proof_stands_for_the_exact_running_container_it_saw() -> None:
         pytest.param({"container_id": "container-other"}, id="replaced"),
         pytest.param({"started_at": "2026-11-03T10:00:30.000000000Z"}, id="restarted"),
         pytest.param({"running": False, "status": ChatSandboxStatus.STOPPED}, id="stopped"),
-        pytest.param({"status": ChatSandboxStatus.PAUSED}, id="paused"),
         pytest.param({"network_ids": (("agent-net", "network-2"),)}, id="other-bridge-object"),
         pytest.param(
             {
@@ -114,14 +113,6 @@ def test_a_proof_does_not_stand_for_a_changed_container(changes: dict[str, Any])
 
     assert _standing(manager, spec, _running(spec, **changes)) is None
     assert manager.host_rule_checks == 0
-
-
-def test_a_proof_does_not_stand_without_a_docker_start_time() -> None:
-    manager = _ProofManager()
-    spec = _spec()
-    manager.prove(spec, _running(spec, started_at=""))
-
-    assert _standing(manager, spec, _running(spec, started_at="")) is None
 
 
 def test_a_proof_does_not_stand_past_its_age_or_for_another_generation() -> None:

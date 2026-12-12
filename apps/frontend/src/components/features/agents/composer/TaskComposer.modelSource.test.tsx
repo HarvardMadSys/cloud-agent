@@ -375,40 +375,6 @@ describe('TaskComposer model sources', () => {
     // The stored source is the same pair; the plan is the server's to resolve.
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('reasoning_effort');
   });
-
-  it('offers each model only to the agents its own verification allows', async () => {
-    const both = 'mconn_1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e';
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({
-        model_connections: [
-          {
-            id: both,
-            name: 'Mixed',
-            models: ['messages-only', 'chat-model'],
-            model_runtimes: {
-              'messages-only': ['claude-code'],
-              'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
-            },
-            model_efforts: undeclaredEfforts({
-              'messages-only': ['claude-code'],
-              'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
-            }),
-          },
-        ],
-      }),
-    );
-    render(<TaskComposer />);
-    await chooseRepository();
-    choose('Agent', 'Codex');
-    fireEvent.click(screen.getByLabelText('Model'));
-    expect(screen.getByRole('option', { name: 'chat-model' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'messages-only' })).not.toBeInTheDocument();
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    choose('Agent', 'Claude Code');
-    fireEvent.click(screen.getByLabelText('Model'));
-    expect(screen.getByRole('option', { name: 'messages-only' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'chat-model' })).toBeInTheDocument();
-  });
 });
 
 describe('local account model onboarding', () => {

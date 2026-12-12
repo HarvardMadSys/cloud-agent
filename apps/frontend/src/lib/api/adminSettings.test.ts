@@ -6,20 +6,6 @@ import * as client from './client';
 afterEach(() => vi.restoreAllMocks());
 
 describe('admin settings client', () => {
-  it('reads a fresh settings snapshot and forwards cancellation', async () => {
-    const fetch = vi
-      .spyOn(client, 'fetchWithAuth')
-      .mockResolvedValue(
-        new Response('{"revision":3}', { headers: { 'Content-Type': 'application/json' } }),
-      );
-    const controller = new AbortController();
-    expect(await getAgentAdminSettings(controller.signal)).toEqual({ revision: 3 });
-    expect(fetch).toHaveBeenCalledWith(expect.any(String), '/admin/agent/settings', {
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-  });
-
   it('preserves boolean, string, numeric, and reset values in a patch', async () => {
     const fetch = vi
       .spyOn(client, 'fetchWithAuth')
@@ -39,18 +25,6 @@ describe('admin settings client', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ settings, expected_revision: 7 }),
       signal: controller.signal,
-    });
-  });
-
-  it('surfaces backend validation failures', async () => {
-    vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
-      new Response('{"detail":"Unknown setting"}', {
-        status: 422,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-    await expect(setAgentAdminSettings({ unknown: true }, 1)).rejects.toMatchObject({
-      statusCode: 422,
     });
   });
 

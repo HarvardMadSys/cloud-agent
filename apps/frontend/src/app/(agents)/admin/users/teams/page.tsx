@@ -119,7 +119,7 @@ function AdminTeams() {
   if (denied) return <AdminRequired />;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Users"

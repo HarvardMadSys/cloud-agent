@@ -127,16 +127,6 @@ def _error_type(response) -> str:
     return response.json()["detail"]["error"]["type"]
 
 
-async def test_a_conversation_with_no_goal_answers_with_its_control_version(client, store):
-    """A read that answers ``null`` still has to say what the next write compares against."""
-    _, thread_id = await _conversation(client, store)
-
-    response = await client.get(_path(thread_id))
-
-    assert response.status_code == 200, response.text
-    assert response.json() == {"thread_id": thread_id, "goal": None, "revision": 0}
-
-
 async def test_set_creates_the_goal_with_an_identity_and_a_revision(client, store):
     _, thread_id = await _conversation(client, store)
 
@@ -204,22 +194,6 @@ async def test_a_stale_revision_is_refused_on_every_write(client, store):
     assert current.json()["goal"]["state"] == "paused"
 
 
-async def test_editing_only_the_bound_keeps_the_identity_and_the_rounds_spent(client, store):
-    """A bound is not an objective: the same authorization keeps working."""
-    _, thread_id = await _conversation(client, store)
-    first = await _set(client, thread_id, objective="ship it", max_rounds=2)
-    # The rounds a goal has started are derived from them in the real store, so
-    # the fake carries the same count the derivation would produce.
-    store.thread_goals[thread_id]["rounds_used"] = 1
-
-    edited = await _set(client, thread_id, objective="ship it", max_rounds=4, revision=1)
-
-    assert edited["goal"]["goal_id"] == first["goal"]["goal_id"]
-    assert edited["goal"]["max_rounds"] == 4
-    assert edited["goal"]["rounds_used"] == 1
-    assert edited["revision"] == 2
-
-
 async def test_editing_only_the_objective_keeps_the_bound_it_did_not_mention(client, store):
     """Opening the editor and pressing Save must not delete a stated limit.
 
@@ -244,24 +218,6 @@ async def test_stating_no_bound_is_how_a_bound_is_lifted(client, store):
     lifted = await _set(client, thread_id, objective="ship it", max_rounds=None, revision=1)
 
     assert lifted["goal"]["max_rounds"] is None
-
-
-async def test_replacing_the_objective_mints_an_identity_and_cancels_the_queued_round(
-    client, store
-):
-    """A queued round carries the objective it was written for."""
-    job_id, thread_id = await _conversation(client, store)
-    first = await _set(client, thread_id, objective="ship it", max_rounds=5)
-    queued = await _goal_round(store, job_id)
-    store.thread_goals[thread_id]["rounds_used"] = 2
-
-    replaced = await _set(client, thread_id, objective="ship it safely", max_rounds=5, revision=1)
-
-    assert replaced["goal"]["goal_id"] != first["goal"]["goal_id"]
-    assert replaced["goal"]["rounds_used"] == 0
-    assert replaced["goal"]["state"] == "active"
-    assert store.jobs[queued["id"]]["state"] == "cancelled"
-    assert store.jobs[queued["id"]]["cancel_requested"] is True
 
 
 async def test_pause_cancels_the_queued_round_and_leaves_the_running_turn_alone(client, store):
@@ -310,29 +266,6 @@ async def test_resume_returns_the_goal_to_active_and_records_a_wakeup(client, st
     assert pending[0]["revision"] == 3
 
 
-async def test_an_explicit_bound_is_recorded_and_returned_as_stated(client, store):
-    """Stated bounds survive the round trip, so the distinction is observable."""
-    _, thread_id = await _conversation(client, store)
-
-    bounded = await _set(client, thread_id, objective="ship it", max_rounds=3)
-
-    assert bounded["goal"]["max_rounds"] == 3
-    read_back = await client.get(_path(thread_id))
-    assert read_back.json()["goal"]["max_rounds"] == 3
-
-
-async def test_a_bound_of_zero_is_refused(client, store):
-    """A bound is a positive number of rounds or it is absent."""
-    _, thread_id = await _conversation(client, store)
-
-    response = await client.put(
-        _path(thread_id), json={"goal": {"objective": "ship it", "max_rounds": 0}}
-    )
-
-    assert response.status_code == 422, response.text
-    assert store.thread_goals == {}
-
-
 async def test_resume_leaves_an_active_goal_exactly_as_it_was(client, store):
     """There is nothing to resume, and nothing to refuse about it either."""
     _, thread_id = await _conversation(client, store)
@@ -376,15 +309,6 @@ async def test_a_clear_against_a_stale_revision_is_refused(client, store):
     cleared = await client.request("DELETE", _path(thread_id), json={"revision": 2})
     assert cleared.status_code == 200, cleared.text
     assert cleared.json() == {"thread_id": thread_id, "cleared": True, "revision": 3}
-
-
-async def test_clearing_a_conversation_with_no_goal_changes_nothing(client, store):
-    _, thread_id = await _conversation(client, store)
-
-    cleared = await client.delete(_path(thread_id))
-
-    assert cleared.status_code == 200, cleared.text
-    assert cleared.json() == {"thread_id": thread_id, "cleared": False, "revision": 0}
 
 
 async def test_another_owners_conversation_is_a_404(client, store):

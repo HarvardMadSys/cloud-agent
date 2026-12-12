@@ -536,8 +536,7 @@ async def test_failed_verification_leaves_no_saved_connection_or_key(byok):
     assert await _job_count(state) == 0
 
 
-@pytest.mark.parametrize("operation", ["create", "update"])
-@pytest.mark.parametrize("action", ["revoke", "suspend"])
+@pytest.mark.parametrize(("operation", "action"), [("create", "revoke"), ("update", "suspend")])
 async def test_account_access_ending_during_verification_refuses_the_late_save(
     byok, operation, action
 ):

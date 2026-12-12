@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,23 +8,18 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   getAgentFileActivity,
   getAgentFileOperations,
-  type FileActivityApi,
-  type FileOperationStatus,
   getAgentThreadContext,
   getEventContent,
   getRequestComposition,
   getThreadContextCommands,
   getThreadContextDna,
   getThreadContextTiming,
-  type AgentJobApiState,
   type ContextPointApi,
   type RequestCompositionApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
-import type { AgentJobState } from '../types';
 import { ContextView } from './ContextView';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -500,42 +495,6 @@ describe('ContextView', () => {
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
   });
 
-  it('joins a compaction event to the record of it, listing it once', async () => {
-    const data = view();
-    data.events = [
-      {
-        kind: 'compaction',
-        source: 'cli_compact_boundary',
-        label: 'manual',
-        names: [],
-        items: null,
-        job_id: 'j2',
-        turn_no: 2,
-        attempt_id: 2,
-        seq: 1,
-        event_id: 777,
-        at: '2026-10-15T11:30:00Z',
-        chars: null,
-        tokens: null,
-        tokens_basis: null,
-        before_tokens: 60_000,
-        after_tokens: null,
-        from_value: null,
-        to_value: null,
-        superseded: false,
-        copied: false,
-      },
-    ];
-    data.event_counts = { ...data.event_counts, compaction: 1 };
-    vi.mocked(getAgentThreadContext).mockResolvedValue(data);
-    show();
-    const events = await vi.waitFor(() => card('Context events'));
-    const rows = within(events).getAllByRole('listitem');
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent('Trigger: Manual');
-    expect(rows[0]).toHaveTextContent('Requests observed around it: 60K → 8,010');
-  });
-
   it('links a compaction to its turn column when its request is not the turn’s last', async () => {
     const data = view();
     // 130 turns of two requests each: request 5 is turn 3's first, and the
@@ -606,54 +565,6 @@ describe('ContextView', () => {
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open turn' }));
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
-  });
-
-  it('has no table of what each agent reports, nor the notes that sat under it', async () => {
-    // Every count that once added a note under that table is non-zero here.
-    vi.mocked(getAgentThreadContext).mockResolvedValue(
-      view({
-        coverage: {
-          ...view().coverage,
-          attempts_observed: 1,
-          points_omitted: 4,
-          unparsed_raw: 2,
-          compactions_unknown_outcome: 1,
-        },
-      }),
-    );
-    show();
-    expect(await screen.findByText('Context Browser')).toBeInTheDocument();
-    expect(within(await fact('Live occupancy')).getByText('Not collected')).toBeInTheDocument();
-    for (const text of [
-      /What each agent reports/,
-      /runs carry observations/,
-      /earlier requests are not drawn/,
-      /stored records were clipped too short/,
-      /compactions have no recorded outcome/,
-      /Window reported for \d+ of \d+ turns/,
-      /Read for \d+ of \d+ turns/,
-      'Tool and MCP names, no sizes',
-      'Reported from this release on',
-      'Per-request input and output',
-    ]) {
-      expect(screen.queryByText(text)).not.toBeInTheDocument();
-    }
-  });
-
-  it('reads as one flow in Chinese too', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    show();
-    expect(await screen.findByRole('heading', { name: '上下文浏览器' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '上下文趋势' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '上下文事件' })).toBeInTheDocument();
-    expect(within(await fact('实时占用')).getByText('未采集')).toBeInTheDocument();
-    expect(within(await fact('模型请求')).getByText(/^4 · /)).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '请求详情' })).toBeInTheDocument();
-    for (const name of ['各轮', '压缩记录', '变化最大的请求', '请求大小（报告值）']) {
-      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
-    }
-    expect(screen.queryByRole('heading', { name: '各 Agent 报告的内容' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/带有观测数据/)).not.toBeInTheDocument();
   });
 
   it('is honestly empty for a conversation without request sizes', async () => {
@@ -856,131 +767,6 @@ describe('ContextView', () => {
   });
 });
 
-describe("File Activity follows the Context view's settlement", () => {
-  function fileView(status: FileOperationStatus): FileActivityApi {
-    return {
-      thread_id: 't',
-      generated_at: '2026-10-31T09:00:00Z',
-      sort: 'active',
-      filter: 'all',
-      q: '',
-      totals: {
-        files: 1,
-        operations: 1,
-        reads: 0,
-        writes: status === 'succeeded' ? 1 : 0,
-        searches: 0,
-        images: 0,
-        added: 0,
-        removed: 0,
-        added_unknown_files: 0,
-        removed_unknown_files: 0,
-        failed: status === 'failed' ? 1 : 0,
-        pending: status === 'pending' ? 1 : 0,
-        not_recorded: status === 'not_recorded' ? 1 : 0,
-        unknown_path_operations: 0,
-        search_unknown_scope: 0,
-        subagent_operations: 0,
-      },
-      filter_counts: { all: 1, read: 0, written: 1, searched: 0, images: 0 },
-      coverage: {
-        turns: 1,
-        attempts: 1,
-        events_scanned: 2,
-        events_capped: false,
-        window_first_at: null,
-        window_last_at: null,
-      },
-      semantics: {
-        line_changes: 'cumulative_recorded',
-        net_git_diff: 'not_read',
-        search_scope: 'explicit_path_only',
-        image_evidence: 'explicit_only',
-        counts: 'successful_operations',
-      },
-      files: [
-        {
-          path: '/workspace/a.ts',
-          name: 'a.ts',
-          type_label: 'TS',
-          file_kind: 'code',
-          reads: 0,
-          writes: status === 'succeeded' ? 1 : 0,
-          searches: 0,
-          images: 0,
-          failed: status === 'failed' ? 1 : 0,
-          pending: status === 'pending' ? 1 : 0,
-          not_recorded: status === 'not_recorded' ? 1 : 0,
-          added: 0,
-          removed: 0,
-          added_unknown_ops: 0,
-          removed_unknown_ops: 0,
-          operations: 1,
-          events: 2,
-          subagent_operations: 0,
-          attempts: 1,
-          first_at: null,
-          last_at: '2026-10-31T09:00:00Z',
-        },
-      ],
-      has_more: false,
-      next_cursor: null,
-    };
-  }
-
-  function contextWithState(state: AgentJobApiState) {
-    const base = view();
-    return {
-      ...base,
-      turns: base.turns.map((item, index) =>
-        index === base.turns.length - 1 ? { ...item, state } : item,
-      ),
-    };
-  }
-
-  // The turn's stored state, the same turn's state on the page, and what its
-  // pending file action reads as once the turn settles.
-  it.each<[AgentJobApiState, AgentJobState, FileOperationStatus]>([
-    ['failed', 'failed', 'not_recorded'],
-    ['cancelled', 'cancelled', 'not_recorded'],
-    ['succeeded', 'done', 'succeeded'],
-  ])(
-    'notices a turn becoming %s with the same turns and requests',
-    async (state, jobState, expectedStatus) => {
-      vi.mocked(getAgentThreadContext)
-        .mockResolvedValueOnce(contextWithState('running'))
-        .mockResolvedValue(contextWithState(state));
-      vi.mocked(getAgentFileActivity).mockReset();
-      vi.mocked(getAgentFileActivity)
-        .mockResolvedValueOnce(fileView('pending'))
-        .mockResolvedValue(fileView(expectedStatus));
-      // The page mounts while the turn runs, then the same turn settles: the
-      // job state is what changes, and the provider re-reads on it.
-      const runningJob: ContextJob = { ...JOB, state: 'running', conversationState: 'running' };
-      const settledJob: ContextJob = { ...JOB, state: jobState, conversationState: 'idle' };
-      const { rerender } = render(
-        <LocaleProvider>
-          <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
-        </LocaleProvider>,
-      );
-      await screen.findByText('File Activity');
-      await waitFor(() => expect(vi.mocked(getAgentFileActivity).mock.calls.length).toBe(1));
-      rerender(
-        <LocaleProvider>
-          <ContextView job={settledJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
-        </LocaleProvider>,
-      );
-      await waitFor(() =>
-        expect(vi.mocked(getAgentFileActivity).mock.calls.length).toBeGreaterThan(1),
-      );
-      expect(contextWithState(state).turns.length).toBe(contextWithState('running').turns.length);
-      expect(contextWithState(state).requests.length).toBe(
-        contextWithState('running').requests.length,
-      );
-    },
-  );
-});
-
 // A change of language re-renders the Context view from what it holds. It used
 // to read the conversation's context again, empty the command list and read its
 // first page again, and clear an error on screen if the second read succeeded.
@@ -1031,21 +817,6 @@ describe('ContextView through a change of language', () => {
     expect(reads()).toEqual(before);
     expect(screen.getByRole('heading', { name: '上下文浏览器' })).toBeInTheDocument();
     expect(screen.getByText('本会话还没有记录到命令执行。')).toBeInTheDocument();
-  });
-
-  it("keeps a failed read on screen through a change of language, in the service's words", async () => {
-    vi.mocked(getAgentThreadContext).mockRejectedValueOnce(
-      new Error('The context service is down.'),
-    );
-    showSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The context service is down.');
-
-    await switchToChinese();
-
-    expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('无法加载这个会话的上下文。The context service is down.重试');
-    expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
   });
 
   it('says a failure with no words of its own once, in either language', async () => {

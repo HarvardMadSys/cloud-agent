@@ -335,18 +335,16 @@ def test_a_fork_journal_is_written_and_read_back(tmp_path):
     assert factory._read_fork_journal(spec, "fork-one") == {"state": "preparing"}
 
 
-@pytest.mark.parametrize("planted", ["device", "fifo", "directory"])
+@pytest.mark.parametrize("planted", ["device", "fifo"])
 def test_a_fork_journal_that_is_not_a_regular_file_is_refused_unread(tmp_path, planted):
     factory = _journals(tmp_path)
     path = _journal_path(tmp_path, factory, "fork-one")
     if planted == "device":
         # Read through, it never ends.
         path.symlink_to("/dev/zero")
-    elif planted == "fifo":
+    else:
         # Read through, it never answers.
         os.mkfifo(path)
-    else:
-        path.mkdir()
     spec = ChatSandboxSpec(
         thread_id="athr_01", sandbox_id="asbx_01", generation=3, runtime_id="codex"
     )

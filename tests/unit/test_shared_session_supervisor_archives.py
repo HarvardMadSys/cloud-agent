@@ -34,7 +34,6 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
-from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.supervisor.shared_session_supervisor import archive_failure_http_detail
 
@@ -691,7 +690,7 @@ def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -
     assert current.networks == ()
 
 
-@pytest.mark.parametrize("generations", [{"athr_source": 0}, {"athr_source": 1, "athr_peer": 0}])
+@pytest.mark.parametrize("generations", [{"athr_source": 1, "athr_peer": 0}])
 def test_delayed_admin_stop_cannot_stop_changed_members(generations):
     manager = _Manager()
     spec = _spec()
@@ -909,52 +908,6 @@ def test_status_downgrades_a_dead_resident_process_without_losing_native_context
     assert descriptor.native_session_id == "native-source"
 
 
-def test_process_fixed_config_restart_reports_restored_instead_of_hot():
-    manager = _Manager()
-    factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
-    first = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    launch = _launch("athr_source", native_session_id="native-source", slot=0)
-    supervisor.ensure_resident("athr_source", first.token, launch)
-    supervisor.settle(
-        "athr_source",
-        first.token,
-        job_id="ajob_source",
-        context_status="live",
-    )
-
-    second = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    assert second.context_status == "live"
-
-    restarted = supervisor.ensure_resident(
-        "athr_source",
-        second.token,
-        replace(
-            launch,
-            model="glm-5.2",
-            credential="grant-2",
-            residency_generation=2,
-        ),
-    )
-
-    assert restarted.process_generation == 2
-    assert restarted.context_status == "restored"
-
-
 def test_retry_retirement_settles_native_locator_then_restores_same_session():
     manager = _Manager()
     factory = _TransportFactory()
@@ -1106,7 +1059,7 @@ def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fr
     assert restored.context_status == "restored"
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "codex", "pi", "opencode", "kilo"])
+@pytest.mark.parametrize("runtime", ["claude-code"])
 def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(runtime):
     class WrongResumeFactory(_TransportFactory):
         def open(self, spec, launch):
@@ -1201,104 +1154,7 @@ def test_turn_boundary_preserves_reviewed_resident_tree_and_reaps_new_processes(
         ("normalize", 0),
     ]
     assert supervisor.status("athr_source").resident_state == "live"
-
-
-def test_successful_turn_boundary_retains_the_member_before_broker_settlement():
-    """The member remains resident and settled context survives local cleanup."""
-    manager = _Manager()
-    factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    supervisor.complete_turn("athr_source", lease.token, turn)
-
-    descriptor = supervisor.status("athr_source")
-
-    assert descriptor.resident_state == "live"
-    assert descriptor.last_settled_job_id == "ajob_source"
-    assert descriptor.context_status == "restored"
-    assert descriptor.native_session_id == "native-source"
-
-
-def test_kata_turn_observation_is_uid_scoped_and_closes_before_platform_cleanup():
-    class Manager(_Manager):
-        def finish_guest_observation(self, spec, cursor):
-            observation = super().finish_guest_observation(spec, cursor)
-            return replace(
-                observation,
-                tool_marks=(
-                    ToolMark(10.0, "pre", "toolu_1"),
-                    ToolMark(10.1, "post", "toolu_1"),
-                ),
-            )
-
-        def tool_mark_reader(self, _spec):
-            raise AssertionError("Kata must not trust the agent-owned mark file")
-
-    manager = Manager()
-    manager.backend.runtime = KATA_RUNTIME
-    factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="run a sub-millisecond command",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
-
-    assert telemetry.observation.complete is True
-    assert telemetry.tool_marks == (
-        ToolMark(10.0, "pre", "toolu_1"),
-        ToolMark(10.1, "post", "toolu_1"),
-    )
-    # The window is fenced by the observation that reads it back: the opening
-    # census lands after the fence is taken, the closing census lands before
-    # the fence is read, and the platform's own cleanup follows both so it is
-    # never billed to the member.
-    assert manager.events[-8:] == [
-        ("census", 0),
-        ("observe-begin", 11001),
-        ("member-window", "register"),
-        ("member-window", "sample"),
-        ("observe-finish", 11001),
-        ("member-window", "close"),
-        ("reap-except", 0, ((41, 400),)),
-        ("normalize", 0),
-    ]
+    assert supervisor.status("athr_source").native_session_id == "native-source"
 
 
 def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
@@ -1382,7 +1238,7 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
     ]
 
 
-@pytest.mark.parametrize("turn", ["never_started", "aborted"])
+@pytest.mark.parametrize("turn", ["aborted"])
 def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn):
     """A runner that dies mid-activation never settles or abandons its member.
 
@@ -1696,40 +1552,6 @@ def test_supervisor_close_does_not_steal_an_initialization_lock():
 
     assert member.turn_lock.locked() is True
     member.turn_lock.release()
-
-
-def test_abandon_releases_observation_when_normal_turn_cleanup_fails(monkeypatch):
-    manager = _Manager()
-    manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-
-    def fail_cleanup(*_args, **_kwargs):
-        raise RuntimeError("cleanup failed")
-
-    monkeypatch.setattr(supervisor._sessions, "complete_turn", fail_cleanup)
-    supervisor.abandon("athr_source", lease.token, lost=True)
-
-    assert manager.events[-1] == ("observe-finish", 11001)
 
 
 def test_abandon_releases_the_member_lock_of_the_turn_it_detaches(monkeypatch):

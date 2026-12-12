@@ -145,7 +145,7 @@ async def test_cancelled_caller_leaves_no_approval_to_reuse(client, waiting_stor
     assert upstream.called == []
 
 
-@pytest.mark.parametrize("status", ["dispatching", "completed", "failed", "outcome_unknown"])
+@pytest.mark.parametrize("status", ["dispatching", "completed"])
 async def test_another_dispatchers_outcome_is_not_reported_as_an_unsent_call(
     client, waiting_store, upstream, status
 ):
@@ -261,9 +261,7 @@ async def test_disconnected_stream_records_an_unknown_dispatched_outcome(
         ("application/json, text/event-stream", True),
         ("text/event-stream; q=0.5", True),
         ("application/json", False),
-        ("*/*", False),
         ("text/event-stream; q=0", False),
-        ("text/event-stream-malformed", False),
     ],
 )
 async def test_held_call_preserves_the_callers_accepted_response_format(

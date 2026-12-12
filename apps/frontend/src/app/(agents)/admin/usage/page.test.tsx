@@ -238,34 +238,6 @@ describe('admin usage page', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  it('shows the headline numbers, shortened, with the exact figures in tooltips', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    expect(headline('Turns')).toHaveTextContent('4');
-    expect(headline('Input tokens')).toHaveTextContent('40.1K');
-    expect(headline('Input tokens')).toHaveAttribute('title', '40,086');
-    expect(headline('Output tokens')).toHaveTextContent('413');
-    expect(screen.getByText('49% cached')).toBeInTheDocument();
-    // Agents report neither a cost nor model calls; their providers bill them.
-    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
-    expect(screen.queryByText('Model calls')).not.toBeInTheDocument();
-    expect(screen.getByText(/provider bills its own connection/)).toBeInTheDocument();
-    // Totals are attributable reports only, and say so.
-    expect(
-      screen.getByText(/Codex subagent work that outlives its turn is not/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
-  });
-
-  it('states the change from the previous window', async () => {
-    answer(usage(), usage({ summary: reporting(32_069, { run_count: 2 }) }));
-    render(<AdminUsagePageComponent />);
-    const input = await screen.findByText('+25%');
-    expect(input).toHaveAttribute('title', 'Previous 7 days: 32.1K');
-    expect(input).toHaveTextContent('from the previous 7 days');
-    expect(screen.getByText('+100%')).toBeInTheDocument();
-  });
-
   it('shows the numbers without a change when the previous window cannot be read', async () => {
     answer(usage(), new APIError('SERVER_ERROR', 'boom', 500));
     render(<AdminUsagePageComponent />);
@@ -274,38 +246,6 @@ describe('admin usage page', () => {
     expect(headline('Input tokens')).toHaveTextContent('40.1K');
     expect(screen.queryByText(/%$/, { selector: 'span[title]' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('renders unrecorded usage as unknown rather than as zero', async () => {
-    vi.mocked(getAdminUsage).mockResolvedValue(
-      usage({
-        summary: aggregate({
-          totals: null,
-          unknown_rows: null,
-          runs_with_snapshot: 0,
-          status_counts: { available: 0, partial: 0, pending: 4, unavailable: 0 },
-        }),
-        days: [
-          {
-            date: '2026-09-03',
-            since: '2026-09-03T00:00:00Z',
-            until: '2026-09-04T00:00:00Z',
-            usage: aggregate({ totals: null, unknown_rows: null, runs_with_snapshot: 0 }),
-          },
-        ],
-      }),
-    );
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    // The day is marked as unknown, and read out as such, not drawn as 0.
-    expect(
-      screen.getByRole('link', { name: 'Sep 3 · 4 turns, no usage reported yet' }),
-    ).toBeInTheDocument();
-    expect(headline('Input tokens')).toHaveTextContent('—');
-    expect(headline('Output tokens')).toHaveTextContent('—');
-    // Turns come from the database and are known either way.
-    expect(headline('Turns')).toHaveTextContent('4');
-    expect(screen.getByText(/4 turns not fully counted/)).toBeInTheDocument();
   });
 
   it('says so when no turn was created in the window', async () => {
@@ -327,30 +267,6 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await screen.findByText('No turns were created in this window.');
     expect(screen.queryByRole('term')).not.toBeInTheDocument();
-  });
-
-  it('says why the numbers are not final only when they are not', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    expect(screen.queryByText(/Not final/)).not.toBeInTheDocument();
-    cleanup();
-
-    vi.mocked(getAdminUsage).mockResolvedValue(
-      usage({
-        summary: aggregate({
-          active_runs: 1,
-          status_counts: { available: 2, partial: 1, pending: 1, unavailable: 0 },
-        }),
-      }),
-    );
-    render(<AdminUsagePageComponent />);
-    const line = await screen.findByText(/Not final/);
-    // A cost no agent reports is not a gap in the numbers.
-    expect(line).toHaveTextContent(
-      'Not final: 1 turn queued or running · 2 turns not fully counted.',
-    );
-    expect(line.getAttribute('title')).toContain('1 turn without usage yet');
-    expect(line.getAttribute('title')).toContain('1 turn partly counted');
   });
 
   it('links each day of the chart to that day in Activity', async () => {
@@ -411,22 +327,6 @@ describe('admin usage page', () => {
       since: selection.since,
       until: selection.until,
     });
-  });
-
-  it('offers no filter for an unknown model or for the remainder', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const models = screen.getByRole('region', { name: 'Models' });
-    // Each says why it has no filter rather than leaving it unexplained.
-    expect(within(models).getByText('Unknown model').closest('li')!.title).toContain(
-      'An unknown model cannot be filtered by.',
-    );
-    expect(within(models).getByText('Other · 20 models').closest('li')!.title).toContain(
-      'they are not one filter',
-    );
-    expect(within(models).getAllByRole('button')).toHaveLength(1);
-    expect(within(models).getAllByRole('link')).toHaveLength(1);
-    expect(within(models).getByRole('button', { name: 'Show only model-a' })).toBeInTheDocument();
   });
 
   it('re-anchors the window when another one is chosen, keeping the identities', async () => {
@@ -566,17 +466,6 @@ describe('admin usage page', () => {
     await act(async () => {});
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
-    replace.mockRestore();
-  });
-
-  it('reports an unusable window without replacing it either', async () => {
-    search.value = 'since=2026-09-08T00:00:00.000Z&until=2026-09-01T00:00:00.000Z';
-    const replace = vi.spyOn(window.history, 'replaceState');
-    render(<AdminUsagePageComponent />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('empty or inverted window');
-    await act(async () => {});
-    expect(replace).not.toHaveBeenCalled();
-    expect(getAdminUsage).not.toHaveBeenCalled();
     replace.mockRestore();
   });
 

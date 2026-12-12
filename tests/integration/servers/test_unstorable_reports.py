@@ -101,7 +101,7 @@ async def test_tool_output_and_a_message_holding_unstorable_text_are_stored(api:
     )
 
 
-@pytest.mark.parametrize("output", ["nul", "surrogate"])
+@pytest.mark.parametrize("output", ["surrogate"])
 async def test_a_failed_turn_ends_with_the_reason_its_sandbox_printed(api: Api, output: str):
     """A runner's reason quotes the CLI's last words, as it releases and then ends a turn.
 

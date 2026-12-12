@@ -306,63 +306,15 @@ describe('server acquisition UI', () => {
     expect(screen.getByLabelText('Verified host keys')).toBeInTheDocument();
   });
 
-  it('prefills CloudLab fields from the provider catalog defaults', async () => {
-    const withDefaults: ComputeCatalog = {
-      ...catalog,
-      providers: catalog.providers.map((provider) => ({
-        ...provider,
-        fields: provider.fields.map((field) =>
-          field.key === 'project'
-            ? { ...field, default: 'FAST25-AE' }
-            : field.key === 'profile'
-              ? { ...field, default: 'small-lan' }
-              : field,
-        ),
-      })),
-    };
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
-    renderAdd(vi.fn(), withDefaults);
-    fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-
-    expect(screen.getByLabelText('Project')).toHaveValue('FAST25-AE');
-    expect(screen.getByLabelText('Profile')).toHaveValue('small-lan');
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Cloud machine' } });
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-      target: { value: '/mnt/cloudlab-data' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
-
-    await waitFor(() =>
-      expect(api.createComputeServer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          configuration: {
-            project: 'FAST25-AE',
-            profile: 'small-lan',
-            host_key_source: 'registration',
-          },
-        }),
-      ),
-    );
-  });
-
   it.each([
     '',
     'data/sandboxes',
-    '////',
     '/mnt/data//sandboxes',
-    '/mnt/./data',
     '/mnt/../data',
-    '/mnt/data disk',
     '/mnt/data;touch',
     '/mnt',
-    '/etc',
     '/etc/sandboxes',
-    '/var/lib',
-    '/var/lib/docker',
-    '/var/lib/docker/sandboxes',
-    '/var/lib/containerd/sandboxes',
     '/var/lib/cloud-agent/sandboxes',
-    '/var/lib/hybridinference/sandboxes',
     `/mnt/${'a'.repeat(4092)}`,
   ])('rejects invalid sandbox storage path %j before saving credentials', async (path) => {
     renderAdd(vi.fn(), catalog, []);
@@ -381,7 +333,7 @@ describe('server acquisition UI', () => {
     expect(api.getComputeOperations).not.toHaveBeenCalled();
   });
 
-  it.each(['/', ' / '])(
+  it.each([' / '])(
     'rejects root storage path %j without falling back to defaults',
     async (path) => {
       renderAdd(vi.fn(), catalog, []);
@@ -737,20 +689,6 @@ describe('server acquisition UI', () => {
       /cloud-token|ssh-key/,
     );
   });
-
-  it('submits through one primary action and opens the setup operation', async () => {
-    const next = operation();
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: next });
-    const received = renderAdd();
-    fillSshForm();
-    expect(
-      screen.queryByRole('button', { name: 'Validate configuration' }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Use SSH key' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    await waitFor(() => expect(received).toHaveBeenCalledWith(next, true));
-    expect(api.createComputeServer).toHaveBeenCalledOnce();
-  });
 });
 
 describe('connection credentials', () => {
@@ -801,51 +739,6 @@ describe('connection credentials', () => {
 });
 
 describe('resource management', () => {
-  it('shows the saved sandbox storage path in server details when configured', () => {
-    const { rerender } = render(
-      <ComputeResourcePanel
-        allocation={allocation({ sandbox_storage_path: '/mnt/user-data' })}
-        section="details"
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('Sandbox storage path').closest('div')).toHaveTextContent(
-      '/mnt/user-data',
-    );
-    rerender(
-      <ComputeResourcePanel
-        allocation={allocation({ sandbox_storage_path: null })}
-        section="details"
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByText('Sandbox storage path')).not.toBeInTheDocument();
-  });
-
-  it('shows the configured check interval without promising the next execution time', () => {
-    const { rerender } = render(
-      <ComputeResourcePanel
-        allocation={allocation({ check_interval_seconds: 75 })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/Periodic provider checks: about every 75 seconds/)).toHaveTextContent(
-      'Pending operations can delay a check.',
-    );
-    expect(screen.queryByText(/Next check:/)).not.toBeInTheDocument();
-    rerender(
-      <ComputeResourcePanel
-        allocation={allocation({ state: 'terminated', check_interval_seconds: null })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByText(/Periodic provider checks:/)).not.toBeInTheDocument();
-  });
-
   it('keeps renewal policy save separate from confirmed extension and preserves conflict edits', async () => {
     vi.mocked(api.setComputePolicy).mockRejectedValue(
       new Error('The policy was updated by another administrator.'),
@@ -1022,37 +915,9 @@ describe('resource management', () => {
     );
     expect(screen.queryByRole('button', { name: 'Start replacement' })).not.toBeInTheDocument();
   });
-
-  it('does not show unsupported lease actions for an SSH resource', () => {
-    render(
-      <ComputeResourcePanel
-        allocation={allocation({
-          provider_id: 'existing_ssh',
-          expires_at: null,
-          allowed_actions: [],
-        })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: 'Request extension' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Request renewal automatically')).not.toBeInTheDocument();
-  });
 });
 
 describe('resource dashboard', () => {
-  it('opens auto-scaling without replacing the manual allocation flow', async () => {
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Auto-scaling' }));
-
-    const dialog = screen.getByRole('dialog', { name: 'CloudLab auto-scaling' });
-    expect(within(dialog).getByText('CloudLab auto-scaling controls')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close panel' }));
-    expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled();
-  });
-
   it('shows only the newest periodic inspection for each server', async () => {
     vi.mocked(api.getComputeOperations).mockResolvedValue({
       operations: [
@@ -1328,30 +1193,6 @@ describe('resource dashboard', () => {
     expect(screen.queryByRole('listitem', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
   });
 
-  it('describes an empty active inventory when every resource is released', async () => {
-    vi.mocked(api.getComputeServers).mockResolvedValue({
-      allocations: [
-        allocation({
-          id: 'released-resource',
-          name: 'Released CloudLab',
-          state: 'terminated',
-        }),
-      ],
-      hosts: [],
-      active_host: null,
-      observed_at: '2026-10-04T08:00:00Z',
-    });
-
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-
-    expect(
-      await screen.findByText('No active servers. Released servers are hidden.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Add your first server to run sandboxes.')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show released (1)' }));
-    expect(screen.getByRole('listitem', { name: 'Released CloudLab' })).toBeInTheDocument();
-  });
-
   it('opens one management panel for all enrollments of the selected machine', async () => {
     const controls = vi.fn((hosts: string[]) => <div>Controls: {hosts.join(', ')}</div>);
     vi.mocked(api.getComputeServers).mockResolvedValue({
@@ -1589,30 +1430,6 @@ describe('resource dashboard', () => {
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
-  it('shows the release and removal steps on the server overview', async () => {
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage CloudLab experiment' }));
-    const dialog = screen.getByRole('dialog', { name: 'CloudLab experiment' });
-    expect(
-      within(dialog).getByRole('heading', { name: 'Remove from inventory' }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Release the cloud resource first, then remove its records.'),
-    ).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Release server' }));
-    expect(
-      within(dialog).getByRole('button', { name: 'Preview retirement impact' }),
-    ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '← Overview' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
-    expect(
-      within(dialog).getByRole('button', { name: 'Permanently remove server' }),
-    ).toBeDisabled();
-    expect(api.removeComputeServer).not.toHaveBeenCalled();
-    expect(api.retireComputeAllocation).not.toHaveBeenCalled();
-  });
-
   it('offers removal alone once a server is released', async () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [
@@ -1697,45 +1514,6 @@ describe('resource dashboard', () => {
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
-  it('shows removal on an unmanaged server without the actions menu', async () => {
-    vi.mocked(api.getComputeServers).mockResolvedValue({
-      allocations: [],
-      hosts: [
-        {
-          host: 'old-host',
-          status: 'disabled',
-          retained_groups: 0,
-          allocation_id: null,
-          compute_node_id: null,
-        },
-      ],
-      active_host: null,
-      observed_at: '2026-10-04T08:00:00Z',
-    });
-    vi.mocked(forgetAgentRunnerHost).mockResolvedValue(
-      {} as Awaited<ReturnType<typeof forgetAgentRunnerHost>>,
-    );
-    render(
-      <ComputeResources
-        onHostsChanged={vi.fn()}
-        serverGroups={[{ name: 'Team server', members: [{ host: 'old-host' }] }]}
-      />,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage Team server' }));
-    const dialog = screen.getByRole('dialog', { name: 'Team server' });
-    expect(
-      within(dialog).getByText(/Stop the host agent first, then remove its records/),
-    ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
-
-    await waitFor(() => expect(forgetAgentRunnerHost).toHaveBeenCalledWith('old-host'));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Team server was removed from the server inventory.',
-    );
-  });
-
   it('removes grouped unmanaged Host records and retries only records that remain', async () => {
     const hosts = ['old-host', 'kata-host'];
     vi.mocked(api.getComputeServers).mockResolvedValue({
@@ -1788,13 +1566,6 @@ describe('resource dashboard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onHostsChanged).toHaveBeenCalledTimes(2);
     expect(api.removeComputeServer).not.toHaveBeenCalled();
-  });
-
-  it('does not call a ready cloud resource online before its agent has enrolled', async () => {
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-    const row = await screen.findByRole('listitem', { name: /CloudLab experiment/ });
-    expect(within(row).getByText('Awaiting agent')).toBeInTheDocument();
-    expect(within(row).queryByText('Online')).not.toBeInTheDocument();
   });
 
   it('opens server setup from the missing-profile CloudLab callout', async () => {

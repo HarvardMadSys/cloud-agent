@@ -55,7 +55,7 @@
       "platform": "linux/amd64",
       "architecture": "amd64",
       "dockerfile": "deploy/sandbox/Dockerfile.agent-sandbox",
-      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
+      "runner_labels": ["ubuntu-24.04"],
       "publish_runner_labels": ["ubuntu-24.04"],
       "smoke_key": "sandbox",
       "ci_scopes": ["backend"]

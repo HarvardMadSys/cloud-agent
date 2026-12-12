@@ -99,6 +99,24 @@ describe('the signed-out home page', () => {
     );
   });
 
+  it('credits Harvard SEAS and MaDSys beside the product name, each linked in a new tab', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const header = screen.getByRole('banner');
+    // What the names are there for is read out, not shown: the header is short of room.
+    expect(header).toHaveTextContent('Built at Harvard SEAS · MaDSys');
+    const credits = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      MaDSys: 'https://madsys.seas.harvard.edu/',
+    };
+    for (const [name, href] of Object.entries(credits)) {
+      const link = within(header).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+  });
+
   it('thanks the organizations that support the project by logo, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
@@ -152,22 +170,6 @@ describe('the signed-out home page', () => {
       .map((element) => element.closest('li'));
     expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
-  });
-
-  it('lights the suggestion while the example that follows it is asked', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
-    const focused = beatTime(1, (patch) => patch.focus === true);
-
-    await advance(CHOSEN_STARTS + focused + 600);
-    expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()).toHaveTextContent('Make success explicit');
-    expect(composer()).toHaveTextContent('pull the');
-
-    await advance(stageDuration(EXAMPLES[1], 0) - focused);
-    expect(message()).toHaveTextContent('Success criteria: tests show the helper gives up');
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
   });
 
   it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {

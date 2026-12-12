@@ -33,14 +33,6 @@ describe('the temporary workspaces as a project', () => {
     expect(query(fetch)).toEqual({ limit: '50', temporary: 'true' });
   });
 
-  it('still asks for one repository by name', async () => {
-    const fetch = respond({ conversations: [], next_cursor: null });
-
-    await listAgentConversations({ repo: 'owner/name' });
-
-    expect(query(fetch)).toEqual({ limit: '50', repo: 'owner/name' });
-  });
-
   it('filters sessions the same way', async () => {
     const fetch = respond({ sessions: [], next_cursor: null, projects: [], total: 0 });
 

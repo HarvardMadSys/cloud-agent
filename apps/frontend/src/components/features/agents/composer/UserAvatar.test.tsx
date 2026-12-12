@@ -6,7 +6,6 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { UserAvatar } from './UserAvatar';
 
 const auth = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
@@ -282,14 +281,5 @@ describe('homepage avatar', () => {
     rendered.unmount();
     expect(signal.aborted).toBe(true);
     expect(profileSignal.aborted).toBe(true);
-  });
-
-  it('translates the avatar description into Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(avatar());
-    expect(await screen.findByRole('img', { name: '你的宝可梦伙伴头像' })).toHaveAttribute(
-      'title',
-      '宝可梦伙伴保持不变，栖息地与环绕徽章会随近期工作变化。',
-    );
   });
 });

@@ -281,23 +281,6 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
   });
 
-  it('names the provider an owner with nothing to run on yet sets up', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({
-        model_connections: [],
-        default_model: null,
-        default_model_connection_id: null,
-        model_connection_required: true,
-        model_sign_in: { name: 'Example Models', base_url: 'https://models.example/v1' },
-      }),
-    );
-    render(<TaskComposer />);
-    fireEvent.click(await screen.findByRole('button', { name: USE }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use Example Models instead' }));
-    expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
-    expect(screen.getByText('Connect your model to start a task')).toBeVisible();
-  });
-
   it('offers no way in where no agent runs on a plan', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({

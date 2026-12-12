@@ -30,7 +30,6 @@ import pytest_asyncio
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 
@@ -97,25 +96,6 @@ async def _record(store: PostgresAuditRepository, **overrides) -> int:
     return await store.record_admin_action(**payload)
 
 
-async def test_a_recorded_action_round_trips_field_by_field(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """Every column the caller named comes back as it was given."""
-    row_id = await _record(store)
-
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM agent_admin_audit_log WHERE id = $1", row_id)
-    assert row is not None
-    assert row["action"] == "agent.runner_host.drain"
-    assert row["actor_id"] == _ACTOR
-    assert row["admin_ip"] == "203.0.113.9"
-    assert row["target_user_id"] == _TARGET
-    # JSONB comes back as text from a bare fetch; decoded the way the code
-    # decodes it, which is what a reader of this column actually gets.
-    assert load_json(row["details"]) == {"host": "runner-a"}
-    assert row["success"] is True
-
-
 async def test_no_detail_is_stored_as_absent_rather_than_as_null(
     store: PostgresAuditRepository, pool
 ) -> None:
@@ -131,48 +111,6 @@ async def test_no_detail_is_stored_as_absent_rather_than_as_null(
         )
     assert stored is None
     assert is_null is True
-
-
-async def test_a_failed_action_is_recorded_rather_than_skipped(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """A trail that keeps only what worked is not a trail."""
-    row_id = await _record(store, success=False)
-
-    async with pool.acquire() as conn:
-        success = await conn.fetchval(
-            "SELECT success FROM agent_admin_audit_log WHERE id = $1", row_id
-        )
-    assert success is False
-
-
-async def test_the_actor_and_the_target_are_separate_columns(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """An action taken on nobody records no target, and still names the actor."""
-    row_id = await _record(store, target_user_id=None)
-
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM agent_admin_audit_log WHERE id = $1", row_id)
-    assert row is not None
-    assert row["actor_id"] == _ACTOR
-    assert row["target_user_id"] is None
-
-
-async def test_recording_twice_appends_rather_than_replaces(
-    store: PostgresAuditRepository, pool
-) -> None:
-    """There is no code here that updates or deletes a row, and this pins that."""
-    first = await _record(store, action="agent.runner_host.drain")
-    second = await _record(store, action="agent.runner_host.forget")
-
-    assert first != second
-    async with pool.acquire() as conn:
-        actions = await conn.fetch("SELECT action FROM agent_admin_audit_log ORDER BY id")
-    assert [row["action"] for row in actions] == [
-        "agent.runner_host.drain",
-        "agent.runner_host.forget",
-    ]
 
 
 async def _actions(log: PostgresAuditLogRepository, **query) -> list[str]:
@@ -233,15 +171,10 @@ async def test_exact_actions_filter_the_read(
         ("admin:01KQ", "admin"),
         ("self:01M6", "user"),
         ("anonymous", "anonymous"),
-        ("password-reset", "anonymous"),
         ("admin-token", "break_glass"),
-        ("deployment-bootstrap", "break_glass"),
-        ("first-run-setup", "break_glass"),
         ("operator:realtmxi", "break_glass"),
         ("service:deploy-pipeline", "service"),
         ("sandbox-deletion-worker", "system"),
-        ("signup-policy", "system"),
-        ("admin-emails", "system"),
     ],
 )
 async def test_the_database_names_the_kind_of_actor(

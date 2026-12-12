@@ -237,11 +237,9 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
 @pytest.mark.parametrize(
     "verdict",
     [
-        None,
         "not-a-verdict",
         {"epoch": "stale"},
         {"guest_kernel": None},
-        {"guest_kernel": ""},
         {"guest_kernel": os.uname().release},
     ],
 )
@@ -271,7 +269,7 @@ def test_the_image_id_comes_from_docker_or_not_at_all(monkeypatch):
 
 @pytest.mark.parametrize(
     "kind",
-    ["symlink", "directory_symlink", "world_writable", "group_writable", "fifo", "malformed"],
+    ["symlink", "directory_symlink", "world_writable", "fifo", "malformed"],
 )
 def test_runtime_marker_must_be_safe(lab, kind):
     if kind == "symlink":

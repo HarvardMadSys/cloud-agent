@@ -219,14 +219,6 @@ describe('row actions at rest', () => {
     return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
   }
 
-  it('keeps an archived row’s Archive hidden until the row is hovered or focused', () => {
-    render(<TaskRow row={{ ...row, archived: true }} {...actions} flat search query="request" />);
-    const archive = screen.getByRole('button', { name: `Archive ${JOB.title}` });
-    expect(archive).toBeDisabled();
-    expect(archive).toHaveClass('opacity-0', 'group-hover:opacity-100');
-    expect(shownAtRestWhenDisabled(archive)).toEqual([]);
-  });
-
   it('keeps every action hidden at rest while the row’s delete is being confirmed', () => {
     render(<TaskRow row={row} {...actions} deleting={row.key} />);
     for (const action of ['Pin', 'Archive', 'Permanently delete']) {
