@@ -426,7 +426,8 @@ conversation's rules take their `policy_revision` from the sequence
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
 | `agent_mcp_invocations` | One MCP call held for the owner's approval: its encrypted arguments, the revisions it was held under, the decision (due within 10 minutes by default) and how the call ended. Settled calls are kept. | `baseline/connections.py` |
 | `agent_mcp_transport_sessions` | One upstream MCP protocol session that a control-plane listener holds for one attempt. Written when it opens; deleted when it closes or a newer lease of the attempt replaces it. | `baseline/connections.py` |
-| `agent_mcp_catalog_snapshots` | The cached copy of the MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile. | `baseline/connections.py` |
+| `agent_mcp_catalog_snapshots` | The cached MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile: when, from which registry and under which settings revision it was saved. Its servers are the rows of `agent_mcp_catalog_entries`. | `baseline/connections.py` |
+| `agent_mcp_catalog_entries` | One server of the cached MCP directory, numbered by its place in it. A save replaces every row in the transaction that updates the snapshot. | `0150_mcp_catalog_entry_rows.py` |
 
 ### Model connections
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Iterable, Sequence
     from contextlib import AbstractAsyncContextManager
     from datetime import datetime
 
@@ -59,9 +59,12 @@ class McpCatalogRepository(Protocol):
         """Issue a monotonic scan generation for the authoritative settings row."""
         ...
 
-    async def save_mcp_catalog(self, document: str, sync: McpCatalogSync) -> McpCatalogSave:
-        """Publish the entries, one JSON array, if allowed.
+    async def save_mcp_catalog(
+        self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
+    ) -> McpCatalogSave:
+        """Publish the entries, each one JSON object, in order, a batch at a time, if allowed.
 
-        Return the source checked under the settings lock.
+        ``batches`` is read only when the write is allowed, a batch per round
+        trip to the database. Return the source checked under the settings lock.
         """
         ...

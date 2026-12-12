@@ -1,4 +1,4 @@
-"""A stored MCP catalog streams back exactly as decoding the whole document served it."""
+"""A stored MCP catalog streams back exactly as decoding each stored entry serves it."""
 
 from __future__ import annotations
 
@@ -40,8 +40,10 @@ async def _store(pool, entries: list[dict[str, object]]) -> None:
         )
     catalog = PostgresMcpCatalogRepository(pool)
     sync = await catalog.begin_mcp_catalog_sync()
-    document = json.dumps(entries, separators=(",", ":"))
-    assert (await catalog.save_mcp_catalog(document, sync)).saved_at is not None
+    # As a save writes them: each entry's compact JSON, a batch per round trip.
+    encoded = [json.dumps(entry, separators=(",", ":")) for entry in entries]
+    batches = [encoded[first : first + 1_000] for first in range(0, len(encoded), 1_000)]
+    assert (await catalog.save_mcp_catalog(batches, sync)).saved_at is not None
 
 
 async def _no_session_left_in_a_transaction(pool) -> None:
@@ -65,10 +67,9 @@ async def test_a_restart_serves_the_stored_document_in_order_across_read_batches
     entries = [_entry(index) for index in range(5_000)]
     await _store(mcp_pool, entries)
     async with mcp_pool.acquire() as conn:
-        # What a restart served before entries streamed: the decoded document.
-        document = json.loads(
-            await conn.fetchval("SELECT entries FROM agent_mcp_catalog_snapshots")
-        )
+        # Each stored entry, decoded, in the directory's order.
+        rows = await conn.fetch("SELECT entry FROM agent_mcp_catalog_entries ORDER BY position")
+        document = [json.loads(row["entry"]) for row in rows]
 
     catalog = McpCatalog(PostgresMcpCatalogRepository(mcp_pool), AsyncMock())
     await catalog.refresh()
@@ -108,8 +109,8 @@ async def test_a_read_open_while_another_process_saves_sees_one_snapshot(mcp_poo
             assert stored is not None
             # Another process publishes a newer, different directory before a row is read.
             newer = await catalog.begin_mcp_catalog_sync()
-            document = json.dumps([_entry(index) for index in range(5_000, 6_000)])
-            assert (await catalog.save_mcp_catalog(document, newer)).saved_at is not None
+            batch = [json.dumps(_entry(index)) for index in range(5_000, 6_000)]
+            assert (await catalog.save_mcp_catalog([batch], newer)).saved_at is not None
             names = [name async for batch in stored.batches for _, name, _, _ in batch]
         assert stored.generation < newer.generation
         assert names == [f"com.example/server-{index}" for index in range(3_000)]
