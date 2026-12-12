@@ -544,7 +544,10 @@ test('account navigation links and repository footer anchors highlight on hover'
   await settled(page);
   await page.getByRole('button', { name: /^Repository:/ }).click();
   const repository = page.getByRole('dialog', { name: 'Repository', exact: true });
-  const footer = repository.getByRole('link', { name: 'Create new repository', exact: true });
+  const footer = repository.getByRole('link', {
+    name: 'Create on GitHub (opens in a new tab)',
+    exact: true,
+  });
   await page.mouse.move(0, 0);
   expect(await footer.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
     'rgba(0, 0, 0, 0)',
