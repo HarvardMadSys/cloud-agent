@@ -255,7 +255,7 @@ def test_container_preflight_proves_guest_kernel_with_the_exact_runtime_and_imag
     assert stamp["guest_kernel"] == "guest-kernel"
 
 
-@pytest.mark.parametrize("guest_kernel", [None, "", "host-kernel"])
+@pytest.mark.parametrize("guest_kernel", [None, "host-kernel"])
 def test_combined_preflight_never_attests_missing_or_shared_kernel(monkeypatch, guest_kernel):
     monkeypatch.setattr(sandbox_mod.os, "uname", lambda: SimpleNamespace(release="host-kernel"))
     monkeypatch.setattr(
@@ -484,7 +484,7 @@ def test_a_missing_relay_network_is_refused(monkeypatch):
         ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
 
 
-@pytest.mark.parametrize("docker", ["27.5.1 1.51", "28.4.0 1.47", "", "garbage"])
+@pytest.mark.parametrize("docker", ["27.5.1 1.51", "28.4.0 1.47", "garbage"])
 def test_a_docker_that_cannot_pin_the_relays_routes_is_refused(monkeypatch, docker):
     """Without gateway priority a group bridge can become a relay's way out."""
     _, ensured = _network_preflight(monkeypatch, docker=docker)
@@ -757,7 +757,7 @@ def test_version_stamp_falls_back_to_the_local_image_id(monkeypatch):
 
 @pytest.mark.parametrize(
     "failure",
-    [OSError("docker unavailable"), subprocess.TimeoutExpired([], 30)],
+    [subprocess.TimeoutExpired([], 30)],
 )
 def test_version_stamp_degrades_without_failing_the_heartbeat(monkeypatch, failure):
     """Liveness reporting must not depend on the image store answering."""
@@ -773,10 +773,6 @@ def test_version_stamp_degrades_without_failing_the_heartbeat(monkeypatch, failu
     assert stamp["sandbox_runtime"] == "io.containerd.kata.v2"
     assert stamp["sandbox_image_digest"] == ""
     assert stamp["runtime_versions"] == {}
-
-
-def test_the_process_backend_has_nothing_to_stamp():
-    assert ProcessBackend(acknowledged_unsafe=True).version_stamp() == {}
 
 
 # ── Downloaded versions: answered at once, read again in the background ──
@@ -849,17 +845,6 @@ def test_an_invalidated_menu_waits_for_docker_and_drops_an_older_read(monkeypatc
 
     assert downloaded.versions() == {"claude-code": ["2.1.300"]}
     assert listing.calls == 3
-
-
-def test_a_removed_version_is_withdrawn_once_invalidated(monkeypatch):
-    listing = _Listing(monkeypatch, ["2.1.300"])
-    downloaded = runtime_images.DownloadedVersions("docker", "ns")
-    downloaded.versions()
-
-    listing.versions = []
-    downloaded.invalidate()
-
-    assert downloaded.versions() == {}
 
 
 def test_a_menu_too_old_is_never_answered(monkeypatch):

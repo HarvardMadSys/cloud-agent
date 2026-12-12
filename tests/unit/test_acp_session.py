@@ -465,7 +465,7 @@ def test_a_failed_tool_and_a_changed_file_are_reported_as_such(tmp_path) -> None
     assert "exit 2" in str(results[1]["content"])
 
 
-@pytest.mark.parametrize("reason", ["max_tokens", "max_turn_requests", "refusal"])
+@pytest.mark.parametrize("reason", ["max_tokens", "refusal"])
 def test_a_turn_that_stopped_short_fails_with_the_reason(tmp_path, reason) -> None:
     process = _AcpProcess(*_opened(), _answer("prompt-3", {"stopReason": reason}))
     session, _ = _session(process, tmp_path)

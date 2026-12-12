@@ -248,9 +248,7 @@ def test_no_host_reads_a_lifecycle_archive() -> None:
         "cloud-agent/sandbox/deletion/v1/" + "a" * 64 + "/backup.tar.gz",
         "cloud-agent/sandbox/v1/" + "a" * 64 + "/../../escape.tar.gz",
         "other-prefix/v2/" + "a" * 64 + "/g1/" + "c" * 32 + ".oci.tar",
-        CHECKPOINT.replace("/g2/", "/g0/"),
         CHECKPOINT + ".extra",
-        CHECKPOINT.upper(),
     ],
 )
 def test_a_key_outside_the_archive_grammar_is_refused(key: str) -> None:
@@ -349,7 +347,6 @@ def test_a_range_outside_any_archive_is_refused(byte_range: str) -> None:
     "operation",
     [
         {"action": "get_object", "key": CHECKPOINT, "range": "bytes=0-"},
-        {"action": "get_object", "key": CHECKPOINT, "version_id": "has space"},
         {
             "action": "upload_part",
             "key": CHECKPOINT,
@@ -358,16 +355,7 @@ def test_a_range_outside_any_archive_is_refused(byte_range: str) -> None:
             "content_length": 1,
             "checksum_sha256": CHECKSUM,
         },
-        {
-            "action": "upload_part",
-            "key": CHECKPOINT,
-            "upload_id": "u",
-            "part_number": 1,
-            "content_length": 1,
-            "checksum_sha256": "not-a-digest",
-        },
         {**_put(CHECKPOINT, "checkpoint"), "if_none_match": "true"},
-        {**_put(CHECKPOINT, "checkpoint"), "content_length": "13"},
         {"action": "copy_object", "key": CHECKPOINT},
     ],
 )

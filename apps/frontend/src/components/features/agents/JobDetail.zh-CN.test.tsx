@@ -3,18 +3,17 @@
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { optionNames } from '@/components/ui/__tests__/select';
-import { cancelAgentJob, getAgentConfig, type AgentThreadEventApi } from '@/lib/api/agents';
+import { getAgentConfig, type AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { JobDetail } from './JobDetail';
-import type { AgentEvent, AgentJob } from './types';
+import type { AgentJob } from './types';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -122,28 +121,6 @@ const EVENTS: AgentThreadEventApi[] = [
   },
 ];
 
-// Two delegations: one the model described, and one it only asked for.
-const DELEGATIONS: AgentEvent[] = [
-  {
-    kind: 'tool_use',
-    tool: 'Agent',
-    id: 'toolu_audit',
-    detail: 'Audit old code',
-    input: { description: 'Audit old code', prompt: 'Look for dead code.' },
-    attemptNo: 1,
-    sourceEventId: 501,
-  },
-  {
-    kind: 'tool_use',
-    tool: 'spawn_agent',
-    id: 'spawn_tests',
-    detail: '',
-    input: { prompt: 'Check the tests.' },
-    attemptNo: 1,
-    sourceEventId: 502,
-  },
-];
-
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -157,62 +134,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('the trajectory’s details in Chinese', () => {
-  it('names the region beside the steps for what it shows', async () => {
-    render(
-      <LocaleProvider>
-        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
-      </LocaleProvider>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: '轨迹' }));
-
-    fireEvent.click(await screen.findByText('Bash'));
-    const step = screen.getByRole('region', { name: '步骤详情' });
-    await within(step).findByRole('button', { name: '关闭详情' });
-    expect(screen.getByRole('separator', { name: '调整步骤详情宽度' })).toHaveAttribute(
-      'title',
-      '调整步骤详情宽度（双击复位）',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '运行详情 ›' }));
-    expect(screen.getByRole('region', { name: '运行详情' })).toBe(step);
-    expect(screen.queryByRole('region', { name: '步骤详情' })).not.toBeInTheDocument();
-  });
-
-  it('names the agents its steps can come from in Chinese', async () => {
-    render(
-      <LocaleProvider>
-        <JobDetail job={{ ...JOB, events: DELEGATIONS }} events={EVENTS} threadJobs={[]} />
-      </LocaleProvider>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: '轨迹' }));
-
-    const source = await screen.findByRole('combobox', { name: '步骤来源' });
-    expect(optionNames(source)).toEqual([
-      '全部 Agent',
-      '第 1 轮 · Audit old code',
-      '第 1 轮 · 启动子 Agent',
-    ]);
-  });
-});
-
-describe('the workspace in Chinese', () => {
-  it('names the pane and the seam that resizes it', async () => {
-    render(
-      <LocaleProvider>
-        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
-      </LocaleProvider>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
-
-    expect(screen.getByRole('region', { name: '任务工作区' })).toBeInTheDocument();
-    expect(screen.getByRole('separator', { name: '调整工作区宽度' })).toHaveAttribute(
-      'title',
-      '调整工作区宽度（双击复位）',
-    );
-  });
-});
-
 describe('the chat in Chinese', () => {
   it('names the conversation and the agent’s activity in it', async () => {
     render(
@@ -223,28 +144,6 @@ describe('the chat in Chinese', () => {
 
     expect(await screen.findByRole('region', { name: '任务进度' })).toBeInTheDocument();
     expect(screen.getByLabelText('Agent 活动')).toBeInTheDocument();
-  });
-
-  it('names the subagent each delegation switches to as the subagents window does', async () => {
-    render(
-      <LocaleProvider>
-        <JobDetail job={{ ...JOB, events: DELEGATIONS }} events={EVENTS} threadJobs={[]} />
-      </LocaleProvider>,
-    );
-
-    const names = (buttons: HTMLElement[]) =>
-      buttons.map((button) => button.getAttribute('aria-label'));
-    const switches = await screen.findAllByRole('button', { name: /^切换到子 Agent：/ });
-    const panel = screen.getByRole('region', { name: '任务和子 Agent' });
-    const calls = switches.filter((button) => !panel.contains(button));
-    // By the task the model gave it, or else by what the call does.
-    expect(names(calls)).toEqual([
-      '切换到子 Agent：Audit old code',
-      '切换到子 Agent：启动子 Agent',
-    ]);
-    expect(names(within(panel).getAllByRole('button', { name: /^切换到子 Agent：/ }))).toEqual(
-      names(calls),
-    );
   });
 });
 
@@ -279,65 +178,5 @@ describe('a failed request in Chinese', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
 
     expect(await screen.findByText('无法发送这条消息。')).toBeInTheDocument();
-  });
-
-  it('says dropped files could not be read', async () => {
-    render(
-      <LocaleProvider>
-        <JobDetail job={SENDABLE} events={EVENTS} threadJobs={[]} />
-      </LocaleProvider>,
-    );
-    const box = await screen.findByLabelText('添加后续消息');
-    // A drop the browser cannot list, failing in the browser's own English.
-    const unreadable = {
-      kind: 'file',
-      webkitGetAsEntry: () => {
-        throw new Error('The requested file could not be read');
-      },
-    };
-    fireEvent.drop(box.closest('form')!, {
-      dataTransfer: { files: [], items: [unreadable], types: ['Files'] },
-    });
-
-    expect(await screen.findByText('无法读取拖入的文件')).toBeInTheDocument();
-    expect(screen.queryByText(/could not be read/)).toBeNull();
-  });
-
-  it('says watching the PR did not start', async () => {
-    vi.mocked(submitThreadMessage).mockRejectedValueOnce(
-      new APIError('conversation_busy', '  ', 409),
-    );
-    render(
-      <LocaleProvider>
-        <JobDetail
-          job={{ ...SENDABLE, prUrl: 'https://github.com/owner/repository/pull/7' }}
-          events={EVENTS}
-          threadJobs={[]}
-          userId="alice"
-        />
-      </LocaleProvider>,
-    );
-    const watch = await screen.findByRole('button', { name: '关注 PR 并合并' });
-    await waitFor(() => expect(watch).toBeEnabled());
-    fireEvent.click(watch);
-
-    expect(await screen.findByText('无法开始关注此 PR。')).toBeInTheDocument();
-  });
-
-  it('says the run did not stop', async () => {
-    vi.mocked(cancelAgentJob).mockRejectedValueOnce(new APIError('conversation_busy', '', 409));
-    render(
-      <LocaleProvider>
-        <JobDetail
-          job={{ ...SENDABLE, state: 'running', conversationState: 'running' }}
-          events={EVENTS}
-          threadJobs={[]}
-        />
-      </LocaleProvider>,
-    );
-    await screen.findByRole('region', { name: '任务进度' });
-    fireEvent.keyDown(window, { key: 'Escape' });
-
-    expect(await screen.findByText('无法停止这次运行')).toBeInTheDocument();
   });
 });

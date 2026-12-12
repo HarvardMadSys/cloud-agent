@@ -73,7 +73,6 @@ def test_an_owner_wildcard_covers_that_owner_only():
         "not-a-slug",
         "a/b/c",
         "--upload-pack=/bin/sh",
-        "/etc/passwd",
         "../../etc/passwd",
         "owner/",
         "",

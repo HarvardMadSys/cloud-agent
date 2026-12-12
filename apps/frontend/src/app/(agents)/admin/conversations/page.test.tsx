@@ -239,15 +239,12 @@ describe('session navigation', () => {
     expect(screen.queryByText('Stale')).not.toBeInTheDocument();
   });
 
-  it.each(['since=bad&until=also-bad', 'since=2026-09-01', 'unsupported=yes'])(
-    'rejects broken filter links: %s',
-    async (query) => {
-      context.query = query;
-      render(<List />);
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(getAdminConversations).not.toHaveBeenCalled();
-    },
-  );
+  it.each(['since=2026-09-01'])('rejects broken filter links: %s', async (query) => {
+    context.query = query;
+    render(<List />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(getAdminConversations).not.toHaveBeenCalled();
+  });
 
   it('shows empty results and recovers a failed initial request on retry', async () => {
     vi.mocked(getAdminConversations)

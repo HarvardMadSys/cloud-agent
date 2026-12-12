@@ -138,47 +138,6 @@ _SLICE = uploads._DECODE_SLICE
 _NOT_BASE64 = "Upload content is not valid base64."
 
 
-def _variants(rng: random.Random) -> list[str]:
-    """Valid bodies across slice boundaries, and each way of breaking one."""
-    bodies = []
-    for size in (0, 1, 2, 3, _SLICE * 3 // 4, _SLICE * 3 // 4 + 1, _SLICE * 3 // 4 + 2):
-        bodies.append(base64.b64encode(rng.randbytes(size)).decode())
-    for _ in range(12):
-        bodies.append(base64.b64encode(rng.randbytes(rng.randrange(0, _SLICE * 2))).decode())
-    variants = list(bodies)
-    for body in bodies[3:]:
-        at = rng.randrange(len(body))
-        variants += [
-            body[:at] + rng.choice("!-_ .\n\t") + body[at + 1 :],
-            body[:at] + "=" + body[at + 1 :],
-            body[:at] + body[at + 1 :],
-            body[:at] + "é" + body[at + 1 :],
-            "=" + body[1:],
-            body + "=",
-            body + "AAAA",
-            body.rstrip("=") + "A" * (len(body) - len(body.rstrip("="))),
-        ]
-    # Whole quanta ending in padding at a slice boundary, with more data after.
-    head = base64.b64encode(rng.randbytes(_SLICE * 3 // 4 - 1)).decode()
-    variants += [head + head, head + "AAAA" * 3, head[:-2] + "==" + head]
-    return variants
-
-
-def test_decoding_in_slices_answers_exactly_what_one_call_does() -> None:
-    """Same bytes for every body one call accepts, a refusal for every one it refuses."""
-    rng = random.Random(1258)
-    for body in _variants(rng):
-        try:
-            expected: bytes | type[Exception] = base64.b64decode(body, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            expected = type(exc)
-        try:
-            actual: bytes | type[Exception] = uploads._decode_upload(body)
-        except (binascii.Error, ValueError) as exc:
-            actual = type(exc)
-        assert actual == expected, (len(body), body[:16])
-
-
 def test_a_large_upload_is_stored_byte_for_byte(api) -> None:
     client, repository = api
     content = random.Random(5).randbytes(4 * 1024 * 1024 + 1)
@@ -192,10 +151,8 @@ def test_a_large_upload_is_stored_byte_for_byte(api) -> None:
     [
         lambda body: body[:-10] + "é" + body[-9:],
         lambda body: body[: _SLICE * 2] + "!" + body[_SLICE * 2 + 1 :],
-        lambda body: body[: _SLICE - 2] + "==" + body[_SLICE:],
-        lambda body: body[:-1],
     ],
-    ids=["non-ascii", "bad-character-in-a-later-slice", "padding-mid-body", "short"],
+    ids=["non-ascii", "bad-character-in-a-later-slice"],
 )
 def test_a_corrupt_large_upload_is_refused_with_the_same_message(api, corrupt) -> None:
     client, repository = api

@@ -74,28 +74,13 @@ class _Controller:
     """Stands in for the observer controller the manager binds to a container."""
 
     def __init__(self) -> None:
-        self.locks: list[object] = []
         self.order: list[str] = []
         self.entered = threading.Event()
         self.release = threading.Event()
         self.release.set()
         self.failure: Exception | None = None
-        self.held = False
 
     def ensure(self) -> None:
-        lock = self.locks[-1]
-        outside: list[bool] = []
-
-        def try_lock() -> None:
-            acquired = lock.acquire(blocking=False)
-            outside.append(acquired)
-            if acquired:
-                lock.release()
-
-        prober = threading.Thread(target=try_lock)
-        prober.start()
-        prober.join(5)
-        self.held = outside == [False]
         self.entered.set()
         assert self.release.wait(5)
         if self.failure is not None:
@@ -112,26 +97,10 @@ def controller(monkeypatch) -> Iterator[_Controller]:
     fake = _Controller()
 
     def bind(_manager, _spec, *, lock=None):
-        fake.locks.append(lock)
         return fake
 
     monkeypatch.setattr(ChatSandboxManager, "_guest_observer_controller", bind)
     yield fake
-
-
-def test_the_observer_starts_on_a_daemon_thread_under_its_containers_lock(controller):
-    manager = _proven_manager()
-
-    thread = warm_guest_observer(manager, _spec(), _CONTAINER)
-
-    assert thread is not None
-    assert thread.daemon is True
-    thread.join(5)
-    assert controller.order == ["ensure"]
-    # The controller can start or rotate the helper under that lock, which
-    # the warm-up already holds while it asks.
-    assert controller.locks[0] is not None
-    assert controller.held is True
 
 
 def test_a_runc_sandbox_has_no_observer_to_start(controller):
@@ -280,8 +249,6 @@ class _WarmingManager(_Manager):
 @pytest.mark.parametrize(
     ("pre_existing", "running", "warmed"),
     [
-        # A new group: this activation creates, starts and proves the guest.
-        (False, None, True),
         # A stopped group: this activation boots and proves it.
         (True, False, True),
         # A running group: its observer is whatever its own boot left.

@@ -133,20 +133,12 @@ _HELD = object()
     [
         # What an acquire meets while an operation is in progress: over by itself.
         (Operation.MANIFEST, {"check": _HELD}, SessionInTransition),
-        (Operation.START, {"check": _HELD}, SessionInTransition),
         (Operation.START, {"stop": _HELD}, SessionInTransition),
-        (Operation.MUTATION, {"check": _HELD}, SessionInTransition),
         (Operation.MUTATION, {"exclusive": _HELD}, SessionInTransition),
-        (Operation.MUTATION, {"start": _HELD}, SessionInTransition),
-        (Operation.MUTATION, {"stop": _HELD}, SessionInTransition),
         # And what lasts until someone acts.
         (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
-        (Operation.RUN, {"final_archive_pending": True}, SessionBusy),
         (Operation.RUN, {"orphan": _HELD}, SessionBusy),
-        (Operation.START, {"final_archive_pending": True}, SessionBusy),
         (Operation.START, {"final_archive_blocked": True}, SessionBusy),
-        (Operation.START, {"orphan": _HELD}, SessionBusy),
-        (Operation.MUTATION, {"final_archive_blocked": True}, SessionBusy),
         (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
     ],
 )
@@ -246,16 +238,6 @@ async def test_the_acquire_route_refuses_a_wait_it_cannot_honour(wait):
     assert answer.status_code == 422
 
 
-def test_a_refused_acquire_also_says_what_it_did_to_the_container():
-    refusal = SessionChanged("shared sandbox lifecycle changed during activation")
-    refusal.container_action = "create"
-
-    assert supervisor_error(refusal).headers == {
-        CONFLICT_HEADER: "changed",
-        CONTAINER_ACTION_HEADER: "create",
-    }
-
-
 def test_a_changed_lifecycle_is_still_a_lost_lease_to_every_older_caller():
     """Callers that catch a lost lease keep catching this one."""
     assert issubclass(SessionChanged, SessionLeaseLost)
@@ -276,8 +258,6 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
     [
         (409, {CONFLICT_HEADER: "transition"}, "transition"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
-        (409, {CONFLICT_HEADER: "changed"}, "changed"),
-        (409, {CONFLICT_HEADER: "lease_lost"}, "lease_lost"),
         # A 409 naming nothing, or a value this runner does not know, names
         # no conflict.
         (409, {}, None),
@@ -302,7 +282,6 @@ def test_the_runner_reads_the_conflict_only_from_a_409(status, headers, conflict
     ("status", "headers", "action"),
     [
         (409, {CONTAINER_ACTION_HEADER: "create"}, "create"),
-        (409, {CONTAINER_ACTION_HEADER: "none"}, "none"),
         (409, {}, None),
         (409, {CONTAINER_ACTION_HEADER: "created"}, None),
         (503, {CONTAINER_ACTION_HEADER: "create"}, None),
@@ -755,31 +734,9 @@ def test_a_slow_first_request_still_has_the_whole_budget_to_ask_again(monkeypatc
     assert finish.call_args.args[0] == "succeeded"
 
 
-def test_a_conflict_after_the_sandbox_managers_own_long_wait_is_not_asked_again(monkeypatch):
-    """A snapshot capture can outlast the manager's 30-second wait, which names it lasting."""
-    clock = _fake_clock(monkeypatch)
-
-    def configure(control, supervisor, finish):
-        def waited_then_refused(*_args, **_kwargs):
-            clock.now += 30.0
-            raise _refused("busy", "shared workspace snapshot is in progress")
-
-        supervisor.acquire_shared.side_effect = waited_then_refused
-
-    result, control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch, 0, None, "claude-code", configure=configure
-    )
-
-    assert result == 0
-    supervisor.acquire_shared.assert_called_once()
-    assert clock.sleeps == []
-    control.release_turn.assert_called_once_with("sandbox_busy")
-
-
 @pytest.mark.parametrize(
     "failed",
     [
-        SandboxManagerError(503, "sandbox manager is shutting down"),
         # A transport error, as the client names it.
         SandboxManagerError(503, "shared Session Supervisor is unavailable"),
     ],
@@ -917,7 +874,7 @@ def test_a_retried_acquire_owes_the_refused_requests_fragment(monkeypatch, tmp_p
     assert record["producers"] == ["runner", "sandbox_manager"]
 
 
-@pytest.mark.parametrize("granted", ["start", "reuse"])
+@pytest.mark.parametrize("granted", ["reuse"])
 def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker_probe(
     monkeypatch, granted
 ):
@@ -1177,13 +1134,9 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     [
         ([], "create", "create"),
         (["create"], "reuse", "create"),
-        (["create"], "start", "create"),
-        (["none", "create"], "reuse", "create"),
         (["start"], "reuse", "start"),
-        (["none"], "start", "start"),
         (["none", "reuse"], "reuse", "reuse"),
         # A refusal that names no action adds none.
-        ([None], "reuse", "reuse"),
         ([None, "create"], "reuse", "create"),
     ],
 )

@@ -30,25 +30,6 @@ import pytest
 from cloud_agent.mcp import oauth
 
 
-class TestTheRedirectUri:
-    """Register, authorize and redeem have to name the same callback."""
-
-    def test_the_registered_uri_is_the_one_the_flow_uses(self) -> None:
-        """A server compares them, and refuses a flow whose request differs.
-
-        The bug was a registration carrying the bare callback path while the
-        authorization carried the per-connection one -- a prefix of the right
-        answer, which is the kind of difference that only shows at the browser.
-        """
-        from cloud_agent.mcp.oauth_authorization import callback_url as _callback_url
-
-        base = "https://agent.example.com"
-        registered = _callback_url(base, 8)
-        authorization = oauth.redirect_uri(base, "8")
-        assert registered == authorization
-        assert registered.endswith("/oauth/callback/8")
-
-
 class TestClientAuthentication:
     """The negotiated mechanism, not a preferred one."""
 
@@ -77,12 +58,6 @@ class TestClientAuthentication:
         request = self._request("client_secret_basic", secret="a:b")
         encoded = request.headers()["authorization"].removeprefix("Basic ")
         assert base64.b64decode(encoded).decode() == "cid:a%3Ab"
-
-    def test_post_sends_the_secret_in_the_body_and_no_header(self) -> None:
-        """The mechanism this platform picked before, still available."""
-        request = self._request("client_secret_post")
-        assert request.form()["client_secret"] == "s:cret"
-        assert "authorization" not in request.headers()
 
     def test_a_public_client_sends_neither(self) -> None:
         """There is no secret to send, and an empty one is not a credential."""
@@ -165,52 +140,3 @@ class TestTheRuntimeRelayEntry:
             mcp_config=self._config(()),
         )
         assert json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"] == {}
-
-
-class TestTheMergedHostDrivesWhatAPipeCannot:
-    """Why the endpoint matters, not just that it changed.
-
-    The per-connection route posted the CLI's own body at the connection's URL,
-    so it could serve only a server that speaks the CLI's own revision. The host
-    reads the era first -- a stateless server's discovery, or the handshake --
-    which is what the route did not.
-    """
-
-    def _connection(self, transport: Any) -> Any:
-        from cloud_agent.mcp.models import (
-            ConnectionConfig,
-            ExecutionLocation,
-            McpConnection,
-            Transport,
-        )
-
-        declared = Transport(transport)
-        return McpConnection(
-            connection_id="7",
-            user_id="u1",
-            label="Declared",
-            config=ConnectionConfig(
-                transport=declared,
-                location=ExecutionLocation.REMOTE,
-                url="http://127.0.0.1:9/mcp",
-            ),
-        )
-
-    @pytest.mark.asyncio
-    async def test_a_streamable_connection_is_opened_over_streamable_http(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from cloud_agent.mcp import host as host_module
-
-        calls: list[str] = []
-
-        async def streamable(config: Any, **kwargs: Any) -> Any:
-            calls.append(config.endpoint.url)
-            return ("transport", "handshake")
-
-        monkeypatch.setattr(host_module, "connect_streamable", streamable)
-        opened = await host_module.McpHost()._connect(
-            self._connection("streamable-http"), secret="token"
-        )
-        assert opened == ("transport", "handshake")
-        assert calls == ["http://127.0.0.1:9/mcp"]

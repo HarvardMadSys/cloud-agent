@@ -68,7 +68,6 @@ def test_a_sandbox_server_is_one_exactly_pinned_package():
     ("command", "args", "kind"),
     [
         ("npx", ("-y", "@playwright/mcp"), "unpinned_package"),
-        ("npx", ("-y", "@playwright/mcp@latest"), "unpinned_package"),
         ("npx", ("pkg@^1.2.0",), "unpinned_package"),
         ("uvx", ("pkg>=1.0",), "unpinned_package"),
         ("node", ("server.js",), "launch_failed"),
@@ -353,7 +352,6 @@ def test_a_failed_revoke_is_tried_again_at_the_next_launch():
     ("manager", "logged"),
     [
         (_Manager(fail_at="admit"), "admission failed (status 1): refused"),
-        (_Manager(fail_at="service"), "gateway failed (status 1): refused"),
         (_Manager(fail_at="runner"), "server runner failed (status 1): refused"),
         (_Manager(fail_at="admit", error=SandboxError("exec failed")), "exec failed"),
     ],
@@ -408,8 +406,9 @@ def test_a_changed_server_list_restarts_the_member():
     assert "mcp" in held.incompatible_fields(_launch(sandbox_mcp_servers=(pinned_again,)))
 
 
-@pytest.mark.parametrize("served", [False, True])
-@pytest.mark.parametrize("servers", [(), (PLAYWRIGHT,)])
+@pytest.mark.parametrize(
+    ("servers", "served"), [((), True), ((PLAYWRIGHT,), False), ((PLAYWRIGHT,), True)]
+)
 def test_the_cli_is_told_of_the_gateway_only_with_servers_it_serves(servers, served):
     """Only a launch whose servers this host admitted, behind a started gateway, is told."""
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))

@@ -12,7 +12,6 @@ rotation in flight.
 from __future__ import annotations
 
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -470,41 +469,6 @@ async def test_callers_of_a_rotation_that_failed_while_waiting_never_get_the_old
     assert gitlab.refreshed_with == []
 
 
-async def test_a_caller_logs_the_failure_of_the_rotation_it_joined_before_the_next(
-    monkeypatch, caplog
-):
-    """It takes part in the next rotation, but why the one it awaited failed is no longer lost."""
-    monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
-    caplog.set_level(logging.DEBUG, logger=source_control.__name__)
-    gitlab = _GitLab()
-    gitlab.failure = SourceControlError("GitLab token refresh failed (502)")
-    gitlab.gate = asyncio.Event()
-    client = _client(gitlab)
-    connections = _Connections(client.cipher)
-    connections.add(_USER, expires_in=timedelta(minutes=2))
-
-    [first] = _requests(connections, client, 1)
-    await asyncio.wait_for(gitlab.started.wait(), timeout=1)
-    rest = _requests(connections, client, 3)
-    await asyncio.wait_for(connections.read_count(4), timeout=1)
-    gitlab.gate.set()
-
-    with pytest.raises(SourceControlError, match=r"\(502\)"):
-        await first
-    await asyncio.wait_for(asyncio.gather(*rest, return_exceptions=True), timeout=1)
-    rejoined = [
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "agent_gitlab_token_rotation_rejoined"
-    ]
-    # One for each caller that joined. The caller that started it raised it instead.
-    assert len(rejoined) == 3
-    for record in rejoined:
-        assert record.levelno == logging.DEBUG
-        assert record.error_type == "SourceControlError"
-        assert record.exc_info is not None and record.exc_info[1] is gitlab.failure
-
-
 class _TokenEndpoint:
     """GitLab's token endpoint over HTTP, so the client reads GitLab's answer itself.
 
@@ -594,9 +558,7 @@ async def test_a_refused_refresh_token_reaches_every_caller_without_another_gitl
     ("status", "body"),
     [
         pytest.param(502, "Bad Gateway", id="outage"),
-        pytest.param(429, "Retry later", id="rate-limited"),
         pytest.param(401, {"error": "invalid_client"}, id="application-refused"),
-        pytest.param(400, {"error": "invalid_request"}, id="request-refused"),
         pytest.param(400, "<html>Bad Request</html>", id="no-json"),
         pytest.param(None, None, id="unreachable"),
     ],

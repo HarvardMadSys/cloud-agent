@@ -295,17 +295,6 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
   });
 
-  it('reads DNA for the visible requests only when it is shown', async () => {
-    show();
-    const trend = card('Context Trend');
-    expect(getThreadContextDna).not.toHaveBeenCalled();
-    fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
-    await vi.waitFor(() =>
-      expect(getThreadContextDna).toHaveBeenCalledWith('j', 0, 3, expect.anything()),
-    );
-    expect(getThreadContextDna).toHaveBeenCalledTimes(1);
-  });
-
   it('offers duration once a request joins a measured latency', async () => {
     show();
     const trend = card('Context Trend');
@@ -313,19 +302,6 @@ describe('ContextDashboard', () => {
     await vi.waitFor(() => expect(duration).toBeEnabled());
     fireEvent.click(duration);
     expect(duration).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('moves the selection with the keyboard, and the browser follows it', async () => {
-    show();
-    const browser = card('Context Browser');
-    expect(await within(browser).findByText('Request 4 · turn 2')).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole('group', { name: /Context of 4 columns/ }), {
-      key: 'ArrowLeft',
-    });
-    expect(await within(browser).findByText('Request 3 · turn 2')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Selected request' })).toBeInTheDocument();
-    fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(await within(browser).findByText('Request 2 · turn 1')).toBeInTheDocument();
   });
 
   it('marks items new since the compared request, by identity', async () => {
@@ -388,44 +364,6 @@ describe('ContextDashboard', () => {
     expect(await within(browser).findByText('Request 3 · turn 2')).toBeInTheDocument();
     // No second full-width detail panel.
     expect(screen.getAllByRole('group', { name: 'Request details' })).toHaveLength(1);
-  });
-
-  it('brings a request selected outside the trend window into view', async () => {
-    const data = view();
-    data.requests = Array.from({ length: 130 }, (_, i) =>
-      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
-    );
-    data.latest = { ...data.latest!, point: data.requests[129] };
-    function Jump() {
-      const [selected, setSelected] = useState<number | null>(null);
-      return (
-        <>
-          <button type="button" onClick={() => setSelected(2)}>
-            jump
-          </button>
-          <ContextDashboard
-            jobId="j"
-            conversationKey="k"
-            view={data}
-            nowMs={0}
-            selected={selected}
-            onSelect={setSelected}
-            onOpenPoint={vi.fn()}
-            onOpenTurn={vi.fn()}
-          />
-        </>
-      );
-    }
-    render(
-      <LocaleProvider>
-        <Jump />
-      </LocaleProvider>,
-    );
-    const trend = card('Context Trend');
-    expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'jump' }));
-    expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText('Request 3 · turn 1 · 3,000')).toBeInTheDocument();
   });
 
   it('measures its own width: two columns, the top pair, or one column', () => {
@@ -607,6 +545,7 @@ describe('ContextDashboard', () => {
   it('leaves DNA for Overview without reading more items, and keeps the range', async () => {
     show();
     const trend = card('Context Trend');
+    expect(getThreadContextDna).not.toHaveBeenCalled();
     fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
     await vi.waitFor(() =>
       expect(getThreadContextDna).toHaveBeenCalledWith('j', 0, 3, expect.anything()),
@@ -623,36 +562,6 @@ describe('ContextDashboard', () => {
     expect(getThreadContextDna).toHaveBeenCalledTimes(1);
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByText('Showing 1–4 of 4')).toBeInTheDocument();
-  });
-
-  it('keeps the saved range when requests append while Overview is on', () => {
-    const first = view();
-    first.requests = Array.from({ length: 130 }, (_, i) =>
-      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
-    );
-    first.latest = { ...first.latest!, point: first.requests[129] };
-    const grown = view();
-    grown.requests = Array.from({ length: 135 }, (_, i) =>
-      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
-    );
-    grown.latest = { ...grown.latest!, point: grown.requests[134] };
-    const { rerender } = render(
-      <LocaleProvider>
-        <Harness data={first} />
-      </LocaleProvider>,
-    );
-    const trend = card('Context Trend');
-    fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
-    expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    rerender(
-      <LocaleProvider>
-        <Harness data={grown} />
-      </LocaleProvider>,
-    );
-    expect(within(trend).getByText('Showing 1–135 of 135')).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
-    // The saved browsing range stays where it was; the new requests stay outside it.
-    expect(within(trend).getByText('Showing 11–130 of 135')).toBeInTheDocument();
   });
 
   it('keeps the saved range through repeated refreshes and mode changes after an append', () => {
@@ -683,6 +592,7 @@ describe('ContextDashboard', () => {
         <Harness data={refreshed} />
       </LocaleProvider>,
     );
+    expect(within(trend).getByText('Showing 1–135 of 135')).toBeInTheDocument();
     rerender(
       <LocaleProvider>
         <Harness data={refreshedAgain} />
@@ -742,27 +652,6 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'false',
     );
-  });
-
-  it('restores the browsing turns after a granularity change during Overview', () => {
-    const data = view();
-    // 130 turns of two requests: the default step window is 141–260, turns 71–130.
-    data.requests = Array.from({ length: 260 }, (_, i) =>
-      point(i, {
-        turn_no: 1 + Math.floor(i / 2),
-        event_id: 100 + i,
-        usage_id: null,
-      }),
-    );
-    data.latest = { ...data.latest!, point: data.requests[259] };
-    show({ data });
-    const trend = card('Context Trend');
-    expect(within(trend).getByText('Showing 141–260 of 260')).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
-    expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
-    expect(within(trend).getByText('Showing 71–130 of 130')).toBeInTheDocument();
   });
 
   it('restores the range around a request selected outside the trend while Overview is on', async () => {

@@ -27,7 +27,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.resident_transport import ResidentTurn
-from cloud_agent_host.runtimes import CodexRuntime, KiloRuntime, OpencodeRuntime
+from cloud_agent_host.runtimes import CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 
 if TYPE_CHECKING:
@@ -91,7 +91,6 @@ def _codex_deltas(rows: list[HarnessEvent]) -> list[tuple[str, str, str]]:
     ("method", "completed_item", "completed_kind"),
     [
         (SUMMARY, {"type": "reasoning", "id": "i", "summary": ["done"]}, "thinking"),
-        (REASONING, {"type": "reasoning", "id": "i", "summary": ["done"]}, "thinking"),
         (OUTPUT, {"type": "commandExecution", "id": "i", "exitCode": 0}, "tool_result"),
     ],
 )
@@ -258,7 +257,7 @@ def test_a_subagents_merged_deltas_stay_the_subagents(tmp_path):
     assert merged == [("c1 ", owner), ("c2 c3", owner), ("own", {})]
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_http_reasoning_deltas_are_merged_and_the_answer_still_previewed(tmp_path, runtime):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)

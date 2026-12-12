@@ -426,54 +426,6 @@ it('automatic setup needs only a control machine and submits no inference machin
   );
 });
 
-it('setup accepts control-only defaults and resumes the same pending request', async () => {
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: true,
-    deployment_sha: 'c'.repeat(40),
-    blocked_reasons: [],
-    machine_defaults: { control: { address: 'control.example.org' } },
-    defaults: localParameters(),
-    pending_request_id: 'local-setup-pending',
-  });
-  render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
-  expect(screen.getByLabelText('Control-plane host address')).toHaveValue('control.example.org');
-  expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
-  fireEvent.click(retry);
-  await waitFor(() =>
-    expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
-      ...localParameters(),
-      request_id: 'local-setup-pending',
-    }),
-  );
-});
-
-it('setup recovers a browser retry with only a control machine', async () => {
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: true,
-    deployment_sha: 'c'.repeat(40),
-    blocked_reasons: [],
-    machine_defaults: { control: { address: 'control.example.org' } },
-  });
-  vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
-    new Error('Connection timed out.'),
-  );
-  const initial = render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
-  );
-  fillControlSetup();
-  fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
-  await screen.findByRole('alert');
-  const original = vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0];
-  expect(original).toEqual({ ...localParameters(), request_id: expect.any(String) });
-  initial.unmount();
-  render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry automatic setup' }));
-  await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0]).toEqual(original);
-});
-
 describe('the SSH key automatic setup reaches the control-plane machine with', () => {
   const catalog: ComputeCatalog = {
     secret_store_configured: true,

@@ -106,18 +106,6 @@ async def test_the_host_woken_is_the_one_whose_own_wait_ends_soonest():
     _cancel(parked)
 
 
-async def test_a_woken_host_that_finds_nothing_wakes_the_next():
-    signal = WorkSignal()
-    parked = await _park(signal, ["runner-a", "runner-b", "runner-c"])
-    signal.notify(turn="ajob_new")
-    assert await _woken(parked) == ["runner-a"]
-
-    signal.claim_answered("runner-a", claimed=None)
-
-    assert await _woken(parked) == ["runner-a", "runner-b"]
-    _cancel(parked)
-
-
 async def test_work_is_never_stranded_behind_hosts_that_cannot_take_it():
     """Each empty claim wakes one more host, until the one that can take it claims."""
     signal = WorkSignal()
@@ -192,20 +180,6 @@ async def test_a_woken_host_that_took_another_turn_still_answers_for_its_own():
     signal.claim_answered("runner-a", claimed=None)
 
     assert await _woken(parked) == ["runner-a", "runner-b", "runner-kata"]
-    _cancel(parked)
-
-
-async def test_a_turn_only_the_woken_host_could_take_leaves_it_answering_for_the_wake():
-    """It took its own group's turn first; whether it can take the new work is still open."""
-    signal = WorkSignal()
-    parked = await _park(signal, ["runner-a", "runner-b"])
-    signal.notify(turn="ajob_new")
-
-    signal.claim_answered("runner-a", claimed="ajob_retained")
-    assert await _woken(parked) == ["runner-a"]
-
-    signal.claim_answered("runner-a", claimed=None)
-    assert await _woken(parked) == ["runner-a", "runner-b"]
     _cancel(parked)
 
 

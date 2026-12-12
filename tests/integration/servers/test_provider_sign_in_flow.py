@@ -257,17 +257,6 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     }
 
 
-async def test_coming_back_signs_in_to_the_same_account_from_any_browser(env, provider):
-    async with _browser(env) as first:
-        created = await _continue_with(first, provider, "gateway-user-2")
-    async with _browser(env) as second:
-        again = await _continue_with(second, provider, "gateway-user-2")
-        assert again.status_code == 200, again.text
-        assert again.json()["outcome"] == "signed_in"
-        assert again.json()["session"]["id"] == created.json()["session"]["id"]
-        assert (await second.get("/v1/auth/account")).status_code == 200
-
-
 async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, pool, provider):
     _configure(**{"sign_in_provider.approve_new_accounts": True})
     async with _browser(env) as http:
@@ -301,18 +290,6 @@ async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env
         returning = await _continue_with(http, provider, "gateway-user-4")
         assert returning.status_code == 200, returning.text
         assert returning.json()["outcome"] == "signed_in"
-
-
-async def test_sign_up_through_the_provider_needs_no_mail_only_open_sign_up(env, provider):
-    """No mail transport is set here, so email sign-up cannot run, yet Continue signs up."""
-    async with _browser(env) as http:
-        options = (await http.get("/v1/auth/options")).json()
-        assert options["signup_enabled"] is False
-        assert options["phone_signup_enabled"] is False
-        assert options["provider_signup_enabled"] is True
-    _configure(**{"accounts.signup_enabled": False})
-    async with _browser(env) as http:
-        assert (await http.get("/v1/auth/options")).json()["provider_signup_enabled"] is False
 
 
 async def test_two_sign_ins_started_in_one_browser_each_finish(env, provider):

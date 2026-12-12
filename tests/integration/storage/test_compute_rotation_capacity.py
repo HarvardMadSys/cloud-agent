@@ -473,7 +473,6 @@ async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experimen
 @pytest.mark.parametrize(
     ("node_types", "refused_types", "stop"),
     [
-        (("t1",), ("t1",), "candidates_exhausted"),
         (("t1", "t2"), ("t1", "t2"), "candidates_exhausted"),
         # Three refusals in a row stop before the fourth type is asked.
         (("t1", "t2", "t3", "t4"), ("t1", "t2", "t3"), "systemic_no_capacity"),

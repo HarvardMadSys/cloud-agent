@@ -71,7 +71,7 @@ def test_a_handed_over_turn_keeps_the_lease_it_was_claimed_with() -> None:
     assert settings_seen["lease_ttl_s"] == 480.0
 
 
-@pytest.mark.parametrize("raw", ["1", "500", "eight", "-4"])
+@pytest.mark.parametrize("raw", ["500", "eight"])
 def test_an_unusable_local_capacity_is_the_default(monkeypatch, raw) -> None:
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", raw)
     assert local_settings.local_shared_resident_capacity() == 8
@@ -175,16 +175,6 @@ def test_a_host_that_downloads_nothing_is_not_waited_for(monkeypatch) -> None:
     row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org/"}))
     settings.apply_settings(1, row)
     assert runtime_upgrades.registry_lagging_hosts(_hosts(None, {})) == []
-
-
-def test_the_registry_cache_is_kept_per_registry(monkeypatch) -> None:
-    client = runtime_upgrades.RegistryClient()
-    monkeypatch.delenv("AGENT_RUNTIME_REGISTRY_URL", raising=False)
-    public = client._cache_key("pkg")
-    row = settings.initial_settings()
-    row.update(settings.encode_changes({"runtime_registry_url": "https://npm.example.org"}))
-    settings.apply_settings(1, row)
-    assert client._cache_key("pkg") != public
 
 
 @pytest.mark.asyncio

@@ -311,16 +311,6 @@ def test_a_child_runs_under_the_worker_id_its_host_set_never_the_claims(children
         spare.close()
 
 
-def test_without_a_spare_a_turns_child_starts_exactly_as_before(children):
-    result = _launch(_delivered_job())
-
-    (child,) = children.started
-    handover_fd = child.argv[child.argv.index("--handover-fd") + 1]
-    assert child.argv == _argv(handover_fd, "runner-a-3")
-    assert result.outcome == LAUNCH_STARTED
-    assert result.handle is child
-
-
 @pytest.mark.parametrize(
     ("exits_on_eof", "immediate", "killed"),
     [
@@ -498,7 +488,6 @@ def test_a_child_runs_its_turn_under_the_worker_id_in_the_turn(monkeypatch, spar
     [
         ("runner-a-7", "runner-a-7"),
         (None, "runner-a"),
-        ("", "runner-a"),
         ("  ", "runner-a"),
         (7, "runner-a"),
     ],

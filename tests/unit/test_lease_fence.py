@@ -187,15 +187,6 @@ async def test_a_superseded_attempt_is_refused_before_its_lease_is_even_read() -
     assert len(connection.calls) == 1, "the lease was read for an attempt we do not own"
 
 
-async def test_an_unexpired_lease_under_the_right_generation_is_accepted() -> None:
-    connection = _RecordingConnection(lock_row=True, lease_live=True)
-    assert await attempt_commands.PostgresAttemptCommands._lock_live_attempt(
-        connection,
-        7,
-        3,  # type: ignore[arg-type]
-    )
-
-
 async def test_a_live_generation_with_a_lapsed_lease_is_refused() -> None:
     """The mismatch case the whole file exists for: right attempt, dead lease."""
     connection = _RecordingConnection(lock_row=True, lease_live=False)

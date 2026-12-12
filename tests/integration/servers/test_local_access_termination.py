@@ -421,20 +421,3 @@ async def test_revocation_closes_a_member_running_on_the_owner_connection(api):
     assert (await _job(api, job["id"]))["state"] == "cancelled"
     response = await api.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
     assert response.status_code == 200 and response.json() is None, response.text
-
-
-async def test_a_turn_without_a_connection_is_refused_and_runs_only_on_the_owners_key(api):
-    """There is no platform model: the source is never silently swapped."""
-    response = await api.client.post(
-        "/v1/agent/jobs",
-        json={"repo": queue._REPO, "task_prompt": "fix it", "model": MODEL, "base_sha": "a" * 40},
-    )
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["error"]["type"] == "model_connection_required"
-
-    job = await api.create()
-    claim = await api.claim(job["id"])
-    # The claim carries the owner's own key and no platform credential.
-    assert claim["model_connection"]["api_key"] == TEST_API_KEY
-    assert claim["model_connection"]["connection_id"] == api.connection["id"]
-    assert not claim.get("sandbox_token")

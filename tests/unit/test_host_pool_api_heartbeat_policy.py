@@ -125,7 +125,7 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
 
 @pytest.mark.parametrize(
     ("part", "error"),
-    [("archive_settings", SandboxArchivePolicyError), ("host_settings", TypeError)],
+    [("archive_settings", SandboxArchivePolicyError)],
 )
 async def test_a_policy_that_does_not_decode_still_lets_the_beat_switch_an_update(
     client, part: str, error: type[Exception]

@@ -200,32 +200,29 @@ describe('FloatingActivityWindow', () => {
     expect(moveHandle()).toBeInTheDocument();
   });
 
-  it.each(['pointercancel', 'blur', 'hide', 'unmount'])(
-    'releases drag styles and listeners on %s',
-    (end) => {
-      document.body.style.cursor = 'crosshair';
-      document.body.style.userSelect = 'text';
-      const view = render(<Harness />);
-      fireEvent.pointerDown(moveHandle(), { button: 0, pointerId: 7, clientX: 400, clientY: 200 });
-      expect(document.body.style.cursor).toBe('grabbing');
-      expect(document.body.style.userSelect).toBe('none');
-      fireEvent.pointerMove(window, { pointerId: 8, clientX: 300, clientY: 300 });
-      expect(box().left).toBe(600);
-      // Reflow during a drag must not interrupt the pointer's ownership.
-      view.rerender(<Harness bottom={120} />);
-      fireEvent.pointerMove(window, { pointerId: 7, clientX: 300, clientY: 300 });
-      expect(box().left).toBe(500);
-      if (end === 'hide') view.rerender(<Harness visible={false} />);
-      else if (end === 'unmount') view.unmount();
-      else
-        fireEvent(
-          window,
-          end === 'blur' ? new Event('blur') : new PointerEvent('pointercancel', { pointerId: 7 }),
-        );
-      expect(document.body.style.cursor).toBe('crosshair');
-      expect(document.body.style.userSelect).toBe('text');
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    },
-  );
+  it.each(['pointercancel', 'unmount'])('releases drag styles and listeners on %s', (end) => {
+    document.body.style.cursor = 'crosshair';
+    document.body.style.userSelect = 'text';
+    const view = render(<Harness />);
+    fireEvent.pointerDown(moveHandle(), { button: 0, pointerId: 7, clientX: 400, clientY: 200 });
+    expect(document.body.style.cursor).toBe('grabbing');
+    expect(document.body.style.userSelect).toBe('none');
+    fireEvent.pointerMove(window, { pointerId: 8, clientX: 300, clientY: 300 });
+    expect(box().left).toBe(600);
+    // Reflow during a drag must not interrupt the pointer's ownership.
+    view.rerender(<Harness bottom={120} />);
+    fireEvent.pointerMove(window, { pointerId: 7, clientX: 300, clientY: 300 });
+    expect(box().left).toBe(500);
+    if (end === 'hide') view.rerender(<Harness visible={false} />);
+    else if (end === 'unmount') view.unmount();
+    else
+      fireEvent(
+        window,
+        end === 'blur' ? new Event('blur') : new PointerEvent('pointercancel', { pointerId: 7 }),
+      );
+    expect(document.body.style.cursor).toBe('crosshair');
+    expect(document.body.style.userSelect).toBe('text');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
 });

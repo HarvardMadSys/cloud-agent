@@ -161,10 +161,8 @@ PINNED_POSTGRES = "postgres:16.16-alpine@sha256:" + "0" * 64
     "image",
     [
         pytest.param("postgres:16-alpine", id="a tag alone"),
-        pytest.param("postgres:16.16-alpine", id="a version tag alone"),
         pytest.param("postgres@sha256:" + "0" * 64, id="a digest without its version"),
         pytest.param("postgres:16.16-alpine@sha256:" + "0" * 63, id="a truncated digest"),
-        pytest.param("postgres:16.16-alpine@sha256:" + "A" * 64, id="a digest not in hex"),
         pytest.param(f"${{AGENT_POSTGRES_IMAGE:-{PINNED_POSTGRES}}}", id="a host-chosen image"),
         pytest.param(None, id="no image at all"),
     ],

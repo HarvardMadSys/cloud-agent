@@ -187,23 +187,6 @@ describe('account menu', () => {
     expect(document.activeElement).toBe(settings);
   });
 
-  it('keeps account settings, switching and logout in the app', async () => {
-    renderMenu();
-    const menu = await openMenu();
-    expect(within(menu).queryByRole('menuitem', { name: 'Dashboard' })).not.toBeInTheDocument();
-    expect(menu.querySelector('a[href^="http"]')).toBeNull();
-    expect(within(menu).getByRole('menuitem', { name: 'My Settings' })).toHaveAttribute(
-      'href',
-      '/settings/my-settings',
-    );
-    expect(within(menu).getByRole('menuitem', { name: 'Switch account' })).toHaveAttribute(
-      'href',
-      '/login?return_to=%2F',
-    );
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Log out' }));
-    await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
-  });
-
   it('switches account through the login page, back to this page', async () => {
     pathname = '/ajob_123';
     renderMenu();

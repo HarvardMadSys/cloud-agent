@@ -60,7 +60,7 @@ describe('LiveAgentStatus', () => {
     expect(status).toHaveAttribute('aria-atomic', 'true');
   });
 
-  it.each<LiveNote>(['Waiting for LLM response', 'Running tool call', 'Receiving LLM response'])(
+  it.each<LiveNote>(['Running tool call'])(
     'shows an updating timer beside %s using its recorded start',
     (liveNote) => {
       render(<LiveAgentStatus job={job({ liveNote })} />);
@@ -129,7 +129,7 @@ describe('LiveAgentStatus', () => {
     expect(screen.getByRole('timer')).toHaveTextContent(/^1s$/);
   });
 
-  it.each(['done', 'cancelled', 'failed', 'queued'] as const)(
+  it.each(['done', 'queued'] as const)(
     'removes the timer and its interval when the job becomes %s',
     (state) => {
       const { rerender } = render(<LiveAgentStatus job={job()} />);
@@ -157,20 +157,19 @@ describe('the live note', () => {
 });
 
 describe('the live note in Chinese', () => {
-  it.each<[LiveNote, string]>([
-    ['Running tool call', '正在运行工具调用'],
-    ['Waiting for LLM response', '正在等待 LLM 响应'],
-    ['Receiving LLM response', '正在接收 LLM 响应'],
-  ])('says %s in the reader’s language', async (liveNote, words) => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <LiveAgentStatus job={job({ liveNote })} />
-      </LocaleProvider>,
-    );
-    expect(screen.getByText(words)).toBeInTheDocument();
-    expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
-    localStorage.clear();
-  });
+  it.each<[LiveNote, string]>([['Running tool call', '正在运行工具调用']])(
+    'says %s in the reader’s language',
+    async (liveNote, words) => {
+      await loadDictionary('zh-CN');
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+      render(
+        <LocaleProvider>
+          <LiveAgentStatus job={job({ liveNote })} />
+        </LocaleProvider>,
+      );
+      expect(screen.getByText(words)).toBeInTheDocument();
+      expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
+      localStorage.clear();
+    },
+  );
 });

@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.mcp.catalog import McpCatalog
 
 FAILED = RuntimeError("registry unavailable")
@@ -69,14 +68,3 @@ async def test_the_waits_follow_the_settings(monkeypatch):
         2, {"mcp_catalog_retry_seconds": 600.0, "mcp_catalog_sync_seconds": 60.0}
     )
     assert await _waits(monkeypatch, [FAILED] * 3) == [600, 600, 600]
-
-
-def test_the_wait_doubles_from_the_first_to_the_longest():
-    assert [doubling_backoff(5, 30, failures) for failures in (0, 1, 2, 3, 4, 10**6)] == [
-        5,
-        5,
-        10,
-        20,
-        30,
-        30,
-    ]

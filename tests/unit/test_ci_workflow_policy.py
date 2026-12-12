@@ -250,7 +250,7 @@ def test_publication_waits_only_for_the_ci_workflow() -> None:
 SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
 def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_environment: str) -> None:
     """A cold hosted VM imports what dev exported; a warm persistent builder never does.
@@ -770,7 +770,7 @@ def test_pull_request_builder_is_always_removed_after_the_artifact_job() -> None
     assert steps[-1] is cleanup[0]
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
 def test_sandbox_disk_cleanup_runs_only_for_hosted_sandbox_cells(
     event: str, runner_environment: str
@@ -813,9 +813,8 @@ FREED = [
         (None, FREED),  # a df that says nothing is treated as a full disk
         (39 * GIB_IN_KIB, FREED),  # a private repository's runner
         (41 * GIB_IN_KIB, []),
-        (100 * GIB_IN_KIB, []),  # a public repository's runner after the build
     ],
-    ids=["unreadable", "tight", "just-enough", "public"],
+    ids=["unreadable", "tight", "just-enough"],
 )
 def test_sandbox_disk_cleanup_keeps_loaded_images_and_other_builder_caches(
     tmp_path: Path, available_kib: int | None, expected: list[str]

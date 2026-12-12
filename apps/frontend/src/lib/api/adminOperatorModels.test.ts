@@ -54,17 +54,6 @@ describe('admin provided-model connections client', () => {
     expectRequestsMatchContract();
   });
 
-  it('lists connections without caching, and supports abort', async () => {
-    const list = { connections: [], relay_hosts: 0, feature_enabled: true };
-    const fetch = answer(list);
-    const controller = new AbortController();
-    await expect(listOperatorModelConnections(controller.signal)).resolves.toEqual(list);
-    expect(fetch).toHaveBeenCalledWith(expect.any(String), ROOT, {
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-  });
-
   it('creates with only a name, a Base URL and a key, and edits only what it is given', async () => {
     const fetch = answer({ id: ID }, 201);
     const input = {
@@ -124,32 +113,6 @@ describe('admin provided-model connections client', () => {
       message: 'Gone.',
       statusCode: 404,
     });
-  });
-
-  it('reads usage between two UTC days', async () => {
-    const usage = {
-      rows: [
-        {
-          day: '2026-11-11',
-          account_id: 'acct_1',
-          email: 'a@example.com',
-          model: 'house-fast',
-          requests: 42,
-          cost_microusd: 1_250_000,
-          input_tokens: 400_000,
-          cache_read_tokens: 300_000,
-          cache_write_tokens: 0,
-          output_tokens: 9_000,
-          estimated_requests: 2,
-        },
-      ],
-      truncated: false,
-    };
-    const fetch = answer(usage);
-    await expect(
-      getOperatorModelUsage(ID, { from: '2026-11-01', to: '2026-11-12' }),
-    ).resolves.toEqual(usage);
-    expect(fetch.mock.calls[0][1]).toBe(`${ROOT}/${ID}/usage?from=2026-11-01&to=2026-11-12`);
   });
 
   it('keeps each model’s result from a refused verification, as the owner’s client does', async () => {

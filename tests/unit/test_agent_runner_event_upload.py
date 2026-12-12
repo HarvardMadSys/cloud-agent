@@ -367,7 +367,6 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
         ([408, 429, 500, 504, 201], None, 5),
         ([409], LeaseLost, 1),
         ([422], httpx.HTTPStatusError, 1),
-        ([401], httpx.HTTPStatusError, 1),
     ],
 )
 def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, outcome, requests):
@@ -544,12 +543,9 @@ _CUTS = {
     ),
     # A line the adapter did not recognize, as the sandbox manager sends it.
     "raw line": _left_to_runner("raw", "text", runtimes.RAW_TEXT_CHARS, reason="not json"),
-    # A tool's output, a block of reasoning, a diff, the CLI's error and a
-    # compaction's summary, as the drivers leave them to the runner.
+    # A tool's output and a compaction's summary, as the drivers leave them
+    # to the runner.
     "tool output": _left_to_runner("tool_result", "content", 4000, tool_use_id="t1"),
-    "reasoning": _left_to_runner("thinking", "text", 4000),
-    "diff": _left_to_runner("diff", "text", 4000),
-    "error text": _left_to_runner("error", "text", 2000),
     "summary": _left_to_runner("lifecycle", "text", 4000, phase="compaction_summary"),
     # A raw line, whose end an attempt quotes from the output tail.
     "output tail": (

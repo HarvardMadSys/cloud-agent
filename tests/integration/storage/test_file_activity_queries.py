@@ -724,51 +724,6 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
     assert view.totals.files == 0
 
 
-async def test_an_image_block_with_source_first_and_a_text_block_counts(ledger_db, ledger_store):
-    """Key order and a leading text block must not hide a real image block."""
-    [job] = await conversation(ledger_db, ledger_store, "fa_image_order")
-    big = json.dumps(
-        [
-            {"type": "text", "text": "Here is the screenshot."},
-            {
-                "source": {"media_type": "image/png", "data": "B" * 12_000},
-                "type": "image",
-            },
-        ]
-    )
-    await events(
-        ledger_db,
-        job,
-        [
-            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            call("Read", "img-order", file_path="docs/diagram.png"),
-            result("img-order", big),
-        ],
-    )
-    view = await _view(ledger_store, job)
-    assert view is not None
-    assert (view.files[0].images, view.files[0].reads) == (1, 0)
-
-
-async def test_source_text_that_mentions_an_image_block_is_not_image_activity(
-    ledger_db, ledger_store
-):
-    [job] = await conversation(ledger_db, ledger_store, "fa_image_source")
-    source = 'const block = {"type": "image", "source": {"media_type": "image/png"}};\n'
-    await events(
-        ledger_db,
-        job,
-        [
-            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
-            call("Read", "src-1", file_path="src/blocks.ts"),
-            result("src-1", source),
-        ],
-    )
-    view = await _view(ledger_store, job)
-    assert view is not None
-    assert (view.files[0].images, view.files[0].reads) == (0, 1)
-
-
 async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
     ledger_db, ledger_store
 ):

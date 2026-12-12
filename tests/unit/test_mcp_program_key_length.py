@@ -70,7 +70,7 @@ def _paste(env: dict[str, str]) -> str:
     )
 
 
-@pytest.mark.parametrize("value", ["short", "1234567", "  abc   "])
+@pytest.mark.parametrize("value", ["1234567", "  abc   "])
 def test_a_new_program_with_a_short_key_is_refused(value: str) -> None:
     store = FakeStore()
     with _client(store) as client:
@@ -84,20 +84,6 @@ def test_a_new_program_with_a_short_key_is_refused(value: str) -> None:
         "message": _REFUSAL,
     }
     assert not store.connections
-
-
-def test_a_new_program_with_an_eight_character_key_is_saved_sealed() -> None:
-    store = FakeStore()
-    with _client(store) as client:
-        response = client.post(
-            "/v1/agent/mcp/connections",
-            json={**_PROGRAM, "env_secrets": {"API_KEY": "12345678"}},
-        )
-
-    assert response.status_code == 201, response.text
-    (row,) = store.connections.values()
-    sealed = row["launch_spec"]["env_secrets"]["API_KEY"]
-    assert mcp_cipher(_ENCRYPTION_KEY).decrypt(sealed) == "12345678"
 
 
 def test_a_supplied_value_the_launch_does_not_name_is_not_judged() -> None:

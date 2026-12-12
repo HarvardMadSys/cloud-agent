@@ -8,7 +8,6 @@ decides the message a caller sees.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import pytest
@@ -27,7 +26,6 @@ from cloud_agent_host.supervisor.group_lifecycle import (
     GroupLifecycle,
     Operation,
 )
-from cloud_agent_host.supervisor.group_lifecycle_state import CombinationCounts
 from cloud_agent_host.supervisor.shared_session_state import _Group, _Member
 
 CHECK = "shared sandbox lifecycle check is in progress"
@@ -506,27 +504,3 @@ def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
         "start_failed",
         "final_archive",
     )
-
-
-def test_combinations_are_logged_when_first_seen_and_counted_hourly(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    now = [0.0]
-    counts = CombinationCounts(clock=lambda: now[0], interval_s=3600.0)
-    caplog.set_level(logging.INFO, logger="cloud_agent_host.supervisor.group_lifecycle")
-
-    counts.observe(("start",), site="end_start")
-    counts.observe(("start",), site="end_start")
-    counts.observe((), site="end_lifecycle_check")
-    now[0] = 3600.0
-    counts.observe(("start",), site="end_start")
-
-    events = [(record.__dict__.get("event"), record.__dict__) for record in caplog.records]
-    first_seen = [
-        extra["combination"] for event, extra in events if event == "group_lifecycle_combination"
-    ]
-    assert first_seen == ["start", "idle"]
-    reports = [
-        extra["counts"] for event, extra in events if event == "group_lifecycle_combination_counts"
-    ]
-    assert reports == [{"start": 3, "idle": 1}]

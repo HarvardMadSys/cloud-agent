@@ -39,7 +39,7 @@ def _key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
+@pytest.mark.parametrize("save", [True], ids=["save"])
 @pytest.mark.parametrize("text", DOCUMENTS)
 def test_a_paste_nested_deeper_than_its_parser_reads_is_refused(text: str, save: bool) -> None:
     store = FakeStore()

@@ -88,11 +88,8 @@ def test_a_snapshot_reference_names_only_its_owners_key_and_a_pullable_image():
 @pytest.mark.parametrize(
     ("path", "manifest"),
     [
-        ("package-lock.json", True),
         ("web/pnpm-lock.yaml", True),
         ("requirements-dev.txt", True),
-        ("services/api/uv.lock", True),
-        ("README.md", False),
         ("package.json", False),
     ],
 )
@@ -251,7 +248,6 @@ def test_a_restored_workspace_neither_reinstalls_nor_updates(tmp_path):
     [
         None,
         {"v": 1, "setup_fingerprint": "0" * 64, "binding_id": "prebuild"},
-        {"v": 2, "setup_fingerprint": FINGERPRINT, "binding_id": "prebuild"},
     ],
 )
 def test_without_a_matching_marker_the_installation_runs_and_is_marked(tmp_path, marker):

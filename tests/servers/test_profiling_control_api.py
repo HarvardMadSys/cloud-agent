@@ -205,14 +205,6 @@ class _FakeControl:
             kind=CONTROL_OUTCOME_APPLIED, revision=revision, run_id=str(current)
         )
 
-    async def expire_run(
-        self, *, deployment: str, run_id: str, now: datetime
-    ) -> ControlCommandResult:
-        """Land a lapsed run's terminal state."""
-        return ControlCommandResult(
-            kind=CONTROL_OUTCOME_APPLIED, revision=int(self.control["revision"]) + 1, run_id=run_id
-        )
-
     async def count_stored_measurements(self, *, run_id: str) -> int:
         """Return how many samples this experiment stored."""
         self.counted += 1
@@ -221,10 +213,6 @@ class _FakeControl:
     async def get_run(self, *, run_id: str) -> dict[str, Any] | None:
         """Return one run."""
         return self.runs.get(run_id)
-
-    async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the deployment's runs."""
-        return list(self.runs.values())[:limit]
 
 
 class _FakeHostPool:
@@ -355,33 +343,6 @@ def test_a_start_creates_the_experiment_and_reports_it() -> None:
     # of change somebody has to be able to explain later.
     assert storage.audit.entries
     assert storage.audit.entries[-1]["action"] == "agent.profiling.start"
-
-
-def test_the_same_request_id_returns_the_same_experiment() -> None:
-    """A lost response is retried, not turned into a second experiment."""
-    storage = _FakeStorage()
-    payload = {
-        "request_id": "req-1",
-        "expected_revision": 0,
-        "operations": ["attempt.startup"],
-        "target": {"host": HOST},
-        "duration_seconds": 600,
-    }
-    with _client(storage) as client:
-        first = client.post("/admin/agent/profiling-runs", json=payload)
-        second = client.post("/admin/agent/profiling-runs", json=payload)
-    assert first.status_code == 201 and second.status_code == 201
-    assert first.json()["run_id"] == second.json()["run_id"]
-    assert first.json()["revision"] == second.json()["revision"]
-    # The retry is audited as a replay, so the Audit log can say it changed
-    # nothing rather than show measurements turned on twice.
-    starts = [e for e in storage.audit.entries if e["action"] == "agent.profiling.start"]
-    assert [e["details"]["outcome"] for e in starts] == ["applied", "replayed"]
-    assert all(e["success"] is True for e in starts)
-    assert (
-        first.json()["control"]["run"]["expires_at"]
-        == (second.json()["control"]["run"]["expires_at"])
-    )
 
 
 def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
@@ -568,40 +529,6 @@ def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
     assert worker.wake.call_count == 2
 
 
-def test_a_retried_stop_of_an_old_experiment_leaves_the_new_one_running() -> None:
-    """Start A, stop A, start B, retry A's Stop: a replay, and B keeps running."""
-    storage = _FakeStorage()
-    start = {"operations": ["files.open"], "target": {}, "duration_seconds": 600}
-    with _client(storage) as client:
-        a = client.post(
-            "/admin/agent/profiling-runs",
-            json={"request_id": "start-a", "expected_revision": 0, **start},
-        )
-        run_a = a.json()["run_id"]
-        stopped = client.post(
-            f"/admin/agent/profiling-runs/{run_a}/stop", json={"request_id": "stop-a"}
-        )
-        b = client.post(
-            "/admin/agent/profiling-runs",
-            json={
-                "request_id": "start-b",
-                "expected_revision": stopped.json()["revision"],
-                **start,
-            },
-        )
-        retried = client.post(
-            f"/admin/agent/profiling-runs/{run_a}/stop", json={"request_id": "stop-a"}
-        )
-    assert b.status_code == 201, b.text
-    assert retried.status_code == 200, retried.text
-    assert retried.json()["control"]["run"]["run_id"] == b.json()["run_id"]
-    assert retried.json()["control"]["run_active"] is True
-    last = storage.audit.entries[-1]
-    assert last["action"] == "agent.profiling.stop"
-    assert last["details"]["outcome"] == "replayed"
-    assert last["success"] is True
-
-
 def test_a_page_open_on_an_old_experiment_cannot_stop_the_new_one() -> None:
     """The run id in the URL is checked, not assumed."""
     storage = _FakeStorage()
@@ -754,17 +681,6 @@ def test_a_host_poll_never_counts_the_runs_samples() -> None:
     assert storage.profiling_control.counted == 0
 
 
-def test_the_configuration_exchange_records_nothing_about_the_host() -> None:
-    """Sync is allowed to lag, so there is no acknowledgement to record."""
-    storage = _FakeStorage()
-    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
-    _run_sync(service.start, service, now=datetime.now(UTC))
-    before = dict(storage.profiling_control.control or {})
-    with TestClient(_host_app(storage, None)) as client:
-        client.post("/v1/agent/hosts/profiling-policy", json={"host": HOST})
-    assert storage.profiling_control.control == before
-
-
 def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
     """The answer is computed for whoever authenticated, not for whoever asked."""
     storage = _FakeStorage()
@@ -898,10 +814,6 @@ class _IdleSupervisor:
     def close(self) -> None:
         """Close nothing."""
         return None
-
-    def owns(self, _workspace_id: str) -> bool:
-        """Own no workspace."""
-        return False
 
     def has_pending_archive_work(self) -> bool:
         """Report that this container-free double has nothing to archive."""

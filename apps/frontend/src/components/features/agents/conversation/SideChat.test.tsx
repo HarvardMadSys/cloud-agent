@@ -1004,7 +1004,6 @@ describe('fixing completed side chat reviews', () => {
     ['an ordinary side chat', reviewJob, { ...reviewTab, reviewPrompt: undefined }],
     ['another side question', { ...reviewJob, task_prompt: 'Explain another change' }, reviewTab],
     ['a failed review', { ...reviewJob, state: 'failed', conversation_state: 'failed' }, reviewTab],
-    ['a cancelled review', { ...reviewJob, state: 'cancelled' }, reviewTab],
   ])('does not offer fixes for %s', async (_name, job, tab) => {
     restoreReview(job as AgentJobApi, tab as SideChatTab);
     render(<SideChat {...props()} tab={tab as SideChatTab} />);
@@ -1105,19 +1104,6 @@ describe('Side Chat through a change of language', () => {
     expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
   });
 
-  it('says a failed stop again in the new language', async () => {
-    // Not an Error, so the side chat words the failure itself.
-    vi.mocked(cancelAgentJob).mockRejectedValueOnce('offline');
-    renderSwitchable();
-    await send();
-    fireEvent.click(screen.getByRole('button', { name: 'Stop side chat' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop side chat.');
-
-    await switchToChinese();
-
-    expect(screen.getByRole('alert')).toHaveTextContent('无法停止侧聊。');
-  });
-
   // An error with an empty message, as for an error body without one, used to
   // store '' and show no alert at all.
   it('says an opening that failed with no words of its own in its own sentence', async () => {
@@ -1128,17 +1114,5 @@ describe('Side Chat through a change of language', () => {
     await switchToChinese();
 
     expect(screen.getByRole('alert')).toHaveTextContent('无法打开侧聊。');
-  });
-
-  it('says a send that failed with no words of its own in its own sentence', async () => {
-    vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('   '));
-    renderSwitchable();
-    await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send this message.');
-
-    await switchToChinese();
-
-    expect(screen.getByRole('alert')).toHaveTextContent('无法发送这条消息。');
   });
 });

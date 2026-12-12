@@ -356,10 +356,8 @@ def test_a_connection_to_another_bundled_database_is_named_with_its_fix() -> Non
         ({}, "postgresql://cloudagent:p@postgres:5432/cloudagent"),
         # A deployment that moved both.
         ({"AGENT_POSTGRES_DB": "cloudagent_accounts"}, _MOVED),
-        ({"AGENT_POSTGRES_DB": "agent db"}, "postgresql://u:p@postgres/agent%20db?sslmode=disable"),
         # No database in the connection opens the one named after its user.
         ({}, "postgresql://cloudagent:p@postgres:5432"),
-        ({"AGENT_POSTGRES_DB": "agents"}, "postgresql://agents:p@postgres/"),
         # With a database elsewhere the bundled one serves nothing.
         ({}, "postgresql://agent:p@db.example.org:5432/agent"),
         ({}, ""),

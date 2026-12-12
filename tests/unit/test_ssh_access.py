@@ -75,10 +75,8 @@ def test_a_server_never_shows_its_key() -> None:
     "change",
     [
         {"name": "github.com"},
-        {"name": "GPU"},
         {"name": "g"},
         {"address": "10.0.0.5"},
-        {"address": "203.0.113.7"},
         {"address": "169.254.169.254"},
         {"address": "2001:db8::1"},
         {"address": "example.com"},

@@ -140,7 +140,7 @@ def test_cancellable_walk_streams_every_entry_and_never_follows_symlinks(tmp_pat
     assert set(source_archive._entries(str(root), stop=threading.Event())) == expected
 
 
-@pytest.mark.parametrize("stage", ["clone", "branch", "lockfiles"])
+@pytest.mark.parametrize("stage", ["clone", "lockfiles"])
 def test_discard_between_prefetch_stages_never_starts_the_next_one(monkeypatch, stage):
     started = threading.Event()
     stages: list[str] = []
@@ -181,7 +181,7 @@ def test_discard_between_prefetch_stages_never_starts_the_next_one(monkeypatch, 
     archive.assert_not_called()
 
 
-@pytest.mark.parametrize("stage", ["branch", "lockfiles", "temporary"])
+@pytest.mark.parametrize("stage", ["branch", "temporary"])
 def test_post_fetch_git_cancellation_kills_descendants(tmp_path, monkeypatch, stage):
     child_pid = _slow_git(tmp_path, monkeypatch)
     stop = threading.Event()

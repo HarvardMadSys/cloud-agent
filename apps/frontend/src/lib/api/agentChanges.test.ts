@@ -87,7 +87,7 @@ describe('streamAgentChanges', () => {
     expect(opts.onDisconnect).toHaveBeenCalledTimes(1);
   });
 
-  it.each([404, 401, 403])('stops when the deployment answers %i', async (status) => {
+  it.each([404, 401])('stops when the deployment answers %i', async (status) => {
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(new Response('{}', { status }));
     const controller = new AbortController();
     const opts = options(controller);

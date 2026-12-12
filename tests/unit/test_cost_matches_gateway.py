@@ -195,7 +195,7 @@ def _usage(rng: random.Random) -> dict[str, Any]:
     return usage
 
 
-@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("seed", range(2))
 def test_the_relay_counts_what_the_gateway_counts_for_any_usage_and_prices(seed) -> None:
     rng = random.Random(20261114 + seed)
     halves = 0

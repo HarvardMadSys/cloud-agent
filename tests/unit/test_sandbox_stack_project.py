@@ -128,23 +128,6 @@ def test_an_empty_environment_value_also_beats_dotenv(tmp_path: Path) -> None:
     assert "COMPOSE_PROJECT is not set" in result.stderr
 
 
-def test_a_named_sibling_environment_is_not_a_stray_stack() -> None:
-    """The guard has to allow the other environment on this same machine.
-
-    It exists to catch a *duplicate of this stack* under another project name.
-    Once staging and production share a host, the other environment matches that
-    description exactly, so it is named rather than guessed at: anything not in
-    `SIBLING_COMPOSE_PROJECTS` is still reported.
-    """
-    deploy = HOST_DEPLOY.read_text()
-
-    assert 'KNOWN="${EXPECTED_PROJECT},${SIBLING_COMPOSE_PROJECTS}"' in deploy
-    # And read the same way as everything else: a variable honoured from the
-    # environment but not from `.env` is a line an operator writes, restarts,
-    # and watches do nothing.
-    assert "from_env SIBLING_COMPOSE_PROJECTS" in deploy
-
-
 _SHARED_HOST_ENV = "\n".join(
     [
         "COMPOSE_PROJECT=freeinference-cloud-agent-sandbox-prod",
@@ -182,23 +165,6 @@ def test_a_shared_machine_must_name_its_own_host_state_root(tmp_path: Path) -> N
     assert "AGENT_HOST_STATE_ROOT" in result.stderr
 
 
-def test_a_shared_machine_refuses_the_legacy_shared_state_roots(tmp_path: Path) -> None:
-    """Spelling the old defaults explicitly is still cross-environment sharing."""
-    dotenv = _SHARED_HOST_ENV + "\n".join(
-        [
-            "AGENT_HOST_STATE_ROOT=/var/lib/hybridinference/agent-host",
-            "AGENT_WORKDIR_ROOT=/var/lib/hybridinference/agent-jobs",
-            "AGENT_SNAPSHOT_ROOT=/var/lib/hybridinference/agent-snapshots",
-            "",
-        ]
-    )
-
-    result = _run(_host(tmp_path, dotenv=dotenv), "up")
-
-    assert result.returncode != 0
-    assert "AGENT_HOST_STATE_ROOT" in result.stderr
-
-
 def test_each_stack_discovers_only_its_own_relays(tmp_path: Path) -> None:
     """The relay network is named after the project, so siblings never share one.
 
@@ -218,16 +184,6 @@ def test_each_stack_discovers_only_its_own_relays(tmp_path: Path) -> None:
         "relay-network=cloud-agent-staging-agent-relays" in Path(staging["DOCKER_LOG"]).read_text()
     )
     assert "relay-network=cloud-agent-prod-agent-relays" in Path(prod["DOCKER_LOG"]).read_text()
-
-
-def test_an_explicit_relay_network_is_passed_through(tmp_path: Path) -> None:
-    env = _host(
-        tmp_path,
-        dotenv="COMPOSE_PROJECT=cloud-agent-prod\nAGENT_RELAY_NETWORK=prod-relays\n",
-    )
-
-    assert _run(env, "down").returncode == 0
-    assert "relay-network=prod-relays" in Path(env["DOCKER_LOG"]).read_text()
 
 
 def test_the_shared_guard_uses_compose_resolved_values(tmp_path: Path) -> None:

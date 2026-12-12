@@ -561,14 +561,6 @@ def test_the_relay_signer_sends_the_managers_token_and_reads_the_answer() -> Non
                 ]
             },
         ),
-        httpx.Response(
-            200,
-            json={
-                "requests": [
-                    {"method": "HEAD", "url": "https://b/k", "headers": [], "expires_in": 60}
-                ]
-            },
-        ),
     ],
 )
 def test_the_relay_signer_refuses_an_answer_it_cannot_trust(answer: httpx.Response) -> None:

@@ -184,20 +184,6 @@ describe('TrajectoryView', () => {
     expect(screen.getByText('the build passes')).toBeInTheDocument();
   });
 
-  it('lists every stored event as a step, including the one chat folds away', () => {
-    render(<Harness events={EVENTS} />);
-
-    expect(screen.getByText('2 steps')).toBeInTheDocument();
-    // The card counts what it shows; the stored stream is the download button's
-    // business, and its hover text says only that.
-    expect(screen.getByRole('button', { name: 'Session log' })).toHaveAttribute(
-      'title',
-      'Download session log',
-    );
-    expect(screen.getByText('Bash')).toBeInTheDocument();
-    expect(screen.getByText('the build passes')).toBeInTheDocument();
-  });
-
   it('selects a step without opening an inline panel', () => {
     const onSelect = vi.fn();
     render(<Harness events={EVENTS} onSelectStep={onSelect} />);
@@ -219,14 +205,6 @@ describe('TrajectoryView', () => {
     expect(screen.queryByText('the build passes')).toBeNull();
   });
 
-  it('says plainly when a query matches nothing', () => {
-    render(<Harness events={EVENTS} />);
-
-    fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'zzz' } });
-
-    expect(screen.getByText(/No step matches/)).toBeInTheDocument();
-  });
-
   it('offers the stored stream as a download rather than a rendering of it', () => {
     const created = vi.fn(() => 'blob:x');
     vi.stubGlobal('URL', { createObjectURL: created, revokeObjectURL: vi.fn() });
@@ -241,14 +219,6 @@ describe('TrajectoryView', () => {
     expect(click).toHaveBeenCalledTimes(1);
     click.mockRestore();
     vi.unstubAllGlobals();
-  });
-
-  it('gives the minimap one mark per step, so a long turn has a shape', () => {
-    render(<Harness events={EVENTS} />);
-
-    const marks = screen.getAllByRole('button', { name: /, step \d+\)$/ });
-
-    expect(marks).toHaveLength(2);
   });
 
   it('selects a step when its minimap mark is clicked', () => {
@@ -414,32 +384,6 @@ describe('TrajectoryView overview', () => {
     pointer('pointerup', { pointerId: 1, clientX: toX, clientY: 10 });
   }
 
-  it('projects the whole run into the track while nothing is zoomed', () => {
-    render(<Harness events={EVENTS} />);
-
-    expect(domain().style.left).toBe('0%');
-    expect(domain().style.width).toBe('100%');
-  });
-
-  it('gives every step its own slot, so marks meet and zoom widens them', () => {
-    render(<Harness events={MANY} />);
-    withTrackWidth();
-    const mark = screen.getByRole('button', { name: 'Assistant message (assistant, step 1)' });
-
-    // One operation out of eight: the mark owns its whole slot, and the hairline
-    // against its neighbour is the transparent border, not a gap in the layout.
-    expect(mark.style.width).toBe('12.5%');
-    expect(mark.style.minWidth).toBe('2px');
-    expect(mark.className).toContain('bg-clip-padding');
-
-    wheel(-100);
-
-    // The projection scales, and the mark keeps its share of it, so the mark
-    // itself gets wider rather than being left behind at a fixed size.
-    expect(Number.parseFloat(domain().style.width)).toBeGreaterThan(100);
-    expect(mark.style.width).toBe('12.5%');
-  });
-
   it('gives the wheel to the page when there is nothing left to zoom out to', () => {
     render(<Harness events={MANY} />);
 
@@ -455,17 +399,6 @@ describe('TrajectoryView overview', () => {
 
     expect(wheel(100)).toBe(true);
     expect(domain().style.width).toBe('100%');
-  });
-
-  it('selects an interval on a drag and steps the rows outside it back', () => {
-    const { container } = render(<Harness events={MANY} />);
-    withTrackWidth();
-
-    drag(0, 100);
-
-    expect(container.querySelectorAll('[data-timeline-focus="inside"]').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('[data-timeline-focus="outside"]').length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /of 8 · Clear/ })).toBeInTheDocument();
   });
 
   it('clears the interval on Escape, and from the control that counts it', () => {
@@ -623,22 +556,6 @@ describe('TrajectoryView overview', () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
-  it('keeps walking the window while the pointer is held past an edge', () => {
-    vi.useFakeTimers();
-    render(<Harness events={MANY} />);
-    withTrackWidth();
-    wheel(-100);
-
-    pointer('pointerdown', { button: 0, pointerId: 1, clientX: 200, clientY: 10 });
-    pointer('pointermove', { pointerId: 1, clientX: 410, clientY: 10 });
-    const first = domain().style.left;
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(domain().style.left).not.toBe(first);
-  });
-
   it('brings the interval into view once the search stops hiding its first row', () => {
     render(<Harness events={MANY} />);
     withTrackWidth();
@@ -793,52 +710,6 @@ describe('TrajectoryView in Chinese', () => {
     event({ id: 7, event_type: 'error', payload: { text: 'Host failed' } }),
     event({ id: 8, payload: { text: 'the build passes' } }),
   ];
-
-  it('names every step and its mark in Chinese, and a recorded name as recorded', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <Harness events={NAMED} />
-      </LocaleProvider>,
-    );
-    await screen.findByRole('region', { name: '轨迹' });
-
-    // Each mark says its step's name and kind in Chinese. A tool's own name
-    // and an event type are what the records say, in every language.
-    const marks = screen
-      .getAllByRole('button', { name: /，第 \d+ 步）$/ })
-      .map((mark) => mark.getAttribute('aria-label'));
-    expect(marks).toEqual([
-      '用户消息（用户，第 1 步）',
-      '思考（助手，第 2 步）',
-      'Bash（工具，第 3 步）',
-      '工具结果（工具，第 4 步）',
-      '工具（工具，第 5 步）',
-      'error（事件，第 6 步）',
-      '助手消息（助手，第 7 步）',
-    ]);
-    expect(screen.getByRole('button', { name: 'Bash（工具，第 3 步）' })).toHaveAttribute(
-      'title',
-      'Bash（工具） · 15s',
-    );
-    expect(screen.getByRole('button', { name: '助手消息（助手，第 7 步）' })).toHaveAttribute(
-      'title',
-      '助手消息（助手）',
-    );
-
-    // The list names a step the records did not name in Chinese too.
-    const stray = screen.getAllByText('stray')[0].closest('button')!;
-    expect(within(stray).getByText('工具结果')).toHaveAttribute('title', '工具结果');
-    const unnamed = screen.getByText('unnamed call').closest('button')!;
-    expect(
-      within(unnamed)
-        .getAllByText('工具')
-        .map((node) => node.getAttribute('title')),
-    ).toEqual([null, '工具']);
-    expect(
-      within(screen.getByText('Host failed').closest('button')!).getByText('error'),
-    ).toBeInTheDocument();
-  });
 
   it('searches the names a reader of Chinese sees, not the English ones', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');

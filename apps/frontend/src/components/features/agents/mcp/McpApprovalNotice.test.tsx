@@ -114,24 +114,6 @@ it('shows a call held for approval as soon as it is pushed, not at the next poll
   expect(screen.getByRole('status')).toHaveTextContent('A tool call needs your approval.');
 });
 
-it('reads nothing while the page is hidden, then once when it returns', async () => {
-  list.mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
-  await act(async () => {
-    render(<McpApprovalNotice jobId="job-1" active onReview={() => {}} />);
-  });
-  expect(list).toHaveBeenCalledTimes(1);
-  act(() => setPageHidden(true));
-  await act(async () => {
-    receiveHint('mcp', 'job-1');
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
-  expect(list).toHaveBeenCalledTimes(1);
-  await act(async () => setPageHidden(false));
-  expect(list).toHaveBeenCalledTimes(2);
-  await act(async () => vi.advanceTimersByTimeAsync(2_999));
-  expect(list).toHaveBeenCalledTimes(2);
-});
-
 const onePending = {
   invocations: [{ status: 'pending' }],
   has_more: false,

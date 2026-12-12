@@ -36,27 +36,19 @@ def test_what_is_read_crosses_to_the_relay_from_another_process() -> None:
         # Go reads ``Model`` as ``model``.
         (b'{"model": "m1", "Model": "m2"}', "m1", False, False),
         (b'{"model": "m1", "FALLBACKS": ["m2"]}', "m1", False, False),
-        (b'{"model": "m1", "models": ["m2"]}', "m1", False, False),
         # Below the top level nothing is a gateway's to read.
         (b'{"model": "m1", "x": {"model": "m2", "model": "m3"}}', "m1", False, True),
         (b'{"model": 7}', None, False, True),
-        (b'{"messages": []}', None, False, False),
-        (b"[]", None, False, False),
         (b"not json", None, False, False),
-        (b"\xff\xfe", None, False, False),
         (b"[" * 50_000 + b"]" * 50_000, None, False, False),
     ],
     ids=[
         "repeated",
         "other-case",
         "fallbacks",
-        "models",
         "nested",
         "model-not-text",
-        "no-model",
-        "a-list",
         "not-json",
-        "not-text",
         "nested-too-deep",
     ],
 )

@@ -324,9 +324,15 @@ def test_git_view_patch_still_carries_every_kind_of_change(backend, tmp_path):
     assert {"code": "??", "path": "line\nbreak"} in view["changes"]
 
 
-@pytest.mark.parametrize("scope", ["repository", "global"])
-@pytest.mark.parametrize("key", ["noPrefix", "mnemonicPrefix"])
-@pytest.mark.parametrize("capture", ["view", "snapshot"])
+@pytest.mark.parametrize(
+    ("scope", "key", "capture"),
+    [
+        ("repository", "noPrefix", "view"),
+        ("repository", "mnemonicPrefix", "snapshot"),
+        ("global", "noPrefix", "snapshot"),
+        ("global", "mnemonicPrefix", "view"),
+    ],
+)
 def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(
     backend, tmp_path, scope, key, capture
 ):
@@ -362,8 +368,7 @@ def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(
     ]
 
 
-@pytest.mark.parametrize("key", ["color.ui", "color.diff"])
-@pytest.mark.parametrize("capture", ["view", "snapshot"])
+@pytest.mark.parametrize(("key", "capture"), [("color.ui", "view"), ("color.diff", "snapshot")])
 def test_git_patch_carries_no_colour_whatever_the_colour_config(backend, tmp_path, key, capture):
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()

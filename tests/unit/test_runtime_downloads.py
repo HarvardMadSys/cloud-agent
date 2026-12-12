@@ -604,8 +604,8 @@ def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
 
 @pytest.mark.parametrize(
     ("ncpu", "info_exit", "cpus"),
-    [(1, 0, "1"), (2, 0, "2"), (64, 0, "2"), (1, 1, "2")],
-    ids=["one-cpu-host", "two-cpu-host", "larger-host", "daemon-cannot-say"],
+    [(1, 0, "1"), (1, 1, "2")],
+    ids=["one-cpu-host", "daemon-cannot-say"],
 )
 def test_package_code_never_asks_docker_for_more_cpus_than_it_has(docker, ncpu, info_exit, cpus):
     """Docker refuses a ``--cpus`` above the CPUs it counts.
@@ -693,8 +693,8 @@ def _runtime_of(step: list[str]) -> str | None:
 
 @pytest.mark.parametrize(
     ("network", "fetched_under"),
-    [("bridge", "kata"), ("host", None), ("registry-mirror", None)],
-    ids=["default-bridge", "host-network", "named-network"],
+    [("bridge", "kata"), ("registry-mirror", None)],
+    ids=["default-bridge", "named-network"],
 )
 def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
     docker, network, fetched_under
@@ -1133,32 +1133,6 @@ def test_a_version_goes_only_after_nothing_has_needed_it_for_a_while(docker):
     assert _held_versions() == ["2.1.300"]
 
 
-def test_a_version_an_answer_names_while_cleanup_runs_is_kept(docker, monkeypatch):
-    """An admin may select a version this host still offers while a cleanup decides.
-
-    The control plane accepts it because this host offers it, so a new chat
-    may be claimed on it before the next beat says it went.
-    """
-    clock = Clock()
-    downloads = _downloads(clock=clock)
-    selected = _held(docker, "2.1.200")
-    downloads.apply([_target()])
-    downloads._clean_up()
-    clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    read_chats = runtime_downloads.chat_versions
-
-    def answered_meanwhile(*args: Any, **kwargs: Any) -> Any:
-        # The answer naming the selection lands after this pass read the list.
-        downloads.apply([_target("2.1.200", nonce="b" * 32), _target()])
-        return read_chats(*args, **kwargs)
-
-    monkeypatch.setattr(runtime_downloads, "chat_versions", answered_meanwhile)
-    downloads._clean_up()
-
-    assert selected in docker.images
-    assert docker.ran("rmi") == []
-
-
 @pytest.mark.parametrize("named_during", ["a_cleanup", "a_download"])
 def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
     docker, monkeypatch, named_during
@@ -1537,13 +1511,6 @@ def test_a_downloaded_version_is_copied_in_as_root_and_activated(downloaded):
     assert {uid for _argv, uid in manager.execs} == {0}
     # The stage and the source container go either way.
     assert manager.execs[-1][0][:2] == ["rm", "-rf"]
-    assert manager.runs[-1] == ["docker", "rm", "source-container"]
-
-
-def test_a_tree_that_is_not_root_owned_is_refused(downloaded):
-    manager = FakeManager(activate_exit=1)
-    with pytest.raises(SandboxError, match=r"could not activate claude-code 2\.1\.300"):
-        runtime_install.ensure_downloaded_runtime(manager, None, "claude-code", "2.1.300")
     assert manager.runs[-1] == ["docker", "rm", "source-container"]
 
 

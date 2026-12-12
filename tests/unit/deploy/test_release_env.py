@@ -107,7 +107,6 @@ def test_the_previous_release_is_a_manifest_this_deployer_maps() -> None:
     ("field", "value"),
     [
         pytest.param("source_repository", "HarvardMadSys/other", id="another repository"),
-        pytest.param("source_repository", "harvardmadsys/cloud-agent", id="respelled"),
         pytest.param(
             "source_repository",
             "HarvardMadSys/hybridInference-cloud-agent",

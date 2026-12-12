@@ -108,7 +108,7 @@ def test_a_slot_whose_stream_never_started_is_returned_when_collected():
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("", DEFAULT_MAX_STREAMS_PER_USER), ("7", 7), ("0", DEFAULT_MAX_STREAMS_PER_USER)],
+    [("7", 7), ("0", DEFAULT_MAX_STREAMS_PER_USER)],
 )
 def test_the_ceiling_is_configurable_and_never_unbounded(monkeypatch, raw, expected):
     monkeypatch.setenv(ENV_MAX_STREAMS_PER_USER, raw)

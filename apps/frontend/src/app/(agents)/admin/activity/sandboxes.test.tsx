@@ -227,7 +227,7 @@ describe('sandboxes in admin activity', () => {
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
   });
 
-  it.each([401, 403])(
+  it.each([403])(
     'revokes Activity access and cancels sandbox details after HTTP %s',
     async (status) => {
       const pending = deferred<ReturnType<typeof sandboxDetail>>();

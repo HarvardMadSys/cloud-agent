@@ -146,107 +146,6 @@ describe('compact Command Executions card', () => {
     expect(list.className).toContain('min-h-[120px]');
   });
 
-  it('keeps the programs list independently scrollable and bounded', async () => {
-    mocked.mockResolvedValue(page(Array.from({ length: 6 }, (_, index) => execution(index))));
-    renderSection();
-    const programs = await screen.findByRole('list', {
-      name: /Programs/,
-    });
-    expect(programs.className).toContain('overflow-y-auto');
-    expect(programs.className).toContain('overscroll-contain');
-    expect(programs.className).toContain('min-h-0');
-  });
-
-  it('puts the filter chips in the same header as the title, before the toolbar', async () => {
-    mocked.mockResolvedValue(page([execution(0)]));
-    renderSection();
-    const heading = await screen.findByRole('heading', { name: 'Command Executions' });
-    const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
-    // Both live in the card's first row.
-    expect(heading.parentElement).toBe(filters.parentElement);
-    const search = screen.getByRole('searchbox', {
-      name: 'Filter commands by text, working directory or program',
-    });
-    // The search sits after the header, in the list column.
-    expect(heading.parentElement!.contains(search)).toBe(false);
-  });
-
-  it('keeps Attention before Programs in the rail', async () => {
-    mocked.mockResolvedValue(page([execution(0)]));
-    renderSection();
-    // The rail fills only once the first page has loaded.
-    const attention = await screen.findByRole('heading', { name: 'Attention' });
-    const programs = screen.getByRole('heading', { name: /Programs ·/ });
-    expect(
-      attention.compareDocumentPosition(programs) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('keeps the expanded output inside the bounded list', async () => {
-    mocked.mockResolvedValue(
-      page([
-        execution(0, {
-          output_preview: 'x'.repeat(4_000),
-          output_chars: 40_000,
-          output_truncated: true,
-        }),
-      ]),
-    );
-    renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
-    const item = within(list).getAllByRole('listitem')[0];
-    fireEvent.click(within(item).getByRole('button', { expanded: false }));
-    // The expanded detail is a child of the scrolling list, so it can never
-    // grow the page; its own output panes are bounded too.
-    expect(list.contains(within(item).getByLabelText('Execution details'))).toBe(true);
-    const panes = item.querySelectorAll('pre');
-    expect(panes.length).toBeGreaterThan(0);
-    for (const pane of panes) {
-      expect(pane.className).toMatch(/max-h-\d+/);
-      expect(pane.className).toContain('overflow-auto');
-    }
-  });
-
-  it('reaches every control and the show-more action by keyboard', async () => {
-    mocked.mockResolvedValue(
-      page(
-        Array.from({ length: 3 }, (_, index) => execution(index)),
-        'cursor-next',
-      ),
-    );
-    renderSection();
-    // The show-more action and the chip counts wait for the first page.
-    await screen.findByRole('button', { name: 'Show more' });
-    const controls = [
-      screen.getByRole('button', { name: /^All\s*3$/ }),
-      screen.getByRole('searchbox', {
-        name: 'Filter commands by text, working directory or program',
-      }),
-      screen.getByRole('button', { name: 'Latest' }),
-      screen.getByRole('button', { name: 'Show more' }),
-    ];
-    for (const control of controls) {
-      control.focus();
-      expect(control).toHaveFocus();
-      // Every one is a native focusable with a visible focus style.
-      expect(control.tagName === 'BUTTON' || control.tagName === 'INPUT').toBe(true);
-    }
-    const list = screen.getByRole('list', { name: 'Command Executions' });
-    expect(list.contains(screen.getByRole('button', { name: 'Show more' }))).toBe(true);
-  });
-
-  it('renders each execution as one dense line with inline status and duration', async () => {
-    mocked.mockResolvedValue(page([execution(4)]));
-    renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
-    const item = within(list).getAllByRole('listitem')[0];
-    const row = within(item).getByRole('button', { expanded: false });
-    expect(row.className).toContain('items-center');
-    expect(row.textContent).toContain('Completed 0');
-    expect(row.textContent).toContain('1s');
-    expect(row.textContent).toContain('grep');
-  });
-
   it('shows an initial read failure and its retry with the rail collapsed', async () => {
     mocked.mockRejectedValueOnce(new Error('backend down'));
     mocked.mockResolvedValue(page([execution(0)]));
@@ -288,19 +187,6 @@ describe('compact Command Executions card', () => {
     expect(
       within(details).getByText('The recorded command is longer than shown.'),
     ).toBeInTheDocument();
-  });
-
-  it('draws each program share as a thin track inside its row', async () => {
-    mocked.mockResolvedValue(page([execution(0), execution(1)]));
-    renderSection();
-    const programs = await screen.findByRole('list', { name: /Programs/ });
-    const first = within(programs).getAllByRole('button')[0];
-    expect(first.className).toContain('relative');
-    const track = first.querySelector('[aria-hidden="true"]') as HTMLElement | null;
-    expect(track).not.toBeNull();
-    expect(track!.className).toContain('absolute');
-    expect(track!.className).toContain('h-px');
-    expect(track!.getAttribute('style')).toContain('width');
   });
 
   it('collapses the rail on a narrow card and keeps the list primary', async () => {

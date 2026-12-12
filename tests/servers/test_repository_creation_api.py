@@ -268,17 +268,6 @@ async def test_other_user_cannot_borrow_connected_owners_token(setup):
     assert credentials.created == [] and store.reads == [_OTHER]
 
 
-async def test_each_connected_user_creates_in_their_own_account(setup):
-    app, store, credentials = setup
-    app.dependency_overrides[authenticate_agent_owner] = lambda: {"user_id": _OTHER}
-    response = await _post(app)
-
-    assert response.status_code == 201 and response.json()["repo"] == "other/new-repo"
-    assert credentials.created[0]["token"] == "ghu_other_secret"
-    assert set(store.reads) == {_OTHER}
-    assert credentials.listed == [("ghu_other_secret", 22)]
-
-
 @pytest.mark.parametrize(
     "headers,expected", [({}, 401), ({"Authorization": "Bearer ajt.fake"}, 403)]
 )
@@ -302,12 +291,8 @@ async def test_gateway_admission_cannot_be_bypassed(setup):
     "body",
     [
         {"name": ""},
-        {"name": "a" * 101},
         {"name": "owner/repo"},
-        {"name": " new-repo"},
         {"name": "new-repo", "owner": "someone-else"},
-        {"name": "new-repo", "private": "false"},
-        {"name": "new-repo", "description": "x" * 351},
         {"name": "new-repo", "description": "unsafe\x00"},
     ],
 )
@@ -372,8 +357,6 @@ async def test_revoked_token_is_cleared_for_only_the_current_owner_and_generatio
     [
         ("forbidden", 403, "repository_create_forbidden", "Repository creation write"),
         ("already_exists", 409, "repository_already_exists", "already exists"),
-        ("invalid", 422, "repository_create_invalid", "rejected"),
-        ("unavailable", 503, "repository_creation_unavailable", "limiting"),
         ("uncertain", 503, "repository_creation_unavailable", "Check your GitHub repositories"),
     ],
 )

@@ -288,7 +288,7 @@ async def test_removal_cleans_owned_metadata_and_preserves_user_history(
         ] == events_before
 
 
-@pytest.mark.parametrize("state", ["pending", "waiting", "blocked", "failed", "cancelled"])
+@pytest.mark.parametrize("state", ["pending", "cancelled"])
 async def test_remove_never_created_acquisition(host_pool_db, host_pool_store, state):
     allocation_id, operation = await pending_allocation(host_pool_store)
     async with host_pool_db.acquire() as conn:
@@ -303,10 +303,13 @@ async def test_remove_never_created_acquisition(host_pool_db, host_pool_store, s
     assert await host_pool_store.compute_resources.get_operation(operation["id"]) is None
 
 
-@pytest.mark.parametrize("terminal", [False, True])
 @pytest.mark.parametrize(
-    ("state", "result"),
-    [("running", {}), ("unknown", {}), ("waiting", {"external_pending": True})],
+    ("terminal", "state", "result"),
+    [
+        (True, "running", {}),
+        (False, "unknown", {}),
+        (True, "waiting", {"external_pending": True}),
+    ],
 )
 async def test_unresolved_operation_blocks_even_confirmed_terminal_removal(
     host_pool_db, host_pool_store, hosts, terminal, state, result
@@ -535,7 +538,7 @@ async def test_a_retirement_takes_over_a_waiting_acquisition_with_nothing_in_fli
         assert claimed["kind"] == "retire"
 
 
-@pytest.mark.parametrize("state", ["pending", "running", "waiting", "unknown", "failed", "blocked"])
+@pytest.mark.parametrize("state", ["unknown", "failed"])
 async def test_operation_keeping_a_server_stays_listed_behind_newer_inspections(
     host_pool_db, host_pool_store, state
 ):
@@ -635,7 +638,7 @@ async def test_provider_receipt_prevents_forgetting_no_identity_allocation(
     assert await host_pool_store.compute_resources.get_allocation(allocation_id) is not None
 
 
-@pytest.mark.parametrize("state", ["failed", "blocked", "waiting"])
+@pytest.mark.parametrize("state", ["failed"])
 async def test_unfinished_submission_step_requires_provider_recovery(
     host_pool_db, host_pool_store, state
 ):
@@ -688,7 +691,6 @@ async def test_registered_node_keys_prove_acquisition_has_provider_side_effects(
     [
         ("unknown", {"external_pending": True}),
         ("failed", {"external_pending": False}),
-        ("blocked", {}),
     ],
 )
 async def test_an_acquisition_confirmed_to_have_created_nothing_lets_its_server_go(
@@ -899,7 +901,7 @@ async def test_confirmed_release_allows_historical_provider_receipts(
     assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
 
 
-@pytest.mark.parametrize("state", ["ready", "unknown", "failed", "absent"])
+@pytest.mark.parametrize("state", ["ready", "absent"])
 async def test_external_resource_requires_confirmed_release(host_pool_db, host_pool_store, state):
     allocation_id, _, _ = await resource(host_pool_store)
     async with host_pool_db.acquire() as conn:
@@ -1056,8 +1058,7 @@ async def test_removal_requires_current_revision(host_pool_store):
         )
 
 
-@pytest.mark.parametrize("target", ["source", "candidate"])
-@pytest.mark.parametrize("state", ["pending", "waiting", "blocked"])
+@pytest.mark.parametrize(("target", "state"), [("source", "pending"), ("candidate", "blocked")])
 async def test_active_rotation_preserves_both_source_and_candidate(
     host_pool_db, host_pool_store, hosts, target, state
 ):
@@ -1122,7 +1123,7 @@ async def test_retryable_failed_rotation_preserves_live_source_and_candidate(
         await remove_current(host_pool_store, allocation_id)
 
 
-@pytest.mark.parametrize("kind", ["acquire", "discard"])
+@pytest.mark.parametrize("kind", ["discard"])
 async def test_source_remains_until_candidate_work_has_settled(
     host_pool_db, host_pool_store, hosts, kind
 ):

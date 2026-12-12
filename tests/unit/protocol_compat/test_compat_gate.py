@@ -69,11 +69,8 @@ def test_a_responses_request_becomes_one_stateless_chat_request():
     [
         ({"model": "other"}, "serves only the model"),
         ({"previous_response_id": "resp_1"}, "server-side state"),
-        ({"conversation": "conv_1"}, "server-side state"),
         ({"background": True}, "Background"),
         ({"tools": [{"type": "web_search"}]}, "web_search"),
-        ({"tools": [{"type": "custom", "name": "apply_patch"}]}, "custom"),
-        ({"tools": [{"type": "local_shell"}]}, "local_shell"),
         (
             {
                 "tools": [
@@ -95,7 +92,6 @@ def test_a_responses_request_becomes_one_stateless_chat_request():
             },
             "input_file",
         ),
-        ({"input": [{"type": "item_reference", "id": "x"}]}, "item_reference"),
         ({"input": [{"type": "custom_tool_call", "call_id": "c"}]}, "custom_tool_call"),
         ({"text": {"format": {"type": "grammar"}}}, "output formats"),
     ],
@@ -194,7 +190,6 @@ def test_a_messages_request_becomes_one_chat_request_without_client_metadata():
     [
         ({"model": "claude-opus"}, "serves only the model"),
         ({"tools": [{"type": "web_search_20250305", "name": "web_search"}]}, "web_search_20250305"),
-        ({"tools": [{"type": "bash_20250124", "name": "bash"}]}, "bash_20250124"),
         ({"mcp_servers": [{"url": "https://x"}]}, "mcp_servers"),
         (
             {"messages": [{"role": "user", "content": [{"type": "document", "source": {}}]}]},

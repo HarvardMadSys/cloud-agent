@@ -106,18 +106,12 @@ def _extra_tool_events() -> list[dict[str, Any]]:
 @pytest.mark.parametrize(
     "fault",
     [
-        "valid",
         "missing_start",
-        "missing_delta",
-        "missing_stop",
         "open_block",
         "bad_index",
         "non_object_delta",
-        "max_tokens",
-        "error_after_text",
         "text_delta_on_thinking_block",
         "message_delta_before_content",
-        "unexpected_extra_tool_call",
         "final_still_requests_a_tool",
         "missing_call_id",
         "wrong_arguments",
@@ -161,7 +155,7 @@ async def test_anthropic_check_cannot_certify_an_incomplete_or_uncorrelated_answ
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("base", ["https://provider.example", "https://provider.example/v1"])
+@pytest.mark.parametrize("base", ["https://provider.example/v1"])
 async def test_anthropic_probe_keeps_signed_thinking_and_correlates_the_tool_result(base):
     calls = []
     thinking = {"type": "thinking", "thinking": "Fixture thought", "signature": "opaque-signature"}

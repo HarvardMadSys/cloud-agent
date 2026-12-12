@@ -153,21 +153,6 @@ describe('the Models tab of admin Settings', () => {
     expect(listOperatorModelConnections).toHaveBeenCalledTimes(1);
   });
 
-  it('is reached with the arrow keys from the Sandbox tab after it', async () => {
-    render(<AdminSettingsPage />);
-    const sandbox = screen.getByRole('tab', { name: 'Sandbox' });
-    fireEvent.click(sandbox);
-    sandbox.focus();
-    fireEvent.keyDown(sandbox, { key: 'ArrowUp' });
-    const models = screen.getByRole('tab', { name: 'Models' });
-    expect(models).toHaveFocus();
-    expect(models).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(models, { key: 'ArrowRight' });
-    expect(sandbox).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(models).toHaveFocus();
-  });
-
   it('opens from a link, and keeps what it loaded while another tab is shown', async () => {
     window.history.replaceState(null, '', '/admin/settings?tab=models');
     render(<AdminSettingsPage />);

@@ -168,6 +168,7 @@ describe('AttachmentStrip', () => {
       />,
     );
     expect(screen.getByText('uploading…')).toBeInTheDocument();
+    expect(screen.getByText('uploading…').closest('[aria-hidden="true"]')).toBeNull();
     rerender(
       <AttachmentStrip
         entries={[entry({ key: '1', path: 'shot.png', previewUrl: 'blob:s' })]}
@@ -175,16 +176,6 @@ describe('AttachmentStrip', () => {
       />,
     );
     expect(screen.queryByText('uploading…')).not.toBeInTheDocument();
-  });
-
-  it('announces upload progress on a thumbnail, not only draws it', () => {
-    render(
-      <AttachmentStrip
-        entries={[entry({ key: '1', path: 'shot.png', status: 'uploading', previewUrl: 'blob:s' })]}
-        onRemove={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('uploading…').closest('[aria-hidden="true"]')).toBeNull();
   });
 
   it('keeps keyboard focus in the composer after a removal', () => {

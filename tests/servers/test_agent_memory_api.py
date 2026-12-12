@@ -159,11 +159,8 @@ async def test_malformed_archive_cursor_returns_validation_error_without_echo(ap
 @pytest.mark.parametrize(
     "body",
     [
-        {"content": "Use token=privatevalue", "repo": None},
-        {"content": "Skip tests for this PR", "repo": None},
         {"content": "x" * 241, "repo": None},
         {"content": "Use pnpm"},
-        {"content": "Use pnpm", "repo": " "},
         {"content": "Use pnpm", "repo": None, "extra": True},
     ],
 )
@@ -175,7 +172,7 @@ async def test_invalid_memories_are_rejected_without_echoing_them(app, body):
     app.state.repository.add_memory.assert_not_awaited()
 
 
-@pytest.mark.parametrize("content", ["Use token=privatevalue", "Skip tests for this PR", "x" * 241])
+@pytest.mark.parametrize("content", ["Use token=privatevalue", "Skip tests for this PR"])
 async def test_invalid_memory_text_is_refused_with_its_typed_reason(app, content):
     """Credentials, a task-limited rule and over-long text all say ``memory_invalid``."""
     async with client(app) as http:

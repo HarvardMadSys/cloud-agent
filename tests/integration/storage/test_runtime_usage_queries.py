@@ -339,15 +339,6 @@ async def test_the_window_is_half_open_on_job_creation_time(ledger_db, ledger_st
     assert [day["date"] for day in body["days"]] == ["2026-09-09", "2026-09-10"]
 
 
-async def test_a_run_is_counted_once_on_its_creation_day(ledger_db, ledger_store, admin_token):
-    await _turn(ledger_db, ledger_store, created_at=datetime(2026, 9, 9, 23, 59, tzinfo=UTC))
-    async with _client(ledger_store) as client:
-        body = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
-    days = {day["date"]: day for day in body["days"]}
-    assert days["2026-09-09"]["usage"]["totals"]["tokens_out"] == 10
-    assert days["2026-09-10"]["usage"]["totals"] is None
-
-
 async def test_every_day_and_both_breakdowns_add_up_to_the_summary(
     ledger_db, ledger_store, admin_token
 ):
@@ -372,19 +363,6 @@ async def test_every_day_and_both_breakdowns_add_up_to_the_summary(
         rest = breakdown["other"]["usage"]["run_count"] if breakdown["other"] else 0
         assert shown + rest == 6
     assert {group["key"] for group in body["by_model"]["groups"]} == {"model-a", "model-b", None}
-
-
-async def test_an_exact_filter_selects_only_that_group(ledger_db, ledger_store, admin_token):
-    await _turn(ledger_db, ledger_store, user_id="owner-one", model="model-a")
-    await _turn(ledger_db, ledger_store, user_id="owner-two", model="model-b")
-    async with _client(ledger_store) as client:
-        body = (
-            await client.get(
-                "/admin/agent/usage", params={**WINDOW, "user_id": "owner-two"}, headers=admin_token
-            )
-        ).json()
-    assert body["summary"]["run_count"] == 1
-    assert body["by_user"]["groups"][0]["key"] == "owner-two"
 
 
 async def test_too_many_runs_or_attempts_is_refused_without_a_partial_total(

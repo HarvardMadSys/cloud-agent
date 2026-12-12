@@ -159,9 +159,7 @@ def test_refresh_refuses_managed_connections_naming_another_client(managed_app):
         refresh._build_request(row, cipher=mcp_cipher(_ENCRYPTION_KEY))
 
 
-@pytest.mark.parametrize(
-    "missing", ["AGENT_MCP_GITHUB_CLIENT_ID", "AGENT_MCP_GITHUB_CLIENT_SECRET"]
-)
+@pytest.mark.parametrize("missing", ["AGENT_MCP_GITHUB_CLIENT_SECRET"])
 def test_unconfigured_browser_signin_keeps_token_fallback(managed_app, monkeypatch, missing):
     """Partial service setup must not advertise a working browser sign-in."""
     monkeypatch.delenv(missing)

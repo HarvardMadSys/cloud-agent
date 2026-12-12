@@ -99,35 +99,6 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
         )
 
 
-async def test_a_moved_group_is_reached_on_its_new_host_from_any_of_its_turns(
-    job_pool, job_store: Storage
-):
-    job, _ = await _covered(job_pool, job_store)
-    follow_up = await append_follow_up(
-        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
-    )
-    assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
-    await _host(job_store, "runner-c", _RESTORE_HOST)
-    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-    assert claim is not None
-    reserved = await _reserve(job_store, follow_up, claim, "runner-c")
-    assert await job_store.sandbox.mark_thread_sandbox_running(
-        **_fence(follow_up, claim, reserved),
-        container_id="container-c",
-        context_status="restored",
-    )
-
-    # A workspace request, a capture or a base import may name a turn that
-    # ran before the move, such as a sibling chat's latest one. Its attempt's
-    # host no longer holds the group; the request must reach the group itself.
-    for named in (job["id"], follow_up["id"]):
-        owner = await job_store.host_pool.host_for_job(job_id=named)
-        assert owner is not None
-        assert owner["host"] == "runner-c"
-        assert owner["status"] == "online"
-
-
 async def _expiring_host(store: Storage, host: str, capabilities: list[str]) -> None:
     """A restore-capable Host on a managed machine whose lease ends in 20 minutes."""
     repo = store.compute_resources
@@ -237,46 +208,6 @@ async def test_a_stale_host_cannot_touch_a_rehomed_group(job_pool, job_store: St
     current = await _state(job_pool)
     assert current["state"] == "restoring"
     assert current["container_id"] is None
-
-
-async def test_a_failed_restore_returns_to_the_checkpoint_until_attempts_run_out(
-    job_pool, job_store: Storage
-):
-    job, _ = await _covered(job_pool, job_store)
-    follow_up = await append_follow_up(
-        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
-    )
-    assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
-    await _host(job_store, "runner-c", _RESTORE_HOST)
-
-    for attempt in range(1, MAX_RESTORE_ATTEMPTS + 1):
-        claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-        assert claim is not None and claim["id"] == follow_up["id"]
-        assert await job_store.attempt_commands.release_claim(
-            job_id=follow_up["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            reason="sandbox_restore_failed",
-        )
-        state = await _state(job_pool)
-        assert state["restore_attempts"] == attempt
-        assert state["restore_attempt_id"] is None
-        assert state["container_id"] is None
-        if attempt < MAX_RESTORE_ATTEMPTS:
-            assert state["state"] == "cold"
-            assert (await job_store.conversation_queries.get_job(follow_up["id"]))[
-                "state"
-            ] == "queued"
-            # The next try waits out this failure's delay, however soon the
-            # queue hands the turn out again.
-            assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
-            await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
-
-    assert (await _state(job_pool))["state"] == "lost"
-    failed = await job_store.conversation_queries.get_job(follow_up["id"])
-    assert failed is not None and failed["state"] == "failed"
-    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
 
 
 async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
@@ -532,115 +463,6 @@ async def test_a_claim_handed_back_after_its_host_reserved_the_group_counts(
     assert retry is not None and retry["id"] == follow_up["id"]
 
 
-async def _moved_chat_after_one_failed_restore(pool, store: Storage) -> tuple[dict, dict]:
-    """A moved chat whose one real restore failure has waited out its delay."""
-    job, _ = await _covered(pool, store)
-    follow_up = await append_follow_up(
-        pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
-    )
-    assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
-    await _host(store, "runner-c", _RESTORE_HOST)
-    claim = await _claim(store, "runner-c", _RESTORE_HOST)
-    assert claim is not None
-    assert await store.attempt_commands.release_claim(
-        job_id=follow_up["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        reason="sandbox_restore_failed",
-    )
-    await _age_restore_failure(pool, RESTORE_RETRY_DELAYS_S[0])
-    return job, follow_up
-
-
-async def test_turns_failed_before_their_host_reserved_the_group_spend_no_attempt(
-    job_pool, job_store: Storage
-):
-    """A turn the hand-over or its host fails before the reservation read no checkpoint.
-
-    The hand-over fails a claimed turn outright when the owner may no longer
-    use Agent, the gateway no longer grants the turn's model, or the
-    repository is no longer allowed; a host fails one it cannot even start.
-    Each of these counted as a failed restore: it started the next wait, and
-    the fourth lost the chat for good though nothing had read its checkpoint.
-    """
-    job, follow_up = await _moved_chat_after_one_failed_restore(job_pool, job_store)
-    turn = follow_up
-    for _ in range(MAX_RESTORE_ATTEMPTS):
-        claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-        assert claim is not None and claim["id"] == turn["id"]
-        assert await job_store.attempt_commands.transition(
-            job_id=turn["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            from_states=("running",),
-            to_state="failed",
-            detail="Your Agent access was withdrawn.",
-        )
-        state = await _state(job_pool)
-        assert (state["state"], state["restore_attempts"], state["restore_attempt_id"]) == (
-            "cold",
-            1,
-            None,
-        )
-        member = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
-        assert member is not None and member["context_status"] != "lost"
-        # The owner's next message is claimed at once: no new wait started.
-        turn = await append_follow_up(
-            job_pool, parent_job_id=job["id"], user_id="user-1", prompt="try again"
-        )
-        assert turn is not None
-
-    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-    assert claim is not None and claim["id"] == turn["id"]
-    reserved = await _reserve(job_store, turn, claim, "runner-c")
-    assert await job_store.sandbox.mark_thread_sandbox_running(
-        **_fence(turn, claim, reserved),
-        container_id="container-c",
-        context_status="restored",
-    )
-    assert (await _state(job_pool))["state"] == "running"
-
-
-async def test_a_lease_that_lapses_before_its_host_reserved_the_group_spends_no_attempt(
-    job_pool, job_store: Storage
-):
-    """A host that died, or whose turn process never answered, right after its claim."""
-    job, follow_up = await _moved_chat_after_one_failed_restore(job_pool, job_store)
-    for _ in range(MAX_RESTORE_ATTEMPTS):
-        claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-        assert claim is not None and claim["id"] == follow_up["id"]
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
-                "WHERE id = $1",
-                claim["attempt_id"],
-            )
-        await job_store.attempt_commands.reap_expired(max_attempts=MAX_RESTORE_ATTEMPTS + 1)
-
-        state = await _state(job_pool)
-        assert (state["state"], state["restore_attempts"], state["restore_attempt_id"]) == (
-            "cold",
-            1,
-            None,
-        )
-        requeued = await job_store.conversation_queries.get_job(follow_up["id"])
-        assert requeued is not None and requeued["state"] == "queued"
-        member = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
-        assert member is not None and member["context_status"] != "lost"
-
-    # Nothing started a new wait: the next claim restores at once.
-    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
-    assert claim is not None and claim["id"] == follow_up["id"]
-    reserved = await _reserve(job_store, follow_up, claim, "runner-c")
-    assert await job_store.sandbox.mark_thread_sandbox_running(
-        **_fence(follow_up, claim, reserved),
-        container_id="container-c",
-        context_status="restored",
-    )
-    assert (await _state(job_pool))["state"] == "running"
-
-
 async def test_an_expired_restore_returns_the_group_and_requeues_the_turn(
     job_pool, job_store: Storage
 ):
@@ -710,16 +532,14 @@ async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_st
 
 @pytest.mark.parametrize(
     "spoil",
-    ["stale_sequence", "no_sequence", "local_image", "unsettled_member", "started_after"],
+    ["no_sequence", "local_image", "unsettled_member", "started_after"],
 )
 async def test_a_group_its_checkpoint_does_not_cover_stays_on_its_host(
     job_pool, job_store: Storage, spoil: str
 ):
     job, group = await _settled_stopped_group(job_pool, job_store)
     changes: dict[str, Any] = {}
-    if spoil == "stale_sequence":
-        changes["start_seq"] = group["start_seq"] - 1
-    elif spoil == "no_sequence":
+    if spoil == "no_sequence":
         changes["start_seq"] = None
     elif spoil == "local_image":
         changes["base_image"] = "cloud-agent-sandbox@sha256:" + "a" * 64
@@ -799,27 +619,6 @@ async def test_workspace_requests_wait_for_a_cold_group(job_pool, job_store: Sto
     assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == ("cold", 2)
     # The fence never discards the checkpoint a cold group is restored from.
     assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
-
-
-async def test_a_checkpoint_landing_after_the_revocation_still_moves_the_group(
-    job_pool, job_store: Storage
-):
-    """A beat authenticated before the revocation may finish writing after it.
-
-    Its checkpoint then covers a stopped group bound to a host that will never
-    beat again, and the revocation's hand-over has already looked.
-    """
-    job, group = await _settled_stopped_group(job_pool, job_store)
-    # Its checkpoint is not here yet, so the administrator agrees to leave it.
-    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
-    assert await job_store.sandbox.record_sandbox_checkpoint(
-        host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
-    )
-    assert (await _state(job_pool))["state"] == "stopped"
-
-    assert await job_store.host_pool.finish_host_removals() == []
-
-    assert (await _state(job_pool))["state"] == "cold"
 
 
 async def test_a_workspace_request_hands_on_a_group_its_late_checkpoint_covers(

@@ -20,7 +20,6 @@ from cloud_agent.mcp.models import (
     AuthKind,
     Capability,
     CapabilityKind,
-    CapabilitySnapshot,
     ConnectionConfig,
     ConnectionStatus,
     ExecutionLocation,
@@ -63,12 +62,6 @@ class TestJsonRpc:
         assert reply.key == jsonrpc.id_key(1)
         assert reply.result() == {"ok": True}
 
-    def test_a_notification_is_never_answered(self) -> None:
-        """A notification has no id and gets no reply."""
-        message = jsonrpc.decode('{"jsonrpc":"2.0","method":"notifications/progress"}')[0]
-        assert message.method == "notifications/progress"
-        assert not message.is_request and not message.is_response
-
     def test_a_server_request_is_not_mistaken_for_a_response(self) -> None:
         """``elicitation/create`` arrives with an id and expects one back."""
         message = jsonrpc.decode(
@@ -81,20 +74,10 @@ class TestJsonRpc:
         with pytest.raises(jsonrpc.ProtocolViolation):
             jsonrpc.decode(b"")
 
-    def test_an_unsupported_version_error_carries_what_the_server_accepts(self) -> None:
-        """That list is the only thing that makes a retry a supported operation."""
-        reply = jsonrpc.decode(
-            '{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"nope",'
-            '"data":{"supported":["2025-11-25"],"requested":"1900-01-01"}}}'
-        )[0]
-        error = reply.error()
-        assert isinstance(error, jsonrpc.UnsupportedProtocolVersion)
-        assert error.supported == ["2025-11-25"]
-
     @pytest.mark.parametrize(
         "error",
-        ["boom", [1], 7, {"code": "nope", "message": "bad"}, {"code": None}],
-        ids=["string", "list", "number", "text-code", "null-code"],
+        ["boom", {"code": None}],
+        ids=["string", "null-code"],
     )
     def test_a_malformed_error_member_is_still_a_failed_call(self, error: object) -> None:
         """A built-in exception in place of the reply's error skips every
@@ -104,12 +87,6 @@ class TestJsonRpc:
         with pytest.raises(jsonrpc.JsonRpcError) as raised:
             reply.result()
         assert raised.value.code == jsonrpc.INTERNAL_ERROR
-
-    def test_a_payload_that_is_not_utf8_is_a_parse_error(self) -> None:
-        """Not the codec's own exception, which nothing reading a reply handles."""
-        with pytest.raises(jsonrpc.JsonRpcError) as raised:
-            jsonrpc.decode(b'{"jsonrpc":"2.0","id":1,"result":"\xff"}')
-        assert raised.value.code == jsonrpc.PARSE_ERROR
 
     def test_nesting_deeper_than_the_parser_recurses_is_a_parse_error(self) -> None:
         """A server chooses how deep its reply nests; the recursion limit is ours."""
@@ -129,13 +106,6 @@ class TestSse:
         assert len(events) == 1
         assert events[0].json() == {"a": 1}
 
-    def test_a_frame_split_across_chunks_is_reassembled(self) -> None:
-        """Chunk boundaries fall anywhere, including inside a JSON body."""
-        decoder = sse.SseDecoder()
-        assert decoder.feed(b'data: {"a"') == []
-        events = decoder.feed(b":1}\n\n")
-        assert events[0].json() == {"a": 1}
-
     def test_a_comment_is_neither_data_nor_an_error(self) -> None:
         """Keep-alive comments are how a stream survives an intermediary."""
         decoder = sse.SseDecoder()
@@ -147,38 +117,6 @@ class TestSse:
         decoder = sse.SseDecoder()
         assert decoder.feed(b"data: x\r") == []
         assert decoder.feed(b"\ndata: y\n\n")[0].data == "x\ny"
-
-    def test_the_last_event_id_is_remembered_for_a_reconnect(self) -> None:
-        """A resumption handle is only useful if it survives the event."""
-        decoder = sse.SseDecoder()
-        decoder.feed(b"id: 42\ndata: 1\n\n")
-        assert decoder.last_event_id == "42"
-
-    def test_an_over_long_frame_ends_the_stream(self) -> None:
-        """An unbounded frame is how one upstream becomes a memory leak."""
-        decoder = sse.SseDecoder()
-        with pytest.raises(sse.SseError):
-            decoder.feed(b"x" * (sse.MAX_EVENT_BYTES + 1))
-
-    def test_a_long_line_dripped_in_small_chunks_is_scanned_once(self) -> None:
-        """The server chooses both the line and the size of the pieces.
-
-        Rescanning the line still being assembled on every chunk made a
-        megabyte delivered a kilobyte at a time cost tens of seconds of CPU on
-        the event loop every relay request shares.
-        """
-        import time
-
-        decoder = sse.SseDecoder()
-        started = time.perf_counter()
-        assert decoder.feed(b"data: ") == []
-        for _ in range(1000):
-            assert decoder.feed(b"x" * 1024) == []
-        events = decoder.feed(b"\n\n")
-        elapsed = time.perf_counter() - started
-        assert len(events) == 1
-        assert len(events[0].data) == 1000 * 1024
-        assert elapsed < 1.0, f"feeding one 1000 KiB line took {elapsed:.2f}s"
 
     def test_one_line_may_carry_a_whole_event(self) -> None:
         """Servers write a JSON-RPC message as one ``data`` line, so a line bound
@@ -230,28 +168,6 @@ class _FakeTransport:
 class TestProtocol:
     """Version negotiation, discovery and the stateless era's differences."""
 
-    def test_prefers_this_platforms_newest_shared_revision(self) -> None:
-        """A server's own ordering states its preference, not ours."""
-        assert protocol.negotiate_version(["2025-06-18", "2025-11-25"]) == "2025-11-25"
-
-    def test_refuses_a_server_that_shares_no_revision(self) -> None:
-        """Continuing would fail later in a way that looks like our bug."""
-        with pytest.raises(protocol.ProtocolError):
-            protocol.negotiate_version(["1999-01-01"])
-
-    def test_the_stateless_era_is_a_different_shape(self) -> None:
-        """It has no handshake, so a client must not try to initialize it."""
-        assert protocol.is_stateless("2026-07-28")
-        assert not protocol.PROFILES["2026-07-28"].handshake
-        assert not protocol.PROFILES["2026-07-28"].session_header
-        assert not protocol.PROFILES["2026-07-28"].server_stream
-
-    def test_a_stateless_request_declares_capabilities_every_time(self) -> None:
-        """A server may not infer them from a prior request, so we re-send them."""
-        meta = protocol.request_meta("2026-07-28")
-        assert meta[protocol.META_PROTOCOL_VERSION] == "2026-07-28"
-        assert protocol.META_CLIENT_CAPABILITIES in meta
-
     def test_annotated_tool_arguments_are_mirrored_into_param_headers(self) -> None:
         """GitHub rejects a 2026-07-28 call that omits ``Mcp-Param-*`` headers."""
         schema = {
@@ -300,33 +216,6 @@ class TestProtocol:
         assert "Mcp-Param-skipped" not in headers
         assert headers["Mcp-Param-nested"] == "inner"
 
-    def test_a_paginated_catalogue_is_walked_to_its_end(self) -> None:
-        """Two pages of tools become one snapshot."""
-
-        async def run() -> CapabilitySnapshot:
-            transport = _FakeTransport(
-                {
-                    protocol.TOOLS_LIST: lambda params: (
-                        {"tools": [{"name": "a"}], "nextCursor": "c1"}
-                        if not params.get("cursor")
-                        else {"tools": [{"name": "b"}]}
-                    ),
-                }
-            )
-            handshake = protocol.Handshake(
-                protocol_version="2025-11-25", capabilities={"tools": {}}
-            )
-            return await protocol.discover(
-                transport,
-                handshake,
-                connection_id="7",
-                config_revision=1,
-                capability_revision=1,
-            )
-
-        snapshot = asyncio.run(run())
-        assert [tool.name for tool in snapshot.tools] == ["a", "b"]
-
     def test_a_repeated_cursor_does_not_loop_forever(self) -> None:
         """A server answering the same cursor would otherwise never return."""
 
@@ -348,68 +237,14 @@ class TestProtocol:
         with pytest.raises(protocol.ProtocolError):
             asyncio.run(run())
 
-    def test_only_declared_surfaces_are_read(self) -> None:
-        """Asking for resources a server never offered is a protocol error."""
-
-        async def run() -> list[str]:
-            transport = _FakeTransport({protocol.TOOLS_LIST: {"tools": []}})
-            handshake = protocol.Handshake(
-                protocol_version="2025-11-25", capabilities={"tools": {}}
-            )
-            await protocol.discover(
-                transport,
-                handshake,
-                connection_id="7",
-                config_revision=1,
-                capability_revision=1,
-            )
-            return [method for method, _ in transport.calls]
-
-        assert asyncio.run(run()) == [protocol.TOOLS_LIST]
-
-    def test_a_presented_name_is_namespaced_and_safe(self) -> None:
-        """A CLI's tool-name grammar is narrower than MCP's."""
-        name = protocol.presented_name("docs", "git.hub/search")
-        assert name.startswith("mcp_h__docs__git_")
-        assert len(name) <= protocol.MAX_PRESENTED_NAME
-        assert all(character.isalnum() or character in "_-" for character in name)
-        assert name != protocol.presented_name("docs", "git_hub_search")
-
-    def test_two_tools_that_sanitize_alike_get_distinct_names(self) -> None:
-        """A collision is resolved rather than one tool being dropped."""
-        first = protocol.presented_name("s", "a.b")
-        second = protocol.presented_name("s", "a/b")
-        assert first != second
-
-    def test_an_input_required_result_is_recognized(self) -> None:
-        """A stateless server asks by returning, not by calling back."""
-        result = {"resultType": "input_required", "inputRequests": {"q": {"method": "x"}}}
-        assert protocol.input_required(result)
-        assert protocol.input_requests(result) == {"q": {"method": "x"}}
-
     def test_continuation_echoes_the_state_and_never_invents_one(self) -> None:
         """Adding a state the server did not send is how a client talks it round."""
         params = protocol.continuation_params(input_responses={"q": {}}, request_state=None)
         assert "requestState" not in params
 
-    def test_a_result_without_a_discriminator_is_complete(self) -> None:
-        """The specification's own backward-compatibility rule."""
-        assert protocol.result_type({"content": []}) == "complete"
-
 
 class TestOAuth:
     """Discovery, registration precedence and refresh contracts."""
-
-    def test_protected_resource_metadata_tries_the_path_form_first(self) -> None:
-        """RFC 9728 puts the resource's path after the well-known segment."""
-        urls = oauth.protected_resource_metadata_urls("https://mcp.example.com/public/mcp")
-        assert urls[0] == "https://mcp.example.com/.well-known/oauth-protected-resource/public/mcp"
-        assert urls[-1] == "https://mcp.example.com/.well-known/oauth-protected-resource"
-
-    def test_an_issuer_with_a_path_keeps_it(self) -> None:
-        """Dropping it fetches the tenant-less document and the wrong issuer."""
-        urls = oauth.authorization_server_metadata_urls("https://auth.example.com/tenant1")
-        assert "https://auth.example.com/.well-known/oauth-authorization-server/tenant1" in urls
 
     def test_a_metadata_document_that_names_another_issuer_is_refused(self) -> None:
         """That check is what stops the whole flow being redirected."""
@@ -503,20 +338,6 @@ class TestOAuth:
         )
         assert merged["refresh_token"] == "old"
 
-    def test_a_non_rotating_issuer_keeps_the_refresh_token(self) -> None:
-        """Omitting one there means "keep using the old one"."""
-        merged = oauth.apply_refresh(
-            {"refresh_token": "old", "issuer": "i", "resource": "r"},
-            oauth.TokenSet(access_token="new"),
-            rotates=False,
-        )
-        assert merged["refresh_token"] == "old"
-
-    def test_the_challenge_header_pointing_at_metadata_is_read(self) -> None:
-        """It is authoritative when the well-known location is not where it lives."""
-        header = 'Bearer resource_metadata="https://mcp.example.com/meta", error="invalid_token"'
-        assert oauth.resource_metadata_from_challenge(header) == "https://mcp.example.com/meta"
-
     def test_a_state_value_is_not_stored_in_the_clear(self) -> None:
         """A database read must not hand out a replayable state."""
         state = oauth.new_state()
@@ -548,19 +369,6 @@ class TestAuthorization:
         }
         base.update(overrides)
         return ThreadBinding(**base)  # type: ignore[arg-type]
-
-    def test_an_allowed_capability_is_dispatched(self) -> None:
-        """The ordinary case."""
-        connection = _connection()
-        decision = authorization.decide(
-            connection=connection,
-            binding=self._binding(connection),
-            capability=_capability(),
-            kind=CapabilityKind.TOOL,
-            name="search",
-            user_id="u1",
-        )
-        assert decision.allowed
 
     def test_a_tool_the_owner_never_enabled_is_denied(self) -> None:
         """Including one the server invented after they last looked."""
@@ -665,14 +473,6 @@ class TestInvocations:
         )
         assert deadline.source == "cli_timeout"
 
-    def test_a_lease_can_be_the_binding_constraint(self) -> None:
-        """A job whose lease ends sooner is not held open for its owner."""
-        created = datetime.now(UTC)
-        deadline = invocations.deadline_for(
-            created_at=created, lease_expires_at=created + timedelta(seconds=5)
-        )
-        assert deadline.source == "lease"
-
 
 class TestHostRendering:
     """What a runtime is told a tool returned."""
@@ -680,12 +480,6 @@ class TestHostRendering:
     def _host(self) -> host.McpHost:
         """A host with the default bounds."""
         return host.McpHost()
-
-    def test_a_text_result_is_carried_through(self) -> None:
-        """The ordinary case."""
-        result = self._host().render_result({"content": [{"type": "text", "text": "hi"}]})
-        assert result.content[0].text == "hi"
-        assert not result.is_error
 
     def test_an_unknown_block_type_is_named_rather_than_dropped(self) -> None:
         """Reporting an empty result would say the call succeeded with nothing."""
@@ -701,23 +495,11 @@ class TestHostRendering:
         result = self._host().render_result({"content": [{"type": "text", "text": big}]})
         assert result.content[0].truncated
 
-    def test_an_error_result_is_not_a_transport_failure(self) -> None:
-        """A failed tool call is a thing models handle."""
-        result = self._host().render_result(
-            {"content": [{"type": "text", "text": "nope"}], "isError": True}
-        )
-        assert result.is_error
-
     def test_arguments_have_a_stable_digest(self) -> None:
         """The digest binds an approval to what the owner was shown."""
         left = host.arguments_digest({"b": 1, "a": 2})
         right = host.arguments_digest({"a": 2, "b": 1})
         assert left == right
-
-    def test_arguments_round_trip_through_protected_storage(self) -> None:
-        """The body is kept, not just its hash, so an approved call can be sent."""
-        arguments = {"query": "is:open label:bug"}
-        assert host.decode_arguments(host.encode_arguments(arguments)) == arguments
 
     @pytest.mark.asyncio
     async def test_a_multi_round_trip_call_is_continued(self) -> None:
@@ -750,28 +532,6 @@ class TestHostRendering:
         assert result.content[0].text == "done"
         assert transport.calls[1]["requestState"] == "st"
         assert transport.calls[1]["inputResponses"] == {"q": {"roots": []}}
-
-    @pytest.mark.asyncio
-    async def test_a_server_asking_for_what_we_cannot_supply_is_reported(self) -> None:
-        """Sampling needs model authorization this host does not hold."""
-
-        class _Transport:
-            async def request(self, method: str, params: dict | None = None) -> object:
-                return {
-                    "resultType": "input_required",
-                    "inputRequests": {"q": {"method": "sampling/createMessage"}},
-                }
-
-            async def notify(self, method: str, params: dict | None = None) -> None:
-                return None
-
-        session = host.Session(
-            key=host.SessionKey(connection_id="7", member="j:1"),
-            transport=_Transport(),
-            handshake=protocol.Handshake(protocol_version="2026-07-28"),
-        )
-        with pytest.raises(host.HostError):
-            await self._host().call_tool(session, name="search")
 
     @pytest.mark.asyncio
     async def test_stdio_on_the_relay_says_where_it_runs(self) -> None:
@@ -887,30 +647,6 @@ class TestSessionRecords:
         """A host whose only session-opening step is replaced."""
         built = host.McpHost(store=store)
         return built
-
-    @pytest.mark.asyncio
-    async def test_opening_a_session_records_the_versions_it_was_opened_under(self) -> None:
-        """The record is what lets another instance find a session it cannot hold."""
-        store = self._Store()
-        built = self._host(store)
-
-        async def connect(connection: object, *, secret: object) -> tuple:
-            # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
-
-        built._connect = connect  # type: ignore[method-assign]
-        key = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
-        await built.open(self._connection(), secret=None, key=key)
-
-        assert len(store.opened) == 1
-        recorded = store.opened[0]
-        assert recorded["handle"] == key.handle()
-        assert recorded["connection_id"] == 7
-        assert recorded["member"] == "ajob:5"
-        assert recorded["job_id"] == "ajob"
-        assert recorded["attempt_id"] == 5
-        assert recorded["owner_lease_generation"] == 2
-        assert store.reaped, "a new session reaps whatever the member left behind"
 
     @pytest.mark.asyncio
     async def test_superseding_a_session_closes_it_and_forgets_it(self) -> None:

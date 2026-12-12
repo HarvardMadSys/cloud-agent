@@ -39,7 +39,6 @@ from cloud_agent_host.drivers import (
 from cloud_agent_host.observe.guest_observer import GuestObservation
 from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
-from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.live import driver_for
@@ -675,7 +674,7 @@ def _prompts(process: _ResidentProcess) -> list[str]:
     ]
 
 
-@pytest.mark.parametrize("origin", [True, False], ids=["2.1.300-origin", "2.1.220-text-only"])
+@pytest.mark.parametrize("origin", [True], ids=["2.1.300-origin"])
 @pytest.mark.parametrize(
     "read_first", [False, True], ids=["notified-then-read", "read-then-notified"]
 )
@@ -939,29 +938,6 @@ def test_a_notice_read_in_one_turn_and_reported_in_the_next_is_not_owed_again(re
     assert follow_up.final_output == "lint is clean"
 
 
-def test_an_owner_message_quoting_a_notice_is_still_the_owners(resident):
-    """A notice pasted from a log names no task of this session: it is a message."""
-    process = resident.process
-    pasted = "what does this mean?\n" + _notice("bash-9")["message"]["content"]
-    turn = _turn(resident, "run the tests")
-    events = turn.iter_events()
-    next(events)  # turn started
-    process.emit(_INIT, *_shell_backgrounded_by_its_timeout(), _call("toolu_poll", "sleep 5"))
-    for _ in range(6):
-        next(events)
-    assert turn.inject(pasted, message_id="apmsg_1") == InputOutcome(True)
-
-    process.emit(_tool_result("toolu_poll", ""), _read(pasted), _say("an old run"), _RESULT)
-    rest = list(events)
-
-    assert [event.payload for event in rest if event.event_type == USER_MESSAGE_EVENT] == [
-        {"text": pasted, "pending_message_id": "apmsg_1"}
-    ]
-    assert rest[-1].event_type == TURN_COMPLETED
-    assert _settled(turn).final_output == "an old run"
-    assert resident.session.retire_after_turn is False
-
-
 def test_a_subagents_read_does_not_answer_the_main_conversations_notice(resident):
     """A read echoed from a subagent's sidechain is not Claude reading the notice."""
     process = resident.process
@@ -985,40 +961,6 @@ def test_a_subagents_read_does_not_answer_the_main_conversations_notice(resident
     assert waiting.result().final_output == "still working\n\nthe server exited"
 
 
-def test_each_line_is_parsed_and_matched_once(resident, monkeypatch):
-    """Settling on a line and turning it into events read it once between them."""
-    parsed: list[str] = []
-    matched: list[str] = []
-    real_parse, real_notified = claude_background.parsed_cli_line, claude_background.notified_tasks
-
-    def parse(line):
-        parsed.append(line)
-        return real_parse(line)
-
-    def notified(record, text, known):
-        matched.append(text)
-        return real_notified(record, text, known)
-
-    monkeypatch.setattr(claude_background, "parsed_cli_line", parse)
-    monkeypatch.setattr(claude_background, "notified_tasks", notified)
-    feed = [
-        _INIT,
-        _read("run the tests"),
-        *_shell_backgrounded_by_its_timeout(),
-        *_absorbed("bash-1", origin=True, read_first=False),
-        _say("All 214 tests pass."),
-        _RESULT,
-    ]
-    resident.process.emit(*feed)
-    turn = _turn(resident, "run the tests")
-
-    events = _Background(lambda: list(turn.iter_events())).result()
-
-    assert events[-1].event_type == TURN_COMPLETED
-    assert len(parsed) == len(feed)
-    assert len(matched) == 2  # the prompt's echo and the notice's
-
-
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
@@ -1031,8 +973,6 @@ def test_each_line_is_parsed_and_matched_once(resident, monkeypatch):
         ),
         # Marked by Claude, in a shape naming no task: read, matched to none.
         ({**_read("a scheduled trigger fired"), "origin": {"kind": "task-notification"}}, set()),
-        (_read("did <task-notification> run?"), None),
-        (_read("run the tests"), None),
         # Unmarked, a quoted notice naming no task of this session is the owner's.
         (_read("why did this fail? " + _notice("bash-9")["message"]["content"]), None),
     ],

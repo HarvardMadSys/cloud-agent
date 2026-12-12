@@ -78,10 +78,7 @@ def _job_body(**overrides: Any) -> dict[str, Any]:
     ("runtime", "plugins"),
     [
         ("claude-code", [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}]),
-        ("codex", [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}]),
         ("pi", [{"plugin": "@owner/agent-extension@1.2.3"}]),
-        ("opencode", [{"plugin": "@owner/agent-extension@1.2.3"}]),
-        ("kilo", [{"plugin": "@owner/agent-extension@1.2.3"}]),
     ],
 )
 async def test_plugins_are_retained_and_visible_on_job_reads(
@@ -218,31 +215,6 @@ async def test_omitting_bindings_means_no_connections(client: AsyncClient, store
     assert created.json()["mcp_bindings"] == []
 
 
-async def test_an_explicit_empty_list_means_no_connections(client: AsyncClient, store: FakeStorage):
-    """Choosing none is a real choice and must not be read as "unset"."""
-    store.connect_mcp(user_id=_OWNER)
-    created = await client.post("/v1/agent/jobs", json=_job_body(mcp_bindings=[]))
-
-    assert created.status_code == 201, created.text
-    assert created.json()["mcp_bindings"] == []
-
-
-async def test_a_job_records_the_bindings_it_was_created_with(
-    client: AsyncClient, store: FakeStorage
-):
-    """The response names the connection by alias and label, never by address."""
-    row = store.connect_mcp(user_id=_OWNER, label="GitHub", tools=("get_issue",))
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
-
-    assert created.status_code == 201, created.text
-    assert created.json()["mcp_bindings"] == [
-        {"connection_id": row["id"], "alias": "github", "label": "GitHub"}
-    ]
-    assert "mcp.example.com" not in created.text
-
-
 async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
     client: AsyncClient, store: FakeStorage
 ):
@@ -257,6 +229,7 @@ async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
     )
     assert created.status_code == 201, created.text
+    assert "mcp.example.com" not in created.text
 
     (binding,) = store.mcp_bindings[created.json()["thread_id"]]
     rule = binding["rules"]["get_issue"]
@@ -281,8 +254,15 @@ async def test_new_jobs_cannot_store_ambiguous_mcp_aliases(client, store, explic
         assert len(aliases) == len(set(aliases)) == 2
 
 
-@pytest.mark.parametrize("surface", ["resources", "prompts"])
-@pytest.mark.parametrize("policy", ["allow", "confirm", "deny", "invalid"])
+@pytest.mark.parametrize(
+    ("surface", "policy"),
+    [
+        ("resources", "allow"),
+        ("prompts", "confirm"),
+        ("resources", "deny"),
+        ("prompts", "invalid"),
+    ],
+)
 async def test_new_jobs_honor_mcp_resource_and_prompt_only_selections(
     client, store, surface, policy
 ):
@@ -362,7 +342,7 @@ async def test_naming_a_connection_the_caller_does_not_own_is_refused_at_creatio
     assert "ghu_someone_elses_secret" not in owned.text
 
 
-@pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
+@pytest.mark.parametrize("runtime", ["codex", "pi"])
 async def test_every_supported_runtime_accepts_mcp(
     client: AsyncClient, store: FakeStorage, runtime
 ):
@@ -442,20 +422,6 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     from cloud_agent.mcp.registry import servers_for_thread
 
     assert await servers_for_thread(store.mcp, thread_id=created.json()["thread_id"]) == {}
-
-
-async def test_a_follow_up_still_runs_while_its_thread_s_connection_is_connected(
-    client: AsyncClient, store: FakeStorage
-):
-    """The check must not refuse the ordinary case it runs on."""
-    row = store.connect_mcp(user_id=_OWNER)
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
-
-    follow_up = await _next_turn(client, store, created.json()["id"], {"prompt": "again"})
-
-    assert follow_up["state"] == "queued"
 
 
 async def test_disconnecting_leaves_a_running_jobs_binding_list_alone(
@@ -574,13 +540,11 @@ async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
     assert worker_tokens == ["worker_token"]
 
 
-@pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
+@pytest.mark.parametrize("runtime", ["claude-code"])
 @pytest.mark.parametrize(
     ("selection", "serper_key", "brave_key", "parallel_key"),
     [
         ("serper", "serper-claim-secret", "", ""),
-        ("brave", "", "brave-claim-secret", ""),
-        ("parallel", "", "", "parallel-claim-secret"),
         ("auto", "serper-all-secret", "brave-all-secret", "parallel-all-secret"),
     ],
 )

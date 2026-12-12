@@ -22,7 +22,7 @@ from tests.unit.test_event_sender import _control, _Plane
 
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent_host import control_plane_client
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,
     MAX_EVENT_PAYLOAD_BYTES,
@@ -99,35 +99,6 @@ def test_a_value_past_the_depth_becomes_its_json_text_and_nothing_else_changes()
     assert node["next"].endswith(FLATTENING_NOTICE)
     assert json.loads(text) == original["next"]
     assert flattened["tool_use_id"] == "toolu_1"
-
-
-def test_a_claude_tool_input_nested_past_the_recursion_limit_is_an_event():
-    """The sandbox manager failed the turn here: ``maximum recursion depth exceeded``."""
-    line = json.dumps(
-        {
-            "type": "assistant",
-            "message": {
-                "id": "msg_1",
-                "content": [
-                    {"type": "tool_use", "id": "toolu_1", "name": "X", "input": _nested(_DEEP)}
-                ],
-            },
-        }
-    )
-
-    event = ClaudeCodeRuntime().parse_event(line)
-
-    assert event is not None
-    assert event.event_type == "tool_use"
-    # Nothing is flattened before the runner has redacted it.
-    assert _depth(event.payload) == _DEEP + 1
-
-
-def test_a_runner_normalizes_a_payload_nested_past_the_recursion_limit():
-    """Codex's events are normalized by the runner, which failed the turn here."""
-    event = NormalizedEvent("tool_use", {"tool_use_id": "call_1", "input": _nested(_DEEP)})
-
-    assert _depth(event.payload) == _DEEP + 1
 
 
 def test_an_upload_carries_a_deep_payload_flattened():

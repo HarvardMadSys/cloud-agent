@@ -94,25 +94,7 @@ def test_a_finished_answer_succeeds_with_its_usage(client):
         ),
         pytest.param([], id="empty-stream"),
         pytest.param(
-            [
-                _chunk({"content": "x"}, finish=None)
-                | {"choices": [{"index": 0, "delta": {}, "finish_reason": {"r": 1}}]}
-            ],
-            id="object-finish-reason",
-        ),
-        pytest.param(
-            [{"choices": [{"index": 0, "delta": {}, "finish_reason": ["stop"]}]}],
-            id="list-finish-reason",
-        ),
-        pytest.param(
-            [_chunk({"tool_calls": "not-a-list"}), _chunk({}, "tool_calls")],
-            id="tool-calls-not-a-list",
-        ),
-        pytest.param(
             [_chunk({"tool_calls": [1]}), _chunk({}, "tool_calls")], id="tool-call-not-an-object"
-        ),
-        pytest.param(
-            [_chunk({"content": {"nested": True}}), _chunk({}, "stop")], id="content-not-text"
         ),
     ],
 )

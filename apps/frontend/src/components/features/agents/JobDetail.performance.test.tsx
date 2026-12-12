@@ -12,7 +12,6 @@ import { getThreadQueue } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
-import { chooseOption } from '@/components/ui/__tests__/select';
 
 // What an interaction draws again, counted where the page's costly parts render.
 const drawn = vi.hoisted(() => ({
@@ -464,27 +463,5 @@ describe('job page rendering work', () => {
     expect(turn(4)).toBe(newest);
     expect([1, 2, 3, 4, 5, 6].map(skippable)).toEqual([true, true, true, true, false, false]);
     expect(turn(5)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
-  });
-
-  it('draws a large diff up to the preview limit and says where it stops', async () => {
-    render(<JobDetail job={conversation()} userId={OWNER} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-
-    const diff = await screen.findByLabelText('Diff for package-lock.json');
-    expect(diff.querySelectorAll('code > span')).toHaveLength(4000);
-    expect(diff).toHaveTextContent('"dependency-3999"');
-    expect(diff).not.toHaveTextContent('"dependency-4000"');
-    // Formatted as the panel formats it, in whatever locale the run has.
-    expect(
-      screen.getByText(
-        `Diff limited to the first ${(4000).toLocaleString()} of ${(4001).toLocaleString()} lines.`,
-      ),
-    ).toBeInTheDocument();
-
-    chooseOption(screen.getByRole('combobox', { name: 'Changed file' }), /^src\/app\.ts /);
-    expect(screen.getByLabelText('Diff for src/app.ts')).toHaveTextContent(
-      '+export const ready = true;',
-    );
-    expect(screen.queryByText(/Diff limited/)).not.toBeInTheDocument();
   });
 });

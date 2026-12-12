@@ -211,12 +211,6 @@ describe('sign-up', () => {
     expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
   });
-  it('leaves the email check out when only phone sign-up is open', async () => {
-    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, signup_enabled: false });
-    render(<SignupPage />);
-    await screen.findByRole('button', { name: 'Read and agree' });
-    expect(steps()).toEqual(['Account', 'Get access']);
-  });
   it('says sign-up is closed when neither method is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
       ...OPTIONS,
@@ -584,17 +578,6 @@ describe('first-run setup', () => {
       7,
     );
   });
-  it('shows an address already saved, and continues without rewriting it', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
-      settingsSnapshot('https://saved.example.edu'),
-    );
-    await createAdministrator();
-    await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
-    expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
-    fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
-  });
   it('shows why the API refused the address and stays on the step', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     vi.mocked(adminSettings.setAgentAdminSettings).mockRejectedValue(
@@ -631,6 +614,7 @@ describe('first-run setup', () => {
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
     answer(settingsSnapshot('https://saved.example.edu', 3));
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
+    expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();

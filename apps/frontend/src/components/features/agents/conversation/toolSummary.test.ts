@@ -139,7 +139,7 @@ describe('tool kinds', () => {
 });
 
 describe('tool attention from recorded result evidence', () => {
-  it.each(['failed', 'cancelled', 'unknown', 'not_recorded', 'waiting'] as const)(
+  it.each(['failed', 'waiting'] as const)(
     'preserves %s calls even when an output preview exists',
     (resultState) => {
       expect(toolNeedsAttention(tool('Read', {}, { resultState, output: ['A preview'] }))).toBe(

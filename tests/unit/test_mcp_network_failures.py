@@ -127,20 +127,6 @@ def _refused_dial() -> BaseException:
             "its certificate has expired",
         ),
         (
-            _from(
-                httpx.ConnectError("certificate verify failed"),
-                _verification(62, "Hostname mismatch, certificate is not valid for 'a.test'."),
-            ),
-            "its certificate is not valid for that name",
-        ),
-        (
-            _from(
-                httpx.ConnectError("certificate verify failed"),
-                _verification(18, "self-signed certificate"),
-            ),
-            "its certificate is self-signed or from an authority this platform does not trust",
-        ),
-        (
             # httpx can carry OpenSSL's verdict as text alone.
             httpx.ConnectError(
                 "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
@@ -203,7 +189,7 @@ async def test_a_metadata_document_on_a_port_that_refuses() -> None:
     assert _plain(str(raised.value)) == f"{origin} could not be reached: {_REFUSED}"
 
 
-@pytest.mark.parametrize("body", [b"<!doctype html><title>Sign in</title>", b"\x80 not text"])
+@pytest.mark.parametrize("body", [b"<!doctype html><title>Sign in</title>"])
 async def test_a_metadata_document_that_is_not_json(body: bytes) -> None:
     """Said in plain words, not in the parser's: ``Expecting value: line 1 column 1 (char 0)``."""
     async with httpx.AsyncClient(

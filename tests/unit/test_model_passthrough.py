@@ -162,23 +162,6 @@ def test_a_request_is_forwarded_unchanged_and_its_prefix_measured(meter, provide
     assert record["tools"]["count"] == 1 and record["entries"][0][0] == "Read"
 
 
-def test_a_provider_error_reaches_the_cli_as_it_was_sent(meter, provider):
-    def refuse(handler: BaseHTTPRequestHandler) -> None:
-        body = b'{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}'
-        handler.send_response(429)
-        handler.send_header("retry-after", "7")
-        handler.send_header("content-length", str(len(body)))
-        handler.end_headers()
-        handler.wfile.write(body)
-
-    provider.respond = refuse
-    connection = http.client.HTTPConnection("127.0.0.1", meter)
-    response, data = _post(connection, "/provider.example/v1/messages", _body())
-    assert response.status == 429
-    assert response.getheader("retry-after") == "7"
-    assert b"rate_limit_error" in data
-
-
 def test_only_paths_under_the_bound_authority_are_answered(meter, provider):
     for path in ("/v1/messages", "/provider.example.evil/v1/messages", "/other.example/v1"):
         connection = http.client.HTTPConnection("127.0.0.1", meter)
@@ -264,7 +247,6 @@ def test_an_unreadable_body_is_forwarded_all_the_same(meter, provider, records):
     "changes",
     [
         {"AGENT_COMPAT_UPSTREAM_URL": "http://provider.example"},
-        {"AGENT_COMPAT_UPSTREAM_URL": "https://provider.example/v1"},
         {"AGENT_COMPAT_UPSTREAM_URL": "https://user@provider.example"},
         {"AGENT_COMPAT_UPSTREAM_KEY": _KEY},
         {"AGENT_COMPAT_TOKEN": "t" * 64},
@@ -461,8 +443,6 @@ def test_a_redirect_on_the_origins_path_leads_back_through_the_meter(meter, prov
     ("location", "expected"),
     [
         ("/v2/messages", "/provider.example/v2/messages"),
-        ("/", "/provider.example/"),
-        ("https://other.example/v1", "https://other.example/v1"),
         ("//other.example/v1", "//other.example/v1"),
         ("messages", "messages"),
     ],

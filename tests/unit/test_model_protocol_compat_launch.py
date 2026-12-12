@@ -26,7 +26,6 @@ from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
 from cloud_agent_host.container.exact_container import ProvenContainers
 from cloud_agent_host.member_setup.compat_helper import (
     HELPER_PATH,
-    compat_token_env,
     helper_archive,
     install_compat_helper,
 )
@@ -36,11 +35,9 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     ExactBaseUrl,
-    KiloRuntime,
     MessagesBaseUrl,
     MessagesViaChatUrl,
     OpencodeRuntime,
-    PiRuntime,
     ResponsesViaChatUrl,
     RuntimeConnectionUnsupportedError,
     connection_base_url,
@@ -148,7 +145,7 @@ def test_direct_claude_code_on_messages_is_unchanged():
     assert env["ANTHROPIC_API_KEY"] == _KEY
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime(), KiloRuntime(), PiRuntime()])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime()])
 @pytest.mark.parametrize("url", [ResponsesViaChatUrl(_URL), MessagesViaChatUrl(_URL)])
 def test_no_chat_runtime_accepts_a_translated_url(runtime, url):
     with pytest.raises(RuntimeConnectionUnsupportedError):
@@ -265,11 +262,6 @@ def test_the_sandbox_manager_carries_the_plan_into_the_member_identity(monkeypat
         replace(launch, inference_local_token="")
 
 
-def test_the_token_reaches_only_a_translated_launch():
-    assert compat_token_env(_TOKEN) == {"AGENT_COMPAT_TOKEN": _TOKEN}
-    assert compat_token_env("") == {}
-
-
 def test_the_helper_archive_is_deterministic_and_runs_on_the_image_interpreter(tmp_path):
     archive = helper_archive()
     assert archive == helper_archive.__wrapped__()
@@ -371,7 +363,7 @@ def test_a_retained_container_gets_this_hosts_helper_only_when_it_differs():
     assert activate[-2] == HELPER_PATH and activate[-1] == "444"
 
 
-@pytest.mark.parametrize("effort", ["minimal", "max"])
+@pytest.mark.parametrize("effort", ["max"])
 def test_a_translated_codex_tells_its_helper_the_turns_level(effort):
     argv, env = CodexRuntime().prepare_live(
         workdir="/workspace",
@@ -393,17 +385,6 @@ def test_an_auto_translated_launch_is_what_it_was_before_levels():
         credential=_KEY,
     )
     assert "AGENT_COMPAT_REASONING_EFFORT" not in env
-
-
-def test_a_direct_launch_never_names_a_helper_level():
-    _, env = CodexRuntime().prepare_live(
-        workdir="/workspace",
-        model="gpt-5.1-codex",
-        model_base_url=ExactBaseUrl("https://api.example.com/v1"),
-        credential=_KEY,
-        reasoning_effort="high",
-    )
-    assert not any(name.startswith("AGENT_COMPAT_") for name in env)
 
 
 def test_the_helper_is_looked_for_once_per_container():

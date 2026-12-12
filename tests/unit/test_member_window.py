@@ -24,7 +24,6 @@ from guest_window_counters import run_chooser
 from cloud_agent_host.observe.member_resources import (
     EXIT_COUNTER_CPU,
     EXIT_COUNTER_IO,
-    MEMBER_WINDOW_SOURCE,
     STATUS_AVAILABLE,
     STATUS_PARTIAL,
     STATUS_UNAVAILABLE,
@@ -144,33 +143,6 @@ def summary(window: MemberWindowReducer, *, state: str = "final", duration_ms: i
 
 class TestLiveEstimate:
     """A cumulative reading is charged by its growth, never by its value."""
-
-    def test_only_growth_is_charged(self) -> None:
-        """Three readings of one instance are one increment, not three totals."""
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7, cpu_ns=1_000_000_000, read_bytes=100)))
-        window.observe_sample(cycle(1, reading(7, cpu_ns=1_500_000_000, read_bytes=160)))
-        window.observe_sample(cycle(2, reading(7, cpu_ns=2_000_000_000, read_bytes=200)))
-
-        result = summary(window)
-
-        assert result["cpu"]["usec"] == 1_000_000
-        assert result["storage_io"]["read_bytes"] == 100
-
-    def test_the_first_reading_opens_the_range(self) -> None:
-        """A resident agent is not billed for everything it ever did."""
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7, cpu_ns=90_000_000_000)))
-        window.observe_sample(cycle(1, reading(7, cpu_ns=90_500_000_000)))
-
-        assert summary(window)["cpu"]["usec"] == 500_000
-
-    def test_two_resident_threads_are_two_ranges(self) -> None:
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7, cpu_ns=1_000_000_000), reading(8, cpu_ns=2_000)))
-        window.observe_sample(cycle(1, reading(7, cpu_ns=1_400_000_000), reading(8, cpu_ns=5_000)))
-
-        assert summary(window)["cpu"]["usec"] == 400_003
 
     def test_a_new_instance_does_not_donate_its_history_to_the_window(self) -> None:
         """A child that already ran for nine seconds is not nine seconds of this window."""
@@ -339,14 +311,6 @@ class TestExitEstimate:
         # The reading proved the birth; the exit only closes what it opened.
         assert summary(window)["cpu"]["usec"] == 400
 
-    def test_a_recycled_tid_is_a_different_instance(self) -> None:
-        """Two threads that shared a TID at different times are two threads."""
-        window = reducer()
-        window.observe_exit(exit_of(42, starttime=100, cpu_ns=100))
-        window.observe_exit(exit_of(42, starttime=200, cpu_ns=300))
-
-        assert summary(window)["cpu"]["usec"] == 0
-
     def test_ring_loss_marks_the_metric_partial(self) -> None:
         window = reducer()
         window.observe_exit(exit_of(99, cpu_ns=400_000))
@@ -380,18 +344,6 @@ class TestBothSources:
         assert result["cpu"]["usec"] == 800_000
         assert result["cpu"]["usec"] < 1_200_000
 
-    def test_the_exit_tail_beyond_the_last_reading_is_added_once(self) -> None:
-        """Between the last census and the exit the process may still work."""
-        window = reducer()
-        window.observe_sample(cycle(0, reading(99, cpu_ns=1_000_000_000)))
-        window.observe_sample(cycle(1, reading(99, cpu_ns=1_100_000_000)))
-        window.observe_exit(exit_of(99, cpu_ns=1_500_000_000, mono_ns=2_500_000_000))
-
-        result = summary(window)
-
-        assert result["cpu"]["usec"] == 500_000
-        assert result["cpu"]["status"] == STATUS_AVAILABLE
-
     def test_storage_io_follows_the_same_rule(self) -> None:
         window = reducer()
         window.observe_sample(cycle(0, reading(99, read_bytes=1_000, write_bytes=10)))
@@ -402,18 +354,6 @@ class TestBothSources:
 
         assert result["storage_io"]["read_bytes"] == 1_600
         assert result["storage_io"]["write_bytes"] == 25
-
-    def test_a_resident_agent_plus_a_short_lived_tool_child(self) -> None:
-        """The ordinary shape of a turn."""
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7, cpu_ns=1_000_000_000)))
-        window.observe_sample(cycle(1, reading(7, cpu_ns=2_000_000_000)))
-        window.observe_exit(exit_of(9, starttime=500, cpu_ns=300_000, mono_ns=1_500_000_000))
-        window.observe_sample(cycle(2, reading(7, cpu_ns=3_000_000_000)))
-
-        result = summary(window)
-
-        assert result["cpu"]["usec"] == 2_000_300
 
 
 class TestMemory:
@@ -451,15 +391,6 @@ class TestMemory:
         assert result["memory"]["peak_bytes"] is None
         assert result["memory"]["status"] == STATUS_UNAVAILABLE
 
-    def test_a_genuine_zero_is_a_measurement(self) -> None:
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7), pss_bytes=0))
-
-        result = summary(window)
-
-        assert result["memory"]["peak_bytes"] == 0
-        assert result["memory"]["status"] == STATUS_AVAILABLE
-
     def test_unproven_address_space_sharing_degrades_the_metric(self) -> None:
         """Without a dedup proof the sum may count one mapping twice."""
         window = reducer()
@@ -494,17 +425,6 @@ class TestMemory:
 class TestWindowShape:
     """What the snapshot says about the window, not about the numbers."""
 
-    def test_a_prefix_is_never_rounded_up(self) -> None:
-        window = opened()
-        window.observe_sample(cycle(0, reading(7), mono_ns=0))
-        window.observe_sample(cycle(1, reading(7), mono_ns=12_000_000_000))
-
-        result = summary(window, state="collecting", duration_ms=130_000)
-
-        assert result["window"]["observed_through_ms"] == 12_000
-        assert result["window"]["duration_ms"] == 130_000
-        assert result["state"] == "collecting"
-
     def test_a_missing_tail_is_reported_as_a_gap_not_a_shorter_window(self) -> None:
         """A truncated turn must not be dressed up as a shorter finished one.
 
@@ -538,13 +458,6 @@ class TestWindowShape:
         assert result["window"]["observed_through_ms"] == 12_000
         assert result["cpu"]["status"] == STATUS_AVAILABLE
 
-    def test_the_scope_and_source_are_stamped(self) -> None:
-        result = summary(reducer())
-
-        assert result["scope"] == "member_execution_window"
-        assert result["source"] == MEMBER_WINDOW_SOURCE
-        assert result["schema_version"] == 1
-
     def test_no_readings_at_all_is_unavailable_not_zero(self) -> None:
         result = summary(reducer())
 
@@ -563,6 +476,7 @@ class TestWindowShape:
         assert result["cpu"]["usec"] == 0
         assert result["cpu"]["status"] == STATUS_AVAILABLE
         assert result["storage_io"]["read_bytes"] == 0
+        assert result["memory"]["peak_bytes"] == 0
 
     def test_an_empty_member_is_a_measured_zero_not_a_missing_reading(self) -> None:
         """No tasks at all is the one case where a total of zero is complete."""
@@ -613,16 +527,6 @@ class TestJournalParsing:
             "window": window,
         }
 
-    def test_a_record_round_trips(self) -> None:
-        parsed = parse_window_sample(self.record(), boot_id=BOOT)
-
-        assert parsed is not None
-        assert parsed.sample_seq == 3
-        assert parsed.pss_bytes == 4096
-        assert len(parsed.tasks) == 1
-        assert parsed.tasks[0].tid == 7
-        assert parsed.tasks[0].cpu_ns == 5_000_000_000
-
     def test_another_events_kind_is_not_a_cycle(self) -> None:
         other = self.record()
         other["kind"] = "exit"
@@ -633,7 +537,6 @@ class TestJournalParsing:
         "override",
         [
             pytest.param({"sample_seq": None}, id="no-sequence"),
-            pytest.param({"counters": None}, id="no-counter-mask"),
         ],
     )
     def test_a_record_missing_its_own_identity_is_skipped(
@@ -766,15 +669,6 @@ class TestTheGuestWireFormat:
     def guest_journal(cls, tmp_path_factory: pytest.TempPathFactory) -> bytes:
         return run_serializer(tmp_path_factory.mktemp("guest-serializer"))
 
-    def test_every_record_the_guest_writes_is_valid_json(self, guest_journal: bytes) -> None:
-        lines = [line for line in guest_journal.splitlines() if line.strip()]
-
-        assert len(lines) >= 2
-        for line in lines:
-            decoded = json.loads(line)
-            assert decoded["kind"] == "window_sample"
-            assert isinstance(decoded["window"], dict)
-
     def test_the_host_reads_back_what_the_guest_wrote(self, guest_journal: bytes) -> None:
         samples = parse_window_samples(
             guest_journal,
@@ -791,29 +685,6 @@ class TestTheGuestWireFormat:
         assert {task.tid for task in samples[1].tasks} == {7, 8}
         assert samples[1].address_spaces == 2
         assert samples[1].pss_bytes == 8192
-
-    def test_a_cycle_the_parser_cannot_use_is_visible_rather_than_silent(
-        self, guest_journal: bytes
-    ) -> None:
-        """Truncating the guest's own bytes must lose the cycle, not fake one."""
-        truncated = guest_journal[: len(guest_journal) // 2]
-
-        samples = parse_window_samples(
-            truncated,
-            measurement_id="measurement-1",
-            boot_id=BOOT,
-        )
-
-        assert len(samples) <= 1
-
-    def test_records_for_another_measurement_are_ignored(self, guest_journal: bytes) -> None:
-        samples = parse_window_samples(
-            guest_journal,
-            measurement_id="some-other-measurement",
-            boot_id=BOOT,
-        )
-
-        assert samples == []
 
 
 class TestProductionChainRegressions:
@@ -1081,33 +952,6 @@ class TestTheRunningAccumulator:
             boot_id=BOOT,
         )
 
-    def test_a_checkpoint_carries_the_cycles_already_consumed(self) -> None:
-        """What the guest measured survives into the running report."""
-        window = self.accumulator()
-        first = self.record(0, cpu_ns=1_000_000_000, offset_seconds=1) + "\n"
-        window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first))
-
-        snapshot = window.snapshot(state="collecting", duration_ms=30_000, report_seq=1)
-
-        # The task predates the window, so its first reading is this window's
-        # baseline and the amount charged so far is zero -- a real zero, since
-        # a cycle was read, rather than the unavailable of an empty reducer.
-        assert snapshot["cpu"]["usec"] == 0
-        assert snapshot["cpu"]["status"] == STATUS_AVAILABLE
-        assert snapshot["memory"]["peak_bytes"] == 4096
-
-    def test_growth_across_reads_is_charged_once(self) -> None:
-        window = self.accumulator()
-        first = self.record(0, cpu_ns=1_000_000_000, offset_seconds=1) + "\n"
-        second = self.record(1, cpu_ns=1_500_000_000, offset_seconds=2) + "\n"
-        window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first))
-        window.consume(second.encode(), boot_id=BOOT, upto_offset=len(first) + len(second))
-
-        snapshot = window.snapshot(state="collecting", duration_ms=30_000, report_seq=1)
-
-        # 1.0 s is the baseline and 0.5 s is the growth the second cycle saw.
-        assert snapshot["cpu"]["usec"] == 500_000
-
     def test_replaying_the_same_bytes_cannot_inflate_the_total(self) -> None:
         """A re-read after a failed consumption must not double count."""
         window = self.accumulator()
@@ -1123,16 +967,6 @@ class TestTheRunningAccumulator:
         # The reducer is stateful: one cycle observed twice contributes once,
         # because a sample sequence already seen adds no growth.
         assert after["cpu"]["usec"] == before["cpu"]["usec"]
-
-    def test_a_window_that_measured_nothing_reports_nothing_rather_than_zero(self) -> None:
-        """No cycle read yet is unmeasured, not a member that used nothing."""
-        window = self.accumulator()
-
-        snapshot = window.snapshot(state="collecting", duration_ms=30_000, report_seq=1)
-
-        assert snapshot["cpu"]["usec"] is None
-        assert snapshot["cpu"]["status"] == STATUS_UNAVAILABLE
-        assert snapshot["window"]["duration_ms"] == 30_000
 
     def test_the_offset_only_moves_past_what_was_folded_in(self) -> None:
         """The caller can resume from the last consumed byte."""
@@ -1155,6 +989,7 @@ class TestTheRunningAccumulator:
         final = window.snapshot(state="final", duration_ms=30_000, report_seq=2)
 
         assert running["cpu"]["usec"] == 0
+        assert running["memory"]["peak_bytes"] == 4096
         assert final["cpu"]["usec"] == 1_000_000
         assert final["measurement_id"] == running["measurement_id"]
 

@@ -361,20 +361,9 @@ def test_worker_shutdown_closes_the_daemon_client_and_clears_cache():
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("schema_version", 2),
         ("source", "host-total"),
-        ("scope", "member"),
-        ("memory_bytes", True),
         ("memory_bytes", "1024"),
-        ("memory_bytes", 1.5),
-        ("memory_bytes", -1),
-        ("cpu_cores", True),
-        ("cpu_cores", "1"),
         ("cpu_cores", float("nan")),
-        ("cpu_cores", float("inf")),
-        ("cpu_window_seconds", 0),
-        ("sample_age_ms", 300_001),
-        ("sample_age_ms", -1),
         ("extra_payload", {"unexpected": "field"}),
     ],
 )

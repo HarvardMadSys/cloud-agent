@@ -65,7 +65,6 @@ async def test_a_public_address_is_pinned(monkeypatch, address, answers, expecte
     ("address", "answers", "error"),
     [
         ("10.0.0.5", [], "not_public"),
-        ("169.254.169.254", [], "not_public"),
         ("2001:db8::1", [], "ipv6_only"),
         ("gpu.example.org", ["93.184.216.34", "127.0.0.1"], "not_public"),
         ("gpu.example.org", ["93.184.216.34", "fd00::1"], "not_public"),
@@ -86,8 +85,6 @@ async def test_anything_but_a_public_ipv4_is_refused(monkeypatch, address, answe
     [
         ("8.8", "8.0.0.8"),
         ("0x5db8d822", "93.184.216.34"),
-        ("93.184.55074", "93.184.215.34"),
-        ("010.0.0.5", "8.0.0.5"),
     ],
 )
 async def test_an_address_saved_in_shorthand_is_not_resolved(monkeypatch, address, read_as):

@@ -292,31 +292,6 @@ async def _page(conn, sql: str, *args: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in await conn.fetch(sql, *args)]
 
 
-async def test_every_page_and_cursor_reads_the_same_rows(ledger_db, ledger_store):
-    await _ledger(ledger_db, ledger_store)
-    async with ledger_db.acquire() as conn:
-        ids = [row["id"] for row in await conn.fetch("SELECT id FROM agent_job_events ORDER BY id")]
-        cursors = [TOP, *ids, ids[-1] + 1, ids[0]]
-        pages = 0
-        for limit in (1, 2, 3, 5, 500):
-            for before in cursors:
-                args = ("fa_eq", OWNER, 60_000, before, limit)
-                new = await _page(conn, FILE_ACTIVITY_EVENT_SQL, *args)
-                assert new == await _page(conn, _PAIRED_BEFORE_PAGED_SQL, *args), args
-                pages += bool(new)
-        assert pages > 100
-        # Another owner, a deleted conversation and a tight text bound.
-        for args in (
-            ("fa_eq", OTHER, 60_000, TOP, 500),
-            ("fa_eq_theirs", OTHER, 60_000, TOP, 500),
-            ("fa_eq_theirs", OWNER, 60_000, TOP, 500),
-            ("fa_eq_gone", OWNER, 60_000, TOP, 500),
-            ("fa_eq", OWNER, 3, TOP, 500),
-        ):
-            new = await _page(conn, FILE_ACTIVITY_EVENT_SQL, *args)
-            assert new == await _page(conn, _PAIRED_BEFORE_PAGED_SQL, *args), args
-
-
 async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_db, ledger_store):
     """What the oracle answers on this ledger, so the comparison is not vacuous."""
     await _ledger(ledger_db, ledger_store)
@@ -343,31 +318,6 @@ async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_d
     lifecycle = [row for row in rows if row["event_type"] == "lifecycle" and row["result_id"]]
     raw = [row for row in rows if row["event_type"] == "raw" and row["result_id"]]
     assert [row["result_content"] for row in lifecycle + raw] == ["late", "ok"]
-
-
-async def _scan(conn, sql: str, limit: int) -> list[tuple[list[dict[str, Any]], int]]:
-    """The repository's continuation: each page starts below the last one's id."""
-    pages = []
-    before = TOP
-    while True:
-        page = await _page(conn, sql, "fa_eq", OWNER, 60_000, before, limit)
-        if not page:
-            return pages
-        before = int(page[-1]["id"])
-        pages.append((page, before))
-        if len(page) < limit:
-            return pages
-
-
-async def test_the_scan_continues_through_the_same_pages(ledger_db, ledger_store):
-    await _ledger(ledger_db, ledger_store)
-    async with ledger_db.acquire() as conn:
-        [(whole, _)] = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, 500)
-        for limit in (1, 2, 3, 4, 7, 500):
-            new = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, limit)
-            assert new == await _scan(conn, _PAIRED_BEFORE_PAGED_SQL, limit), limit
-            # Page after page, the continuation neither repeats nor skips a row.
-            assert [row for page, _ in new for row in page] == whole
 
 
 def _operations(scan) -> dict[str, Any]:

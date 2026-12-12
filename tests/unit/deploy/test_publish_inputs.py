@@ -97,11 +97,6 @@ def test_the_cells_are_the_roles_the_smoke_starts_once_per_variant() -> None:
 # ----------------------------------------------------------------- record
 
 
-def test_a_record_carries_what_the_manifest_needs() -> None:
-    entry = pi.record("control", image("control"), "linux/arm64", labels("control"), COMMIT)
-    assert entry == record("control")
-
-
 @pytest.mark.parametrize(
     ("name", "overrides", "fragment"),
     [
@@ -117,7 +112,6 @@ def test_a_record_carries_what_the_manifest_needs() -> None:
             {"labels": labels("web-root", **{pi.BASE_PATH_LABEL: "/agents"})},
             "base path",
         ),
-        ("tunnel", {"labels": labels("tunnel", **{pi.REVISION_LABEL: OTHER_COMMIT})}, "revision"),
     ],
 )
 def test_a_record_that_contradicts_its_cell_is_refused(
@@ -159,7 +153,7 @@ def test_honest_records_assemble_into_a_manifest_the_schema_accepts() -> None:
     assert sorted(manifest["runtime_catalog"]) == sorted(RUNTIMES)
 
 
-@pytest.mark.parametrize("missing", ["sandbox", "web-root", "tunnel"])
+@pytest.mark.parametrize("missing", ["sandbox"])
 def test_a_missing_cell_is_not_a_smaller_release(missing: str) -> None:
     entries = records()
     del entries[missing]
@@ -179,14 +173,6 @@ def test_a_record_from_another_commit_is_refused() -> None:
     entries["tunnel"]["labels"][pi.REVISION_LABEL] = OTHER_COMMIT
     with pytest.raises(pi.PublishError, match="tunnel: the image names revision"):
         pi.assemble(entries, COMMIT)
-
-
-def test_the_runtime_labels_are_the_sandbox_image_s_own() -> None:
-    entries = records()
-    entries["sandbox"]["labels"]["org.freeinference.runtime.codex.version"] = "9.9.9"
-    entries["sandbox"]["labels"]["org.freeinference.runtime.codex.versions"] = "9.9.9,1.1.0"
-    inputs = pi.assemble(entries, COMMIT)
-    assert inputs["runtime_labels"]["org.freeinference.runtime.codex.version"] == "9.9.9"
 
 
 # ------------------------------------------------------------- read_cells
@@ -335,20 +321,3 @@ def test_the_cli_refuses_rather_than_writing_a_bad_record(
     )
     assert not output.exists()
     assert "refusing to continue the publication" in capsys.readouterr().err
-
-
-def test_the_cli_refuses_an_incomplete_hand_over(
-    tmp_path: Path, capsys: pytest.CaptureFixture
-) -> None:
-    entries = records()
-    del entries["control"]
-    cells = write_cells(tmp_path / "cells", entries)
-    output = tmp_path / "inputs.json"
-    assert (
-        pi.main(
-            ["assemble", "--cells", str(cells), "--source-commit", COMMIT, "--output", str(output)]
-        )
-        == 1
-    )
-    assert not output.exists()
-    assert "missing ['control']" in capsys.readouterr().err

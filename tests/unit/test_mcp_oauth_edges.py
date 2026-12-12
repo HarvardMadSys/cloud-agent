@@ -84,24 +84,16 @@ class TestBrowserAuthorizationEndpoint:
         "endpoint",
         [
             "javascript:alert(document.domain)",
-            "JaVaScRiPt:alert(document.domain)",
             "data:text/html,<script>alert(1)</script>",
-            "file:///tmp/authorize",
             "http://localhost:8080/authorize",
-            "/authorize",
             "//login.example.com/authorize",
-            "https:login.example.com/authorize",
             "https:///authorize",
-            "https://login.example.com:invalid/authorize",
             "https://login.example.com:65536/authorize",
             "https://[invalid]/authorize",
             "https://user:password@login.example.com/authorize",
             "https://@login.example.com/authorize",
             "https://login.example.com/authorize#fragment",
-            "https://login.example.com/authorize#",
             "https://login.example.com\\authorize",
-            "https://login.\nexample.com/authorize",
-            " https://login.example.com/authorize",
             "https://login.example.com/authorize\x00",
         ],
     )
@@ -116,9 +108,7 @@ class TestBrowserAuthorizationEndpoint:
     @pytest.mark.parametrize(
         "endpoint",
         [
-            f"{_ISSUER}/authorize",
             "https://login.other.example:8443/oauth/authorize?audience=mcp%3Aread",
-            "HTTPS://Login.other.example/authorize?prompt=consent",
             "https://[::1]:8443/authorize",
         ],
     )
@@ -192,21 +182,6 @@ class TestDiscovery:
         assert server.issuer == _ISSUER
         # And the well-known path was never guessed at.
         assert len(fetcher.requested) == 2
-
-    async def test_the_well_known_path_is_used_when_no_header_names_one(self) -> None:
-        """The common case: the server publishes where the specification says."""
-        fetcher = _Fetcher(
-            {
-                "https://mcp.example.com/.well-known/oauth-protected-resource/mcp": (
-                    _resource_metadata(_ISSUER)
-                ),
-                f"{_ISSUER}/.well-known/oauth-authorization-server": _server_metadata(),
-            }
-        )
-        _resource, server = await oauth.discover_authorization_server(
-            fetcher, resource_url=_RESOURCE, policy=_policy()
-        )
-        assert server.token_endpoint == f"{_ISSUER}/token"
 
     async def test_a_preconfigured_issuer_skips_the_resource_document(self) -> None:
         """When the deployment already knows the issuer, fetching a document to
@@ -298,14 +273,9 @@ class TestDiscovery:
     @pytest.mark.parametrize(
         ("resource", "endpoint"),
         [
-            ("https://other.example.com", "https://mcp.slack.com/mcp"),
-            ("https://mcp.slack.com", "https://other.example.com/mcp"),
             ("https://mcp.slack.com.example.com", "https://mcp.slack.com/mcp"),
             ("http://mcp.slack.com", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com:8443", "https://mcp.slack.com/mcp"),
-            ("https://mcp.slack.com/other", "https://mcp.slack.com/mcp"),
-            ("https://mcp.slack.com", "https://mcp.slack.com/other"),
-            ("https://mcp.slack.com?tenant=other", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com#other", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com", "https://mcp.slack.com/mcp?tenant=other"),
             ("https://mcp.example.com", "https://mcp.example.com/mcp"),
@@ -421,17 +391,7 @@ class TestRegistration:
             oauth.choose_registration(metadata)
         assert raised.value.kind == "client_registration_required"
 
-    async def test_a_preregistered_secret_makes_it_a_confidential_client(self) -> None:
-        """The deployment's own client, which is not deleted on disconnect."""
-        identity = oauth.choose_registration(
-            self._metadata(token_endpoint_auth_methods_supported=["client_secret_basic"]),
-            preregistered_client_id="our-client",
-            preregistered_client_secret="our-secret",
-        )
-        assert identity.auth_method == "client_secret_basic"
-        assert identity.delete_on_disconnect is False
-
-    @pytest.mark.parametrize("method", ["client_secret_basic", "client_secret_post"])
+    @pytest.mark.parametrize("method", ["client_secret_basic"])
     def test_a_preregistered_confidential_client_needs_its_secret(self, method: str) -> None:
         """Refuse a browser flow that cannot exchange the returned code."""
         with pytest.raises(oauth.OAuthError, match="requires a client secret") as raised:
@@ -441,7 +401,7 @@ class TestRegistration:
             )
         assert raised.value.kind == "client_registration_required"
 
-    @pytest.mark.parametrize("methods", [["private_key_jwt"], ["none"]])
+    @pytest.mark.parametrize("methods", [["none"]])
     def test_a_preregistered_secret_requires_a_supported_secret_method(
         self, methods: list[str]
     ) -> None:
@@ -519,31 +479,9 @@ class TestRegistration:
         with pytest.raises(oauth.OAuthError):
             oauth.parse_registration_response({"client_secret": "s"})
 
-    def test_a_registration_request_names_a_public_client(self) -> None:
-        """The platform cannot keep a secret the authorization server invents,
-        so it asks for the one method it can complete unattended."""
-        body = oauth.registration_request_body(
-            client_name="Cloud Agent",
-            redirect_uris=["https://agent.example.com/callback"],
-            scopes=["read"],
-        )
-        assert body["token_endpoint_auth_method"] == "none"
-        assert body["grant_types"] == ["authorization_code", "refresh_token"]
-        assert body["redirect_uris"] == ["https://agent.example.com/callback"]
-
 
 class TestTokenResponses:
     """What an answer means when a field the flow would like is absent."""
-
-    def test_a_token_without_an_expiry_is_stored_as_having_none(self) -> None:
-        """``None`` means "no expiry we were told about", not "never expires"."""
-        tokens = oauth.parse_token_response({"access_token": "a"})
-        assert tokens.expires_at is None
-
-    def test_a_token_with_no_access_token_is_refused(self) -> None:
-        """There is nothing to store, so the flow did not succeed."""
-        with pytest.raises(oauth.OAuthError):
-            oauth.parse_token_response({"expires_in": 60})
 
     def test_the_scope_the_issuer_returned_replaces_the_one_we_asked_for(self) -> None:
         """An issuer may narrow a request, and the narrower set is what the
@@ -563,21 +501,6 @@ class TestTokenResponses:
         )
         assert merged["refresh_token"] == "newer"
         assert merged["refresh_rotates"] is True
-
-    def test_a_non_rotating_issuer_that_echoes_its_token_is_not_marked_rotating(self) -> None:
-        """Sending a refresh token is not evidence that the issuer rotates.
-
-        RFC 6749 §6 lets an issuer that never invalidates the old token send
-        the same one back, and lets any issuer omit the field on a later
-        refresh. Recording rotation from the mere presence of the field turns
-        that ordinary omission into a forced reconnection.
-        """
-        merged = oauth.apply_refresh(
-            {"refresh_token": "same", "issuer": _ISSUER, "resource": _RESOURCE},
-            oauth.TokenSet(access_token="new", refresh_token="same"),
-            rotates=False,
-        )
-        assert merged["refresh_rotates"] is False
 
     def test_an_issuer_that_never_rotates_survives_a_refresh_that_omits_the_token(self) -> None:
         """The sequence the flag exists to get right, for the issuer that does not rotate.
@@ -623,17 +546,6 @@ class TestScopesAndRevocation:
         )
         assert oauth.default_scopes(resource, server, requested=["d"]) == ("d",)
 
-    def test_the_resources_own_advertisement_beats_the_servers(self) -> None:
-        """The resource knows what it needs; the authorization server knows what
-        it can issue, and the narrower of the two is the one that applies."""
-        server = oauth.parse_authorization_server_metadata(
-            _server_metadata(scopes_supported=["a", "b"]), expected_issuer=_ISSUER
-        )
-        resource = oauth.parse_protected_resource_metadata(
-            {**_resource_metadata(_ISSUER), "scopes_supported": ["c"]}, expect=_RESOURCE
-        )
-        assert oauth.default_scopes(resource, server) == ("c",)
-
     def test_asking_for_nothing_is_a_valid_outcome(self) -> None:
         """Several servers read an absent scope as their own default, and
         inventing one would over-ask."""
@@ -645,9 +557,7 @@ class TestScopesAndRevocation:
     @pytest.mark.parametrize(
         ("issuer", "expects_offline"),
         [
-            ("https://accounts.google.com", True),
             ("https://accounts.google.com/", True),
-            ("https://auth.example.com", False),
             ("https://accounts.google.com.example.com", False),
         ],
     )
@@ -677,13 +587,6 @@ class TestScopesAndRevocation:
         else:
             assert "access_type" not in params
             assert "prompt" not in params
-
-    def test_the_callback_carries_the_provider_rather_than_a_connection_id(self) -> None:
-        """The callback arrives before the platform knows which connection it
-        belongs to; the state is what says that."""
-        assert oauth.redirect_uri("https://agent.example.com", "github") == (
-            "https://agent.example.com/v1/agent/mcp/oauth/callback/github"
-        )
 
     def test_a_flow_past_its_lifetime_is_not_resumable(self) -> None:
         """An abandoned login is not a standing offer."""

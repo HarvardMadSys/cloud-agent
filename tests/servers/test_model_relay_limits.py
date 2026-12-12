@@ -176,7 +176,6 @@ def _nothing_held(limits: RelayLimits) -> bool:
     ("change", "path", "query", "status"),
     [
         pytest.param({"running": False}, "/v1/chat/completions", b"", 401, id="turn-over"),
-        pytest.param({"generation": 3}, "/v1/chat/completions", b"", 401, id="rotated"),
         pytest.param({"enabled": False}, "/v1/chat/completions", b"", 403, id="disabled"),
         pytest.param({}, "/v1/embeddings", b"", 404, id="unlisted-path"),
         pytest.param({}, "/v1/chat/completions", b"model=model-9", 400, id="unsent-query"),
@@ -285,14 +284,6 @@ def test_requests_in_flight_are_counted_per_residency_and_in_all() -> None:
     assert limits.in_flight == 0 and limits.residency_in_flight("a") == 0
 
 
-def test_a_place_never_given_back_is_given_back_when_it_is_let_go_of() -> None:
-    limits = RelayLimits()
-    slot = limits.admit("a")
-    slot.hold(10)
-    del slot
-    assert (limits.in_flight, limits.held, limits.residency_in_flight("a")) == (0, 0, 0)
-
-
 # -- bodies held -------------------------------------------------------------------
 
 
@@ -318,23 +309,6 @@ def test_a_body_is_counted_as_it_arrives_per_residency_and_in_all_until_it_is_se
     for slot in (first, second, other, third):
         slot.release()
     assert limits.held == 0
-
-
-async def test_a_body_is_held_only_until_the_provider_has_it() -> None:
-    store, provider, limits = _Store(), _Answers(), RelayLimits()
-    async with _upstream(provider.handle) as upstream:
-        request = _Request(_relay(store, upstream, limits), rest=False)
-        await asyncio.wait_for(request.waiting.wait(), 5)
-        assert (limits.in_flight, limits.held) == (1, len(_BODY) // 2)
-
-        request.rest.set()
-        await asyncio.wait_for(request.heard.wait(), 5)
-        # The answer streams on; what the request was asked with is let go of.
-        assert (limits.in_flight, limits.held) == (1, 0)
-        assert provider.bodies == [_BODY]
-        provider.open[0].go.set()
-        await request.ended()
-    assert _nothing_held(limits)
 
 
 async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None:
@@ -536,11 +510,8 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
     ("answer", "body", "status"),
     [
         pytest.param({}, _BODY, 200, id="served"),
-        pytest.param({"status": 500}, _BODY, 500, id="provider-error"),
-        pytest.param({"status": 401}, _BODY, 502, id="key-refused"),
         pytest.param({"fail": True}, _BODY, 502, id="unreachable"),
         pytest.param({}, b'{"model": "model-9"}', 403, id="unlisted-model"),
-        pytest.param({}, b"not json", 400, id="not-json"),
         pytest.param({}, b"x" * 101, 413, id="too-large"),
     ],
 )

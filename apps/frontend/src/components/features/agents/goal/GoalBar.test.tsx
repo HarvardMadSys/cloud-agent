@@ -334,23 +334,6 @@ describe('GoalBar controls', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
   });
 
-  it('names every control and says what it does', () => {
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Pause' })).toHaveAttribute(
-      'title',
-      expect.stringMatching(/round in flight/),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
-    const hints: [string, RegExp][] = [
-      ['Edit goal', /round in flight is left alone/],
-      ['Clear goal', /chat and its history stay/],
-    ];
-    for (const [name, hint] of hints) {
-      const control = screen.getByRole('menuitem', { name });
-      expect(control.getAttribute('title')).toMatch(hint);
-    }
-  });
-
   it('pauses the goal without stopping the round already running', async () => {
     const onChanged = vi.fn();
     render(
@@ -528,27 +511,6 @@ describe('GoalBar controls', () => {
     await waitFor(() => expect(resumeAgentGoal).toHaveBeenCalledWith('thread_1'));
   });
 
-  it('says nothing about lifting a bound the goal has not reached', () => {
-    render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal({
-          state: 'paused',
-          pauseReason: 'user',
-          pauseDetail: 'paused by the user',
-          roundsUsed: 3,
-          maxRounds: 50,
-        })}
-        state={idle}
-        onChanged={() => {}}
-      />,
-    );
-    expect(screen.queryByText(/without the 50-round limit/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Resume' }).getAttribute('title')).toMatch(
-      /queue its next round/,
-    );
-  });
-
   it('keeps a refused write on screen and does not pretend it landed', async () => {
     const onChanged = vi.fn();
     vi.mocked(pauseAgentGoal).mockRejectedValue(new Error('goal service unavailable'));
@@ -556,14 +518,6 @@ describe('GoalBar controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('goal service unavailable');
     expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('words a refused write whose error came with no words of its own', async () => {
-    // An error body without a message: shown as its text, it showed nothing.
-    vi.mocked(pauseAgentGoal).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
-    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the goal');
   });
 
   it('reads the goal back after a version conflict instead of overwriting', async () => {

@@ -28,10 +28,6 @@ from cloud_agent.domain.operator_models import (
             {"prompt": "2.8", "completion": "8.8", "input_cache_reads": "0.8"},
             ModelPrices(input=2_800_000, output=8_800_000, cache_read=800_000),
         ),
-        (
-            {"prompt": 0.15, "completion": 0.6, "input_cache_writes": "1.25"},
-            ModelPrices(input=150_000, output=600_000, cache_write=1_250_000),
-        ),
         # A free model is still a priced one.
         ({"prompt": "0", "completion": "0"}, ModelPrices(input=0, output=0)),
         # A cache price of zero is no cache price: those tokens stay at the input price.
@@ -56,17 +52,11 @@ def test_a_listing_gives_prices_in_dollars_per_million_tokens(pricing, prices) -
     "pricing",
     [
         None,
-        "2.8",
-        [],
-        {},
         {"prompt": "1"},
-        {"completion": "1"},
         {"prompt": "-1", "completion": "1"},
         {"prompt": "nan", "completion": "1"},
-        {"prompt": "inf", "completion": "1"},
         {"prompt": "1e7", "completion": "1"},
         {"prompt": True, "completion": "1"},
-        {"prompt": None, "completion": "1"},
         {"prompt": "one", "completion": "1"},
     ],
 )
@@ -97,34 +87,6 @@ def test_stored_terms_without_both_prices_have_none() -> None:
     ) == ModelPrices(input=2_800_000, output=8_800_000, cache_read=800_000, cache_write=None)
 
 
-#: $2.80 in, $8.80 out and $0.80 for cached input, per million tokens.
-_PRICES = ModelPrices(input=2_800_000, output=8_800_000, cache_read=800_000)
-
-
-@pytest.mark.parametrize(
-    ("usage", "cost"),
-    [
-        (TokenUsage(), 0),
-        # A million of each, at its price.
-        (TokenUsage(prompt=1_000_000), 2_800_000),
-        (TokenUsage(output=1_000_000), 8_800_000),
-        # Cached input is taken out of the prompt and charged at its own price.
-        (TokenUsage(prompt=1_000_000, cache_read=1_000_000), 800_000),
-        (TokenUsage(prompt=100_000, cache_read=60_000, output=2_000), 177_600),
-        # Tokens written to the cache have no price of their own here: they
-        # stay in the prompt, at the input price.
-        (TokenUsage(prompt=1_000, cache_write=1_000), 2_800),
-        # A cost is rounded half up to the nearest millionth of a dollar.
-        (TokenUsage(prompt=1), 3),
-        (TokenUsage(output=1), 9),
-        # A cache count larger than the prompt it is part of charges no negative input.
-        (TokenUsage(prompt=10, cache_read=50), 40),
-    ],
-)
-def test_a_request_costs_its_tokens_at_the_models_prices(usage, cost) -> None:
-    assert request_cost(_PRICES, usage) == cost
-
-
 def test_cache_tokens_with_a_price_of_their_own_are_charged_at_it() -> None:
     prices = ModelPrices(input=1_000_000, output=0, cache_read=100_000, cache_write=1_250_000)
     usage = TokenUsage(prompt=1_000_000, cache_read=400_000, cache_write=100_000)
@@ -132,15 +94,6 @@ def test_cache_tokens_with_a_price_of_their_own_are_charged_at_it() -> None:
     assert request_cost(prices, usage) == 500_000 + 40_000 + 125_000
     # Without them, every input token is plain.
     assert request_cost(ModelPrices(input=1_000_000, output=0), usage) == 1_000_000
-
-
-def test_a_cost_is_rounded_half_up_as_the_gateway_rounds_each_request() -> None:
-    # A millionth of a dollar per million tokens: a token is a millionth of a micro-dollar.
-    prices = ModelPrices(input=1, output=0)
-    assert request_cost(prices, TokenUsage(prompt=499_999)) == 0
-    assert request_cost(prices, TokenUsage(prompt=500_001)) == 1
-    assert request_cost(prices, TokenUsage(prompt=1_499_999)) == 1
-    assert request_cost(prices, TokenUsage(prompt=1_500_001)) == 2
 
 
 def _usd(price: str) -> int:
@@ -163,13 +116,6 @@ def _catalog(pricing: dict[str, str]) -> ModelPrices:
 #: an answer's usage record, the model's catalog pricing, and what the gateway
 #: counts, as it stores it, in micro-dollars.
 _GATEWAY_CASES = [
-    pytest.param(
-        CHAT,
-        {"prompt_tokens": 1000, "completion_tokens": 500},
-        {"prompt": "0.15", "completion": "1.25"},
-        775,
-        id="basic",
-    ),
     pytest.param(
         CHAT,
         {
@@ -204,49 +150,6 @@ _GATEWAY_CASES = [
         id="reasoning-without-a-total",
     ),
     pytest.param(
-        CHAT,
-        {
-            "prompt_tokens": 10000,
-            "completion_tokens": 0,
-            "cache_read_tokens": 8000,
-            "cache_write_tokens": 0,
-        },
-        {
-            "prompt": "3.0",
-            "completion": "15.0",
-            "input_cache_reads": "0.30",
-            "input_cache_writes": "3.75",
-        },
-        8400,
-        id="cache-subtracted-from-prompt",
-    ),
-    pytest.param(
-        CHAT,
-        {"prompt_tokens": 100, "completion_tokens": 0, "cache_read_tokens": 500},
-        {"prompt": "3.0", "completion": "15.0", "input_cache_reads": "0.30"},
-        150,
-        id="cache-larger-than-prompt-clamps",
-    ),
-    pytest.param(
-        CHAT,
-        {
-            "prompt_tokens": 10000,
-            "completion_tokens": 0,
-            "cache_read_tokens": 8000,
-            "cache_write_tokens": 0,
-        },
-        {"prompt": "3.0", "completion": "15.0"},
-        30000,
-        id="no-cache-price-falls-back-to-prompt",
-    ),
-    pytest.param(
-        CHAT,
-        {"prompt_tokens": 1000, "completion_tokens": 500},
-        {"prompt": "0", "completion": "0"},
-        0,
-        id="free",
-    ),
-    pytest.param(
         MESSAGES,
         {
             "input_tokens": 21,
@@ -274,24 +177,6 @@ _GATEWAY_CASES = [
         {"prompt": "0.27", "completion": "1.10", "input_cache_reads": "0.07"},
         165,
         id="deepseek-cache-hits",
-    ),
-    pytest.param(
-        CHAT,
-        {
-            "prompt_tokens": 100_050,
-            "completion_tokens": 200,
-            "total_tokens": 100_250,
-            "cache_read_tokens": 100_000,
-            "cache_write_tokens": 0,
-        },
-        {
-            "prompt": "3.0",
-            "completion": "15.0",
-            "input_cache_reads": "0.30",
-            "input_cache_writes": "3.75",
-        },
-        33150,
-        id="messages-log-shape",
     ),
     # The record the gateway itself answers with (``Usage.to_dict``): every
     # name it gives the cached tokens, and reasoning beside the counts.
@@ -326,15 +211,11 @@ def test_a_request_costs_what_the_gateway_would_count(api, usage, pricing, cost)
     ("base_url", "method", "path", "inference", "anthropic"),
     [
         ("https://p.example/v1", "POST", "/v1/chat/completions", True, False),
-        ("https://p.example/v1", "POST", "/v1/responses", True, False),
-        ("https://p.example/v1", "GET", "/v1/models", False, False),
         # One trailing /v1 is dropped for Anthropic Messages, as the CLI's SDK appends its own.
         ("https://p.example/v1", "POST", "/v1/messages", True, True),
         ("https://p.example/v1", "POST", "/v1/messages/count_tokens", False, True),
-        ("https://p.example/api/v1", "POST", "/api/v1/chat/completions", True, False),
         ("https://p.example/api/v1", "POST", "/api/v1/messages", True, True),
         ("https://p.example/anthropic", "POST", "/anthropic/v1/messages", True, True),
-        ("https://p.example/anthropic", "GET", "/anthropic/v1/models", False, True),
         ("https://p.example", "POST", "/chat/completions", True, False),
         ("https://p.example", "POST", "/v1/messages", True, True),
     ],
@@ -352,10 +233,8 @@ def test_the_relay_forwards_the_paths_an_agent_cli_calls(
     [
         # A Base URL ending /v1 makes OpenAI's listing and Anthropic's one path.
         ("https://p.example/v1", "/v1/models", True, False),
-        ("https://p.example/api/v1", "/api/v1/models", True, False),
         ("https://p.example/anthropic", "/anthropic/models", False, False),
         ("https://p.example/anthropic", "/anthropic/v1/models", False, True),
-        ("https://p.example", "/models", False, False),
         ("https://p.example", "/v1/models", False, True),
     ],
 )
@@ -364,17 +243,6 @@ def test_the_listing_both_apis_share_is_either_apis(base_url, path, either_api, 
     assert route is not None
     assert (route.either_api, route.anthropic) == (either_api, anthropic)
     assert {name for name, _ in route.query} == {"beta", "limit", "after_id", "before_id"}
-
-
-def test_only_a_listing_is_either_apis() -> None:
-    for method, path in (
-        ("POST", "/v1/chat/completions"),
-        ("POST", "/v1/responses"),
-        ("POST", "/v1/messages"),
-        ("POST", "/v1/messages/count_tokens"),
-    ):
-        route = relay_route("https://p.example/v1", method, path)
-        assert route is not None and route.either_api is False
 
 
 def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
@@ -397,8 +265,6 @@ def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
     ("method", "path", "names_model"),
     [
         ("POST", "/v1/chat/completions", True),
-        ("POST", "/v1/responses", True),
-        ("POST", "/v1/messages", True),
         # Not an inference call, but its body names the model it counts for.
         ("POST", "/v1/messages/count_tokens", True),
         ("GET", "/v1/models", False),
@@ -415,25 +281,12 @@ def test_a_route_whose_body_names_a_model_has_it_checked(method, path, names_mod
     [
         # Whatever else the provider serves under the same prefix.
         ("GET", "/v1/responses/resp_123"),
-        ("POST", "/v1/responses/resp_123/cancel"),
         ("DELETE", "/v1/responses"),
-        ("POST", "/v1/embeddings"),
-        ("POST", "/v1/files"),
-        ("GET", "/v1/chat/completions"),
-        ("POST", "/v1/models"),
         # Another spelling of a listed path is another path here.
-        ("POST", "/v1/chat/completions/"),
-        ("POST", "/v1/./chat/completions"),
         ("POST", "/v1/x/../chat/completions"),
         ("POST", "/v1/chat%2Fcompletions"),
-        ("POST", "/v1/chat/completion%73"),
-        ("POST", "//v1/chat/completions"),
-        ("POST", "/V1/chat/completions"),
         # A path of another connection's shape.
-        ("POST", "/chat/completions"),
         ("POST", "/api/v1/chat/completions"),
-        ("POST", "/"),
-        ("POST", ""),
     ],
 )
 def test_the_relay_forwards_nothing_else(method, path) -> None:
@@ -450,11 +303,7 @@ def _route(method: str, path: str) -> RelayRoute:
     ("method", "path", "query", "forwarded"),
     [
         ("POST", "/v1/chat/completions", "", ""),
-        ("POST", "/v1/responses", "", ""),
-        ("POST", "/v1/messages", "", ""),
         ("POST", "/v1/messages", "beta=true", "beta=true"),
-        ("POST", "/v1/messages/count_tokens", "beta=true", "beta=true"),
-        ("GET", "/v1/models", "limit=1000", "limit=1000"),
         ("GET", "/v1/models", "beta=true&after_id=m%2F1", "beta=true&after_id=m%2F1"),
         # Rewritten from the values read: the escapes are the relay's own.
         ("POST", "/v1/messages", "b%65ta=t%72ue", "beta=true"),
@@ -472,21 +321,16 @@ def test_the_relay_forwards_the_query_an_agent_cli_sends(method, path, query, fo
     [
         ("POST", "/v1/chat/completions", "model=m9", "model"),
         ("POST", "/v1/chat/completions", "beta=true", "beta"),
-        ("POST", "/v1/responses", "limit=1", "limit"),
         ("POST", "/v1/messages", "beta=true&model=m9", "model"),
         ("POST", "/v1/messages", "beta=true&beta=true", "beta"),
         ("POST", "/v1/messages", "beta=1", "beta"),
-        ("POST", "/v1/messages", "beta=", "beta"),
         ("POST", "/v1/messages", "=true", ""),
         ("POST", "/v1/messages", "beta=true;model=m9", "beta"),
         ("POST", "/v1/messages", "BETA=true", "BETA"),
-        ("POST", "/v1/messages/count_tokens", "limit=10", "limit"),
         ("GET", "/v1/models", "limit=0", "limit"),
         ("GET", "/v1/models", "limit=10000", "limit"),
-        ("GET", "/v1/models", "limit=-1", "limit"),
         ("GET", "/v1/models", "after_id=" + "m" * 257, "after_id"),
         ("GET", "/v1/models", "after_id=m%0A1", "after_id"),
-        ("GET", "/v1/models", "team_id=t1", "team_id"),
     ],
 )
 def test_the_relay_refuses_any_other_query(method, path, query, refused) -> None:

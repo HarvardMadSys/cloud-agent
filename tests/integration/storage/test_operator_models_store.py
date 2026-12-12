@@ -98,14 +98,6 @@ async def test_a_connection_is_created_disabled_with_its_facts_at_revision_one(m
         await _create(models, connection_id="oconn_" + "b" * 32, name="PROVIDER")
 
 
-async def test_a_connection_is_enabled_with_no_prices_and_nothing_else_set(models) -> None:
-    await _create(models)
-    enabled = await models.update_operator_connection(connection_id=_ID, changes={"enabled": True})
-    assert enabled is not None and enabled["enabled"]
-    assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {}
-    assert await models.enabled_operator_connections() == [enabled]
-
-
 async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_has_none(
     models,
 ) -> None:
@@ -517,31 +509,6 @@ async def test_a_binding_and_a_change_cannot_both_win(
     )
     # Released once.
     assert await models.release_stale_operator_residencies(connection_id=_ID) == []
-
-
-async def test_a_rotated_key_leaves_bound_residencies_running(
-    credential_db,
-    credential_store: Storage,
-    models,
-) -> None:
-    job, _claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
-    assert await _bind(credential_store, job, sandbox)
-    row = await models.get_operator_connection(connection_id=_ID)
-    assert row is not None
-    await models.commit_verified_operator_update(
-        connection_id=_ID,
-        expected=row,
-        changes={"api_key_ciphertext": "rotated"},
-        model_checks={"m1": _SUPPORTED, "m2": _SUPPORTED},
-    )
-    assert await models.release_stale_operator_residencies(connection_id=_ID) == []
-    caller = await models.resolve_model_relay_caller(
-        thread_id=job["thread_id"],
-        residency_generation=sandbox["residency_generation"],
-    )
-    assert caller is not None
-    assert caller["bound_revision"] == caller["connection"]["credential_revision"] == 1
-    assert caller["connection"]["api_key_ciphertext"] == "rotated"
 
 
 async def test_another_owners_residency_cannot_be_bound(

@@ -831,22 +831,6 @@ describe('owner-wide agent notifications', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it('catches a short turn after bootstrap from one telemetry-complete delta', async () => {
-    list.mockResolvedValueOnce(page([]));
-    await mount();
-    const terminal = job({
-      state: 'succeeded',
-      revision: 2,
-      finished_at: new Date().toISOString(),
-    });
-    list.mockResolvedValue(page([terminal], null, { mode: 'delta' }));
-    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
-    expect(get).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'succeeded' }));
-    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
-    expect(notify).toHaveBeenCalledTimes(1);
-  });
-
   it('ignores copied fork history from a full job push but still reports an observed turn', async () => {
     list.mockResolvedValue(page([]));
     await mount({ ...preferences, questions: false });

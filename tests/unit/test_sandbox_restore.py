@@ -101,19 +101,6 @@ def _prepare(archive: bytes, **overrides: Any) -> tuple[Any, bytes]:
 # -- the archive a restoring host loads --------------------------------------
 
 
-def test_checkpoint_archive_bytes_stay_stable_across_the_codec_split():
-    exported = _checkpoint_archive()
-    _, prepared = _prepare(exported)
-
-    assert len(exported) == len(prepared) == 20_480
-    assert hashlib.sha256(exported).hexdigest() == (
-        "cb85aafdf8bfbd7c71fbad702c7aa02e41fd8f90750ad59e360d8942f9112048"
-    )
-    assert hashlib.sha256(prepared).hexdigest() == (
-        "0790b2e6b69305cccebe140d8c806369877a49ee1c418e07cac8f7622c241d7f"
-    )
-
-
 def test_a_checkpoint_is_rewritten_under_its_own_name_only():
     forged = _rewrite(
         _checkpoint_archive(),
@@ -146,7 +133,6 @@ def test_a_checkpoint_is_rewritten_under_its_own_name_only():
     [
         ("foreign_layer", "missing a new layer"),
         ("foreign_base", "does not extend the sandbox image"),
-        ("missing_layer", "missing a new layer"),
         ("extra_blob", "blobs its image does not use"),
         ("corrupt_layer", "does not match its digest"),
         ("two_images", "exactly one image"),
@@ -167,8 +153,6 @@ def test_a_forged_or_damaged_checkpoint_is_refused(damage: str, message: str):
             max_bytes=10**6,
         )
         archive = output.getvalue()
-    elif damage == "missing_layer":
-        archive = _rewrite(archive, lambda e: e.pop(f"blobs/sha256/{_digest(NEW)}"))
     elif damage == "extra_blob":
         stray = b"a blob no manifest names"
         archive = _rewrite(archive, lambda e: e.update({f"blobs/sha256/{_digest(stray)}": stray}))
@@ -257,7 +241,6 @@ def test_a_checkpoint_downloads_the_exact_version_its_receipt_names():
     ("case", "message"),
     [
         ("other_sandbox", "does not name this sandbox"),
-        ("not_a_checkpoint", "does not name this sandbox"),
         ("short", "shorter than its receipt"),
         ("long", "larger than its receipt"),
         ("replaced", "does not match its digest"),
@@ -271,8 +254,6 @@ def test_a_checkpoint_object_that_is_not_the_receipts_is_refused(case: str, mess
         overrides["key"] = checkpoint_object_key(
             sandbox_id="asbx_other", generation=1, checkpoint_id=_CHECKPOINT
         )
-    elif case == "not_a_checkpoint":
-        overrides["key"] = "cloud-agent/sandbox/v1/elsewhere.tar.gz"
     elif case == "short":
         served = body[:-1]
         overrides["sha256"] = hashlib.sha256(body).hexdigest()

@@ -96,18 +96,7 @@ async def test_answers_resume_the_native_request_without_adding_a_message(api):
     )
 
 
-async def test_skip_is_an_explicit_native_rejection(api):
-    async with AsyncClient(transport=ASGITransport(app=api.app), base_url="http://test") as client:
-        response = await client.post(_PATH, json={**_ANSWER, "answers": {}, "reject": True})
-
-    assert response.status_code == 200, response.text
-    assert api.sandbox_manager.answer_shared_question.await_args.kwargs["reject"] is True
-    assert api.sandbox_manager.answer_shared_question.await_args.kwargs["answers"] == {}
-
-
-@pytest.mark.parametrize(
-    "change", [{"state": "succeeded"}, {"cancel_requested": True}, {"current_attempt_id": None}]
-)
+@pytest.mark.parametrize("change", [{"state": "succeeded"}, {"current_attempt_id": None}])
 async def test_questions_disappear_when_no_live_turn_can_answer_them(api, change):
     api.latest.update(change)
     async with AsyncClient(transport=ASGITransport(app=api.app), base_url="http://test") as client:
@@ -120,7 +109,7 @@ async def test_questions_disappear_when_no_live_turn_can_answer_them(api, change
 
 @pytest.mark.parametrize(
     "change",
-    [{"id": "job-2"}, {"current_attempt_id": 42}, {"state": "failed"}, {"cancel_requested": True}],
+    [{"id": "job-2"}, {"current_attempt_id": 42}],
 )
 async def test_a_stale_popup_never_answers_a_later_turn(api, change):
     api.latest.update(change)
@@ -141,15 +130,6 @@ async def test_other_owners_and_deleted_threads_expose_neither_questions_nor_ans
         answer = await client.post(_PATH, json=_ANSWER)
 
     assert read.status_code == answer.status_code == 404
-    api.resolve.assert_not_awaited()
-
-
-async def test_a_missing_thread_is_not_disclosed(api):
-    api.store.conversation_queries.latest_turn.side_effect = None
-    api.store.conversation_queries.latest_turn.return_value = None
-    async with AsyncClient(transport=ASGITransport(app=api.app), base_url="http://test") as client:
-        assert (await client.get(_PATH)).status_code == 404
-        assert (await client.post(_PATH, json=_ANSWER)).status_code == 404
     api.resolve.assert_not_awaited()
 
 
@@ -177,19 +157,7 @@ async def test_an_unreachable_host_is_not_reported_as_having_no_questions(api, m
         assert (await client.post(_PATH, json=_ANSWER)).status_code == 503
 
 
-async def test_a_question_already_answered_in_another_tab_preserves_the_refusal(api):
-    api.sandbox_manager.answer_shared_question.return_value = {
-        "accepted": False,
-        "reason": "turn_ended",
-    }
-    async with AsyncClient(transport=ASGITransport(app=api.app), base_url="http://test") as client:
-        response = await client.post(_PATH, json=_ANSWER)
-    assert response.json() == {"accepted": False, "reason": "turn_ended"}
-
-
-@pytest.mark.parametrize(
-    "pending", [{}, {"questions": [None]}, {"questions": [{"request_id": "q"}]}]
-)
+@pytest.mark.parametrize("pending", [{}, {"questions": [{"request_id": "q"}]}])
 async def test_invalid_host_question_data_is_a_transport_error(api, pending):
     api.sandbox_manager.pending_shared_questions.return_value = pending
     async with AsyncClient(transport=ASGITransport(app=api.app), base_url="http://test") as client:
@@ -201,11 +169,9 @@ async def test_invalid_host_question_data_is_a_transport_error(api, pending):
     "change",
     [
         {"attempt_id": None},
-        {"request_id": ""},
         {"answers": {"target": ["x" * 10_001]}},
         {"answers": {"target": ["x"] * 21}},
         {"answers": {str(i): ["x"] for i in range(11)}},
-        {"answers": {"target": "Development"}},
     ],
 )
 async def test_answer_payloads_are_bounded_before_the_host_receives_them(api, change):

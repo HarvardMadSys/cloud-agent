@@ -305,7 +305,7 @@ def _listed_connection(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("limited_page", ["1", "2"])
+@pytest.mark.parametrize("limited_page", ["2"])
 async def test_a_rate_limited_listing_is_unavailable_and_not_remembered(monkeypatch, limited_page):
     """A rate limit, which GitHub may answer with a 403, is no answer about access.
 

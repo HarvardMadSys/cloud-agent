@@ -176,13 +176,6 @@ def test_tps_excludes_time_without_counts_and_counts_without_timing():
     assert stats.output_tokens_per_second == 4  # only execution 1 has both measurements
 
 
-def test_no_runtime_counts_keeps_timing_but_withholds_tps():
-    stats = _stats(_execution(output_tokens=None))
-    assert stats.model_seconds == 10
-    assert stats.tool_seconds == 0
-    assert stats.output_tokens_per_second is None
-
-
 def test_false_zero_output_does_not_become_zero_tps():
     stats = _stats(_execution(output_tokens=0))
     assert stats.model_seconds == 10

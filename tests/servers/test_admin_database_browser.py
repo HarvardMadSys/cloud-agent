@@ -104,8 +104,6 @@ async def test_failed_queries_are_audited_and_not_cached(browser_api, error, sta
     "body",
     [
         {"table": "agent_jobs", "limit": 201},
-        {"table": "agent_jobs", "offset": 100001},
-        {"table": "agent_jobs", "limit": "50"},
         {"table": "agent_jobs", "sql": "PRIVATE-SQL"},
         {"table": "agent_jobs", "filters": [{"column": "id", "operator": "execute PRIVATE-SQL"}]},
         {

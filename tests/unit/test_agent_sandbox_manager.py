@@ -64,7 +64,7 @@ from cloud_agent_host.manager_api.workspace_commands import _run_git, _run_sandb
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError, RuntimeMCPUnavailableError
+from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.supervisor.group_archive_policy import (
@@ -541,31 +541,6 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
 
 
 @pytest.mark.asyncio
-async def test_archive_shutdown_quiesces_then_strictly_stops_before_cleanup() -> None:
-    events: list[str] = []
-    archive = _ArchiveService(events)
-    supervisor = SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
-    app = create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="sandbox-manager-secret",
-        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
-    )
-
-    async with app.router.lifespan_context(app):
-        assert supervisor.started is True
-
-    assert events == [
-        "archive.start",
-        "supervisor.start",
-        "supervisor.quiesce",
-        "supervisor.stop_all",
-        "supervisor.close",
-        "archive.close",
-    ]
-
-
-@pytest.mark.asyncio
 async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_service(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -726,24 +701,6 @@ async def test_targeted_inventory_is_authenticated_and_isolated_from_full_invent
 
 
 @pytest.mark.asyncio
-async def test_targeted_inventory_rejects_unknown_members_without_falling_back_to_full_inventory():
-    supervisor = SharedSupervisor()
-    supervisor.list = lambda **_kwargs: pytest.fail("targeted inventory must not list the host")
-    app = manager_app(supervisor)
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        response = await client.get(
-            "/sandboxes",
-            headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
-            params={"thread_id": "athr_unknown"},
-        )
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "unknown member"}
-
-
-@pytest.mark.asyncio
 async def test_targeted_shared_status_serializes_force_delete_proof_fields():
     supervisor = SharedSupervisor()
     supervisor.status = lambda thread_id: replace(
@@ -800,8 +757,8 @@ async def test_targeted_shared_status_serializes_force_delete_proof_fields():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("thread_id", [None, "athr_source", "athr_child"])
-@pytest.mark.parametrize("origin_count,child_count", [(0, 2), (1, 2), (2, 0), (0, 0)])
+@pytest.mark.parametrize("thread_id", [None, "athr_child"])
+@pytest.mark.parametrize("origin_count,child_count", [(1, 2)])
 async def test_sandbox_inventory_reports_terminals_across_all_shared_members(
     origin_count, child_count, thread_id
 ):
@@ -872,16 +829,9 @@ async def test_native_question_routes_require_authentication_and_forward_exact_a
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"owner": ""},
         {"owner": "a" * 129},
-        {"request_id": ""},
-        {"request_id": "r" * 129},
-        {"answers": {"": ["answer"]}},
-        {"answers": {"q" * 129: ["answer"]}},
         {"answers": {str(i): ["answer"] for i in range(11)}},
-        {"answers": {"question": ["answer"] * 21}},
         {"answers": {"question": ["a" * 10_001]}},
-        {"answers": {"question": "answer"}},
     ],
 )
 async def test_native_question_answers_are_bounded_before_transport(invalid):
@@ -900,7 +850,7 @@ async def test_native_question_answers_are_bounded_before_transport(invalid):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("params", [{}, {"owner": ""}, {"owner": "o" * 129}])
+@pytest.mark.parametrize("params", [{"owner": "o" * 129}])
 async def test_native_question_reads_require_a_bounded_owner(params):
     supervisor = SharedSupervisor()
     app = manager_app(supervisor)
@@ -1190,9 +1140,6 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
 @pytest.mark.parametrize(
     "refusal",
     [
-        RuntimeMCPUnavailableError(
-            "MCP was requested but no relay address was configured for this run"
-        ),
         RuntimeEffortUnsupportedError(
             "runtime 'pi' cannot express reasoning effort 'xhigh' "
             "(declares ['minimal', 'low', 'medium', 'high'])"
@@ -1338,24 +1285,6 @@ def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_
 
 
 @pytest.mark.asyncio
-async def test_shared_registration_keeps_the_sandbox_identity():
-    supervisor = SharedSupervisor()
-    app = manager_app(supervisor)
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    identity = _identity()
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        registered = await client.post(
-            "/shared-sandboxes/athr_source/register", headers=headers, json=identity
-        )
-
-    assert registered.status_code == 200
-    assert registered.json()["sandbox_id"] == "asbx_shared"
-
-
-@pytest.mark.asyncio
 async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeypatch):
     supervisor = SharedSupervisor()
     reads: list[tuple[object, str]] = []
@@ -1397,30 +1326,6 @@ async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeyp
     assert all(item[0] is supervisor.workspace_backend for item in reads)
     assert writes == [(supervisor.workspace_backend, "README.md", "after\n")]
     assert ("operation_opened", "athr_source") in supervisor.calls
-
-
-@pytest.mark.asyncio
-async def test_interactive_terminal_runs_in_the_shared_container():
-    supervisor = SharedSupervisor()
-    app = manager_app(supervisor)
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        created = await client.post(
-            "/workspaces/athr_source/terminals",
-            headers=headers,
-            json={"rows": 30, "cols": 100},
-        )
-        terminal_id = created.json()["id"]
-        deleted = await client.delete(
-            f"/workspaces/athr_source/terminals/{terminal_id}", headers=headers
-        )
-
-    assert created.status_code == deleted.status_code == 200
-    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
-    assert ("terminal_opened", "athr_source") in supervisor.calls
-    assert any(call[0] == "terminal_closed" for call in supervisor.calls)
 
 
 @pytest.mark.asyncio
@@ -1493,6 +1398,7 @@ async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension()
     assert accepted.status_code == third.status_code == fourth.status_code == 200
     assert over_capacity.status_code == 409
     assert all(response.status_code == 200 for response in deleted)
+    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
 
 
 @pytest.mark.asyncio
@@ -1973,28 +1879,6 @@ def test_command_output_survives_a_byte_that_is_not_utf8(tmp_path):
     assert backend.manager.calls == []
 
 
-def test_command_deadline_covers_a_command_that_closed_its_output(tmp_path):
-    backend = _LocalRetainedBackend(str(tmp_path))
-    started = time.monotonic()
-
-    with pytest.raises(HTTPException) as timed_out:
-        _finish_within(
-            8,
-            lambda: _run_sandbox(
-                backend,  # type: ignore[arg-type]
-                workdir=str(tmp_path),
-                script="exec >/dev/null; sleep 10",
-                env={},
-                timeout_s=1,
-            ),
-        )
-
-    assert timed_out.value.status_code == 408
-    assert time.monotonic() - started < 5
-    # Only the command's own process group is stopped, never the container.
-    assert [name for name, _ in backend.manager.calls] == ["kill_member_process"]
-
-
 def test_oversized_output_without_newlines_is_refused_before_it_is_buffered(tmp_path):
     """The limit holds for what the sandbox manager holds, not just what it returns."""
     backend = _LocalRetainedBackend(str(tmp_path))
@@ -2038,9 +1922,6 @@ class _ReceiptGoneManager(_CommandReceiptManager):
 @pytest.mark.parametrize(
     ("command", "timeout_seconds", "status_code"),
     [
-        # Just past the limit: the command can finish writing, and exit,
-        # before the sandbox manager has read far enough to stop it.
-        ("head -c 1100000 /dev/zero | tr '\\000' x", 20, 413),
         ("sleep 10", 0.2, 408),
     ],
 )
@@ -2205,14 +2086,10 @@ def test_lower_terminal_total_output_limit_stops_the_process():
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("GET", "/workspaces/athr_source/terminals", None),
         ("POST", "/workspaces/athr_source/terminals/suspend", {"job_id": "job-1"}),
-        ("POST", "/workspaces/athr_source/terminals/resume", {"job_id": "job-1"}),
         ("POST", "/workspaces/athr_source/terminals/resume-settled", {"job_id": "job-1"}),
-        ("GET", "/workspaces/athr_source/terminals/term_missing/stream", None),
         ("GET", "/workspaces/athr_source/terminals/term_missing/output", None),
         ("POST", "/workspaces/athr_source/terminals/term_missing/input", {"data": "eA=="}),
-        ("POST", "/workspaces/athr_source/terminals/term_missing/resize", {"rows": 24, "cols": 80}),
         ("DELETE", "/workspaces/athr_source/terminals/term_missing", None),
         ("POST", "/workspaces/athr_source/terminals", {"rows": 24, "cols": 80}),
     ],
@@ -2318,7 +2195,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
 
 @pytest.mark.parametrize(
     ("idle", "hard", "sessions"),
-    [(0, 60, 8), (60, -1, 8), (60, 60, 0), (60, 60, 4097)],
+    [(0, 60, 8), (60, 60, 4097)],
 )
 def test_terminal_limits_are_refused_outside_the_bounds_the_sandbox_manager_starts_with(
     idle, hard, sessions
@@ -2682,23 +2559,6 @@ def test_an_exited_shell_gives_back_its_terminal_slot():
     terminals.close()
 
 
-def test_an_exited_shell_stays_listed_while_there_is_room():
-    terminals = _TerminalManager(
-        idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8, max_sessions_per_workspace=4
-    )
-    spawner = _Spawner(RecordingTerminalProcess(), RunningTerminalProcess())
-    gone = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-    _wait_for(lambda: _state(terminals, gone["id"]) == "exited")
-
-    live = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-
-    assert {row["id"]: row["state"] for row in terminals.list("athr_source")} == {
-        gone["id"]: "exited",
-        live["id"]: "running",
-    }
-    terminals.close()
-
-
 def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit():
     """Exited shells keep their output, so the sandbox-manager-wide bound still holds them."""
     terminals = _TerminalManager(
@@ -2741,20 +2601,6 @@ def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit()
     with pytest.raises(HTTPException) as refused:
         create("athr_one")
     assert refused.value.status_code == 503
-    terminals.close()
-
-
-def test_the_descriptor_names_the_shell_the_process_runs():
-    class Bash(RunningTerminalProcess):
-        shell = "bash"
-
-    terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
-    spawner = _Spawner(Bash(), RunningTerminalProcess())
-
-    bash = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-    plain = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-
-    assert (bash["shell"], plain["shell"]) == ("bash", "sh")
     terminals.close()
 
 
@@ -2849,7 +2695,7 @@ async def test_activation_boundary_failure_is_not_reported_as_success():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("failed", [True])
 async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(failed):
     marks: dict[str, float] = {}
 

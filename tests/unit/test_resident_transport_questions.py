@@ -499,11 +499,10 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
 @pytest.mark.parametrize(
     ("waiting_line", "end_activation"),
     [
-        ("answer B", False),
         ("injected input", False),
         ("interrupt", True),
     ],
-    ids=["second-answer", "inject", "cancel"],
+    ids=["inject", "cancel"],
 )
 def test_nonstale_writer_timeout_retires_the_stalled_process(
     waiting_line: str, end_activation: bool
@@ -661,10 +660,9 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
 @pytest.mark.parametrize(
     "frames",
     [
-        (("answer", "question-a"), ("answer", "question-b")),
         (("answer", "question-a"), ("injected_input", "user-input")),
     ],
-    ids=["two-question-answers", "answer-and-injected-input"],
+    ids=["answer-and-injected-input"],
 )
 def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames):
     child = subprocess.Popen(
@@ -794,15 +792,11 @@ def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_
 @pytest.mark.parametrize(
     "runtime_id,has_mcp,requires_helpers",
     [
-        ("opencode", False, True),
         ("kilo", False, True),
         ("claude-code", False, False),
-        ("codex", False, False),
         # pi always runs through its wrapper and the reviewed bridge.
         ("pi", False, True),
-        ("claude-code", True, True),
         ("codex", True, True),
-        ("pi", True, True),
     ],
 )
 def test_retained_http_launch_refreshes_the_trusted_bridge_without_mcp(

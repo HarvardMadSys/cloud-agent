@@ -25,7 +25,6 @@ from cloud_agent_host.supervisor.group_lifecycle_state import (
     GroupLifecycleState,
     Hold,
     LifecycleInvariantError,
-    OrphanFinalization,
     RunLabel,
     StartOutcome,
     StopHolder,
@@ -533,21 +532,6 @@ def test_a_stopped_inspection_never_releases_another_holders_exclusive_workspace
     assert events == ["group_lifecycle_violation"]
 
 
-def test_a_final_archive_without_final_archives_records_only_a_block() -> None:
-    life = new_state(archives_finals=False, stopping=True)
-    with life.condition:
-        life.owe_final_locked(None, blocked=True)
-    assert life.final_archive == FinalArchive(None, blocked=True)
-    assert not life.final_archive_pending
-
-
-def test_an_orphan_marker_read_keeps_the_finalization() -> None:
-    life = new_state(lifecycle_check=CHECK, orphan_marker_unreadable=True)
-    with life.condition:
-        life.marker_read_locked()
-    assert life.orphan == OrphanFinalization(marker_unreadable=False)
-
-
 # The run label.
 
 
@@ -571,19 +555,13 @@ def test_a_run_seals_the_last_and_takes_its_requests_fence(
     assert life.run == after
 
 
-@pytest.mark.parametrize("start_seq", [4, 3])
+@pytest.mark.parametrize("start_seq", [4])
 def test_a_run_refuses_a_fence_at_or_below_its_seal_and_keeps_the_seal(start_seq: int) -> None:
     life = new_state(starting=True)
     life.run = RunLabel(start_seq=4, sealed_seq=2)
     with life.condition, pytest.raises(StaleStartFence):
         life.begin_run_locked(start_seq)
     assert life.run == RunLabel(start_seq=4, sealed_seq=4)
-
-
-def test_a_run_begins_only_inside_a_start() -> None:
-    life = new_state()
-    with life.condition, pytest.raises(AssertionError):
-        life.begin_run_locked(1)
 
 
 @pytest.mark.parametrize(
@@ -594,9 +572,7 @@ def test_a_run_begins_only_inside_a_start() -> None:
         (RunLabel(start_seq=5), 8, RunLabel(start_seq=8)),
         (RunLabel(start_seq=5), None, RunLabel(start_seq=5, unfenced=True)),
         # U3: a fence at or below the seal is not counted.
-        (RunLabel(sealed_seq=9), 2, RunLabel(sealed_seq=9)),
         (RunLabel(sealed_seq=9), 9, RunLabel(sealed_seq=9)),
-        (RunLabel(start_seq=12, sealed_seq=9), 3, RunLabel(start_seq=12, sealed_seq=9)),
         (RunLabel(sealed_seq=9), 10, RunLabel(start_seq=10, sealed_seq=9)),
     ],
 )

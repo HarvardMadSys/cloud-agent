@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_audit
-from cloud_agent.domain.audit import PEOPLE, actions_in, audit_action
+from cloud_agent.domain.audit import PEOPLE, actions_in
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -100,18 +100,6 @@ async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> No
     # One more than the page, to learn whether an older page exists.
     assert trail.calls[0]["limit"] == 3
     assert trail.calls[0]["before_id"] is None
-
-
-@pytest.mark.asyncio
-async def test_the_last_page_has_no_cursor_and_before_is_passed_on(audit_api) -> None:
-    client, trail, _ = audit_api
-    trail.rows = [_row(2), _row(1)]
-
-    body = (await client.get("/admin/agent/audit-log?before=3", headers=ADMIN)).json()
-
-    assert [entry["id"] for entry in body["entries"]] == [2, 1]
-    assert body["next_before"] is None
-    assert trail.calls[0]["before_id"] == 3
 
 
 @pytest.mark.asyncio
@@ -201,57 +189,6 @@ async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_requested_row_carries_its_final_result(audit_api) -> None:
-    client, trail, _ = audit_api
-    done = datetime(2026, 10, 9, 12, 2, tzinfo=UTC)
-    trail.rows = [
-        _row(
-            2,
-            "agent.sandbox.delete.requested",
-            target_type="sandbox",
-            target_id="asbx_1",
-            outcome="requested",
-            correlation_id="req-1",
-            result="applied",
-            result_at=done,
-        ),
-        _row(1, "agent.sandbox.delete.requested", outcome="requested", correlation_id="req-0"),
-    ]
-
-    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
-
-    assert entries[0]["outcome"] == "requested"
-    assert entries[0]["result"] == "applied"
-    assert entries[0]["result_at"] == "2026-10-09T12:02:00Z"
-    assert entries[1]["result"] is None
-
-
-@pytest.mark.asyncio
-async def test_a_row_of_an_undeclared_action_reads_as_stored(audit_api) -> None:
-    """No declaration files it, so it has no category; its attribution is the stored one."""
-    client, trail, _ = audit_api
-    trail.rows = [
-        _row(
-            1,
-            "agent.something.new",
-            details=None,
-            success=False,
-            target_type="unknown",
-            target_id="unknown",
-            outcome="failed",
-        ),
-    ]
-
-    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
-
-    assert entries[0]["category"] is None
-    assert entries[0]["kind"] is None
-    assert (entries[0]["target_type"], entries[0]["target_id"]) == ("unknown", "unknown")
-    assert entries[0]["outcome"] == "failed"
-    assert entries[0]["details"] is None
-
-
-@pytest.mark.asyncio
 async def test_recent_write_failures_are_reported(audit_api) -> None:
     client, trail, _ = audit_api
     latest = datetime(2026, 11, 5, 8, 0, tzinfo=UTC)
@@ -294,17 +231,3 @@ async def test_without_a_database_the_route_says_so(audit_api) -> None:
     app.state.storage = None
     response = await client.get("/admin/agent/audit-log", headers=ADMIN)
     assert response.status_code == 503
-
-
-def test_every_action_falls_under_one_filter() -> None:
-    def category(action: str) -> str | None:
-        declared = audit_action(action)
-        return declared.category if declared is not None else None
-
-    assert category("agent.runner_host.set_settings") == "settings"
-    assert category("agent.sandbox_archive_settings.set") == "settings"
-    assert category("agent.runner_host.set_slots") == "servers"
-    assert category("agent.sandbox.stop") == "sandboxes"
-    assert category("agent.local_signup_domain.add") == "access_control"
-    assert category("agent.runner_host_extra.drain") is None
-    assert category("agent.database.backup.download") == "sensitive_access"

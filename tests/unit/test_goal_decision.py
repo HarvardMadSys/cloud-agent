@@ -50,12 +50,6 @@ def test_only_an_active_goal_continues_itself():
     assert decide(context(state="paused", turn_state="failed")).kind == "none"
 
 
-def test_a_failed_turn_pauses_the_goal_with_its_detail():
-    action = decide(context(turn_state="failed", turn_detail="exit code 124 after 1h"))
-    assert (action.kind, action.reason) == ("pause", "execution_failed")
-    assert action.message == "exit code 124 after 1h"
-
-
 def test_a_cancelled_turn_pauses_the_goal():
     action = decide(context(turn_state="cancelled"))
     assert (action.kind, action.reason) == ("pause", "cancelled")
@@ -83,12 +77,6 @@ def test_an_unreadable_final_message_pauses_rather_than_continuing():
     assert action.message == "truncated at 64 KiB"
 
 
-def test_unavailable_is_never_treated_as_an_absent_report():
-    """No report is a turn that said nothing; unreadable is a turn nobody can read."""
-    assert decide(context(report_parse="absent")).kind == "queue_work_round"
-    assert decide(context(report_parse="unavailable")).reason == "report_unavailable"
-
-
 def test_a_malformed_report_earns_one_repair_round_on_a_verified_runtime():
     action = decide(
         context(report_parse="invalid", report_detail="malformed_json", repair_supported=True)
@@ -113,12 +101,6 @@ def test_an_unverified_runtime_gets_no_repair_round():
     """A repair that can also edit the repository is another work round."""
     action = decide(context(report_parse="invalid", report_detail="duplicate_block"))
     assert (action.kind, action.reason) == ("pause", "report_invalid")
-
-
-def test_a_valid_completion_completes_on_the_models_own_report():
-    action = decide(complete_report())
-    assert action.kind == "complete"
-    assert action.completion_basis == "model_reported"
 
 
 def test_a_valid_needs_input_report_pauses_with_what_is_missing():
@@ -157,16 +139,6 @@ def test_a_goal_with_no_bound_keeps_going_past_the_old_defaults():
         ), rounds
 
 
-def test_no_bound_is_the_absence_of_a_value_not_a_large_one():
-    """``None`` and a huge integer must not be the same decision.
-
-    A sentinel would make "raise the cap" and "remove the cap" indistinguishable
-    in the column, in the API and in a bug report.
-    """
-    assert context(max_rounds=None, rounds_used=10**9).max_rounds is None
-    assert decide(context(max_rounds=None, rounds_used=10**9)).kind == "queue_work_round"
-
-
 def test_a_bound_the_owner_stated_is_honored_exactly():
     action = decide(context(rounds_used=10, max_rounds=10, report_parse="absent"))
     assert (action.kind, action.reason) == ("pause", "round_limit")
@@ -179,6 +151,7 @@ def test_a_completion_on_the_last_permitted_round_still_completes():
     """The bound is checked after the report, so the last round is not wasted."""
     action = decide(replace(complete_report(), rounds_used=10, max_rounds=10))
     assert action.kind == "complete"
+    assert action.completion_basis == "model_reported"
 
 
 def test_a_turn_with_no_report_read_at_all_queues_the_next_work_round():

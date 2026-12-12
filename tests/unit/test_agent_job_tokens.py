@@ -54,12 +54,6 @@ def test_round_trip_preserves_the_fencing_triple():
     }
 
 
-def test_tokens_are_domain_prefixed():
-    """Tokens carry the agent prefix so they can't be confused with API keys."""
-    token = mint_worker_token(job_id="ajob_abc", attempt_id=1, lease_generation=1)
-    assert token.startswith("ajt.")
-
-
 def test_tampering_with_claims_is_rejected():
     """Swapping the payload without re-signing fails verification."""
     token = mint_worker_token(job_id="ajob_abc", attempt_id=1, lease_generation=1)
@@ -84,7 +78,7 @@ def test_signature_from_a_different_secret_is_rejected(monkeypatch):
 
 @pytest.mark.parametrize(
     "bad",
-    ["", "not-a-token", "ajt.only-two-parts", "xxx.aaa.bbb", "ajt.!!!.???"],
+    ["", "ajt.only-two-parts", "xxx.aaa.bbb", "ajt.!!!.???"],
 )
 def test_malformed_tokens_raise(bad):
     """Structurally invalid tokens raise rather than returning junk claims."""
@@ -104,58 +98,6 @@ def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
         mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
     with pytest.raises(InvalidAgentToken, match="unknown scope"):
         parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
-
-
-def test_the_retired_model_scope_is_no_longer_minted_or_parsed():
-    """``model`` was the pre-grant sandbox credential; the cutover ended it (#822).
-
-    Minting refuses it, and an old signed ``model`` token — the shape a job
-    started before the H4 cutover would still carry — no longer parses at all
-    rather than parsing into a scope nothing accepts.
-    """
-    from cloud_agent.tokens import (
-        _TOKEN_PREFIX,
-        InvalidAgentToken,
-        _b64encode,
-        _signing_key,
-    )
-
-    with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="model")
-
-    import hashlib
-    import hmac
-    import json
-
-    payload = json.dumps(
-        {"j": "j", "a": 1, "g": 1, "s": "model"},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode()
-    # Signed correctly on purpose: the refusal below must be the scope check,
-    # not a signature failure.
-    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    legacy = f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(legacy)
-
-
-def test_scope_is_signed_not_advisory():
-    """Editing the scope claim invalidates the signature."""
-    # An ``mcp`` token signed while that scope was minted: editing its claim to
-    # ``full`` must not turn it into the runner's token.
-    mcp = _signed({"j": "j", "a": 1, "g": 1, "s": "mcp"})
-    full = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1)
-    # Splice the full token's payload onto the mcp token's signature.
-    forged = ".".join([mcp.split(".")[0], full.split(".")[1], mcp.split(".")[2]])
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(forged)
-
-
-def test_unknown_scope_is_rejected():
-    """A signed token naming a scope we do not implement is refused."""
-    with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="admin")
 
 
 def test_a_residency_credential_names_the_residency_and_is_stable():

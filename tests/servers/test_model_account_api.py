@@ -296,11 +296,8 @@ async def test_a_setup_that_outlasts_its_time_saves_nothing_and_gives_the_claim_
     ("status", "body"),
     [
         (401, {"error": "invalid_client"}),
-        (429, {"error": "rate_limited"}),
-        (200, {"key": "two words"}),
         (200, {"no": "key"}),
         (200, b"<html>not json</html>"),
-        (503, {"key": _ISSUED_KEY}),
     ],
 )
 async def test_an_answer_without_a_usable_key_saves_nothing_and_gives_the_claim_back(

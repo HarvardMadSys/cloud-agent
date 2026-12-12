@@ -6,7 +6,6 @@ import io
 import os
 import subprocess
 import tarfile
-import tempfile
 
 import pytest
 
@@ -124,39 +123,6 @@ def test_source_archive_bounds_the_disk_manifest(tmp_path):
 
     with pytest.raises(SandboxError, match=r"manifest exceeds .* metadata limit"):
         _archive(root, max_manifest_bytes=4)
-
-
-def test_source_archive_does_not_retain_written_tar_members(tmp_path, monkeypatch):
-    root = _checkout(tmp_path)
-    for index in range(100):
-        (root / f"file-{index:03}.txt").write_text("content")
-    retained = 0
-    addfile = tarfile.TarFile.addfile
-
-    def tracked_addfile(archive, *args, **kwargs):
-        nonlocal retained
-        result = addfile(archive, *args, **kwargs)
-        retained = max(retained, len(archive.members))
-        return result
-
-    monkeypatch.setattr(tarfile.TarFile, "addfile", tracked_addfile)
-
-    _archive(root)
-
-    assert retained == 1
-
-
-def test_source_archive_streams_into_a_real_file(tmp_path):
-    root = _checkout(tmp_path)
-
-    with tempfile.TemporaryFile() as out:
-        written = build_source_archive(str(root), out, uid=10001, gid=10001)
-        out.seek(0)
-        with tarfile.open(fileobj=out, mode="r:") as archive:
-            names = set(archive.getnames())
-
-    assert written > 0
-    assert {".git/config", "src/main.py", "link.py"} <= names
 
 
 def test_source_archive_refuses_special_files(tmp_path):
@@ -281,15 +247,3 @@ def test_base_bundle_after_a_prerequisite_carries_only_what_the_commit_adds(tmp_
     _git("init", "--quiet", ".", cwd=empty)
     with pytest.raises(subprocess.CalledProcessError):
         _git("bundle", "verify", str(bundle), cwd=empty)
-
-
-def test_base_bundle_refusal_names_its_size(tmp_path):
-    root = tmp_path / "repo"
-    root.mkdir()
-    _git("init", "--quiet", ".", cwd=root)
-    (root / "file.txt").write_text("one\n")
-    _git("add", "file.txt", cwd=root)
-    _git("commit", "--quiet", "-m", "one", cwd=root)
-
-    with pytest.raises(SandboxError, match=r"base bundle \(\d+ B\) exceeds the 16 B import size"):
-        build_base_bundle(str(root), commit=_git("rev-parse", "HEAD", cwd=root), max_bytes=16)

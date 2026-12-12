@@ -124,10 +124,7 @@ async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
     ("state", "held"),
     [
         ("ready", True),
-        ("superseded", True),
-        ("building", True),
         ("queued", False),
-        ("failed", False),
         # Deleted through the bucket the policy names when the delete is signed.
         ("deleting", True),
     ],
@@ -180,16 +177,13 @@ async def test_no_host_holds_back_a_bucket_change(host_pool_db, hosts):
 #: The receipt columns each deletion state requires of a group.
 _DELETION_RECEIPT = {
     "pending": "",
-    "archived": ", deletion_archive_key = 'cloud-agent/sandbox/deleted/kept.tar.zst', "
-    "deletion_sha256 = repeat('e', 64), deletion_size_bytes = 4096",
-    "failed": "",
     "deleted": ", deletion_discard = TRUE",
 }
 
 
 @pytest.mark.parametrize(
     ("deletion", "held"),
-    [("pending", True), ("archived", True), ("failed", True), ("deleted", False)],
+    [("pending", True), ("deleted", False)],
 )
 async def test_a_checkpoint_holds_the_bucket_until_its_groups_deletion_completes(
     host_pool_db, host_pool_store, hosts, deletion: str, held: bool

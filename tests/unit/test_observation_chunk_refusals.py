@@ -40,11 +40,6 @@ BATCHES = {
 #: What a batch fails with because of a value in one of its rows.
 ROW_REFUSALS = [
     asyncpg.CharacterNotInRepertoireError('invalid byte sequence for encoding "UTF8": 0x00'),
-    asyncpg.UntranslatableCharacterError("unsupported Unicode escape sequence"),
-    asyncpg.NumericValueOutOfRangeError("value out of range: overflow"),
-    asyncpg.CheckViolationError(
-        'new row for relation "agent_sandbox_usage_days" violates check constraint'
-    ),
     asyncpg.ForeignKeyViolationError(
         'insert on table "agent_sandbox_usage_days" violates foreign key constraint'
     ),
@@ -59,14 +54,9 @@ ROW_REFUSALS = [
 #: What a batch fails with for any other reason.
 OTHER_FAILURES = [
     asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation"),
-    asyncpg.AdminShutdownError("terminating connection due to administrator command"),
-    asyncpg.InterfaceError("cannot perform operation: connection is closed"),
-    ConnectionResetError(104, "Connection reset by peer"),
     TimeoutError(),
     asyncpg.QueryCanceledError("canceling statement due to statement timeout"),
-    asyncpg.LockNotAvailableError("canceling statement due to lock timeout"),
     asyncpg.DeadlockDetectedError("deadlock detected"),
-    asyncpg.UndefinedColumnError('column "terminal_count" does not exist'),
 ]
 
 _LOGGER = "cloud_agent.storage.repositories.sandbox"

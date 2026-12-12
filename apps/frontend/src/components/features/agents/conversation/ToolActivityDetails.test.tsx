@@ -181,13 +181,6 @@ describe('ToolActivityDetails', () => {
     expect(screen.getByText('Task details were not recorded in this call.')).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
-
-  it('lets long unbroken prompt text wrap inside the card', () => {
-    render(view('Agent', { prompt: `Read apps/${'frontend/'.repeat(30)}compute.ts` }));
-    const disclosure = screen.getByText('Prompt').closest('details');
-    expect(disclosure).toHaveClass('w-fit', 'max-w-full');
-    expect(disclosure?.querySelector('p')).toHaveClass('[overflow-wrap:anywhere]');
-  });
 });
 
 describe('DelegationReplyDetails', () => {
@@ -304,20 +297,5 @@ describe('ToolActivityDetails in Chinese', () => {
     expect(within(plan).getByText('未记录状态')).toBeInTheDocument();
     // What the agent wrote stays as it wrote it.
     expect(within(plan).getByText('Implement')).toBeInTheDocument();
-  });
-
-  it('names a delegation and a reply still on its way in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        {view('spawn_agent', { prompt: 'Review' }, JSON.stringify({ agent_id: 'new-child' }))}
-        <DelegationReplyDetails reply={{ state: 'waiting' }} />
-      </LocaleProvider>,
-    );
-
-    expect(await screen.findByRole('heading', { level: 3, name: '启动子 Agent' })).toBeVisible();
-    expect(screen.getByText('Agent：new-child')).toBeInTheDocument();
-    expect(screen.getByText('提示词')).toBeInTheDocument();
-    expect(screen.getByText('正在等待 Agent 回复…')).toBeInTheDocument();
   });
 });

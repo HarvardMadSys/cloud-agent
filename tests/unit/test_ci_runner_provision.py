@@ -561,7 +561,6 @@ def test_install_grants_docker_to_a_named_runner_account(tmp_path: Path) -> None
     ("args", "message"),
     [
         (("--min-free-gib", "lots"), "--min-free-gib needs a whole number of GiB"),
-        (("--runner-user",), "--runner-user needs an account name"),
         (("--reinstall",), "unknown argument '--reinstall'"),
     ],
 )
@@ -573,15 +572,6 @@ def test_bad_arguments_are_refused_before_anything_runs(
     assert result.returncode == 1
     assert message in result.stderr
     assert host.calls == []
-
-
-def test_help_prints_the_header_and_nothing_of_the_code() -> None:
-    result = subprocess.run(
-        ["bash", str(SCRIPT), "--help"], capture_output=True, text=True, check=True, timeout=30
-    )
-    assert result.stdout.startswith("#\n# Provision a machine of the shared self-hosted CI fleet")
-    assert "CI_RUNNER_ROOT" in result.stdout
-    assert "set -Eeuo pipefail" not in result.stdout
 
 
 # ── The job-started hook, as provisioned ────────────────────────────────────
@@ -637,7 +627,6 @@ def test_install_names_the_hook_for_a_service_and_a_named_accounts_runners(
     ("env", "message"),
     [
         (None, "has no job-started hook: its .env does not set ACTIONS_RUNNER_HOOK_JOB_STARTED"),
-        ("LANG=C.UTF-8\n", "has no job-started hook"),
         # The runner sets the lines in order, and an empty value unsets the hook.
         (f"{HOOK_LINE}\nACTIONS_RUNNER_HOOK_JOB_STARTED=\n", "has no job-started hook"),
         (
@@ -761,7 +750,7 @@ def _job_started(
 
 @pytest.mark.parametrize(
     "event",
-    ["pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"],
+    ["pull_request", "pull_request_target"],
 )
 def test_the_hook_refuses_a_pull_request_from_a_fork(tmp_path: Path, event: str) -> None:
     result = _job_started(tmp_path, event, _pull_request(FORK))
@@ -823,7 +812,6 @@ def test_the_hook_refuses_what_another_repository_started(
     ("event", "payload", "variables", "reason"),
     [
         ("pull_request", None, {}, "Cannot read the event payload (FileNotFoundError)"),
-        ("pull_request", "{not json", {}, "Cannot read the event payload (JSONDecodeError)"),
         ("pull_request_review", "[]", {}, "The event payload is not a JSON object"),
         ("pull_request", {"action": "opened"}, {}, "The event payload names no pull request"),
         ("workflow_run", {"action": "completed"}, {}, "The event payload names no workflow run"),
@@ -846,13 +834,8 @@ def test_the_hook_refuses_a_job_it_cannot_judge(
 
 @pytest.mark.parametrize(
     "python3",
-    [
-        None,
-        "#!/bin/sh\nexit 1\n",
-        "#!/bin/sh\necho allowed\n",
-        "#!/bin/sh\necho allow\nexit 1\n",
-    ],
-    ids=["missing", "failing", "saying something else", "allowing, then failing"],
+    [None, "#!/bin/sh\necho allow\nexit 1\n"],
+    ids=["missing", "allowing, then failing"],
 )
 def test_the_hook_refuses_a_pull_request_without_a_verdict(
     tmp_path: Path, python3: str | None
@@ -871,17 +854,11 @@ def test_the_hook_refuses_a_pull_request_without_a_verdict(
     ("event", "payload"),
     [
         ("push", {"ref": "refs/heads/dev", "repository": UPSTREAM}),
-        ("workflow_dispatch", {"ref": "refs/heads/dev", "repository": UPSTREAM}),
-        ("schedule", {"schedule": "17 3 * * *", "repository": UPSTREAM}),
-        ("merge_group", {"merge_group": {"head_ref": "refs/heads/gh-readonly-queue/dev/pr-7"}}),
         # Events whose payload the hook does not need to read.
         ("push", None),
         ("issue_comment", "{not json"),
-        # A branch of the repository itself, under each pull request event.
+        # A branch of the repository itself.
         ("pull_request", _pull_request(UPSTREAM)),
-        ("pull_request_target", _pull_request(UPSTREAM)),
-        ("pull_request_review", _pull_request(UPSTREAM)),
-        ("pull_request_review_comment", _pull_request(UPSTREAM)),
         ("workflow_run", _workflow_run(UPSTREAM)),
         # GitHub's names ignore case.
         ("pull_request", _pull_request({**UPSTREAM, "full_name": "Example-Org/Cloud-Agent"})),

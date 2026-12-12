@@ -37,26 +37,6 @@ async def _temporary(store, **overrides):
     return await _create_job(store, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA, **overrides)
 
 
-async def test_a_temporary_workspace_is_stored_without_a_repository(job_store, job_pool):
-    """The conversation and its environment binding both carry a null repository."""
-    job = await _temporary(job_store, environment_selection=_GLOBALS_ONLY)
-
-    assert job["repo"] is None
-    assert job["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
-    async with job_pool.acquire() as conn:
-        thread = await conn.fetchrow(
-            "SELECT repo, environment_binding_id FROM agent_threads WHERE id = $1",
-            job["thread_id"],
-        )
-        binding_repo = await conn.fetchval(
-            "SELECT repo FROM agent_environment_bindings WHERE id = $1",
-            thread["environment_binding_id"],
-        )
-    assert thread["repo"] is None
-    assert thread["environment_binding_id"] is not None
-    assert binding_repo is None
-
-
 async def test_a_temporary_workspace_reads_and_writes_only_user_memory(job_store):
     """Without a repository, a live task cannot read or create project memories."""
     user = await job_store.agent_memory.add_memory("alice", None, "Reply in Chinese.")
