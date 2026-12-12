@@ -152,6 +152,7 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
+| `execution_unconfigured` | The sandbox manager credential the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` does not count, and the alert's `sandbox_manager_credential_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain and no job is running, even if host heartbeats look healthy. |
 | `queue_health_unavailable` | Repeated database observations failed. |
