@@ -259,38 +259,6 @@ def _delivered_job() -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("raw", ["", "{", "[]"])
-def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch, raw):
-    import io
-    import os
-
-    from cloud_agent_host.container.sandbox import ContainerBackend
-
-    read_fd, write_fd = os.pipe()
-    backend = ContainerBackend(image="sandbox", runtime="io.containerd.kata.v2")
-    events = []
-    monkeypatch.setattr("sys.stdin", io.StringIO(raw))
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-    monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
-    monkeypatch.setattr(backend, "check_network", lambda: pytest.fail("canary skipped the probe"))
-    try:
-        assert (
-            turn_child._serve_turn(
-                handover_fd=write_fd,
-                base_url="http://control",
-                worker_id="runner-a",
-                lease_ttl=120.0,
-                agent_timeout_s=3600.0,
-                host="host-a",
-            )
-            == 0
-        )
-        assert events == ["full"]
-        assert os.read(read_fd, 256).decode().startswith("declined")
-    finally:
-        os.close(read_fd)
-
-
 def test_a_handover_read_error_keeps_the_spawned_child_tracked(monkeypatch):
     """Once spawned, an ambiguous child must remain in the graceful-drain set."""
     import errno
@@ -479,6 +447,8 @@ def test_the_host_proves_its_runtime_once_at_start(service, monkeypatch, qualifi
     backend = _qualified_backend(monkeypatch, events)
     monkeypatch.setattr(host_service, "HostQualification", _qualifications([qualified], events))
     monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
+    held = frozenset({("claude-code", "2.1.300")})
+    monkeypatch.setattr(_NoRuntimeDownloads, "targets", lambda _self: held)
     assert (
         host_service.run_forever(
             base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
@@ -486,21 +456,8 @@ def test_the_host_proves_its_runtime_once_at_start(service, monkeypatch, qualifi
         == 0
     )
     assert events[:2] == (["refresh", "network"] if qualified else ["refresh", "full"])
-
-
-def test_a_menu_too_long_to_report_keeps_what_this_host_was_told_to_hold(service, monkeypatch):
-    """The version stamp leaves the least needed versions off; targets are needed."""
-    events: list[str] = []
-    backend = _qualified_backend(monkeypatch, events)
-    monkeypatch.setattr(host_service, "HostQualification", _qualifications([True], events))
-    monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
-    held = frozenset({("claude-code", "2.1.300")})
-    monkeypatch.setattr(_NoRuntimeDownloads, "targets", lambda _self: held)
-
-    host_service.run_forever(
-        base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
-    )
-
+    # A menu too long to report leaves the least needed versions off its
+    # version stamp; the ones this host was told to hold are needed.
     assert backend.downloaded_versions.targets is not None
     assert backend.downloaded_versions.targets() == held
 
@@ -621,7 +578,7 @@ def test_repaired_image_is_refreshed_but_claims_always_require_current_attestati
 
 
 def test_the_service_claims_up_to_its_default_limit_and_no_further(service, monkeypatch):
-    identity, backend, _released = service
+    identity, backend, released = service
     monkeypatch.setattr(host_service, "claim_payload", _queue([_job(n) for n in range(10)]))
     live: list[FakeHandle] = []
     peak = {"n": 0}
@@ -639,27 +596,7 @@ def test_the_service_claims_up_to_its_default_limit_and_no_further(service, monk
     assert len(live) == 3
     assert peak["n"] == 3
     assert identity.slots_desired is None
-
-
-def test_a_saved_limit_is_taken_up_and_reported_back(service, monkeypatch):
-    identity, backend, _released = service
-    identity.slots_desired = 5
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(n) for n in range(10)]))
-    live: list[FakeHandle] = []
-
-    def launch(_payload: dict) -> LaunchResult:
-        handle = FakeHandle()
-        live.append(handle)
-        return LaunchResult(LAUNCH_STARTED, handle)
-
-    _serve(backend, launch=launch)
-
-    assert len(live) == 5
-    beat = FakeHeartbeat.last
-    assert beat is not None
-    # Reported as the limit this host is serving, read fresh per beat.
-    assert beat.kwargs["slots_total"]() == 5
-    assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
+    assert released == [], "a turn that started is never handed back"
 
 
 def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypatch):
@@ -814,7 +751,9 @@ def test_reversing_the_limit_repeatedly_converges_on_the_last_one(service, monke
     assert breaches == [], f"claimed past the limit in force: {breaches}"
     assert len(live) == 8, "and it settles on the last number, not an intermediate one"
     beat = FakeHeartbeat.last
+    # Reported as the limit this host is serving, read fresh per beat.
     assert beat is not None and beat.kwargs["slots_total"]() == 8
+    assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
 
 
 def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(service, monkeypatch):
@@ -853,37 +792,6 @@ def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(se
     assert beat is not None and beat.kwargs["slots_total"]() == 3
 
 
-def test_an_unreachable_control_plane_does_not_move_the_limit(service, monkeypatch):
-    """Holding the last number across an outage needs no special case here.
-
-    A failed beat raises before it reads the answer, so ``slots_desired`` keeps
-    the value it last carried; the loop can therefore follow it exactly,
-    including when it is cleared.
-    """
-    identity, backend, _released = service
-    identity.slots_desired = 5
-    live: list[FakeHandle] = []
-    beats = {"n": 0}
-
-    def claim(**_kwargs: Any) -> dict | None:
-        beats["n"] += 1
-        if beats["n"] > 2:
-            # The control plane is gone. Nothing writes slots_desired now.
-            raise claimed_job.ClaimUnreachable("connection refused")
-        return _job(len(live))
-
-    def launch(_payload: dict) -> LaunchResult:
-        handle = FakeHandle()
-        live.append(handle)
-        return LaunchResult(LAUNCH_STARTED, handle)
-
-    monkeypatch.setattr(host_service, "claim_payload", claim)
-    _serve(backend, launch=launch)
-
-    beat = FakeHeartbeat.last
-    assert beat is not None and beat.kwargs["slots_total"]() == 5
-
-
 def test_a_limit_the_host_will_not_honour_leaves_it_on_its_own_default(service, monkeypatch):
     """Out of bounds is no request at all, checked on the side that would act."""
     identity, backend, _released = service
@@ -914,15 +822,6 @@ def test_a_turn_that_never_started_goes_back_to_the_queue(service, monkeypatch):
     )
 
     assert released == [("ajob_1", "launch_failed")]
-
-
-def test_a_turn_that_started_is_never_handed_back(service, monkeypatch):
-    _identity, backend, released = service
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(1)], stop_after=1))
-
-    _serve(backend, launch=lambda _p: LaunchResult(LAUNCH_STARTED, FakeHandle()))
-
-    assert released == []
 
 
 def test_an_uncertain_handover_is_never_handed_back(service, monkeypatch):
@@ -995,8 +894,13 @@ def test_a_drained_host_claims_nothing_and_keeps_heartbeating(service, monkeypat
 
 
 def test_an_unreachable_control_plane_does_not_end_the_service(service, monkeypatch):
-    """The queue comes back when the control plane does; the host keeps waiting."""
-    _identity, backend, _released = service
+    """The queue comes back when the control plane does; the host keeps waiting.
+
+    Holding the last limit across the outage needs no special case: nothing
+    writes ``slots_desired`` while the control plane is gone.
+    """
+    identity, backend, _released = service
+    identity.slots_desired = 5
     attempts = {"n": 0}
 
     def claim(**_kwargs: Any) -> dict | None:
@@ -1012,6 +916,7 @@ def test_an_unreachable_control_plane_does_not_end_the_service(service, monkeypa
     assert attempts["n"] == 4, "it kept asking rather than exiting"
     beat = FakeHeartbeat.last
     assert beat is not None and beat.stopped
+    assert beat.kwargs["slots_total"]() == 5, "the outage did not move the limit"
 
 
 def test_a_rejected_credential_stops_claiming_and_stays_down_until_stopped(service, monkeypatch):
@@ -1215,70 +1120,25 @@ def test_a_turn_process_declines_an_empty_delivery_and_runs_nothing(monkeypatch,
 
     It declines, but only after preflighting — so a rollout that runs this
     against a broken image learns that the machine could not have run a turn,
-    rather than only that Python started.
+    rather than only that Python started. This deployment canary always runs
+    the full probe, never the network check a qualified turn may inherit.
     """
-    import os
+    import io
+
+    from cloud_agent_host.container.sandbox import ContainerBackend
 
     read_fd, write_fd = os.pipe()
-    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(raw))
+    monkeypatch.setattr("sys.stdin", io.StringIO(raw))
     ran: list[str] = []
     monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
     preflighted: list[str] = []
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: preflighted.append("yes"))
+    backend = ContainerBackend(image="sandbox", runtime="io.containerd.kata.v2")
+    monkeypatch.setattr(backend, "preflight", lambda: preflighted.append("full"))
+    monkeypatch.setattr(backend, "check_network", lambda: pytest.fail("canary skipped the probe"))
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
 
-    code = turn_child._serve_turn(
-        handover_fd=write_fd,
-        base_url="http://control",
-        worker_id="runner-a",
-        lease_ttl=120.0,
-        agent_timeout_s=3600.0,
-        host="host-a",
-    )
-
-    assert code == 0
-    assert ran == []
-    assert preflighted == ["yes"], "the probe must prove this machine can run a turn"
-    assert os.read(read_fd, 256).decode().startswith("declined")
-    os.close(read_fd)
-
-
-def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
-    import io
-    import os
-
-    from cloud_agent_host.service.host_runtime import encode_turn
-
-    read_fd, write_fd = os.pipe()
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
-    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
-    answered: list[str] = []
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-
-    def run_turn(job, **_kwargs: Any) -> int:
-        # By the time the turn runs, the answer is already on the pipe.
-        answered.append(os.read(read_fd, 256).decode().strip())
-        assert job.job_id == "ajob_1"
-        return 0
-
-    monkeypatch.setattr(turn_child, "run_turn", run_turn)
-
-    assert (
-        turn_child._serve_turn(
+    try:
+        code = turn_child._serve_turn(
             handover_fd=write_fd,
             base_url="http://control",
             worker_id="runner-a",
@@ -1286,10 +1146,13 @@ def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
             agent_timeout_s=3600.0,
             host="host-a",
         )
-        == 0
-    )
-    assert answered == ["accepted ajob_1"]
-    os.close(read_fd)
+
+        assert code == 0
+        assert ran == []
+        assert preflighted == ["full"], "the probe must prove this machine can run a turn"
+        assert os.read(read_fd, 256).decode().startswith("declined")
+    finally:
+        os.close(read_fd)
 
 
 @pytest.mark.parametrize("empty_delivery", [False, True])
@@ -1352,35 +1215,6 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch, emp
     assert answer.startswith("declined"), answer
     assert "no docker" in answer
     assert ran == [], "nothing ran, so the host may put the turn straight back"
-    os.close(read_fd)
-
-
-def test_a_turn_process_declines_a_payload_it_cannot_use(monkeypatch):
-    """A half-written delivery is not a turn, and declining it requeues it."""
-    import io
-    import os
-
-    read_fd, write_fd = os.pipe()
-    monkeypatch.setattr("sys.stdin", io.StringIO('{"job_id": "ajob_1"}'))
-    ran: list[str] = []
-    monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-
-    assert (
-        turn_child._serve_turn(
-            handover_fd=write_fd,
-            base_url="http://control",
-            worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
-            host="host-a",
-        )
-        == 0
-    )
-    assert ran == []
-    assert os.read(read_fd, 256).decode().startswith("declined")
     os.close(read_fd)
 
 
@@ -1765,8 +1599,10 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
 
     handed: list[Any] = []
 
-    def _capture(*_args: Any, **kwargs: Any) -> int:
+    def _capture(job: Any, **kwargs: Any) -> int:
+        # By the time the turn runs, the answer is already on the pipe.
         assert os.read(read_fd, 256).decode().strip() == "accepted ajob_1"
+        assert job.job_id == "ajob_1"
         handed.append(kwargs.get("measurement"))
         operation_profiling.mark(kwargs.get("measurement"), "validate")
         return 0
@@ -2074,10 +1910,10 @@ def test_a_refusal_is_not_retried():
     assert len(control.sent) == 1, "a refusal must not be sent again"
 
 
-def test_a_transport_failure_is_retried_then_given_up_on():
+def test_a_transport_failure_is_retried_then_given_up_on(monkeypatch):
     """A destination that never answers costs bounded attempts, not a hang."""
-    import httpx
-
+    # The backoff between attempts is real time the attempt count does not need.
+    monkeypatch.setattr(measurement_sender.time, "sleep", lambda _seconds: None)
     failure = httpx.ConnectError("refused")
     control = _StubControl([failure, failure, failure])
 
