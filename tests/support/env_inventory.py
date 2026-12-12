@@ -724,6 +724,14 @@ RESOLVER_MODULES: dict[str, str] = {
 #: A registered admin setting read straight from the environment instead of
 #: through its resolver, by (module, function, variable), and why.
 RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
+    (
+        "apps/backend/cloud_agent/deployment/operational_health.py",
+        "execution_configuration",
+        "AGENT_SANDBOX_MANAGER_TOKEN",
+    ): (
+        "only when the saved value is empty, to report that an environment value exists "
+        "which the saved setting hides (#1532); the value itself is never used"
+    ),
     **{
         ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
             "process logging starts before the first snapshot; apply_settings replaces it "

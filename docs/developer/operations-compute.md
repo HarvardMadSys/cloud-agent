@@ -292,6 +292,14 @@ for these hosts; they take new chats again when they report the new commit. A
 rollout that took the running generation down and then failed restores the
 previous stored bundle. File-backed profiles are never rewritten.
 
+An update that has to wait, for example because the control plane cannot reach
+the Host's sandbox manager, tries again after 30 seconds and then twice as long
+after each further try that fails for the same reason, up to every 10 minutes;
+`compute_operation_needs_attention` is logged once for each new reason. When a
+newer control-plane release replaces the one that queued an update, that
+update ends as cancelled (step `superseded`), keeping the reason it was still
+waiting, and the newer release queues its own.
+
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
 `compute_host_release_blocked` alerts once per release. Release the fence from
@@ -575,7 +583,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |

@@ -21,6 +21,7 @@ import httpx
 
 from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.sandbox_manager.sandbox_manager_routing import ENV_SANDBOX_MANAGER_TOKEN
 from cloud_agent.settings import number_setting, setting_env
 
 if TYPE_CHECKING:
@@ -53,8 +54,42 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
 
 
+#: The deployment cannot hand any turn to a host: its sandbox manager
+#: credential is empty. Every claim is refused (503) until it is saved.
+EXECUTION_UNCONFIGURED = "execution_unconfigured"
+
+#: What an operator is told to do about it, in the log line.
+_UNCONFIGURED_FIX = (
+    "no agent turn can start: the sandbox manager credential is empty; "
+    "save it in Admin > Settings (Sandbox manager credential)"
+)
+
+
+def execution_configuration() -> dict[str, int]:
+    """Counts that say whether this control plane can hand turns to hosts at all.
+
+    Empty when it can. The claim endpoint and every call to a host's sandbox
+    manager read the credential through the saved settings, so an empty saved
+    value stops execution even when ``AGENT_SANDBOX_MANAGER_TOKEN`` is in the
+    environment. That is how a staging deployment ran no turn for 57 hours
+    with nothing but ``queue_not_starting`` to show for it (#1532), so the
+    environment's value is reported too: it is the one to save.
+    """
+    if (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
+        return {}
+    return {
+        "sandbox_manager_credential_missing": 1,
+        "sandbox_manager_credential_in_environment": int(
+            bool((os.environ.get(ENV_SANDBOX_MANAGER_TOKEN) or "").strip())
+        ),
+    }
+
+
 def queue_alarm(snapshot: dict[str, int]) -> str:
     """Separate missing execution capacity from normal occupied slots."""
+    if snapshot.get("sandbox_manager_credential_missing"):
+        # Before the queue's own alarms: no host could take a turn anyway.
+        return EXECUTION_UNCONFIGURED
     if snapshot["unavailable"]:
         return "queued_without_host"
     if snapshot["queued"] and not snapshot["running"]:
@@ -112,6 +147,7 @@ async def monitor_queue(
     previous = ""
     observed = ""
     last_sent = 0.0
+    _report_unconfigured_execution()
     while True:
         await asyncio.sleep(
             interval_seconds
@@ -125,6 +161,7 @@ async def monitor_queue(
                     expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
                     queue_alert_after_s=number_setting("queue_alert_after_s"),
                 )
+            snapshot = {**snapshot, **execution_configuration()}
             event = queue_alarm(snapshot)
         except Exception:
             event = "queue_health_unavailable"
@@ -138,7 +175,9 @@ async def monitor_queue(
         notification = event or "queue_recovered"
         logger.log(
             logging.ERROR if event else logging.INFO,
-            notification,
+            f"{notification}: {_UNCONFIGURED_FIX}"
+            if event == EXECUTION_UNCONFIGURED
+            else notification,
             extra={"event": notification, "queue": snapshot},
         )
         try:
@@ -150,3 +189,17 @@ async def monitor_queue(
             continue
         previous = event
         last_sent = time.monotonic()
+
+
+def _report_unconfigured_execution() -> None:
+    """Say at once, when the monitor starts, that no turn can start.
+
+    The alert itself waits for two passes of the monitor, as every alert does;
+    an operator watching a deployment start should not have to.
+    """
+    configuration = execution_configuration()
+    if configuration:
+        logger.error(
+            f"{EXECUTION_UNCONFIGURED}: {_UNCONFIGURED_FIX}",
+            extra={"event": EXECUTION_UNCONFIGURED, **configuration},
+        )
