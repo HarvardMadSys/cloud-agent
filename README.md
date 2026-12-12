@@ -70,7 +70,7 @@ Nothing is stored, and memory settings do not affect them.
 
 You write a short request. The agent receives a complete one.
 
-![A short draft is rewritten into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
+![A short draft is optimized into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
 
 - **Your memories are added for you.** When a task starts on Claude Code,
   Codex, pi, OpenCode, or Kilo, the control plane puts the repository's
@@ -78,18 +78,19 @@ You write a short request. The agent receives a complete one.
   recently edited go first, up to 12,000 characters. Your request always wins
   over a memory. See
   [Automatic memory management](#automatic-memory-management).
-- **Rewrite prompt turns a draft into a full prompt.** It sends the draft to
-  your selected model. The result states the objective, requirements,
-  deliverable, and success criteria. It invents no facts. Turn on **Ask
-  clarification questions first**, and the model asks two to four questions
-  and uses your answers. You review the result. Nothing reaches an agent until
-  you press Run or Send.
+- **Automatic prompt optimization turns a draft into a full prompt.** It
+  sends the draft to your selected model. The result states the objective,
+  requirements, deliverable, and success criteria. It invents no facts. Turn
+  on **Ask clarification questions first**, and the model asks two to four
+  questions and uses your answers. You review the result. Nothing reaches an
+  agent until you press Run or Send.
 
-A rewrite is one call on your selected model connection. Your provider bills
-it, or it counts toward your use of a model the deployment provides. The draft
-is not stored or logged. Each account may start 30 rewrites an hour, counted
-per control-plane process, and runs one at a time. A task on your own
-subscription has no model connection, so it offers no rewrite.
+An optimization is one call on your selected model connection. Your provider
+bills it, or it counts toward your use of a model the deployment provides. The
+draft is not stored or logged. Each account may start 30 optimizations an
+hour, counted per control-plane process, and runs one at a time. A task on
+your own subscription has no model connection, so it offers no prompt
+optimization.
 
 ## Automatic memory management
 

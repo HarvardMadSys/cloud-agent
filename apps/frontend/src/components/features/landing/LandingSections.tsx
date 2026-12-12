@@ -367,7 +367,7 @@ export function MemorySection() {
 }
 
 /**
- * Agentability, the second: how the portrait and Rewrite prompt help the owner
+ * Agentability, the second: how the portrait and Automatic prompt optimization help the owner
  * get better at directing agents.
  */
 export function AgentabilitySection() {

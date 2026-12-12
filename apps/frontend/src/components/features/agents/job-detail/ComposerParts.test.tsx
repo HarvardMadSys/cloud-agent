@@ -63,7 +63,7 @@ function Options({ initiallyActive = false }: { initiallyActive?: boolean }) {
       <ComposerOptionsButton options={options} />
       <ComposerOptionsPanel options={options}>
         <button type="button" onClick={() => setActive(!active)}>
-          Rewrite prompt
+          Automatic prompt optimization
         </button>
       </ComposerOptionsPanel>
     </>
@@ -75,13 +75,13 @@ it('keeps secondary controls mounted but hidden until the options are opened', (
   const trigger = screen.getByRole('button', { name: 'Prompt options' });
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('group', { name: 'Prompt options' })).not.toBeInTheDocument();
-  expect(screen.getByText('Rewrite prompt')).not.toBeVisible();
+  expect(screen.getByText('Automatic prompt optimization')).not.toBeVisible();
 
   fireEvent.click(trigger);
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   const panel = screen.getByRole('group', { name: 'Prompt options' });
   expect(trigger).toHaveAttribute('aria-controls', panel.id);
-  const rewrite = screen.getByRole('button', { name: 'Rewrite prompt' });
+  const rewrite = screen.getByRole('button', { name: 'Automatic prompt optimization' });
   rewrite.focus();
 
   fireEvent.keyDown(rewrite, { key: 'Escape' });
@@ -111,7 +111,7 @@ it('stays open while its work is active, and closes again only once it ends', ()
   const trigger = screen.getByRole('button', { name: 'Prompt options' });
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   expect(trigger).toBeDisabled();
-  const rewrite = screen.getByRole('button', { name: 'Rewrite prompt' });
+  const rewrite = screen.getByRole('button', { name: 'Automatic prompt optimization' });
   fireEvent.keyDown(rewrite, { key: 'Escape' });
   expect(screen.getByRole('group', { name: 'Prompt options' })).toBeVisible();
 

@@ -1,7 +1,7 @@
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
-// Rewrite prompt in the new-task composer: the draft goes to the selected
+// Automatic prompt optimization in the new-task composer: the draft goes to the selected
 // model on its own connection, the answer replaces the draft for review, and
 // nothing is created or sent to an agent.
 
@@ -58,7 +58,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   });
   await page.goto('/');
   const draft = page.locator('#new-task-prompt');
-  const rewrite = page.getByRole('button', { name: 'Rewrite prompt' });
+  const rewrite = page.getByRole('button', { name: 'Automatic prompt optimization' });
   await expect(rewrite).toBeDisabled();
   await draft.fill('add export');
   await page.getByRole('checkbox', { name: 'Ask clarification questions first' }).check();
@@ -70,7 +70,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   await page.getByRole('button', { name: 'Generate prompt' }).click();
 
   await expect(draft).toHaveValue(rewritten);
-  await expect(page.getByText('Prompt rewritten. Review it before sending.')).toBeVisible();
+  await expect(page.getByText('Prompt optimized. Review it before sending.')).toBeVisible();
   expect(sent).toEqual([
     { prompt: 'add export', model, model_connection_id: connection, clarify: true },
     {

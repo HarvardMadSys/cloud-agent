@@ -180,7 +180,8 @@ describe('the signed-out home page', () => {
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
-    // The draft is typed in full, under the lit suggestion; Rewrite prompt is not pressed yet.
+    // The draft is typed in full, under the lit suggestion; Automatic prompt optimization
+    // is not pressed yet.
     await advance(CHOSEN_STARTS + pressed - 150);
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');
@@ -190,11 +191,11 @@ describe('the signed-out home page', () => {
 
     await advance(150 + 170 + 100);
     expect(rewrite()).toHaveAttribute('data-state', 'busy');
-    expect(rewrite()).toHaveTextContent('Rewriting…');
+    expect(rewrite()).toHaveTextContent('Optimizing…');
 
     await advance(done - pressed - 170);
     expect(rewrite()).toHaveAttribute('data-state', 'done');
-    expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
+    expect(rewrite()).toHaveTextContent('Prompt optimized. Review it before sending.');
     expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
     expect(composer()).toHaveTextContent(
       'Success criteria: tests show the helper gives up after 3 attempts.',
@@ -486,7 +487,7 @@ describe('the signed-out home page', () => {
     await advance(1000);
     expect(agentability).toHaveAttribute('aria-pressed', 'true');
     expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*Your portrait’s tip asks for a success check\. Rewrite prompt adds it to the draft\./,
+      /Give it a task\s*Your portrait’s tip asks for a success check\. Automatic prompt optimization adds it to the draft\./,
     );
     // The memory Claude Code saved in the first example, followed on another agent.
     expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(

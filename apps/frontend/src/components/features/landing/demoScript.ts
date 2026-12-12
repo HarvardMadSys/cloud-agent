@@ -9,7 +9,7 @@
 // The examples show what the hero leads with, in one repository, as the page's
 // two feature sections do: the first saves a rule as a memory (auto-memory).
 // The second (agentability) starts from a short draft while the new-task
-// screen's suggestion beside the owner's portrait is lit, has Rewrite prompt
+// screen's suggestion beside the owner's portrait is lit, has Automatic prompt optimization
 // turn it into a full prompt with the success check that suggestion asks for,
 // and follows the saved rule without being asked, on another agent.
 
@@ -72,9 +72,9 @@ export interface DemoExample {
   id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
-  /** What is sent: what was typed, or what Rewrite prompt made of `draft`. */
+  /** What is sent: what was typed, or what Automatic prompt optimization made of `draft`. */
   prompt: string;
-  /** A short draft typed first, which Rewrite prompt turns into `prompt`. */
+  /** A short draft typed first, which Automatic prompt optimization turns into `prompt`. */
   draft?: string;
   /** The prompt follows the new-task screen's suggestion, which lights up while it is asked. */
   followsSuggestion?: boolean;
@@ -261,7 +261,10 @@ export interface DemoFrame {
   status: 'none' | 'running' | 'ready' | 'pr';
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
-  /** Rewrite prompt: pressed, rewriting, then the draft replaced by the full prompt. */
+  /**
+   * Automatic prompt optimization: pressed, optimizing, then the draft replaced by
+   * the full prompt.
+   */
   rewrite: 'idle' | 'pressed' | 'busy' | 'done';
   /** The suggestion on the new-task screen is the one being followed. */
   suggestion: boolean;
@@ -313,7 +316,7 @@ function typing(text: string): Beat[] {
   }));
 }
 
-/** Rewrite prompt replaces the draft with the full prompt; nothing is sent yet. */
+/** Automatic prompt optimization replaces the draft with the full prompt; nothing is sent yet. */
 function rewriteDraft(example: DemoExample): Beat[] {
   return [
     { wait: 520, patch: { rewrite: 'pressed' } },
