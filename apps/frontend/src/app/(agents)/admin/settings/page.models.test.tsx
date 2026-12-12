@@ -192,6 +192,28 @@ describe('the Models tab of admin Settings', () => {
     expect(await screen.findByRole('button', { name: 'Add a provided connection' })).toBeVisible();
   });
 
+  it('is named as a search result in the administrator’s language, as its words are', async () => {
+    await loadDictionary('zh-CN');
+    window.localStorage.clear();
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        {/* The settings are in English, and so is the page around them. */}
+        <div lang="en">
+          <AdminSettingsPage />
+        </div>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await screen.findByRole('tab', { name: '模型' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), {
+      target: { value: '提供的模型' },
+    });
+    const result = screen.getByRole('button', { name: '打开「模型」中的「提供的模型」' });
+    expect(result.closest('[lang]')).toHaveAttribute('lang', 'zh-Hans');
+    window.localStorage.clear();
+  });
+
   it('closes the whole page when the server says admin access has ended', async () => {
     vi.mocked(listOperatorModelConnections).mockRejectedValue(
       refusal('forbidden', 'Admin access required.', 403),

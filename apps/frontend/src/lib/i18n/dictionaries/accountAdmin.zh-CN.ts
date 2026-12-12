@@ -162,6 +162,7 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.policy.manual':
     '审批策略为“manual”：每个账号都等待审核。策略改为“domains”后此名单才生效（管理 → 设置 → 账号）。',
   'adminAccounts.policy.domainToAdd': '要添加的域名',
+  'adminAccounts.policy.domainExample': 'example.edu 或 *.example.edu',
   'adminAccounts.policy.addDomain': '添加域名',
   'adminAccounts.policy.remove': '移除',
   'adminAccounts.policy.removeDomain': '移除 {domain}',

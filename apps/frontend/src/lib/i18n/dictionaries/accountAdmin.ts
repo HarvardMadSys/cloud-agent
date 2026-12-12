@@ -168,6 +168,7 @@ export const accountAdminEn = {
   'adminAccounts.policy.manual':
     'Approval policy is “manual”: every account waits for review. This list applies once the policy is “domains” (Admin → Settings → Accounts).',
   'adminAccounts.policy.domainToAdd': 'Domain to add',
+  'adminAccounts.policy.domainExample': 'example.edu or *.example.edu',
   'adminAccounts.policy.addDomain': 'Add domain',
   'adminAccounts.policy.remove': 'Remove',
   'adminAccounts.policy.removeDomain': 'Remove {domain}',

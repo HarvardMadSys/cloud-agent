@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './Select';
-import { keepInView, popoverContainer, useAnchoredPopover } from './anchoredPopover';
+import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
@@ -53,6 +53,7 @@ function SuggestionList({
   style,
   value,
   name,
+  lang,
   onActive,
   onChoose,
 }: {
@@ -63,6 +64,8 @@ function SuggestionList({
   style: CSSProperties;
   value: unknown;
   name: { label?: string; labelledBy?: string };
+  /** The page's language around the field, which its suggestions are in. */
+  lang?: string;
   onActive: (suggestion: string) => void;
   onChoose: (suggestion: string) => void;
 }) {
@@ -80,6 +83,7 @@ function SuggestionList({
         ref={refs.list}
         id={`${ids.base}list`}
         role="listbox"
+        lang={lang}
         aria-label={name.label}
         aria-labelledby={name.label ? undefined : name.labelledBy}
         className={MENU_SCROLL}
@@ -122,6 +126,7 @@ function SuggestionInputImpl(
   const [active, setActive] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [listLabel, setListLabel] = useState<string>();
+  const [listLang, setListLang] = useState<string>();
 
   const matches = matching(offered, filter);
   const position = active === null ? -1 : matches.indexOf(active);
@@ -139,6 +144,7 @@ function SuggestionInputImpl(
     const node = input.current;
     if (!node || !editable) return;
     setListLabel(menuName(node, props['aria-label']));
+    setListLang(pageLanguage(node));
     // Inside a modal dialog the list stays in its panel, as a Select's menu does.
     setContainer(popoverContainer(node));
     setFilter(text);
@@ -193,6 +199,7 @@ function SuggestionInputImpl(
         style={popoverStyle}
         value={props.value}
         name={{ label: listLabel, labelledBy: props['aria-labelledby'] }}
+        lang={listLang}
         onActive={setActive}
         onChoose={choose}
       />,
