@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 01:32+0000\n"
+"POT-Creation-Date: 2026-12-12 15:29+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -1986,13 +1986,15 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One memory of up to 240 characters that an agent or the owner saved, for "
-"one repository or for all the owner's projects. A scope keeps 30 active: "
-"past that, the least recently used memory an agent saved is archived, and"
-" archived memories are deleted after 90 days."
+"One memory of up to 240 characters that an agent or the owner saved, or "
+"that was imported from the notes an agent's CLI keeps in a chat's "
+"sandbox, for one repository or for all the owner's projects. A scope "
+"keeps 30 active: past that, the least recently used memory the owner did "
+"not write is archived, and archived memories are deleted after 90 days."
 msgstr ""
-"agent 或所有者保存的一条记忆，最多 240 个字符，作用于某个仓库，或所有者的全部项目。每个作用范围最多保留 30 "
-"条活跃记忆：超出时，agent 保存的记忆中最久未用的一条会被归档，归档的记忆 90 天后删除。"
+"agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 "
+"个字符，作用于某个仓库，或所有者的全部项目。每个作用范围最多保留 30 条活跃记忆：超出时，不是所有者写入的"
+"记忆中最久未用的一条会被归档，归档的记忆 90 天后删除。"
 
 #: ../developer/database-schema.md
 msgid "`agent_memory_settings`"
@@ -2005,6 +2007,26 @@ msgid ""
 msgstr "某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目。没有对应行即为开启。"
 
 #: ../developer/database-schema.md
+msgid "`agent_native_memory_imports`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One text imported into an owner's repository memory from the notes an "
+"agent's CLI keeps in its sandbox: the SHA-256 of its comparison key, the "
+"note's name, and the memory it became (`NULL` once that memory is "
+"deleted). A text recorded here is never imported again, and each "
+"repository keeps its newest 512."
+msgstr ""
+"从 agent 的 CLI 在沙箱中保存的笔记导入所有者仓库记忆的一段文本：它的比较键的 SHA-256、笔记的名称，"
+"以及它成为的那条记忆（该记忆删除后为 `NULL`）。记录在这里的文本不会再次导入，每个仓库保留最新的 512 "
+"条记录。"
+
+#: ../developer/database-schema.md
+msgid "`0150_native_memory_imports.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
 msgid "`agent_skills`"
 msgstr ""
 
@@ -2015,11 +2037,11 @@ msgid ""
 "skills it ran with."
 msgstr "所有者个人技能库中的一项技能，可以是新建的、上传的或从 GitHub 导入的。删除技能是软删除；每一轮都保留自己运行时所用技能的副本。"
 
-#: ../developer/database-schema.md:470
+#: ../developer/database-schema.md:471
 msgid "Settings and the admin trail"
 msgstr "设置与管理审计记录"
 
-#: ../developer/database-schema.md:472
+#: ../developer/database-schema.md:473
 msgid ""
 "Admin settings are one row that every listener reads again when its "
 "`revision` moves ([operations](operations.md#admin-settings)). The audit "
@@ -2112,11 +2134,11 @@ msgid ""
 "cursor starts again from a new snapshot."
 msgstr "变化游标能够续读的最小事务 id；更旧的游标要从一份新快照重新开始。"
 
-#: ../developer/database-schema.md:490
+#: ../developer/database-schema.md:491
 msgid "Operation profiling"
 msgstr "操作性能剖析"
 
-#: ../developer/database-schema.md:492
+#: ../developer/database-schema.md:493
 msgid ""
 "Profiling is off unless an administrator starts a run ([Shared operation "
 "profiling](code-structure.md#shared-operation-profiling)). A run selects "
@@ -2173,11 +2195,11 @@ msgid ""
 "count never scans the records."
 msgstr "某次运行在 64 个分片之一中的记录数，由触发器维护，计数时无需扫描记录本身。"
 
-#: ../developer/database-schema.md:507
+#: ../developer/database-schema.md:508
 msgid "Change the schema"
 msgstr "修改 schema"
 
-#: ../developer/database-schema.md:509
+#: ../developer/database-schema.md:510
 msgid ""
 "Add a revision to `apps/backend/migrations/versions/`, named "
 "`NNNN_<what_it_does>.py` with the next unused number, whose "
@@ -2191,14 +2213,14 @@ msgstr ""
 "head。不要修改基线或它的各个部分：已经运行过它们的数据库不会再运行一次。迁移链只有一个 "
 "head，编号也不重复（`tests/unit/test_migration_hygiene.py`）。"
 
-#: ../developer/database-schema.md:514
+#: ../developer/database-schema.md:515
 msgid ""
 "Write the SQL out with `op.execute`, and give the revision a docstring "
 "that records the design: what it adds and why, what it refuses, and what "
 "it does to existing rows."
 msgstr "用 `op.execute` 写出 SQL，并给修订写一段记录设计的 docstring：添加了什么、为什么添加，拒绝什么，以及对已有的行做了什么。"
 
-#: ../developer/database-schema.md:517
+#: ../developer/database-schema.md:518
 msgid ""
 "Make the database refuse the rows its readers cannot handle: a CHECK for "
 "a vocabulary, a composite foreign key for a pair that must belong "
@@ -2208,7 +2230,7 @@ msgstr ""
 "让数据库拒绝读取方处理不了的行：取值范围用 CHECK，必须属于同一对象的一对列用复合外键，每行都有的值用 `NOT "
 "NULL`。只靠存储代码维护的规则，只要漏掉一次检查，就会出现一行没有任何代码能读懂的数据。"
 
-#: ../developer/database-schema.md:521
+#: ../developer/database-schema.md:522
 msgid ""
 "Keep the migration compatible with the control plane it upgrades under. "
 "`deploy/control-plane/deploy.sh` migrates before it replaces the API, so "
@@ -2227,7 +2249,7 @@ msgstr ""
 "`CREATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余，并对每个索引使用 `IF "
 "EXISTS`，这样再次运行迁移就能把它完成。"
 
-#: ../developer/database-schema.md:531
+#: ../developer/database-schema.md:532
 msgid ""
 "Name a new table's owner column `user_id`, so erasure finds its rows. "
 "Give the table a reader and a row on this page, and remove a dropped "
@@ -2240,7 +2262,7 @@ msgstr ""
 "Python 代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` "
 "都会失败。"
 
-#: ../developer/database-schema.md:536
+#: ../developer/database-schema.md:537
 msgid ""
 "Record the change in the [upgrade notes](upgrade-notes.md), and run `make"
 " test-db-local` ([Database tests](development.md#database-tests))."

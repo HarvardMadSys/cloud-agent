@@ -13,6 +13,7 @@ import {
   type AgentMemory,
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { ChevronIcon, PencilIcon, TrashIcon } from './icons';
 
@@ -22,6 +23,13 @@ const CONTENT_LIMIT = 240;
 // browser takes focus from a disabled control, and that is often the one just
 // pressed. A press then does nothing. It looks as a disabled one would.
 const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
+/** Who wrote a memory, as the owner reads it under the memory. */
+const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
+  agent: 'settings.memory.originAgent',
+  manual: 'settings.memory.originManual',
+  native: 'settings.memory.originNative',
+};
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -464,11 +472,7 @@ function MemoryRow({
               {memory.content}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {t(
-                memory.origin === 'agent'
-                  ? 'settings.memory.originAgent'
-                  : 'settings.memory.originManual',
-              )}
+              {t(ORIGIN_LABEL[memory.origin])}
               {memory.last_used_at
                 ? ` · ${t('settings.memory.lastUsed', { date: formatDate(memory.last_used_at) })}`
                 : ''}

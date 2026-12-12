@@ -19,6 +19,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedInputRequest,
     SharedKeptLoginRequest,
     SharedLeaseRequest,
+    SharedNativeMemoriesRequest,
     SharedQuestionAnswerRequest,
     SharedResidencyLostRequest,
     SharedResidentLaunchRequest,
@@ -276,6 +277,24 @@ class SharedSessionRoutes:
             "digest": copy.digest,
             "base": copy.base,
         }
+
+    @route("POST", "/shared-sandboxes/{thread_id}/native-memories")
+    async def shared_native_memories(
+        self, thread_id: str, body: SharedNativeMemoriesRequest
+    ) -> dict[str, Any]:
+        """Read the notes a leased member's CLI keeps in the sandbox, as the member.
+
+        Only the turn that holds the member's lease asks, at its settlement, to
+        give them to the control plane, which imports them as memory.
+        """
+        owner = self._context.require_shared_supervisor()
+        try:
+            notes = await self._context.endpoint_calls.run(
+                owner.native_memories, thread_id, body.token
+            )
+        except (SandboxError, ValueError) as exc:
+            raise supervisor_error(exc) from exc
+        return {"notes": [note.model_dump() for note in notes]}
 
     @route("POST", "/shared-sandboxes/{thread_id}/abandon")
     async def abandon_shared_chat_sandbox(

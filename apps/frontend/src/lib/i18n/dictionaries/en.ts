@@ -484,6 +484,7 @@ export const en = {
     'No memories yet. Agents save one when you ask them to remember something or correct how they work.',
   'settings.memory.originAgent': 'Saved by an agent',
   'settings.memory.originManual': 'Written by you',
+  'settings.memory.originNative': "Imported from an agent's own notes",
   'settings.memory.lastUsed': 'Last used {date}',
   'settings.memory.edit': 'Edit',
   'settings.memory.editLabel': 'Memory text',

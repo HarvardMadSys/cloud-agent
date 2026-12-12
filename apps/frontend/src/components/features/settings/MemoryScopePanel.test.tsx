@@ -98,6 +98,16 @@ describe('one scope of durable memories', () => {
     expect(getMemories).toHaveBeenCalledWith('alice/api', expect.any(AbortSignal));
   });
 
+  it("marks a memory imported from an agent's own notes in its sandbox", async () => {
+    const imported = memory({ id: 'm4', content: 'Run make check.', origin: 'native' });
+    vi.mocked(getMemories).mockResolvedValue({ ...scope, memories: [imported] });
+    render(panel());
+    const row = (await screen.findByText(imported.content)).closest('li')!;
+    expect(
+      within(row).getByText(/Imported from an agent's own notes · Last used/),
+    ).toBeInTheDocument();
+  });
+
   it('adds a memory to this scope and clears the draft once saved', async () => {
     vi.mocked(addMemory).mockResolvedValue(memory({ id: 'm3', content: 'Run make check.' }));
     render(panel());

@@ -33,7 +33,9 @@ ARCHIVE_RETENTION_DAYS = 90
 #: of 30 memories fits, with room left for user memories.
 TASK_CONTEXT_LIMIT = 12000
 #: ``agent``: saved by an agent during a task. ``manual``: written or edited by the owner.
-Origin = Literal["agent", "manual"]
+#: ``native``: imported from a note the agent's CLI kept in its sandbox
+#: (:mod:`cloud_agent.memory.native_memory`).
+Origin = Literal["agent", "manual", "native"]
 
 
 class AgentMemoryView(BaseModel):

@@ -34,6 +34,7 @@ from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
+from cloud_agent_host.native_memories import give_native_memories
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.resident_probe import probe_live_resident
 from cloud_agent_host.resident_transport import ResidentLaunch
@@ -1252,6 +1253,7 @@ class _SharedLiveAttempt:
         job = self.job
         self.stage = _stage(self.measurement, "settlement")
         self._give_kept_login(supervisor, token)
+        give_native_memories(job, supervisor, self.control, token)
         local_settle = _retry_lifecycle_receipt(
             "supervisor_settlement_retry",
             job.job_id,

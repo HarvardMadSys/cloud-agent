@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from cloud_agent.domain.agent_memory import MemoryTask
+    from cloud_agent.domain.agent_memory import MemoryTask, NativeMemory
 
 
 class AgentMemoryRepository(Protocol):
@@ -79,6 +79,21 @@ class AgentMemoryRepository(Protocol):
 
     async def archive_agent_memory(self, task: MemoryTask, memory_id: str) -> dict[str, Any]:
         """Archive a memory the task can see; the owner can restore it."""
+        ...
+
+    async def import_native_memories(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        memories: list[NativeMemory],
+    ) -> dict[str, Any] | None:
+        """Import memories made from a sandbox's own notes into the job's repository.
+
+        Only while the attempt holds the job's live lease: ``None`` when it
+        does not. Otherwise what happened, by ``state`` and counts.
+        """
         ...
 
     async def purge_memories(self) -> None:

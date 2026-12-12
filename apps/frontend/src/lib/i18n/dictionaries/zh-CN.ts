@@ -459,6 +459,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.memory.empty': '还没有记忆。你让 Agent 记住某件事或纠正它时，它会自动记下。',
   'settings.memory.originAgent': 'Agent 记下',
   'settings.memory.originManual': '你写的',
+  'settings.memory.originNative': '从 Agent 自己的笔记导入',
   'settings.memory.lastUsed': '上次使用 {date}',
   'settings.memory.edit': '编辑',
   'settings.memory.editLabel': '记忆内容',

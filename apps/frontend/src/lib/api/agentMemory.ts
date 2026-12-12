@@ -10,8 +10,12 @@ export interface AgentMemory {
   content: string;
   description: string;
   status: 'active' | 'archived';
-  /** `agent`: an agent saved it during a task. `manual`: the owner wrote or edited it. */
-  origin: 'agent' | 'manual';
+  /**
+   * `agent`: an agent saved it during a task. `manual`: the owner wrote or
+   * edited it. `native`: imported from the notes an agent's own CLI kept in a
+   * chat's sandbox.
+   */
+  origin: 'agent' | 'manual' | 'native';
   source_job_ids: string[];
   version: number;
   created_at: string;

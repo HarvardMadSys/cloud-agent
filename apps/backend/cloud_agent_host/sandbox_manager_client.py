@@ -21,6 +21,7 @@ from cloud_agent_host.manager_api.models import (
     SharedAbandonRequest,
     SharedIdleStopRequest,
     SharedKeptLoginRequest,
+    SharedNativeMemoriesRequest,
     SharedLeaseRequest,
     SharedResidencyLostRequest,
     SharedSettleRequest,
@@ -749,6 +750,16 @@ class SandboxManagerClient:
             "kept-login",
             timeout=30.0,
             payload=_body(SharedKeptLoginRequest.model_construct(token=token, mark=digest)),
+        )
+
+    def capture_native_memories(self, thread_id: str, *, token: str) -> dict[str, Any]:
+        """The notes the member's CLI keeps in the sandbox: ``{"notes": [{name, content}]}``."""
+        return self._shared_request(
+            "POST",
+            thread_id,
+            "native-memories",
+            timeout=30.0,
+            payload=_body(SharedNativeMemoriesRequest.model_construct(token=token)),
         )
 
     def abandon_shared(self, thread_id: str, *, token: str, lost: bool) -> dict[str, Any]:

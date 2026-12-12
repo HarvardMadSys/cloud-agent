@@ -597,6 +597,21 @@ a deployment may turn it on
   login that is not kept is lost when the sandbox stops, and the owner signs
   in again.
 
+### Memory imported from the sandbox
+
+- At the end of each settled turn of a Claude Code chat with a repository, the
+  host reads Claude Code's own notes (its auto memory) as the member, never
+  following a link, and the control plane imports them into that repository's
+  memory alone: never the owner's user memory, never from a chat without a
+  repository ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)).
+  A note holding a claim secret is not sent, and text with a credential
+  pattern is not imported.
+- Accepted: anything that runs as the member can write a note, and it becomes
+  a memory that the owner's later tasks in that repository receive, as data
+  without system authority. The repository's own `AGENTS.md` and `CLAUDE.md`
+  already reach those tasks. The owner sees each imported memory, marked as
+  imported, and can remove it.
+
 ### Archive storage
 
 No host holds an S3 credential, and the access key an administrator saves never
