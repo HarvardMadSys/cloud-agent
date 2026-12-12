@@ -83,12 +83,19 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
+/** Skip the import preview's 400 ms debounce instead of waiting it out. */
+async function skipPreviewDebounce() {
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+}
+
 describe('McpConnectionsSection', () => {
   it('resumes an existing pending connection without adding a second card', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(previewMcpImport).mockResolvedValue({
       dialect: 'json',
       rejected: [],
@@ -127,6 +134,7 @@ describe('McpConnectionsSection', () => {
     fireEvent.change(screen.getByLabelText('MCP configuration'), {
       target: { value: JSON.stringify({ mcpServers: { wiki: { url: connection.url } } }) },
     });
+    await skipPreviewDebounce();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
     await waitFor(() => expect(mockedAuthorize).toHaveBeenCalledWith(connection.id, undefined));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -134,18 +142,6 @@ describe('McpConnectionsSection', () => {
     await act(async () => {
       finish({ needs_client_id: true, message: 'Enter client ID' });
     });
-  });
-
-  it('renders what a connection is, where it runs and what it offers', async () => {
-    render(<McpConnectionsSection />);
-
-    expect(await screen.findByText('Team wiki')).toBeInTheDocument();
-    expect(screen.getByText('Sign-in required')).toBeInTheDocument();
-    expect(screen.getByText('https://wiki.example.com/mcp', { selector: 'p' })).toBeInTheDocument();
-    expect(screen.getByText('the server rejected the credential')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Server details'));
-    expect(screen.getByText('wiki 2.1.0')).toBeVisible();
-    expect(screen.getByText('2025-06-18')).toBeVisible();
   });
 
   it('refreshes a connected server and reports discovered tools', async () => {
@@ -312,14 +308,21 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not disconnect the server.');
   });
 
-  it('leaves the connection alone when the confirmation is refused', async () => {
+  it('renders what a connection is, where it runs and what it offers, and leaves it alone when the disconnect confirmation is refused', async () => {
     vi.stubGlobal(
       'confirm',
       vi.fn(() => false),
     );
 
     render(<McpConnectionsSection />);
-    fireEvent.click(await screen.findByText('Server details'));
+
+    expect(await screen.findByText('Team wiki')).toBeInTheDocument();
+    expect(screen.getByText('Sign-in required')).toBeInTheDocument();
+    expect(screen.getByText('https://wiki.example.com/mcp', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('the server rejected the credential')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Server details'));
+    expect(screen.getByText('wiki 2.1.0')).toBeVisible();
+    expect(screen.getByText('2025-06-18')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
     expect(mockedDisconnect).not.toHaveBeenCalled();
@@ -385,6 +388,7 @@ describe('McpConnectionsSection', () => {
   it.each([false, true])(
     'connects an imported server and starts required sign-in (OAuth: %s)',
     async (needsOAuth) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const saved = { ...connection, auth_kind: 'none' as const, status: 'draft' as const };
       mockedList.mockResolvedValueOnce({ connections: [], templates: [] }).mockResolvedValue({
         connections: [{ ...saved, status: 'active', error_kind: 'none', error_detail: null }],
@@ -430,6 +434,7 @@ describe('McpConnectionsSection', () => {
       fireEvent.change(screen.getByLabelText('MCP configuration'), {
         target: { value: '{"mcpServers":{"wiki":{"url":"https://wiki.example.com/mcp"}}}' },
       });
+      await skipPreviewDebounce();
       fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
       if (needsOAuth) {
         await waitFor(() => expect(enableMcpOAuth).toHaveBeenCalledWith(saved));
