@@ -153,3 +153,4 @@ async def test_an_ordinary_removal_never_states_anything(compute_api, monkeypatc
     calls["record_allocation_gone"].assert_not_awaited()
     calls["lose_reclaimed_groups"].assert_not_awaited()
     assert _actions(repo) == ["agent.compute.server.remove"]
+    assert repo.audit_rows[0]["details"] == {"allocation_id": "allocation-a"}

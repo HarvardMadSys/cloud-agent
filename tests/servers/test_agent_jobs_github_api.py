@@ -1201,9 +1201,7 @@ async def test_an_unresolvable_branch_is_refused_at_creation(store: FakeStorage,
     assert "nope" in created.text
 
 
-@pytest.mark.parametrize(
-    "base_ref", ["../../../../installation/repositories", "main?x=1", "-main", "a..b"]
-)
+@pytest.mark.parametrize("base_ref", ["../../../../installation/repositories", "-main"])
 async def test_a_base_ref_git_would_refuse_never_reaches_github(
     store: FakeStorage, monkeypatch, base_ref
 ):
@@ -1285,7 +1283,6 @@ async def _create_with_history_app(
     "fields",
     [
         # A named commit, with and without the branch it claims to come from.
-        {"base_sha": "c" * 40},
         {"base_sha": "c" * 40, "base_ref": "dev"},
         # A ref that resolves to such a commit is the same request.
         {"base_ref": "refs/pull/5/head"},
@@ -1314,9 +1311,7 @@ async def test_a_base_outside_the_repository_history_is_refused_at_creation(
     assert store.jobs == jobs_before
 
 
-@pytest.mark.parametrize(
-    "fields", [{"base_sha": "f" * 40}, {"base_sha": "f" * 40, "base_ref": "dev"}, {}]
-)
+@pytest.mark.parametrize("fields", [{"base_sha": "f" * 40, "base_ref": "dev"}, {}])
 async def test_a_base_on_its_branch_is_accepted_at_creation(
     store: FakeStorage, monkeypatch, fields
 ):

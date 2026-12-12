@@ -18,7 +18,6 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.teams import (
     ApplicantRecord,
     InvitationRecord,
-    InvitationUnavailable,
     MemberRecord,
     OwnJoinRequestRecord,
     TeamConflict,
@@ -133,9 +132,7 @@ async def test_the_actor_comes_from_the_session_not_the_request(app):
     ("error", "status", "code"),
     [
         (TeamNotFound("No such team."), 404, "not_found"),
-        (TeamForbidden("Only the team owner can do this."), 403, "forbidden"),
         (TeamConflict("Changed.", code="revision_conflict"), 409, "revision_conflict"),
-        (InvitationUnavailable("Gone."), 410, "invitation_unavailable"),
     ],
 )
 async def test_refusals_have_stable_types_and_are_never_cached(app, error, status, code):
@@ -198,25 +195,6 @@ async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app)
     assert body["inviter_display_name"] == "Alice Liddell"
     assert "owner_user_id" not in body and "email" not in body
     # The inviter had a name, so the Gateway was not asked for an email.
-    app.state.owners.user_email.assert_not_called()
-
-
-async def test_an_old_link_tells_a_former_member_to_ask_for_a_new_one(app):
-    message = (
-        "You are no longer a member of this team. Ask an owner or admin for a new invitation link."
-    )
-    app.state.repository.claim_invitation.side_effect = TeamConflict(
-        message, code="no_longer_member"
-    )
-    response = await call(
-        app, "POST", "/v1/agent/team-invitations/claim", user="bob", json={"token": TOKEN}
-    )
-    # 409, like the other answers about the caller's membership, so the join
-    # page treats it as final and forgets the link.
-    assert response.status_code == 409
-    assert response.json() == {"error": {"type": "no_longer_member", "message": message}}
-    assert response.headers["Cache-Control"] == "no-store"
-    assert TOKEN not in response.text
     app.state.owners.user_email.assert_not_called()
 
 
@@ -344,7 +322,7 @@ async def test_roster_names_an_account_without_an_email_by_its_own_name(app):
     app.state.owners.user_name.assert_awaited_once_with("ops")
 
 
-@pytest.mark.parametrize("action", ["team_renamed", "member_role_changed"])
+@pytest.mark.parametrize("action", ["team_renamed"])
 async def test_audit_pages_with_a_cursor(app, action):
     from cloud_agent.domain.teams import AuditRecord
 

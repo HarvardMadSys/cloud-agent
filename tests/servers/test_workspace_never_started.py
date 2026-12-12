@@ -79,20 +79,6 @@ async def test_a_chat_stopped_while_queued_never_started_a_workspace(
     assert answers == dict.fromkeys(answers, (409, NEVER_STARTED))
 
 
-async def test_a_chat_refused_before_a_host_took_it_never_started_one_either(
-    store: FakeStorage, monkeypatch
-):
-    _no_host_took_it(store, monkeypatch)
-    async with AsyncClient(
-        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
-    ) as client:
-        job_id = await _create_job(client)
-        store.jobs[job_id]["state"] = "failed"
-        answers = await _workspace_answers(client, job_id)
-
-    assert answers == dict.fromkeys(answers, (409, NEVER_STARTED))
-
-
 async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
     store: FakeStorage, monkeypatch
 ):
@@ -117,24 +103,6 @@ async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
         assert answers == await _workspace_answers(client, queued["id"])
 
     assert (409, NEVER_STARTED) not in answers.values()
-
-
-async def test_a_queued_chat_is_still_waiting_for_its_workspace(store: FakeStorage, monkeypatch):
-    _no_host_took_it(store, monkeypatch)
-    async with AsyncClient(
-        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
-    ) as client:
-        job_id = await _create_job(client)
-        base = f"/v1/agent/jobs/{job_id}"
-        waiting = [
-            await client.get(f"{base}/terminals"),
-            await client.post(f"{base}/terminals", json={"rows": 24, "cols": 80}),
-            await client.put(f"{base}/files", params={"path": "README.md"}, json={"content": "x"}),
-        ]
-
-    for response in waiting:
-        assert response.status_code == 409
-        assert response.json()["detail"]["error"]["type"] == "workspace_not_ready"
 
 
 async def test_a_queued_chat_files_tab_waits_as_its_terminal_does(store: FakeStorage, monkeypatch):

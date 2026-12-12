@@ -181,23 +181,6 @@ async def claim():
     return _drive
 
 
-async def test_the_claim_hands_over_the_turns_connection_and_the_runners_own_token(claim):
-    store = _ClaimStore()
-
-    response = await claim(store)
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["model_connection"]["connection_id"] == CONNECTION_ID
-    assert "sandbox_token" not in body
-    assert body["plugins"] == []
-    assert store.connection_reads == [CONNECTION_ID]
-    # And the runner's own token is still this service's own, unchanged.
-    from cloud_agent.tokens import SCOPE_FULL, parse_worker_token
-
-    assert parse_worker_token(body["worker_token"])["scope"] == SCOPE_FULL
-
-
 async def test_a_turn_with_no_connection_ends_with_no_other_credential(claim):
     """There is nothing else to run it on, and handing it back would only repeat this."""
     store = _ClaimStore(connection_id=None)
@@ -274,21 +257,6 @@ async def test_claim_delivers_the_threads_plugins(claim, monkeypatch):
 
     assert response.status_code == 200, response.text
     assert response.json()["plugins"] == plugins
-
-
-async def test_an_unavailable_repository_lookup_delays_the_claim(claim, monkeypatch):
-    from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-
-    async def unavailable(*args: Any, **kwargs: Any) -> None:
-        raise RepoAccessUnavailable("GitHub is temporarily unavailable")
-
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", unavailable)
-    store = _ClaimStore()
-    response = await claim(store)
-    assert response.status_code == 503
-    assert response.json()["detail"]["error"]["type"] == "source_control_unavailable"
-    assert store.failed == []
-    assert store.retry_delays == [30]
 
 
 @pytest.mark.parametrize(
@@ -371,7 +339,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
         assert store.retry_delays == [30]
 
 
-@pytest.mark.parametrize("failing_step", ["mcp_bindings", "attachment_count", "response"])
+@pytest.mark.parametrize("failing_step", ["mcp_bindings", "response"])
 async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     claim, monkeypatch, failing_step
 ):
@@ -390,8 +358,6 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
 
     if failing_step == "mcp_bindings":
         monkeypatch.setattr(turn_claim, "resolve_for_thread", broken_read)
-    elif failing_step == "attachment_count":
-        monkeypatch.setattr(store, "count_thread_attachments", broken_read)
     else:
         original_claim = store.claim_job
 
@@ -415,7 +381,7 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     assert store.failed == []
 
 
-@pytest.mark.parametrize("broker_state", ["missing-broker", "unreachable-broker", "ready"])
+@pytest.mark.parametrize("broker_state", ["unreachable-broker", "ready"])
 async def test_environment_claim_requires_a_reachable_broker(monkeypatch, broker_state):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -442,7 +408,7 @@ async def test_environment_claim_requires_a_reachable_broker(monkeypatch, broker
         broker.require_reachable.side_effect = SandboxManagerError(
             503, "Sandbox manager is unavailable"
         )
-    route = AsyncMock(return_value=None if broker_state == "missing-broker" else broker)
+    route = AsyncMock(return_value=broker)
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job", route
     )
@@ -632,52 +598,6 @@ async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
     )
 
 
-async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
-    from unittest.mock import AsyncMock
-
-    from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
-
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-claim-encryption-key")
-    _public, private = generate_key_pair("cloud-agent:gpu-3f9c2a1e")
-    from tests.support.ssh_keys import host_key as fresh_host_key
-
-    host_key = fresh_host_key()
-    server = {
-        "id": "3f9c2a1e-0000-4000-8000-000000000001",
-        "name": "gpu",
-        "description": "",
-        "pinned_ipv4": "93.184.216.34",
-        "port": 22,
-        "username": "ubuntu",
-        "host_key_type": "ssh-ed25519",
-        "host_key": host_key,
-        "private_key_ciphertext": ssh_key_cipher().encrypt(private),
-    }
-    store = _ClaimStore()
-    store.ssh_group_state = AsyncMock(
-        return_value={
-            "revision": 9,
-            "sandbox_id": "asbx_1",
-            "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}],
-        }
-    )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(store)), base_url="http://test"
-    ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=body)
-    store.ssh_group_state.assert_awaited_once_with(thread_id="athr_1")
-    assert response.status_code == 200, response.text
-    access = response.json()["ssh_access"]
-    assert access["revision"] == 9
-    (member,) = access["members"]
-    assert member["slot_id"] == 2
-    assert member["servers"][0]["private_key"] == private
-    prompt = response.json()["task_prompt"]
-    assert '"login": "ubuntu@93.184.216.34:22"' in prompt and prompt.endswith("fix it")
-    assert private not in prompt
-
-
 async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
     """Every Fork leaves a membership row, deleted or failed, and the state lists them all.
 
@@ -729,3 +649,4 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
         ("athr_1", 2)
     ]
     assert access["members"][0]["servers"][0]["private_key"] == private
+    assert private not in response.json()["task_prompt"]

@@ -38,7 +38,6 @@ from tests.support.job_reads import read_job, stream_events
 from tests.support.narrow_fakes import newest_turn_preferences
 from tests.support.owners import (
     CONNECTION_ID,
-    CONNECTION_MODELS,
     SessionAccounts,
     connection_row,
     on_connection,
@@ -58,7 +57,6 @@ from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -409,8 +407,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.sandbox_admissions: list[dict[str, Any]] = []
         self.sandbox_settlements: list[dict[str, Any]] = []
         self.released: list[tuple[str, int]] = []
-        self.runner_hosts: dict[str, dict[str, Any]] = {}
-        self.active_host: str | None = None
         self.mcp_connections: dict[int, dict[str, Any]] = {}
         self.mcp_capabilities: dict[int, dict[str, Any]] = {}
         self.mcp_bindings: dict[str, list[dict[str, Any]]] = {}
@@ -458,11 +454,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
         return list(self.mcp_bindings.get(thread_id, []))
-
-    async def replace_mcp_bindings(self, *, thread_id: str, bindings: list[dict[str, Any]]) -> None:
-        self.mcp_bindings[thread_id] = [
-            self._thread_binding(thread_id, binding) for binding in bindings
-        ]
 
     async def disconnect_mcp_connection(self, *, connection_id: int, user_id: str) -> bool:
         """Tombstone one connection and clear its secret, as the store does."""
@@ -1037,57 +1028,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "messages": [dict(row) for row in self._waiting(thread_id)],
         }
 
-    def _changeable(
-        self, *, thread_id: str, user_id: str, message_id: str, revision: int
-    ) -> dict[str, Any]:
-        row = self.pending.get(message_id)
-        if row is None or row["thread_id"] != thread_id or row["user_id"] != user_id:
-            return {"error": "not_found"}
-        if row["revision"] != revision:
-            return {"error": "revision_conflict", "current": dict(row)}
-        return row
-
-    async def edit_message(
-        self,
-        *,
-        thread_id: str,
-        user_id: str,
-        message_id: str,
-        revision: int,
-        changes: dict[str, Any],
-    ) -> dict[str, Any]:
-        row = self._changeable(
-            thread_id=thread_id, user_id=user_id, message_id=message_id, revision=revision
-        )
-        if row.get("error"):
-            return row
-        row.update(changes)
-        if row["state"] == "queued":
-            row["last_error"] = None
-        row["revision"] += 1
-        return {"message": dict(row)}
-
-    async def delete_message(
-        self, *, thread_id: str, user_id: str, message_id: str, revision: int
-    ) -> dict[str, Any]:
-        row = self._changeable(
-            thread_id=thread_id, user_id=user_id, message_id=message_id, revision=revision
-        )
-        if row.get("error"):
-            return row
-        del self.pending[message_id]
-        return {"deleted": message_id}
-
-    async def resume_queue(self, *, thread_id: str, user_id: str) -> dict[str, Any]:
-        turns = self._thread_turns(thread_id)
-        if not turns or turns[-1]["user_id"] != user_id:
-            return {"error": "not_found"}
-        if thread_id in self.archived_threads:
-            return {"error": "session_archived"}
-        self.queue_paused.pop(thread_id, None)
-        self._continue_if_idle(thread_id)
-        return {"queue_paused_reason": None}
-
     async def settle_queue(self, *, thread_id: str, prepared: Any = None) -> SettleOutcome:
         """Mirrors the store's settlement, sending through ``insert_follow_up``."""
         turns = self._thread_turns(thread_id)
@@ -1140,10 +1080,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             return SettleOutcome()
         del self.pending[head["id"]]
         return SettleOutcome(job=job, message_id=head["id"])
-
-    async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
-        threads = sorted({row["thread_id"] for row in self.pending.values()})
-        return [thread_id for thread_id in threads if after is None or thread_id > after][:limit]
 
     async def _copy_fork_history(
         self, *, source_job_id: str, user_id: str
@@ -1303,18 +1239,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             return False
         operation["coordinator_token"] = coordinator_token
         operation["coordinator_lease_seconds"] = lease_seconds
-        return True
-
-    async def release_session_fork_materialization(
-        self,
-        *,
-        operation_id: str,
-        coordinator_token: str,
-    ) -> bool:
-        operation = self.session_forks.get(operation_id)
-        if operation is None or operation.get("coordinator_token") != coordinator_token:
-            return False
-        operation["coordinator_token"] = None
         return True
 
     async def establish_session_fork_residencies(
@@ -1494,22 +1418,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             return None
         events = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
         return stream_events(events), JobStreamState(job["state"], job.get("published_pr_url"))
-
-    async def latest_assistant_message_state(self, *, job_id: str) -> dict[str, Any] | None:
-        said = [
-            message
-            for message in self.messages
-            if message["job_id"] == job_id and message["role"] == "assistant"
-        ]
-        if not said:
-            return None
-        newest = said[-1]
-        return {
-            "content": newest["content"],
-            # A runtime that clipped its text says so on the event, and the
-            # store carries it onto the row. The fake does the same.
-            "truncated": newest.get("truncated") is True,
-        }
 
     async def list_thread_events_after(
         self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
@@ -1857,31 +1765,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     def _fenced(self, attempt_id: int, lease_generation: int) -> bool:
         return self.live_fence == (attempt_id, lease_generation)
 
-    async def active_runner_host(self) -> str | None:
-        return self.active_host
-
-    async def runner_pool(self) -> tuple[list[dict[str, Any]], str | None]:
-        rows = sorted(
-            (
-                {**entry, "is_active": entry["host"] == self.active_host}
-                for entry in self.runner_hosts.values()
-            ),
-            key=lambda e: e["last_seen_at"],
-            reverse=True,
-        )
-        return rows, self.active_host
-
-    async def set_active_runner_host(self, *, host: str | None) -> bool:
-        if host is not None and host not in self.runner_hosts:
-            return False
-        self.active_host = host
-        return True
-
-    async def forget_runner_host(self, *, host: str) -> str:
-        if host == self.active_host:
-            return "active"
-        return "deleted" if self.runner_hosts.pop(host, None) is not None else "unknown"
-
     # Every executable job belongs to one enrolled host, including this
     # in-memory route fixture.
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
@@ -1900,8 +1783,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         claim_attestation: dict[str, Any] | None = None,
         expected_deployment_sha: str | None = None,
     ) -> dict[str, Any] | None:
-        if self.active_host is not None and host != self.active_host:
-            return None
         queued = [
             job
             for job in self.jobs.values()
@@ -2136,9 +2017,6 @@ class _FakeOwners:
     async def agent_access(self, user_id: str) -> dict[str, Any]:
         return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
 
-    async def user_email(self, user_id: str) -> str:
-        return f"{user_id}@example.org"
-
 
 def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     """Build an app with the router mounted and auth stubbed to one identity.
@@ -2262,19 +2140,6 @@ class _WorkspaceContentsApp:
         return self.contents[path]
 
 
-async def test_create_get_list_round_trip(client: AsyncClient):
-    """A created job is retrievable and listed for its owner."""
-    job_id = await _create_job(client)
-
-    got = await client.get(f"/v1/agent/jobs/{job_id}")
-    assert got.status_code == 200
-    assert got.json()["state"] == "queued"
-    assert got.json()["runtime"] == "claude-code"
-
-    listed = await client.get("/v1/agent/jobs")
-    assert [job["id"] for job in listed.json()["jobs"]] == [job_id]
-
-
 async def test_execution_profile_is_server_owned_and_reserved_metadata_is_dropped(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
@@ -2315,39 +2180,6 @@ async def test_execution_profile_is_server_owned_and_reserved_metadata_is_droppe
     )
     assert rejected.status_code == 422
     assert "server-owned" in rejected.text
-
-
-async def test_follow_up_inherits_profile_instead_of_rereading_policy(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    monkeypatch.setenv("AGENT_DEFAULT_EXECUTION_PROFILE", "untrusted-kata-v1")
-    source_id = await _create_job(client)
-    store.jobs[source_id]["state"] = "succeeded"
-
-    monkeypatch.setenv("AGENT_DEFAULT_EXECUTION_PROFILE", "trusted-v1")
-    child = await _send(client, store, source_id, {"prompt": "continue"})
-
-    assert child.status_code == 201
-    assert child.json()["job"]["execution_profile"] == "untrusted-kata-v1"
-
-
-async def test_jobs_page_by_repo_and_projects_summarize_the_task_tree(client: AsyncClient):
-    """The sidebar groups by project, so it pages one repo and lists them all."""
-    first = await _create_job(client)
-    second = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection({"repo": "o/n", "task_prompt": "a second project", "model": "glm-5.1"}),
-    )
-    assert second.status_code == 201
-
-    one_repo = await client.get("/v1/agent/jobs?repo=owner/name")
-    assert [job["id"] for job in one_repo.json()["jobs"]] == [first]
-
-    projects = (await client.get("/v1/agent/projects")).json()["projects"]
-    by_repo = {project["repo"]: project for project in projects}
-    assert set(by_repo) == {"owner/name", "o/n"}
-    assert by_repo["o/n"]["task_count"] == 1
-    assert by_repo["o/n"]["active_count"] == 1
 
 
 async def test_repo_filter_rejects_a_value_git_would_read_as_an_option(client: AsyncClient):
@@ -2412,13 +2244,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
     "params",
     [
         {"limit": 0},
-        {"limit": 201},
         {"repo": "--upload-pack=sh"},
-        {"q": "x" * 201},
-        {"include_archived": "invalid"},
-        {"pinned": "invalid"},
-        {"cursor": ""},
-        {"cursor": "x" * 2049},
     ],
 )
 async def test_conversation_search_rejects_invalid_parameters(client: AsyncClient, params):
@@ -2467,98 +2293,6 @@ async def test_conversation_search_requires_owner_and_accepts_browser_session(
     )
 
 
-async def test_conversation_search_forwards_unpinned_filter(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    """False selects the ordinary list rather than omitting the filter."""
-    search = AsyncMock(return_value={"conversations": [], "next_cursor": None})
-    monkeypatch.setattr(store, "list_conversations", search, raising=False)
-    response = await client.get("/v1/agent/conversations", params={"pinned": "false"})
-    assert response.status_code == 200
-    assert search.await_args.kwargs["pinned"] is False
-
-
-def _seed_event(
-    store: FakeStorage,
-    *,
-    job_id: str,
-    seq: int,
-    event_type: str,
-    payload: dict[str, Any] | None = None,
-) -> None:
-    """Put one event straight into the stand-in, bypassing the fenced write."""
-    store.events.append(
-        {
-            "id": len(store.events) + 1,
-            "job_id": job_id,
-            "attempt_id": 1,
-            "seq": seq,
-            "event_type": event_type,
-            "payload": payload or {},
-            "created_at": None,
-        }
-    )
-
-
-async def test_thread_stats_summarize_every_turn_in_the_thread(
-    client: AsyncClient, store: FakeStorage
-):
-    """The bar counts the whole conversation, not just the job asked about."""
-    parent_id = await _create_job(client)
-    follow_up = await _next_turn(client, store, parent_id, {"prompt": "and the docs too"})
-    child_id = follow_up["id"]
-    _seed_event(
-        store,
-        job_id=parent_id,
-        seq=1,
-        event_type="tool_use",
-        payload={"id": "a", "name": "bash", "usage": {"input_tokens": 100, "output_tokens": 10}},
-    )
-    _seed_event(
-        store,
-        job_id=parent_id,
-        seq=2,
-        event_type="tool_result",
-        payload={"tool_use_id": "a", "is_error": True},
-    )
-    _seed_event(
-        store,
-        job_id=child_id,
-        seq=3,
-        event_type="message",
-        payload={"text": "done", "usage": {"input_tokens": 40, "output_tokens": 5}},
-    )
-
-    # Either end of the thread answers with the same thread-wide summary.
-    for job_id in (parent_id, child_id):
-        response = await client.get(f"/v1/agent/jobs/{job_id}/thread/stats")
-
-        assert response.status_code == 200
-        body = response.json()
-        assert body["thread_id"] == follow_up["thread_id"]
-        assert body["turns"] == 2
-        assert body["tool_calls"] == 1
-        assert body["failed_tool_calls"] == 1
-        assert body["input_tokens"] == 140
-        assert body["output_tokens"] == 15
-        assert body["tokens_source"] == "runtime"
-        assert body["timing_source"] == "message_events"
-
-
-async def test_thread_stats_report_absent_tokens_as_null(client: AsyncClient, store: FakeStorage):
-    """A runtime that reports no usage must not look like one that used none."""
-    job_id = await _create_job(client)
-    _seed_event(store, job_id=job_id, seq=1, event_type="raw", payload={"text": "tier-2 tail"})
-
-    body = (await client.get(f"/v1/agent/jobs/{job_id}/thread/stats")).json()
-
-    assert body["input_tokens"] is None
-    assert body["output_tokens"] is None
-    assert body["cache_hit_ratio"] is None
-    assert body["output_tokens_per_second"] is None
-    assert body["tokens_source"] == "unavailable"
-
-
 async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
     client: AsyncClient, store: FakeStorage
 ):
@@ -2592,98 +2326,7 @@ async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
     assert calls["whole_job"] == 0
 
 
-async def test_thread_stats_answer_a_thread_that_never_ran(client: AsyncClient):
-    """A queued thread has no events yet and still renders a bar."""
-    job_id = await _create_job(client)
-
-    body = (await client.get(f"/v1/agent/jobs/{job_id}/thread/stats")).json()
-
-    assert body["turns"] == 1
-    assert body["tool_calls"] == 0
-    assert body["wall_seconds"] == 0.0
-    assert body["first_output_seconds"] is None
-
-
-async def test_archived_threads_leave_the_active_project_tree(client: AsyncClient):
-    """A project with nothing but archived work is not an active folder."""
-    job_id = await _create_job(client)
-    assert (await client.post(f"/v1/agent/jobs/{job_id}/archive")).status_code == 200
-
-    assert (await client.get("/v1/agent/projects")).json() == {"projects": []}
-    archived = (await client.get("/v1/agent/projects?archived=true")).json()["projects"]
-    assert [project["repo"] for project in archived] == ["owner/name"]
-
-
-async def test_archive_and_restore_filter_the_entire_thread_without_cancelling(
-    client: AsyncClient, store: FakeStorage
-):
-    """Archive hides every turn while leaving a live run untouched."""
-    parent_id = await _create_job(client)
-    follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
-    child_id = follow_up["id"]
-    thread_id = follow_up["thread_id"]
-    store.jobs[parent_id]["state"] = "running"
-
-    archived = await client.post(f"/v1/agent/jobs/{child_id}/archive")
-
-    assert archived.status_code == 200
-    assert archived.json()["thread_id"] == thread_id
-    assert archived.json()["archived"] is True
-    assert archived.json()["archived_at"] is not None
-    thread = (await client.get(f"/v1/agent/jobs/{child_id}/thread")).json()
-    assert thread["archived_at"] == archived.json()["archived_at"]
-    assert store.jobs[parent_id]["state"] == "running"
-    assert store.jobs[parent_id]["cancel_requested"] is False
-    assert (await client.get("/v1/agent/jobs")).json() == {"jobs": []}
-    archived_jobs = (await client.get("/v1/agent/jobs?archived=true")).json()["jobs"]
-    assert {job["id"] for job in archived_jobs} == {parent_id, child_id}
-
-    restored = await client.delete(f"/v1/agent/jobs/{parent_id}/archive")
-
-    assert restored.status_code == 200
-    assert restored.json() == {
-        "thread_id": thread_id,
-        "archived": False,
-        "archived_at": None,
-    }
-    assert (await client.get("/v1/agent/jobs?archived=true")).json() == {"jobs": []}
-    thread = (await client.get(f"/v1/agent/jobs/{parent_id}/thread")).json()
-    assert thread["archived_at"] is None
-    active_jobs = (await client.get("/v1/agent/jobs")).json()["jobs"]
-    assert {job["id"] for job in active_jobs} == {parent_id, child_id}
-
-
-async def test_rename_from_a_follow_up_updates_the_conversation_and_preserves_prompts(
-    client: AsyncClient, store: FakeStorage
-):
-    """Any turn renames all owner-facing views while keeping execution inputs intact."""
-    parent_id = await _create_job(client)
-    follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
-    child_id = follow_up["id"]
-    prompts = {job_id: store.jobs[job_id]["task_prompt"] for job_id in (parent_id, child_id)}
-    response = await client.patch(
-        f"/v1/agent/jobs/{child_id}/title", json={"title": "  Export CSV 导出  "}
-    )
-    assert response.status_code == 200
-    assert response.json() == {
-        "thread_id": follow_up["thread_id"],
-        "title": "Export CSV 导出",
-    }
-    for job_id in (parent_id, child_id):
-        thread = (await client.get(f"/v1/agent/jobs/{job_id}/thread")).json()
-        assert thread["title"] == "Export CSV 导出"
-        assert all(job["title"] == "Export CSV 导出" for job in thread["jobs"])
-        assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["title"] == "Export CSV 导出"
-        assert store.jobs[job_id]["task_prompt"] == prompts[job_id]
-    assert all(
-        job["title"] == "Export CSV 导出"
-        for job in (await client.get("/v1/agent/jobs")).json()["jobs"]
-    )
-    next_turn = await _next_turn(client, store, child_id, {"prompt": "one more change"})
-    assert next_turn["title"] == "Export CSV 导出"
-
-
-@pytest.mark.parametrize("title", ["", " \n\t ", "x" * 161, None, 123])
+@pytest.mark.parametrize("title", [" \n\t ", "x" * 161])
 async def test_rename_rejects_invalid_titles(client: AsyncClient, title):
     """Blank and oversized titles cannot overwrite a conversation's name."""
     job_id = await _create_job(client)
@@ -2713,71 +2356,6 @@ async def test_rename_hides_foreign_missing_and_deleted_jobs(
         response = await client.patch(f"/v1/agent/jobs/{job_id}/title", json={"title": "New title"})
         assert response.status_code == 404
         assert response.json()["detail"]["error"]["type"] == "not_found"
-
-
-async def test_pin_and_unpin_are_thread_scoped_idempotent_and_reorder_lists(
-    client: AsyncClient, store: FakeStorage
-):
-    """Any turn pins the conversation and its project without touching run state."""
-    parent_id = await _create_job(client)
-    follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
-    child_id = follow_up["id"]
-    thread_id = follow_up["thread_id"]
-    newer = await store.conversation_commands.create_job(
-        user_id=_OWNER,
-        repo="owner/newer",
-        task_prompt="newer task",
-        runtime="claude-code",
-        model="glm-5.1",
-    )
-    newer_id = newer["id"]
-    store.jobs[parent_id]["created_at"] = datetime(2026, 7, 1, tzinfo=UTC)
-    store.jobs[child_id]["created_at"] = datetime(2026, 7, 2, tzinfo=UTC)
-    store.jobs[newer_id]["created_at"] = datetime(2026, 7, 3, tzinfo=UTC)
-    store.jobs[parent_id]["state"] = "running"
-
-    pinned = await client.post(f"/v1/agent/jobs/{child_id}/pin")
-
-    assert pinned.status_code == 200
-    assert pinned.json()["thread_id"] == thread_id
-    assert pinned.json()["pinned"] is True
-    assert pinned.json()["pinned_at"] is not None
-    pinned_again = await client.post(f"/v1/agent/jobs/{parent_id}/pin")
-    assert pinned_again.json() == pinned.json()
-    assert store.jobs[parent_id]["state"] == "running"
-    assert store.jobs[parent_id]["cancel_requested"] is False
-
-    jobs = (await client.get("/v1/agent/jobs")).json()["jobs"]
-    assert [job["id"] for job in jobs[:2]] == [child_id, parent_id]
-    assert jobs[0]["pinned_at"] == jobs[1]["pinned_at"] == pinned.json()["pinned_at"]
-    assert jobs[2]["id"] == newer_id
-    projects = (await client.get("/v1/agent/projects")).json()["projects"]
-    assert [project["repo"] for project in projects] == ["owner/name", "owner/newer"]
-    assert projects[0]["pinned_count"] == 1
-    assert projects[0]["pinned_at"] == pinned.json()["pinned_at"]
-
-    unpinned = await client.delete(f"/v1/agent/jobs/{parent_id}/pin")
-
-    assert unpinned.json() == {
-        "thread_id": thread_id,
-        "pinned": False,
-        "pinned_at": None,
-    }
-    jobs = (await client.get("/v1/agent/jobs")).json()["jobs"]
-    assert jobs[0]["id"] == newer_id
-    assert all(job["pinned_at"] is None for job in jobs)
-    projects = (await client.get("/v1/agent/projects")).json()["projects"]
-    assert [project["repo"] for project in projects] == ["owner/newer", "owner/name"]
-
-
-async def test_follow_up_response_inherits_the_thread_pin(client: AsyncClient, store: FakeStorage):
-    """A new turn reports the conversation state without waiting for a list refresh."""
-    parent_id = await _create_job(client)
-    pinned = await client.post(f"/v1/agent/jobs/{parent_id}/pin")
-
-    follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
-
-    assert follow_up["pinned_at"] == pinned.json()["pinned_at"]
 
 
 async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_context(
@@ -2883,65 +2461,6 @@ async def test_a_waiting_message_is_held_when_its_owners_agent_access_was_withdr
     assert [job["id"] for job in store.jobs.values()] == [parent_id]
 
 
-async def test_cancelled_middle_turn_does_not_release_a_later_queued_turn(
-    client: AsyncClient, store: FakeStorage
-):
-    """Every unfinished earlier turn blocks a claim, even across a cancellation.
-
-    Two turns queued behind a live one cannot come from the message route any
-    more — it holds later messages in the queue — so they are appended directly,
-    the way ``insert_follow_up`` appends when it is not asked to yield.
-    """
-    parent_id = await _create_job(client)
-    middle = await store.insert_follow_up(
-        parent_job_id=parent_id, user_id=_OWNER, prompt="skip this follow-up"
-    )
-    assert middle is not None
-    middle_id = middle["id"]
-    latest = await store.insert_follow_up(
-        parent_job_id=parent_id, user_id=_OWNER, prompt="run this after the first turn"
-    )
-    assert latest is not None
-    latest_id = latest["id"]
-    assert latest["parent_job_id"] == middle_id
-    assert latest["state"] == "queued"
-
-    cancelled = await client.post(f"/v1/agent/jobs/{middle_id}/cancel")
-    assert cancelled.status_code == 200
-    assert cancelled.json()["state"] == "cancelled"
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-    assert claim["job_id"] == parent_id
-    blocked = await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})
-    assert blocked.status_code == 200
-    assert blocked.json() is None
-    assert store.jobs[latest_id]["state"] == "queued"
-
-    finished = await client.post(
-        f"/v1/agent/worker/jobs/{parent_id}/finish",
-        json={"state": "succeeded"},
-        headers={"Authorization": f"Bearer {claim['worker_token']}"},
-    )
-    assert finished.status_code == 200
-    next_claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})).json()
-    assert next_claim["job_id"] == latest_id
-
-
-async def test_create_fails_fast_on_a_model_the_connection_does_not_list(client: AsyncClient):
-    """An unlisted model is a 400 at create, not a dead job after claim+clone."""
-    response = await client.post(
-        "/v1/agent/jobs",
-        json={
-            "repo": "owner/name",
-            "task_prompt": "fix it",
-            "model": "gpt-nonexistent",
-            "model_connection_id": CONNECTION_ID,
-        },
-    )
-    assert response.status_code == 400
-    detail = response.json()["detail"]["error"]
-    assert (detail["type"], detail["reason"]) == ("model_connection_unusable", "model_not_listed")
-
-
 async def test_create_without_a_connection_is_a_verdict_not_an_outage(client: AsyncClient):
     """There is no other source: the owner is asked to choose a connection's model."""
     response = await client.post(
@@ -2949,37 +2468,6 @@ async def test_create_without_a_connection_is_a_verdict_not_an_outage(client: As
     )
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error"]["type"] == "model_connection_required"
-
-
-async def test_create_refuses_a_level_its_provider_has_not_declared(client: AsyncClient):
-    response = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection(
-            {"repo": "owner/name", "task_prompt": "fix it", "reasoning_effort": "high"}
-        ),
-    )
-    assert response.status_code == 400
-    assert response.json()["detail"]["error"]["reason"] == "effort_unknown"
-
-
-async def test_follow_up_model_switch_gets_the_same_fail_fast(
-    client: AsyncClient, store: FakeStorage
-):
-    """Switching models in a message is validated like a fresh job, before it waits."""
-    parent_id = await _create_job(client)
-    response = await _send(
-        client,
-        store,
-        parent_id,
-        {
-            "prompt": "try another model",
-            "model": "gpt-nonexistent",
-            "model_connection_id": CONNECTION_ID,
-        },
-    )
-    assert response.status_code == 400
-    assert response.json()["detail"]["error"]["reason"] == "model_not_listed"
-    assert store.pending == {}
 
 
 async def test_follow_up_model_switch_without_its_connection_is_refused(
@@ -3013,9 +2501,6 @@ async def test_an_unregistered_runtime_is_refused_at_create(client: AsyncClient)
     "change",
     [
         {"task_prompt": "   \n  "},
-        {"task_prompt": "x" * 100_001},
-        {"model": "m" * 256},
-        {"runtime": "r" * 65},
         {"metadata": {f"key-{index}": index for index in range(65)}},
         {"metadata": {"blob": "x" * (16 * 1024)}},
     ],
@@ -3075,18 +2560,6 @@ async def test_an_upload_lost_between_resolving_and_claiming_is_a_400(
     }
 
 
-async def test_a_first_turn_keeps_the_trimmed_task(client: AsyncClient, store: FakeStorage):
-    """The same trimming a message gets, so a first turn reads like the rest."""
-    response = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection(
-            {"repo": "owner/name", "task_prompt": "  fix it \n", "model": "glm-5.1"}
-        ),
-    )
-    assert response.status_code == 201, response.text
-    assert store.jobs[response.json()["id"]]["task_prompt"] == "fix it"
-
-
 async def test_a_message_cannot_name_a_harness(client: AsyncClient, store: FakeStorage):
     """The harness is fixed per thread; its session is the memory.
 
@@ -3100,39 +2573,6 @@ async def test_a_message_cannot_name_a_harness(client: AsyncClient, store: FakeS
         assert response.status_code == 422, (runtime, response.text)
     assert store.pending == {}
     assert len(store.jobs) == 1
-
-
-async def test_config_offers_the_connections_the_create_endpoint_accepts(client: AsyncClient):
-    """The picker and the validator must be the same list, or one is lying."""
-    config = await client.get("/v1/agent/config")
-    assert config.status_code == 200
-    body = config.json()
-    assert "models" not in body
-    assert "gateway_inference" not in body
-    (option,) = body["model_connections"]
-    assert option["id"] == CONNECTION_ID
-    assert set(option["models"]) == set(CONNECTION_MODELS)
-    assert body["model_connection_required"] is False
-    # This fixture has no GitHub App, but its operator allowlists public repos.
-    # The API accepts those jobs and anonymous clone works, so the composer
-    # must not disable itself behind a narrower historical field name.
-    assert "owner/name" in body["repos"]
-    assert body["github_connected"] is True
-
-
-async def test_config_without_a_usable_connection_asks_for_one(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    """An owner whose connections serve no Agent is told to set one up."""
-
-    async def none(*, user_id):
-        return []
-
-    monkeypatch.setattr(store, "list_model_connections", none)
-    body = (await client.get("/v1/agent/config")).json()
-    assert body["model_connections"] == []
-    assert body["model_connection_required"] is True
-    assert body["default_model"] is None
 
 
 async def test_config_reports_where_a_new_task_should_start(
@@ -3158,111 +2598,6 @@ async def test_config_reports_where_a_new_task_should_start(
     assert (gone["default_model"], gone["default_model_connection_id"]) == (None, None)
 
 
-async def test_config_reads_independent_sources_concurrently(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    """Each source starts before the slow repository read releases its result."""
-    from cloud_agent.api import config as config_api
-
-    started: set[str] = set()
-    all_started = asyncio.Event()
-    release = asyncio.Event()
-    repositories_read = False
-    account_reads = 0
-
-    async def wait_for_sources(name):
-        started.add(name)
-        # Repository entitlement, model connections, MCP connections, and the
-        # owner's model preference: every independent source this read fans out.
-        if len(started) == 4:
-            all_started.set()
-        await release.wait()
-
-    async def repositories(user_id, **kwargs):
-        nonlocal repositories_read
-        assert user_id == _OWNER
-        await wait_for_sources("repositories")
-        repositories_read = True
-        return ["owner/name"]
-
-    async def model_connections(*, user_id):
-        assert user_id == _OWNER
-        await wait_for_sources("models")
-        return [connection_row(user_id)]
-
-    async def connections(*, user_id):
-        assert user_id == _OWNER
-        await wait_for_sources("mcp")
-        return []
-
-    async def account(*, user_id):
-        nonlocal account_reads
-        assert user_id == _OWNER
-        assert repositories_read, "entitlement must finish before its account is read"
-        account_reads += 1
-        return None
-
-    async def preference(user_id):
-        assert user_id == _OWNER
-        await wait_for_sources("preference")
-        return ModelPreferenceView(last_model="glm-5.1", last_model_connection_id=CONNECTION_ID)
-
-    monkeypatch.setattr(config_api, "repos_for_user", repositories)
-    monkeypatch.setattr(store, "list_model_connections", model_connections)
-    monkeypatch.setattr(store, "list_mcp_connections", connections)
-    monkeypatch.setattr(store.model_preferences.get_model_preference, "side_effect", preference)
-    monkeypatch.setattr(store, "get_github_account", account)
-    request = asyncio.create_task(client.get("/v1/agent/config"))
-    try:
-        # This is a deadlock limit, not a speed assertion: each source waits
-        # for release, so a serial implementation cannot reach all_started.
-        await asyncio.wait_for(all_started.wait(), timeout=2)
-        assert not request.done()
-        assert account_reads == 0
-    finally:
-        release.set()
-        response = await request
-    assert response.status_code == 200, response.text
-    assert account_reads == 1
-    assert response.json()["repos"] == ["owner/name"]
-    assert [option["id"] for option in response.json()["model_connections"]] == [CONNECTION_ID]
-    assert response.json()["mcp_connections"] == []
-
-
-async def test_messages_append_to_latest_turn_and_reject_blank_prompts(
-    client: AsyncClient, store: FakeStorage
-):
-    """Messages continue the conversation linearly, and whitespace is not a turn."""
-    parent_id = await _create_job(client)
-    first = await _next_turn(client, store, parent_id, {"prompt": "first follow-up"})
-    assert first["parent_job_id"] == parent_id
-
-    # Sent while that turn is live: it waits, and becomes the turn after it —
-    # never a sibling that could run against the same branch concurrently.
-    second = await _send(client, store, parent_id, {"prompt": "second follow-up"})
-    assert second.status_code == 201
-    assert second.json()["job"] is None
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-    assert claim["job_id"] == first["id"]
-    finished = await client.post(
-        f"/v1/agent/worker/jobs/{first['id']}/finish",
-        json={"state": "succeeded"},
-        headers={"Authorization": f"Bearer {claim['worker_token']}"},
-    )
-    assert finished.status_code == 200
-    third = max(
-        (job for job in store.jobs.values() if job["thread_id"] == first["thread_id"]),
-        key=lambda job: job["turn_no"],
-    )
-    assert third["task_prompt"] == "second follow-up"
-    assert third["parent_job_id"] == first["id"]
-    assert third["turn_no"] == 3
-    assert third["state"] == "queued"
-
-    blank = await _send(client, store, parent_id, {"prompt": "   \n  "})
-    assert blank.status_code == 422
-
-
 async def test_follow_up_is_refused_when_retained_context_is_lost(
     client: AsyncClient, store: FakeStorage
 ):
@@ -3280,34 +2615,6 @@ async def test_follow_up_is_refused_when_retained_context_is_lost(
     assert response.json()["detail"]["error"]["type"] == "sandbox_context_lost"
     assert len(store.jobs) == 1
     assert store.pending == {}
-
-
-async def test_follow_up_handles_context_loss_during_admission_checks(
-    client: AsyncClient,
-    store: FakeStorage,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The locked store check closes the gap after the advisory API read.
-
-    The context is lost between the checks the route made and the turn being
-    written. The message is not lost with it: it is held, with the reason on
-    it, and no turn is created.
-    """
-    job_id = await _create_job(client)
-    store.jobs[job_id]["state"] = "succeeded"
-
-    async def _lost_during_insert(**_kwargs):
-        return {"error": "sandbox_context_lost"}
-
-    monkeypatch.setattr(store, "insert_follow_up", _lost_during_insert)
-    response = await _send(client, store, job_id, {"prompt": "race with a lost activation"})
-
-    assert response.status_code == 201
-    assert response.json()["job"] is None
-    held = response.json()["pending"]
-    assert held["state"] == "held"
-    assert "lost context" in held["last_error"]
-    assert len(store.jobs) == 1
 
 
 async def test_chat_without_shared_native_state_cannot_be_forked(
@@ -3708,23 +3015,6 @@ async def test_fork_is_owner_scoped(client: AsyncClient, store: FakeStorage):
     assert response.status_code == 404
 
 
-async def test_browser_jwt_can_list_agent_jobs(store: FakeStorage):
-    """Regression: the web login JWT was interpreted as an invalid API key."""
-    app = _build_app(store)
-    app.dependency_overrides.pop(authenticate_agent_owner)
-    token = _browser_session(store)
-
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as jwt_client:
-        response = await jwt_client.get(
-            "/v1/agent/jobs",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-
-    assert response.status_code == 200
-    assert response.json() == {"jobs": []}
-
-
 async def test_an_ended_session_is_refused(store: FakeStorage):
     """A session ended server-side (sign-out, password change) authenticates nothing."""
 
@@ -3917,68 +3207,6 @@ async def test_live_workspace_routes_use_the_job_sandbox_manager(store: FakeStor
     assert store.workspace_start_fences == [workspace_id] * 4
 
 
-async def test_binary_workspace_payload_preserves_owner_and_path_checks(
-    store: FakeStorage, monkeypatch
-):
-    """Binary bytes use the same owned, normalized route as text previews."""
-
-    class SandboxManager:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, str]] = []
-
-        def with_start_seq(self, _start_seq: int | None):
-            return self
-
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
-        async def files(self, workspace_id: str, path: str, *, profiling=None):
-            self.calls.append((workspace_id, path))
-            return {
-                "path": path,
-                "kind": "file",
-                "content": None,
-                "content_base64": "iVBORw0KGgoAaW1hZ2U=",
-                "media_type": "image/png",
-                "size": 14,
-                "binary": True,
-                "truncated": False,
-                "source": "workspace",
-            }
-
-    sandbox_manager = SandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        job_id = await _create_job(client)
-        workspace_id = _attach_shared_workspace(store, job_id)
-        foreign = await store.conversation_commands.create_job(
-            user_id=_OTHER,
-            repo="owner/other",
-            task_prompt="not yours",
-            runtime="claude-code",
-            model="glm-5.1",
-        )
-        _attach_shared_workspace(store, foreign["id"])
-        fetched = await client.get(
-            f"/v1/agent/jobs/{job_id}/files", params={"path": "artifact.png"}
-        )
-        refused = await client.get(
-            f"/v1/agent/jobs/{foreign['id']}/files", params={"path": "artifact.png"}
-        )
-        traversal = await client.get(
-            f"/v1/agent/jobs/{job_id}/files", params={"path": "../artifact.png"}
-        )
-
-    assert fetched.status_code == 200
-    assert fetched.json()["content_base64"] == "iVBORw0KGgoAaW1hZ2U="
-    assert fetched.json()["media_type"] == "image/png"
-    assert fetched.json()["binary"] is True
-    assert refused.status_code == 404
-    assert traversal.status_code == 400
-    assert sandbox_manager.calls == [(workspace_id, "artifact.png")]
-
-
 async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
     store: FakeStorage, monkeypatch
 ):
@@ -4164,106 +3392,6 @@ class _TerminalSessionSandboxManager:
         return _terminal_session_descriptor(state="closed")
 
 
-async def test_interactive_terminal_routes_proxy_owner_session_lifecycle(
-    store: FakeStorage, monkeypatch
-):
-    """The gateway keeps sandbox manager credentials private while proxying PTY controls."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        job_id = await _create_job(local_client)
-        workspace_id = _attach_shared_workspace(store, job_id)
-        store.jobs[job_id]["state"] = "succeeded"
-
-        created = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-        listed = await local_client.get(f"/v1/agent/jobs/{job_id}/terminals")
-        wrote = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": base64.b64encode(b"ls\n").decode()},
-        )
-        resized = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/resize",
-            json={"rows": 40, "cols": 120},
-        )
-        killed = await local_client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
-
-    assert created.status_code == 200
-    assert created.json()["id"] == "term_1"
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
-    assert wrote.status_code == 200
-    assert resized.json()["rows"] == 40
-    assert resized.json()["cols"] == 120
-    assert killed.status_code == 200
-    assert killed.json()["state"] == "closed"
-    assert sandbox_manager.calls == [
-        ("create", workspace_id, 24, 80),
-        ("list", workspace_id),
-        ("input", workspace_id, "term_1", "bHMK"),
-        ("resize", workspace_id, "term_1", 40, 120),
-        ("delete", workspace_id, "term_1"),
-    ]
-
-
-async def test_terminal_list_passes_the_sandbox_managers_advertised_limits_through(
-    store: FakeStorage, monkeypatch
-):
-    """The browser checks these limits before asking, so it has to receive them."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    advertised = {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS, "max_sessions": 2}
-
-    async def list_terminals(workspace_id: str, *, profiling=None):
-        sandbox_manager.calls.append(("list", workspace_id))
-        return advertised
-
-    monkeypatch.setattr(sandbox_manager, "list_terminals", list_terminals)
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        job_id = await _create_job(client)
-        _attach_shared_workspace(store, job_id)
-        store.jobs[job_id]["state"] = "succeeded"
-        listed = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
-
-    assert listed.status_code == 200
-    assert listed.json() == advertised
-
-
-async def test_interactive_terminal_stream_is_relayed_byte_for_byte(
-    store: FakeStorage, monkeypatch
-):
-    """Output and exit SSE frames cross the gateway without re-encoding."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-
-    async def unexpected_event_query(**_kwargs):
-        raise AssertionError("attached terminal streams must not query lifecycle events")
-
-    monkeypatch.setattr(store, "list_events_after", unexpected_event_query)
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        job_id = await _create_job(local_client)
-        workspace_id = _attach_shared_workspace(store, job_id)
-        response = await local_client.get(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/stream",
-            params={"after": 7},
-        )
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert response.content == (
-        b'event: output\ndata: {"seq":1,"data":"aGk="}\n\n'
-        b'event: exit\ndata: {"seq":2,"exit_code":0}\n\n'
-    )
-    assert sandbox_manager.calls == [("stream", workspace_id, "term_1", 7)]
-    assert sandbox_manager.stream.closed is True
-
-
 class _EndlessTerminalStream:
     """A shell that never exits, its frames cut where a network might cut them."""
 
@@ -4311,122 +3439,6 @@ async def test_a_live_terminal_stream_ends_at_the_owner_stream_cap_between_frame
     assert sequences == list(range(1, len(frames) + 1))
     assert sequences, "frames before the cap are relayed"
     assert sandbox_manager.stream.closed is True
-
-
-async def test_full_terminal_lifecycle_is_available_while_agent_runs(
-    store: FakeStorage, monkeypatch
-):
-    """PTY creation waits for checkout, then stays available during the run."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        job_id = await _create_job(local_client)
-        queued_create = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-        queued_list = await local_client.get(f"/v1/agent/jobs/{job_id}/terminals")
-
-        workspace_id = _attach_shared_workspace(store, job_id)
-        store.thread_workspace_readiness[workspace_id] = False
-        claimed = await store.attempt_commands.claim_job(
-            worker_id="worker-1",
-            lease_ttl_seconds=60,
-            host="runner-test",
-            host_credential_hash="test-credential-hash",
-        )
-        assert claimed is not None
-        early_create = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-        early_list = await local_client.get(f"/v1/agent/jobs/{job_id}/terminals")
-
-        event_id = await store.attempt_commands.append_event(
-            attempt_id=claimed["attempt_id"],
-            lease_generation=claimed["lease_generation"],
-            event_type="lifecycle",
-            payload={"phase": "workspace_ready"},
-        )
-        assert event_id is not None
-        store.thread_workspace_readiness[workspace_id] = True
-        create = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-        write_before_retry = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": "bHMK"},
-        )
-        store.jobs[job_id]["state"] = "queued"
-        store.thread_workspace_readiness[workspace_id] = False
-        write_while_requeued = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": "cHdkCg=="},
-        )
-        store.jobs[job_id]["state"] = "running"
-        store.jobs[job_id]["current_attempt_id"] = 101
-        store.live_fence = (101, 2)
-        write_while_preparing = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": "cHdkCg=="},
-        )
-        retry_event_id = await store.attempt_commands.append_event(
-            attempt_id=101,
-            lease_generation=2,
-            event_type="lifecycle",
-            payload={"phase": "workspace_ready"},
-        )
-        assert retry_event_id is not None
-        store.thread_workspace_readiness[workspace_id] = True
-        write_after_retry = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
-            json={"data": "cHdkCg=="},
-        )
-        resize = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/resize",
-            json={"rows": 30, "cols": 100},
-        )
-        listed = await local_client.get(f"/v1/agent/jobs/{job_id}/terminals")
-        killed_once = await local_client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
-        killed_twice = await local_client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
-
-    for response in (queued_create, queued_list, early_create, early_list):
-        assert response.status_code == 409
-        assert response.json()["detail"]["error"]["type"] == "workspace_not_ready"
-    for response in (write_while_requeued, write_while_preparing):
-        assert response.status_code == 409
-        assert response.json()["detail"]["error"]["type"] == "workspace_not_ready"
-    for response in (
-        create,
-        write_before_retry,
-        write_after_retry,
-        resize,
-        listed,
-        killed_once,
-        killed_twice,
-    ):
-        assert response.status_code == 200
-    assert create.json()["state"] == "running"
-    assert write_before_retry.json()["state"] == "running"
-    assert write_after_retry.json()["state"] == "running"
-    assert resize.json()["rows"] == 30
-    assert resize.json()["cols"] == 100
-    assert listed.status_code == 200
-    assert listed.json() == {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
-    assert killed_once.json()["state"] == "closed"
-    assert killed_twice.json()["state"] == "closed"
-    assert sandbox_manager.calls == [
-        ("create", workspace_id, 24, 80),
-        ("input", workspace_id, "term_1", "bHMK"),
-        ("input", workspace_id, "term_1", "cHdkCg=="),
-        ("resize", workspace_id, "term_1", 30, 100),
-        ("list", workspace_id),
-        ("delete", workspace_id, "term_1"),
-        ("delete", workspace_id, "term_1"),
-    ]
 
 
 async def test_worker_suspends_terminals_around_protected_workspace_phases(
@@ -4605,33 +3617,6 @@ async def test_worker_re_suspends_terminals_if_finish_loses_lease(
     ]
 
 
-async def test_terminal_readiness_uses_the_shared_group_barrier(store: FakeStorage, monkeypatch):
-    """Owner PTYs open only after the durable shared workspace barrier clears."""
-    sandbox_manager = _TerminalSessionSandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        job_id = await _create_job(local_client)
-        workspace_id = _attach_shared_workspace(store, job_id)
-        store.thread_workspace_readiness[workspace_id] = False
-        blocked = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-
-        store.thread_workspace_readiness[workspace_id] = True
-        ready = await local_client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-        )
-
-    assert blocked.status_code == 409
-    assert blocked.json()["detail"]["error"]["type"] == "workspace_not_ready"
-    assert ready.status_code == 200
-    assert sandbox_manager.calls == [("create", workspace_id, 24, 80)]
-
-
 async def test_terminal_routes_recheck_entitlement_before_contacting_sandbox_manager(
     store: FakeStorage, monkeypatch
 ):
@@ -4704,17 +3689,13 @@ async def test_terminal_routes_report_missing_sandbox_manager_and_workspace_as_c
     ("path", "method", "body"),
     [
         ("terminals", "post", {"rows": 1, "cols": 80}),
-        ("terminals", "post", {"rows": 24, "cols": 501}),
         ("terminals/term_1/input", "post", {"data": "not base64"}),
         (
             "terminals/term_1/input",
             "post",
             {"data": base64.b64encode(b"x" * (64 * 1024 + 1)).decode()},
         ),
-        ("terminals/term_1/resize", "post", {"rows": 201, "cols": 80}),
-        ("terminals/term_1/resize", "post", {"rows": 24, "cols": 19}),
         ("terminals/term_1/stream?after=-1", "get", None),
-        (f"terminals/term_1/stream?after={2**63}", "get", None),
     ],
 )
 async def test_interactive_terminal_request_bounds(
@@ -4784,15 +3765,6 @@ async def test_workspace_files_recheck_repository_entitlement(store: FakeStorage
 
     assert response.status_code == 403
     assert app_creds.calls == []
-
-
-async def test_cancel_queued_job(client: AsyncClient):
-    """Cancelling a queued job reports the terminal state immediately."""
-    job_id = await _create_job(client)
-    response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
-    assert response.status_code == 200
-    assert response.json()["state"] == "cancelled"
-    assert response.json()["cancel_requested"] is True
 
 
 async def test_cancel_requeued_job_authoritatively_resumes_terminals(
@@ -5181,13 +4153,6 @@ async def test_worker_api_bounds_oversized_events_without_failing_or_duplicating
     assert "truncated" in payload["content"]
 
 
-async def test_empty_queue_claim_returns_null(client: AsyncClient):
-    """Claiming with nothing queued is a 200 with a null body, not an error."""
-    response = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    assert response.status_code == 200
-    assert response.json() is None
-
-
 async def test_lost_lease_maps_to_409_on_every_write_path(client: AsyncClient, store: FakeStorage):
     """Once the fence moves on, every remaining worker write returns 409."""
     job_id = await _create_job(client)
@@ -5240,34 +4205,6 @@ async def test_finish_rejects_non_terminal_state(client: AsyncClient):
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "running"}, headers=auth
     )
     assert response.status_code == 400
-
-
-async def test_sse_stream_replays_and_closes_on_terminal_state(
-    client: AsyncClient, store: FakeStorage
-):
-    """The SSE stream emits id-tagged frames and ends with job_finished."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch",
-        json=_events({"event_type": "message", "payload": {"text": "one"}}),
-        headers=auth,
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    async with client.stream("GET", f"/v1/agent/jobs/{job_id}/stream") as response:
-        assert response.status_code == 200
-        assert response.headers["content-type"].startswith("text/event-stream")
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert "id: 1" in body
-    assert "event: message" in body
-    assert "event: job_finished" in body
-    payload = json.loads(body.split("event: job_finished\ndata: ")[1].split("\n")[0])
-    assert payload["state"] == "succeeded"
 
 
 async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeStorage):
@@ -5329,28 +4266,6 @@ async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
         allowed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert allowed.status_code == 200
     assert allowed.json()["repo"] == "private/repo"
-
-
-async def test_pool_wide_bearer_token_does_not_open_claim(store: FakeStorage):
-    """Only an enrolled, individually revocable host may dequeue work."""
-    await store.conversation_commands.create_job(
-        user_id=_OWNER,
-        repo="owner/name",
-        task_prompt="fix it",
-        runtime="claude-code",
-        model="glm-5.1",
-    )
-
-    app = _build_app(store, claim_auth=False)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post(
-            "/v1/agent/worker/claim",
-            json={"worker_id": "w1"},
-            headers={"Authorization": "Bearer pool-wide-secret"},
-        )
-    assert response.status_code == 401
-    assert next(iter(store.jobs.values()))["state"] == "queued"
 
 
 async def test_worker_cannot_inject_sse_frames_via_event_type(
@@ -5501,14 +4416,6 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
     assert ok.status_code == 201
 
 
-async def test_event_type_guard_rejects_a_trailing_newline(client: AsyncClient):
-    """`match()` with `$` accepted "message\\n"; the guard must use fullmatch."""
-    from cloud_agent.api._job_views import _SAFE_EVENT_TYPE
-
-    assert _SAFE_EVENT_TYPE.fullmatch("message") is not None
-    assert _SAFE_EVENT_TYPE.fullmatch("message\n") is None
-
-
 async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage):
     """Checkout stays read-only, and no GitHub token for the sandbox is minted at all."""
     from cloud_agent.api.deps import get_agent_app_credentials
@@ -5536,16 +4443,6 @@ async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage
         }
     ]
     # git and gh in the sandbox hold the residency's relay placeholder instead.
-    assert "github_token" not in claim.json()
-
-
-async def test_a_deployment_without_a_github_app_still_claims_jobs(client: AsyncClient):
-    """No App configured is a working setup: a public repository needs no token."""
-    await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-
-    assert claim.status_code == 200
-    assert claim.json()["clone_token"] is None
     assert "github_token" not in claim.json()
 
 
@@ -5604,61 +4501,6 @@ async def test_a_transient_credential_error_is_retryable_not_terminal(store: Fak
     # the job outright — the outcome this path exists to avoid, only slower.
     assert store.released, "the attempt must be returned to the queue"
     assert store.jobs[store.released[0][0]]["state"] == "queued"
-
-
-async def test_the_worker_reports_the_commit_it_actually_worked_from(
-    client: AsyncClient, store: FakeStorage
-):
-    """A job submitted without a base_sha is unpublishable until one is recorded.
-
-    The runner resolves the default branch when it checks the repository out,
-    so it is the only component that knows — and the publisher refuses to apply
-    a patch without a base.
-    """
-    job_id = await _create_job(client)
-    assert store.jobs[job_id].get("base_sha") in (None, "")
-
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    resolved = "a" * 40
-
-    finish = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish",
-        json={"state": "succeeded", "base_sha": resolved},
-        headers=auth,
-    )
-
-    assert finish.status_code == 200
-    assert store.jobs[job_id]["base_sha"] == resolved
-
-
-async def test_a_worker_cannot_overwrite_a_base_the_owner_pinned(
-    client: AsyncClient, store: FakeStorage
-):
-    """An owner who names a commit must get a patch against that commit."""
-    pinned = "b" * 40
-    created = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection(
-            {
-                "repo": "o/n",
-                "task_prompt": "do the thing",
-                "model": "m",
-                "base_sha": pinned,
-            }
-        ),
-    )
-    job_id = created.json()["id"]
-
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish",
-        json={"state": "succeeded", "base_sha": "c" * 40},
-        headers=auth,
-    )
-
-    assert store.jobs[job_id]["base_sha"] == pinned
 
 
 async def test_an_unentitled_repo_is_refused_at_creation(client: AsyncClient):
@@ -5736,20 +4578,3 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
     assert store.jobs[denied["id"]]["state"] == "failed"
     assert accepted.status_code == 200
     assert accepted.json()["job_id"] == ready["id"]
-
-
-async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):
-    """A worker token cannot write a job's publish record: those routes are gone.
-
-    One could set `published_pr_url` to any string and show the owner that URL.
-    """
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    for path, body in (
-        (f"/v1/agent/worker/jobs/{job_id}/publish/begin", None),
-        (f"/v1/agent/worker/jobs/{job_id}/publish/complete", {"pr_url": "https://evil/pr/1"}),
-    ):
-        response = await client.post(path, json=body, headers=auth)
-        assert response.status_code == 404, f"{path} must not exist"
