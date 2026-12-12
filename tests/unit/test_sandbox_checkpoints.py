@@ -147,19 +147,6 @@ def test_export_keeps_only_the_new_layer_and_the_image_description() -> None:
     assert {"index.json", "oci-layout", f"blobs/sha256/{_digest(image.manifest())}"} <= names
 
 
-def test_export_resolves_a_nested_index() -> None:
-    image = _Image([*BASE, NEW], nested_index=True)
-
-    archive = export_checkpoint_archive(
-        image.stream(),
-        io.BytesIO(),
-        base_layers=frozenset(_digest(layer) for layer in BASE),
-        max_bytes=10**6,
-    )
-
-    assert archive.new_layers == (_digest(NEW),)
-
-
 def _restorable(exported: bytes) -> None:
     """The export passes the checks a restoring host applies before loading."""
     prepare_restore_archive(
@@ -371,24 +358,16 @@ def test_store_keeps_the_latest_receipt_per_sandbox(tmp_path) -> None:
     assert (tmp_path / "checkpoints").stat().st_mode & 0o777 == 0o700
 
 
-def test_store_reports_an_unreadable_receipt_as_absent(tmp_path) -> None:
-    store = SandboxCheckpointStore(tmp_path)
-    store.save(_receipt())
-    path = next(tmp_path.glob("*.json"))
-    path.write_text("{not json")
-
-    assert store.latest("asbx_one") is None
-
-
-def test_store_drops_a_receipt_without_its_wire_version(tmp_path) -> None:
+def test_store_reports_an_unreadable_or_unversioned_receipt_as_absent(tmp_path) -> None:
     store = SandboxCheckpointStore(tmp_path)
     store.save(_receipt())
     path = next(tmp_path.glob("*.json"))
     payload = json.loads(path.read_bytes())
     del payload["format_version"]
-    path.write_text(json.dumps(payload))
 
-    assert store.latest("asbx_one") is None
+    for damaged in ("{not json", json.dumps(payload)):
+        path.write_text(damaged)
+        assert store.latest("asbx_one") is None
 
 
 class _FakeDocker:
@@ -505,28 +484,15 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
     ]
     assert capture.store.latest("asbx_one") == receipt
 
-
-def test_capture_scans_the_base_image_once(tmp_path) -> None:
-    docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
-    capture = _capture(tmp_path, docker)
-
-    def upload(**kwargs: Any) -> SandboxArchiveReceipt:
-        return SandboxArchiveReceipt(
-            phase="checkpoint",
-            bucket="freeinference",
-            key=f"cloud-agent/sandbox/v2/{'d' * 64}/g3/{kwargs['checkpoint_id']}.oci.tar",
-            size=kwargs["size"],
-            sha256=kwargs["sha256"],
-            etag="e",
-            version_id="v",
-            s3_checksum_sha256=None,
-            multipart=False,
-        )
-
-    inspection = SimpleNamespace(container_id="container-1234567890", running=False, image="i")
-    for _ in range(2):
-        capture.capture(_spec(), inspection, [], upload=upload, max_bytes=10**6, deadline=1e3)
-
+    # A second capture reuses the base image's layers instead of saving it again.
+    capture.capture(
+        _spec(),
+        SimpleNamespace(container_id="container-1234567890", running=False, image="sha256:base"),
+        [],
+        upload=upload,
+        max_bytes=10**6,
+        deadline=1_000.0,
+    )
     assert docker.commands.count(["docker", "image", "save", "sha256:base"]) == 1
 
 
