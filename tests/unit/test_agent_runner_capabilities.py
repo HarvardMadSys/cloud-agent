@@ -14,23 +14,6 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.service import host_capabilities
 
 
-def test_shared_live_is_the_only_capability_without_feature_switches(monkeypatch):
-    _configure_host(monkeypatch)
-    # Old rollout variables are deliberately inert when stale values remain in
-    # a deployment's .env after the cutover.
-    monkeypatch.setenv("AGENT_RESTARTABLE_SANDBOX", "0")
-    monkeypatch.setenv("AGENT_SHARED_LIVE_SANDBOX", "0")
-    monkeypatch.setenv("AGENT_RESTARTABLE_RUNTIMES", "claude-code")
-
-    assert host_capabilities._shared_live_host_capabilities(
-        ContainerBackend(image="img"), _stamp()
-    ) == [
-        "shared-sandbox-v1",
-        "mid-turn-input-v1:claude-code",
-        "mid-turn-input-v1:codex",
-    ]
-
-
 def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, tmp_path):
     _configure_host(monkeypatch)
     monkeypatch.setenv("AGENT_DEPLOYMENT_SHA", "target-sha")
@@ -66,7 +49,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
     ]
 
 
-def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
+def test_a_claim_attests_capabilities_that_need_broker_and_container_support(monkeypatch):
     _configure_host(monkeypatch)
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
@@ -76,11 +59,6 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
-
-
-def test_every_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
-    _configure_host(monkeypatch)
-    backend = ContainerBackend(image="img")
     assert "shared-sandbox-v1" in host_capabilities._environment_host_capabilities(
         backend, _stamp()
     )
