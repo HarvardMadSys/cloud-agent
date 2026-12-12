@@ -2,7 +2,7 @@
 
 // The parts of the product window that show what the hero leads with: the
 // new-task screen with its owner's portrait and a suggestion for the next
-// request, Rewrite prompt in the composer, and a prompt that keeps the
+// request, Automatic prompt optimization in the composer, and a prompt that keeps the
 // rewrite's sections. Like the rest of the window, they are drawn for the
 // likeness and hidden from assistive technology; the page says the same.
 
@@ -88,7 +88,7 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
 }
 
 /**
- * The composer's Rewrite prompt, under the text as in the app: it wakes once
+ * The composer's Automatic prompt optimization, under the text as in the app: it wakes once
  * there is text, and says what it did once done, in the app's words.
  */
 export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; ready: boolean }) {

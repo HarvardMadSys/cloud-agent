@@ -108,7 +108,7 @@ describe("the client's own words for a failed request", () => {
 
 describe('a refusal the client words itself', () => {
   const refusals = { rewrite_limit: 'rewrite.refused.limit' } as const;
-  const service = 'Too many rewrites in the last hour. Try again later.';
+  const service = 'Too many optimizations in the last hour. Try again later.';
 
   /** `cause` as a call that knows its endpoint's codes rethrows it. */
   function rethrown(cause: unknown): unknown {

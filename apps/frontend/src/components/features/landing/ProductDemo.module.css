@@ -759,7 +759,7 @@
   opacity: 0.45;
 }
 
-/* Rewrite prompt, under the text as in the app. */
+/* Automatic prompt optimization, under the text as in the app. */
 .rewrite {
   padding: 0 8px 1px;
 }
