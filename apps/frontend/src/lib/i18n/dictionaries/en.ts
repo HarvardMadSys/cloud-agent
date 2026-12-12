@@ -28,7 +28,7 @@ export const en = {
   ...landingEn,
   ...countsEn,
   'environment.title': 'Environment',
-  'environment.configure': 'Configure Environment',
+  'environment.configure': 'Configure environment',
   'environment.sectionTitle': 'Environments',
   'environment.description':
     'Save how a repository is prepared — variables, install and start scripts, and common commands — so every new task starts ready.',
