@@ -121,6 +121,10 @@ Complexity and size limits only ratchet down (#771):
 
 - Branch off `dev` as `<user>/<scope>/<name>`; pull requests target `dev`.
   Keep each one to a single feature, fix or documentation change.
+- Every pull request gets one or more agent reviews before it merges, and one
+  that changes the architecture also gets another core developer's review.
+  Address each finding; see
+  [development-process.md](docs/developer/development-process.md).
 - Never commit secrets. This repository is public.
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record

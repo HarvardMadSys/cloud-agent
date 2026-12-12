@@ -26,6 +26,7 @@ under the MIT license; bugs and questions go to its
 | Find the table that holds a piece of state, and see what the database enforces by itself | [Database schema](database-schema.md) |
 | See the API this service serves, as its committed contract | [Changing an API](development.md#changing-an-api) |
 | Send a change | [Contributing](contributing.md) |
+| See how a change is reviewed and merged, and what is reviewed every week and month | [Development process](development-process.md) |
 | Translate a page, or update a translation after an English edit | [Translating the docs](translations.md) |
 | Change the owner web app, and see the rules and APIs behind each feature | [The owner web app](web-app.md) |
 | Set up sign-up and the waiting list, and see how a request is admitted | [Accounts and the waiting list](local-accounts.md) |
@@ -58,6 +59,7 @@ development
 code-structure
 database-schema
 contributing
+development-process
 translations
 ```
 
