@@ -99,6 +99,9 @@ def test_an_absent_block_is_not_an_error() -> None:
         capacity_block(memory_available_bytes=200_000_000_000),
         capacity_block(missing={"cpu": None, "memory": None}, cpu_percent=None),
         capacity_block(missing={"cpu": "warming_up", "memory": None}),
+        capacity_block(memory_total_bytes=None, missing={"cpu": None, "memory": None}),
+        capacity_block(cpu_window_seconds=None),
+        capacity_block(linux_boot_id=None),
     ],
 )
 def test_an_unusable_block_is_dropped(block: object) -> None:

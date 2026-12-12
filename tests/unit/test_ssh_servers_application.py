@@ -67,6 +67,7 @@ async def test_a_public_address_is_pinned(monkeypatch, address, answers, expecte
         ("10.0.0.5", [], "not_public"),
         ("2001:db8::1", [], "ipv6_only"),
         ("gpu.example.org", ["93.184.216.34", "127.0.0.1"], "not_public"),
+        ("gpu.example.org", ["93.184.216.34", "fd00::1"], "not_public"),
         ("gpu.example.org", ["2606:4700::1"], "ipv6_only"),
         ("gpu.example.org", socket.gaierror("no such name"), "unresolvable"),
         ("not a host", [], "unresolvable"),
@@ -222,6 +223,7 @@ async def test_a_login_check_pins_the_host_key_and_never_puts_the_key_in_argv(
         ("Host key verification failed.", "host_key_changed"),
         ("ubuntu@93.184.216.34: Permission denied (publickey).", "auth_failed"),
         ("connect to host 93.184.216.34 port 22: Connection refused", "refused"),
+        ("connect to host 93.184.216.34 port 22: Connection timed out", "timeout"),
         ("kex_exchange_identification: read: Connection reset by peer", "failed"),
     ],
 )

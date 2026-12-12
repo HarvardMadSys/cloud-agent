@@ -78,6 +78,11 @@ def test_a_finished_answer_succeeds_with_its_usage(client):
             id="only-choice-one",
         ),
         pytest.param([{"choices": ["bad"]}], id="non-object-choice"),
+        pytest.param([{"choices": {"index": 0}}], id="choices-not-a-list"),
+        pytest.param(
+            [{"choices": [{"index": 0, "delta": [], "finish_reason": None}]}],
+            id="non-object-delta",
+        ),
         pytest.param([_chunk({"content": "partial"})], id="no-finish-reason"),
         pytest.param(
             [_chunk({"content": "partial"}), {"error": {"message": "leak sk-secret"}}],

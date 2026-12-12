@@ -175,6 +175,7 @@ def test_validate_rejects_invalid_or_unbounded_arguments(arguments) -> None:
         ("brave", "serper-secret", "brave-secret", "parallel-secret", "brave"),
         ("parallel", "serper-secret", "brave-secret", "parallel-secret", "parallel"),
         ("serper", "", "brave-secret", "parallel-secret", None),
+        ("parallel", "serper-secret", "brave-secret", "", None),
         ("unknown", "serper-secret", "brave-secret", "parallel-secret", None),
     ],
 )

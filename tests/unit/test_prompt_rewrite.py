@@ -256,6 +256,7 @@ async def test_switched_off_connections_rewrite_nothing(monkeypatch):
     [
         (429, "rewrite_rate_limited", 429),
         (401, "rewrite_provider_failed", 502),
+        (400, "rewrite_provider_failed", 502),
     ],
 )
 async def test_a_provider_refusal_names_its_category_and_never_its_body(status, error_type, code):

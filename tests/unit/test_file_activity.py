@@ -100,7 +100,7 @@ def test_classification_reads_exact_recorded_tool_names(tool, kind, action):
 
 @pytest.mark.parametrize(
     "tool",
-    ["Bash", "read_later", None, 7],
+    ["Bash", "read_later", "", None, 7],
 )
 def test_a_shell_or_unknown_tool_is_never_file_activity(tool):
     assert classify(tool) == (None, "unknown")

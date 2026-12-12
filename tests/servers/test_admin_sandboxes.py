@@ -1167,12 +1167,16 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
     commands.request_admin_delete.assert_not_awaited()
 
 
-async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal_probe):
-    app, queries, commands, _, sandbox_manager, _ = terminal_probe
+@pytest.mark.parametrize("failure", ["refused_url", "missing_row"])
+async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal_probe, failure):
+    app, queries, commands, _, sandbox_manager, sandbox_manager_factory = terminal_probe
     queries.detail.return_value = sandbox_detail()
-    sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
-        410, "PRIVATE lost"
-    )
+    if failure == "refused_url":
+        sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
+    else:
+        sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
+            410, "PRIVATE lost"
+        )
     app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: True
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
@@ -1185,7 +1189,7 @@ async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal
             },
         )
 
-    assert response.status_code == 409
+    assert response.status_code == (503 if failure != "missing_row" else 409)
     assert "PRIVATE" not in response.text
     commands.request_admin_delete.assert_not_awaited()
 
@@ -1489,6 +1493,7 @@ async def test_the_stop_control_still_names_the_reviewed_container(setup):
         {"limit": 0},
         {"limit": 201},
         {"cursor": "bad"},
+        {"cursor": ""},
         {"cursor": encode_cursor(SandboxCursor(scope="another-surface", after_id="asbx_one"))},
     ],
 )

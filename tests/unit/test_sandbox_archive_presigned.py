@@ -455,6 +455,8 @@ def test_a_redirect_is_s3s_refusal_and_is_not_followed(chain: Chain) -> None:
     [
         ({"ACL": "public-read"}, TypeError),
         ({"IfNoneMatch": '"an-etag"'}, TypeError),
+        ({"ChecksumAlgorithm": "CRC32"}, TypeError),
+        ({"Body": bytearray(b"bytes")}, TypeError),
         ({"Body": b"longer than signed"}, ValueError),
     ],
 )
@@ -549,6 +551,7 @@ def test_the_relay_signer_sends_the_managers_token_and_reads_the_answer() -> Non
 @pytest.mark.parametrize(
     "answer",
     [
+        httpx.Response(200, json={"requests": []}),
         httpx.Response(200, content=b"not json"),
         httpx.Response(
             200,

@@ -167,7 +167,7 @@ def test_a_credential_signed_by_another_secret_is_refused(monkeypatch):
         parse_host_token(token)
 
 
-@pytest.mark.parametrize("token", ["not-a-token", "ajt.a.b"])
+@pytest.mark.parametrize("token", ["", "not-a-token", "ajt.a.b"])
 def test_malformed_host_credentials_are_refused(token):
     with pytest.raises(InvalidHostToken):
         parse_host_token(token)

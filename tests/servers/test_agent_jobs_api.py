@@ -2358,6 +2358,16 @@ async def test_rename_hides_foreign_missing_and_deleted_jobs(
         assert response.json()["detail"]["error"]["type"] == "not_found"
 
 
+async def test_follow_up_response_inherits_the_thread_pin(client: AsyncClient, store: FakeStorage):
+    """A new turn reports the conversation state without waiting for a list refresh."""
+    parent_id = await _create_job(client)
+    pinned = await client.post(f"/v1/agent/jobs/{parent_id}/pin")
+
+    follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
+
+    assert follow_up["pinned_at"] == pinned.json()["pinned_at"]
+
+
 async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_context(
     client: AsyncClient, store: FakeStorage
 ):

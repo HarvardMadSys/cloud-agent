@@ -149,6 +149,7 @@ def test_any_empty_connection_setting_turns_the_feature_off(key):
         ("sign_in_provider.authorize_url", "http://console.provider.example/authorize"),
         ("sign_in_provider.jwks_url", "https:///no-host"),
         ("sign_in_provider.issuer", "https://api.provider.example with space"),
+        ("sign_in_provider.name", "x" * 65),
     ],
 )
 def test_an_unusable_value_turns_the_feature_off_rather_than_failing_later(key, value):
@@ -158,6 +159,7 @@ def test_an_unusable_value_turns_the_feature_off_rather_than_failing_later(key, 
 @pytest.mark.parametrize(
     ("key", "value"),
     [
+        ("sign_in_provider.name", "x" * 65),
         ("sign_in_provider.authorize_url", "https://console.provider.example/authorize?x=1"),
         ("sign_in_provider.token_url", "http://api.provider.example/v1/identity/token"),
         ("sign_in_provider.issuer", "two words"),

@@ -60,6 +60,7 @@ def test_plugin_names_reject_options_and_ambiguous_marketplaces(name):
         "https://example.com/plugins.git?token=secret",
         "https://example.com/plugins.git#secret",
         "https://example.com:8443/plugins.git",
+        "https://example.com:notaport/plugins.git",
         "https://example.com/\nplugins.git",
     ],
 )

@@ -159,6 +159,7 @@ async def test_malformed_archive_cursor_returns_validation_error_without_echo(ap
 @pytest.mark.parametrize(
     "body",
     [
+        {"content": "x" * 241, "repo": None},
         {"content": "Use pnpm"},
         {"content": "Use pnpm", "repo": None, "extra": True},
     ],

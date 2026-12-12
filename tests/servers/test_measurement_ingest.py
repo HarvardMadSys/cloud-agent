@@ -411,6 +411,8 @@ def test_a_manifest_naming_an_unknown_operation_is_refused():
     "changes",
     [
         {"target": {"unknown": "value"}},
+        {"target": {"host": None}},
+        {"admission_instances": ["not-an-object"]},
         {"admission_instances": [{"instance": "cp-1", "max_operations": 0}]},
     ],
 )
@@ -482,6 +484,7 @@ def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, 
     [
         {"truncated": True},
         {"missing_producers": ["sandbox_manager"]},
+        {"dropped_spans": 1},
         {
             "facts": {
                 "operation": "attempt.startup",
@@ -511,9 +514,14 @@ def test_run_ids_are_safe_admin_path_segments():
     "changes",
     [
         {"coverage_scope": "browser_interaction"},
+        {"interaction_id": None},
         {"end_to_end_complete": True},
+        {"producer": "control-plane"},
         {"start_boundary": None},
+        {"end_boundary": None},
+        {"outcome": "completed"},
         {"stages": [{"stage": {"not": "text"}, "duration_us": 1}]},
+        {"stages": [{"stage": "read", "duration_us": 1, "children": None}]},
         {"milestones": [{"name": "ready", "offset_us": 1, "source": {"not": "text"}}]},
     ],
 )

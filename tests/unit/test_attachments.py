@@ -338,6 +338,7 @@ def test_the_most_a_conversation_may_hold_is_what_the_host_imports() -> None:
     "files",
     [
         [("a.txt", b"x"), ("block.bin", b"y" * 512), ("over.bin", b"z" * 513)],
+        [("docs/a.md", b"a"), ("docs/b.md", b"b"), ("docs/sub/c.md", b"c" * 1000)],
         [("空格 和中文.md", b"cv"), ("\U00020000/\U00020001/f", b"x"), ("é" * 101, b"e")],
         [("d" * 99 + "/f", b"x"), ("e" * 100 + "/f", b"x"), ("g" * 300 + "/" + "h" * 211, b"x")],
         [(_deepest_upload(f"{index:03d}"), b"x" * index) for index in range(3)],

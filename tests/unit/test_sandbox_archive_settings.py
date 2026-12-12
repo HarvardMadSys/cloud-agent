@@ -103,6 +103,7 @@ def test_policy_rejects_destination_and_credential_injection(field: str, value: 
         {"kms_key_arn": "arn:aws:kms:us-east-1:123456789012:alias/archive"},
         {"max_archive_bytes": True},
         {"multipart_part_bytes": 1024},
+        {"revision": True},
     ],
 )
 def test_enabled_policy_rejects_incomplete_mismatched_or_unbounded_values(changes: dict) -> None:

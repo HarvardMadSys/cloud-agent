@@ -2235,6 +2235,7 @@ def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypat
         b"31 0 300\n",
         b"31 10001 300 extra\n",
         b"31 10001 300\n31 10001 301\n",
+        "31 10001 300\N{SNOWMAN}\n".encode(),
     ],
 )
 def test_shared_writer_manifest_rejects_values_outside_the_identity_fence(payload):

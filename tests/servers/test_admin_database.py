@@ -542,7 +542,7 @@ async def test_setup_cannot_replace_a_running_pgadmin_account(database_api, setu
     assert list(setup_volume.iterdir()) == []
 
 
-@pytest.mark.parametrize("configured", [True])
+@pytest.mark.parametrize("configured", [False, True])
 async def test_missing_setup_storage_is_sanitized(database_api, monkeypatch, tmp_path, configured):
     client, _, result, _, _, _ = database_api
     result["error"] = httpx.ConnectError("private diagnostics")

@@ -885,7 +885,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     )
 
 
-@pytest.mark.parametrize("thread_ids", [[], ["a", "a"]])
+@pytest.mark.parametrize("thread_ids", [[], [""], ["a", "a"]])
 async def test_session_mutations_refuse_ambiguous_selections(client: AsyncClient, thread_ids):
     for path, body in (
         ("archive", {"thread_ids": thread_ids, "archived": False}),

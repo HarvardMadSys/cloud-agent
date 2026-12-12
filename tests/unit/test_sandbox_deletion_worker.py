@@ -275,6 +275,8 @@ async def test_unconfirmed_discard_retries_without_aborting_or_uploading(monkeyp
         (401, "same credential"),
         (404, "container inventory and sandbox manager version"),
         (409, "exact container is stopped and idle"),
+        (410, "reviewed container on that host"),
+        (422, "sandbox manager is up to date"),
         (429, "sandbox manager is busy"),
         (503, "Check its sandbox manager logs"),
     ],

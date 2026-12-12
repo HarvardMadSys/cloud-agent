@@ -398,6 +398,7 @@ def test_a_binary_that_is_not_the_requested_version_is_refused(
     "step, problem",
     [
         ("install", "could not prepare the probe member: Permission denied"),
+        ("/bin/sh", "could not prepare the probe workspace: Permission denied"),
     ],
 )
 def test_a_member_that_cannot_be_laid_out_is_reported(

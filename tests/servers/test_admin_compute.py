@@ -482,6 +482,34 @@ async def test_remove_server_requires_a_valid_reviewed_revision(compute_api, mon
 
 
 @pytest.mark.asyncio
+async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_api):
+    client, _, _ = compute_api
+
+    response = await client.get("/admin/agent/compute-autoscaling/cloudlab", headers=ADMIN)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["policy"]["revision"] == 0
+    assert body["policy"]["enabled"] is False
+    assert body["policy"]["connection_id"] is None
+    assert body["policy"]["ssh_connection_id"] is None
+    assert body["policy"]["deployment_profiles"] == []
+    assert body["policy"]["slot_policy"] == {
+        "formula_version": 1,
+        "cpu_reservation_fraction": 0.75,
+        "cpu_per_slot": 2,
+        "memory_reserve_gib": 8,
+        "memory_per_slot_gib": 4,
+        "min_slots": 2,
+        "max_slots": 128,
+    }
+    assert "created_at" not in body["policy"]
+    assert body["runtime"]["last_decision"] == {}
+    assert body["members"] == []
+    assert body["profile_reservations"] == []
+
+
+@pytest.mark.asyncio
 async def test_cloudlab_preferred_nodes_fail_closed_with_safe_error(compute_api):
     client, _, app = compute_api
     app.state.compute_commands.cloudlab_inventory.preferred_nodes.side_effect = (

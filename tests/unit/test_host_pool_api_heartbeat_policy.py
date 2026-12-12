@@ -88,6 +88,7 @@ async def test_the_beat_that_switches_an_update_answers_with_what_it_switched_to
     ("part", "error", "message"),
     [
         ("archive_settings", SandboxArchivePolicyError, "region is required"),
+        ("host_settings", TypeError, "host settings"),
         ("runtime_policy", TypeError, "agent versions"),
     ],
 )

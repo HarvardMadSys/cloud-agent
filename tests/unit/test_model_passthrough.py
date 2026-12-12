@@ -250,6 +250,7 @@ def test_an_unreadable_body_is_forwarded_all_the_same(meter, provider, records):
         {"AGENT_COMPAT_UPSTREAM_URL": "https://user@provider.example"},
         {"AGENT_COMPAT_UPSTREAM_KEY": _KEY},
         {"AGENT_COMPAT_TOKEN": "t" * 64},
+        {"AGENT_COMPAT_CLIENT": "responses"},
     ],
 )
 def test_a_passthrough_launch_carries_an_origin_and_nothing_secret(changes):

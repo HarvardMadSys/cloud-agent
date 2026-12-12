@@ -132,6 +132,10 @@ async def test_list_cursor_keeps_window_and_rejects_a_different_cohort(setup):
         (PREFIX, {"since": END.isoformat(), "until": START.isoformat()}),
         # Past the calendar's edges in UTC.
         (PREFIX, {"until": "0001-01-03T00:00:00Z"}),
+        (
+            PREFIX + "/athr_other",
+            {"since": "0001-01-01T00:00:00+01:00", "until": "0001-01-02T00:00:00Z"},
+        ),
         (PREFIX + "/athr_other", {"since": START.isoformat()}),
         (PREFIX + "/athr_other", {"limit": 0}),
     ],
