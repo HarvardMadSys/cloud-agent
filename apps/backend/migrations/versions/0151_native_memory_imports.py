@@ -27,16 +27,16 @@ its replacement does.
 The downgrade drops the records and makes every imported memory one an agent
 saved, which it is: the memories stay.
 
-Revision ID: 0150_native_memory_imports
-Revises: 0149_email_verification_codes
+Revision ID: 0151_native_memory_imports
+Revises: 0150_mcp_catalog_entry_rows
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0150_native_memory_imports"
-down_revision = "0149_email_verification_codes"
+revision = "0151_native_memory_imports"
+down_revision = "0150_mcp_catalog_entry_rows"
 branch_labels = None
 depends_on = None
 

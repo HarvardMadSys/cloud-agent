@@ -2041,7 +2041,7 @@ msgstr ""
 "512 条记录。"
 
 #: ../developer/database-schema.md
-msgid "`0150_native_memory_imports.py`"
+msgid "`0151_native_memory_imports.py`"
 msgstr ""
 
 #: ../developer/database-schema.md

@@ -128,7 +128,7 @@ ask for no code.
 
 ### Notes kept in sandboxes become repository memories
 
-`0150_native_memory_imports` lets a memory's origin be `native`, for one
+`0151_native_memory_imports` lets a memory's origin be `native`, for one
 imported from the notes Claude Code keeps in a chat's sandbox, and adds
 `agent_native_memory_imports`, which records each text imported into a
 repository's memory. It changes no row. Replacing the `CHECK` on

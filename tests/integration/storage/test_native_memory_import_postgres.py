@@ -321,7 +321,7 @@ async def test_a_downgrade_keeps_imported_memories_as_ones_an_agent_saved(
         )
     finally:
         await conn.close()
-    downgrade_to(config, "0149_email_verification_codes")
+    downgrade_to(config, "0150_mcp_catalog_entry_rows")
     conn = await asyncpg.connect(**config)
     try:
         assert await conn.fetchval("SELECT origin FROM agent_memories") == "agent"
