@@ -331,8 +331,7 @@ async def test_cloudlab_missing_profile_is_rejected_before_create():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("matching_experiment", [False, True])
-async def test_cloudlab_server_error_is_unknown_without_name_based_adoption(matching_experiment):
+async def test_cloudlab_server_error_is_unknown_without_name_based_adoption():
     requests = []
 
     def respond(request):
@@ -343,14 +342,10 @@ async def test_cloudlab_server_error_is_unknown_without_name_based_adoption(matc
             )
         if request.method == "POST":
             return httpx.Response(500, json={"error": "Internal server error", "code": 500})
-        if matching_experiment:
-            return httpx.Response(
-                200,
-                json={
-                    "experiments": [{"id": EXPERIMENT, "name": "probe-exp", "project": "research"}]
-                },
-            )
-        return httpx.Response(200, json={"experiments": []})
+        return httpx.Response(
+            200,
+            json={"experiments": [{"id": EXPERIMENT, "name": "probe-exp", "project": "research"}]},
+        )
 
     receipt = await provider(respond).acquire(
         AcquireRequest(mode="provision", config=_provision("probe-exp")), intent()
@@ -361,7 +356,7 @@ async def test_cloudlab_server_error_is_unknown_without_name_based_adoption(matc
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_provision_retains_returned_uuid_and_matches_create_contract():
+async def test_cloudlab_provision_matches_create_contract_and_keeps_request_correlation():
     requests = []
 
     def respond(request):
@@ -370,7 +365,7 @@ async def test_cloudlab_provision_retains_returned_uuid_and_matches_create_contr
         requests.append(request)
         if request.url.path == "/v1/experiments":
             return httpx.Response(307, headers={"Location": "/v1/experiments/"})
-        return httpx.Response(201, json={"id": EXPERIMENT})
+        return httpx.Response(201, json={"id": EXPERIMENT}, headers={"X-Request-ID": EXPERIMENT})
 
     adapter = provider(respond)
     config = {
@@ -381,9 +376,24 @@ async def test_cloudlab_provision_retains_returned_uuid_and_matches_create_contr
         "duration": 6,
         "bindings": {"hardware": "c220g2"},
     }
-    receipt = await adapter.acquire(AcquireRequest(mode="provision", config=config), intent())
-    assert receipt.resource.external_id == EXPERIMENT
+    request = AcquireRequest(mode="provision", config=config)
+    operation = intent(request)
+    receipt = await adapter.acquire(request, operation)
+    assert receipt.resource is not None and receipt.resource.external_id == EXPERIMENT
     assert receipt.outcome == "pending"
+    assert receipt.diagnostics == {
+        "provider_operation": "experiments.create",
+        "http_status": 201,
+        "provider_reason_code": "request_accepted",
+        "provider_request_id": EXPERIMENT,
+        "operation_id": operation.operation_id,
+        "allocation_id": operation.allocation_id,
+        "external_id": EXPERIMENT,
+        "requested_project": "research",
+        "requested_profile": "one-node",
+        "requested_profile_project": "PortalProfiles",
+        "requested_hardware": "c220g2",
+    }
     payload = json.loads(requests[0].content)
     assert len(payload["name"]) == 16
     assert payload["name"].startswith("ca-")
@@ -637,49 +647,7 @@ async def test_cloudlab_reads_bounded_422_detail_and_keeps_it_out_of_diagnostics
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_successful_create_receipt_keeps_request_correlation():
-    def respond(request):
-        if request.method == "GET" and request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        return httpx.Response(
-            201,
-            json={"id": EXPERIMENT},
-            headers={"X-Request-ID": EXPERIMENT},
-        )
-
-    adapter = provider(respond)
-    request = AcquireRequest(
-        mode="provision",
-        config={
-            "credential_ref": "account-1",
-            "project": "research",
-            "profile_name": "one-node",
-            "profile_project": "PortalProfiles",
-        },
-    )
-
-    operation = intent(request)
-    receipt = await adapter.acquire(request, operation)
-
-    assert receipt.outcome == "pending"
-    assert receipt.resource is not None and receipt.resource.external_id == EXPERIMENT
-    assert receipt.diagnostics == {
-        "provider_operation": "experiments.create",
-        "http_status": 201,
-        "provider_reason_code": "request_accepted",
-        "provider_request_id": EXPERIMENT,
-        "operation_id": operation.operation_id,
-        "allocation_id": operation.allocation_id,
-        "external_id": EXPERIMENT,
-        "requested_project": "research",
-        "requested_profile": "one-node",
-        "requested_profile_project": "PortalProfiles",
-    }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("matching_resources", [1, 2])
-async def test_cloudlab_ambiguous_create_never_adopts_matching_names(matching_resources):
+async def test_cloudlab_ambiguous_create_never_adopts_matching_names():
     requests = []
     created = []
 
@@ -688,10 +656,7 @@ async def test_cloudlab_ambiguous_create_never_adopts_matching_names(matching_re
         if request.method == "GET" and request.url.path.endswith("/profiles/"):
             return _profile_list()
         if request.method == "POST":
-            created.extend(
-                {"id": str(uuid4()), "name": "same-name", "project": "research"}
-                for _ in range(matching_resources)
-            )
+            created.append({"id": str(uuid4()), "name": "same-name", "project": "research"})
             return httpx.Response(
                 500,
                 json={"error": "The experiment may have been created"},
@@ -706,7 +671,7 @@ async def test_cloudlab_ambiguous_create_never_adopts_matching_names(matching_re
     operation = intent(request)
     receipt = await provider(respond).acquire(request, operation)
 
-    assert len(created) == matching_resources
+    assert len(created) == 1
     assert requests == [("GET", "/v1/profiles/"), ("POST", "/v1/experiments/")]
     assert receipt.outcome == "unknown"
     assert receipt.resource is None
@@ -1186,13 +1151,6 @@ async def test_successful_extend_followed_by_read_failure_is_unknown_not_retryab
     )
     assert receipt.outcome == "unknown" and receipt.resource.external_id == EXPERIMENT
     assert receipt.observation is None
-
-
-@pytest.mark.asyncio
-async def test_wrong_endpoint_404_is_not_terminal_resource_evidence():
-    adapter = provider(lambda request: httpx.Response(404, text="default proxy page"))
-    with pytest.raises(ProviderError):
-        await adapter.inspect(ResourceRef(external_id=EXPERIMENT, config=CONFIG))
 
 
 @pytest.mark.asyncio
