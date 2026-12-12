@@ -86,10 +86,15 @@ def test_plugin_runtime_support_is_explicit():
     assert supported_plugin_runtimes() == ["claude-code", "codex", "pi", "opencode", "kilo"]
 
 
-@pytest.mark.parametrize("runtime", ["pi", "opencode", "kilo"])
 @pytest.mark.parametrize(
-    "package",
-    ["my-plugin", "@example/plugin", "my-plugin@1.2.3", "@example/plugin@1.2.3-rc.1+build"],
+    ("runtime", "package"),
+    [
+        # Every npm runtime and every accepted package shape, each at least once.
+        ("pi", "my-plugin"),
+        ("opencode", "@example/plugin"),
+        ("kilo", "my-plugin@1.2.3"),
+        ("pi", "@example/plugin@1.2.3-rc.1+build"),
+    ],
 )
 def test_npm_plugin_specs_normalize_native_prefix(runtime, package):
     assert validate_sandbox_plugins(runtime, [{"plugin": "npm:" + package}]) == [

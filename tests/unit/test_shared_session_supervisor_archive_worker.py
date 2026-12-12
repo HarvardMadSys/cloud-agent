@@ -205,93 +205,37 @@ def _uploading(manager):
     return supervisor, uploads, spec
 
 
-def test_the_network_guard_keeps_its_cadence_while_a_final_uploads() -> None:
-    """A final can upload for minutes; the host rules are still read back every pass.
+def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_their_cadence(
+    monkeypatch,
+) -> None:
+    """A final can upload for minutes; the background passes still run, and it holds its group.
 
-    The guard's pass ran on the sweep's thread, before the sweep, so a sweep
-    that uploaded a final held it back for the whole upload: the rules went
-    unchecked, and the next activation found their verification lapsed.
+    The guard's pass and the one that closes lost turns ran on the sweep's
+    thread, so a sweep that uploaded a final held them back for the whole
+    upload: the host rules went unchecked, and the next activation found
+    their verification lapsed. Handed to the worker, a final still holds its
+    group as an inline upload did: requests are refused as stopping, a
+    heartbeat's listing reports the lifecycle pending and queues no second
+    archive, and the final is stored once, however many passes run meanwhile.
     """
     manager = _GuardedManager()
     supervisor, uploads, spec = _uploading(manager)
-    try:
-        passes = manager.guard_passes
-        assert _wait_until(lambda: manager.guard_passes >= passes + 5), (
-            "the network guard waited for the final upload"
-        )
-        assert uploads.stored == []
-    finally:
-        uploads.release.set()
-        supervisor.close()
-    assert uploads.stored == [spec.sandbox_id]
-
-
-def test_lost_turns_are_still_closed_on_time_while_a_final_uploads(monkeypatch) -> None:
-    """The pass that closes lost turns ran at the start of each sweep, so behind its uploads."""
-    supervisor, uploads, spec = _uploading(_Manager())
-    passes: list[None] = []
+    lost_turn_passes: list[None] = []
     close_lost_turns = supervisor._sessions.close_lost_turns
 
     def counted_close() -> None:
-        passes.append(None)
+        lost_turn_passes.append(None)
         close_lost_turns()
 
     try:
         monkeypatch.setattr(supervisor._sessions, "close_lost_turns", counted_close)
-        assert _wait_until(lambda: len(passes) >= 5), "lost turns waited for the final upload"
-        assert uploads.stored == []
-    finally:
-        uploads.release.set()
-        supervisor.close()
-    assert uploads.stored == [spec.sandbox_id]
-
-
-def test_groups_that_expire_together_all_stop_before_the_first_final_is_stored() -> None:
-    """No group keeps its VM running while another group's final uploads.
-
-    The sweep stored each final before it stopped the next group, so the last
-    of k groups expiring together kept running for k uploads.
-    """
-    manager = _Manager()
-    now = [100.0]
-    uploads = _Uploads()
-    supervisor = _sweeping(manager, uploads, now)
-    specs = _groups(3)
-    _idle_groups(manager, supervisor, specs)
-    supervisor.start()
-    try:
-        now[0] = 1000.0
-        assert _wait_until(lambda: uploads.entered)
-        assert _wait_until(
-            lambda: not any(manager.items[spec.container_name].running for spec in specs)
-        ), "a group kept running behind another group's final upload"
-        # Each stopped container keeps its bridge, the durable retry marker,
-        # until its own final is stored.
-        assert {manager.items[spec.container_name].networks for spec in specs} == {("agent-net",)}
-        assert uploads.stored == []
-    finally:
-        uploads.release.set()
-        assert _wait_until(lambda: len(uploads.stored) == len(specs))
-        supervisor.close()
-
-    sandbox_ids = [spec.sandbox_id for spec in specs]
-    assert uploads.entered == uploads.stored == sandbox_ids
-    for spec in specs:
-        assert manager.items[spec.container_name].networks == ()
-        group = supervisor.state.groups[spec.sandbox_id]
-        assert group.life.final_archive_pending is False
-        assert group.lifecycle.is_quiescent()
-
-
-def test_a_handed_final_keeps_its_group_stopping_until_it_is_stored_once() -> None:
-    """Handed to the worker, a final still holds its group as an inline upload did.
-
-    Requests are refused as stopping, a heartbeat's listing reports the
-    lifecycle pending and queues no second archive, and the final is stored
-    once, however many passes the sweep makes meanwhile.
-    """
-    supervisor, uploads, spec = _uploading(_Manager())
-    try:
+        guard_passes = manager.guard_passes
+        assert _wait_until(lambda: manager.guard_passes >= guard_passes + 5), (
+            "the network guard waited for the final upload"
+        )
+        assert _wait_until(lambda: len(lost_turn_passes) >= 5), (
+            "lost turns waited for the final upload"
+        )
         group = supervisor.state.groups[spec.sandbox_id]
         assert group.life.stop is not None
         assert group.life.check is not None
@@ -302,6 +246,7 @@ def test_a_handed_final_keeps_its_group_stopping_until_it_is_stored_once() -> No
         assert row.running is False
         assert row.group_busy is True
         assert row.lifecycle_pending is True
+        assert uploads.stored == []
     finally:
         uploads.release.set()
         assert _wait_until(lambda: uploads.stored)
@@ -313,6 +258,62 @@ def test_a_handed_final_keeps_its_group_stopping_until_it_is_stored_once() -> No
     assert row.lifecycle_pending is False
     assert row.group_busy is False
     supervisor.close()
+
+
+def test_groups_that_expire_together_all_stop_before_the_first_final_is_stored() -> None:
+    """No group keeps its VM running while another group's final uploads.
+
+    The sweep stored each final before it stopped the next group, so the last
+    of k groups expiring together kept running for k uploads. Quiesce returns
+    only once every handed final is stored, and a restarted supervisor hands
+    finals to its worker again.
+    """
+    manager = _Manager()
+    now = [100.0]
+    uploads = _Uploads()
+    supervisor = _sweeping(manager, uploads, now)
+    specs = _groups(3)
+    sandbox_ids = [spec.sandbox_id for spec in specs]
+    _idle_groups(manager, supervisor, specs)
+    supervisor.start()
+    now[0] = 1000.0
+    assert _wait_until(lambda: uploads.entered)
+    assert _wait_until(
+        lambda: not any(manager.items[spec.container_name].running for spec in specs)
+    ), "a group kept running behind another group's final upload"
+    # Each stopped container keeps its bridge, the durable retry marker,
+    # until its own final is stored.
+    assert {manager.items[spec.container_name].networks for spec in specs} == {("agent-net",)}
+    assert uploads.stored == []
+    quiescing = threading.Thread(target=supervisor.quiesce)
+    quiescing.start()
+    try:
+        quiescing.join(timeout=0.2)
+        # The held upload, and the finals queued behind it, still own their groups.
+        assert quiescing.is_alive()
+    finally:
+        uploads.release.set()
+        quiescing.join(timeout=_WAIT_S)
+    assert not quiescing.is_alive()
+    assert uploads.entered == uploads.stored == sandbox_ids
+    for spec in specs:
+        group = supervisor.state.groups[spec.sandbox_id]
+        assert group.life.stop is None
+        assert group.life.check is None
+        assert group.life.final_archive_pending is False
+        assert group.lifecycle.is_quiescent()
+        assert manager.items[spec.container_name].networks == ()
+
+    # A restarted supervisor hands finals to its worker again.
+    supervisor.start()
+    try:
+        token, _ = supervisor.operation_opened(specs[0].thread_id)
+        supervisor.operation_closed(specs[0].thread_id, token)
+        now[0] = 2000.0
+        assert _wait_until(lambda: len(uploads.stored) == len(specs) + 1)
+    finally:
+        supervisor.close()
+    assert uploads.stored == [*sandbox_ids, specs[0].sandbox_id]
 
 
 def test_a_handed_final_that_fails_stays_owed_with_its_bridge_until_a_retry_stores_it(
@@ -361,49 +362,6 @@ def test_a_handed_final_that_fails_stays_owed_with_its_bridge_until_a_retry_stor
     assert manager.items[spec.container_name].networks == ()
     assert group.life.final_archive_pending is False
     supervisor.close()
-
-
-def test_quiesce_returns_only_once_every_handed_final_is_stored_and_start_resumes() -> None:
-    manager = _Manager()
-    now = [100.0]
-    uploads = _Uploads()
-    supervisor = _sweeping(manager, uploads, now)
-    specs = _groups(2)
-    _idle_groups(manager, supervisor, specs)
-    supervisor.start()
-    now[0] = 1000.0
-    assert _wait_until(lambda: uploads.entered)
-    assert _wait_until(
-        lambda: not any(manager.items[spec.container_name].running for spec in specs)
-    )
-    quiescing = threading.Thread(target=supervisor.quiesce)
-    quiescing.start()
-    try:
-        quiescing.join(timeout=0.2)
-        # The held upload, and the final queued behind it, still own their groups.
-        assert quiescing.is_alive()
-    finally:
-        uploads.release.set()
-        quiescing.join(timeout=_WAIT_S)
-    assert not quiescing.is_alive()
-    assert uploads.stored == [spec.sandbox_id for spec in specs]
-    for spec in specs:
-        group = supervisor.state.groups[spec.sandbox_id]
-        assert group.life.stop is None
-        assert group.life.check is None
-        assert group.life.final_archive_pending is False
-        assert manager.items[spec.container_name].networks == ()
-
-    # A restarted supervisor hands finals to its worker again.
-    supervisor.start()
-    try:
-        token, _ = supervisor.operation_opened(specs[0].thread_id)
-        supervisor.operation_closed(specs[0].thread_id, token)
-        now[0] = 2000.0
-        assert _wait_until(lambda: len(uploads.stored) == 3)
-    finally:
-        supervisor.close()
-    assert uploads.stored == [specs[0].sandbox_id, specs[1].sandbox_id, specs[0].sandbox_id]
 
 
 def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager() -> None:
@@ -469,52 +427,6 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
         exited.set()
         first.close()
     assert stored == [spec.sandbox_id]
-
-
-def test_a_final_the_worker_cannot_take_is_stored_by_its_stop_which_then_ends(
-    monkeypatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A worker that cannot start its thread leaves the final, its stop and its check with the stop.
-
-    The stop uploads the final itself, as one that hands nothing on does, so
-    the group is not left stopping, and the sweep counts it among its stops.
-    Why the worker could not take the final is logged under its own event:
-    the sweep logged it as a stop that failed, although the group was stopped
-    and its final stored.
-    """
-    manager = _Manager()
-    now = [100.0]
-    stored: list[str] = []
-    supervisor = _sweeping(manager, lambda spec, *_args: stored.append(spec.sandbox_id), now)
-    (spec,) = _groups(1)
-    _idle_groups(manager, supervisor, [spec])
-
-    def refuse(_final) -> None:
-        cause = RuntimeError("cannot schedule new futures after interpreter shutdown")
-        raise FinalArchiveWorkerUnavailable("RuntimeError") from cause
-
-    monkeypatch.setattr(supervisor._finals, "hand_off", refuse)
-    now[0] = 1000.0
-    with caplog.at_level(logging.ERROR):
-        [row] = supervisor.sweep(background=True)
-
-    group = supervisor.state.groups[spec.sandbox_id]
-    assert row.thread_id == spec.thread_id
-    assert row.running is False
-    assert row.group_busy is False
-    assert stored == [spec.sandbox_id]
-    assert manager.items[spec.container_name].running is False
-    assert manager.items[spec.container_name].networks == ()
-    assert group.life.final_archive_pending is False
-    assert group.life.stop is None
-    assert group.life.check is None
-    assert _events(caplog) == [(_START_FAILED, "RuntimeError")]
-    [record] = [
-        record for record in caplog.records if getattr(record, "event", None) == _START_FAILED
-    ]
-    assert (record.thread_id, record.generation) == (spec.thread_id, spec.generation)
-    assert "interpreter shutdown" not in caplog.text
-    supervisor.close()
 
 
 def test_the_archive_worker_runs_finals_in_order_on_a_daemon_thread() -> None:
@@ -671,7 +583,9 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     The worker kept the queue and thread it built before ``start`` raised, so
     every later final waited in a queue no thread ran, holding its group, and
     quiescing failed joining a thread that never started. The stop succeeded,
-    so the sweep returns it and logs only the worker's failure, by its type.
+    so the sweep counts it among its stops, the group is not left stopping,
+    and only the worker's failure is logged, under its own event, by its type:
+    the sweep logged it as a stop that failed.
     """
     manager = _Manager()
     now = [100.0]
@@ -682,16 +596,25 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     refused = _refuse_worker_start(monkeypatch)
     now[0] = 1000.0
     with caplog.at_level(logging.ERROR):
-        assert [row.thread_id for row in supervisor.sweep(background=True)] == [first.thread_id]
+        [row] = supervisor.sweep(background=True)
 
     group = supervisor.state.groups[first.sandbox_id]
     assert len(refused) == 1
+    assert row.thread_id == first.thread_id
+    assert row.running is False
+    assert row.group_busy is False
     assert stored == [first.sandbox_id]
+    assert manager.items[first.container_name].running is False
     assert manager.items[first.container_name].networks == ()
     assert group.life.final_archive_pending is False
     assert group.life.stop is None
     assert group.life.check is None
     assert _events(caplog) == [(_START_FAILED, "RuntimeError")]
+    [record] = [
+        record for record in caplog.records if getattr(record, "event", None) == _START_FAILED
+    ]
+    assert (record.thread_id, record.generation) == (first.thread_id, first.generation)
+    assert "can't start new thread" not in caplog.text
     # Nothing was kept for quiesce to join, so it returns before any second final.
     supervisor.quiesce()
 
