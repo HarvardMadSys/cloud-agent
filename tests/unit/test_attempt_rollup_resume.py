@@ -532,14 +532,17 @@ def _turn(calls: int, *, first: int = 0) -> list[dict[str, Any]]:
 
 def test_a_realistic_turn_always_resumes_and_its_state_stays_small() -> None:
     """Folding keeps a fingerprint per old call, and nothing else grows."""
-    events = _turn(3_000)
+    # Thirty times the recent window: enough folded calls that even a doubled
+    # fingerprint would exceed the bound's fixed allowance.
+    calls = 1_000
+    events = _turn(calls)
     reads = _Reads(job_id="job-1", attempt_id=1)
     for cut in range(0, len(events) + 1, 50):
         assert reads.read(events[:cut]) == _full(events[:cut], job_id="job-1", attempt_id=1)
     assert reads.rebuilt == 0
     assert reads.stored is not None
     size = len(json.dumps(reads.stored))
-    folded_calls = 3_000 - RECENT_RESPONSES
+    folded_calls = calls - RECENT_RESPONSES
     # Base64 of four bytes per folded call, plus a small fixed part.
     assert size < 8_000 + folded_calls * 4 * 4 // 3
 

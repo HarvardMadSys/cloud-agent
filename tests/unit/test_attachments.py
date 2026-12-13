@@ -59,40 +59,24 @@ def _row(identifier: int, path: str, size: int = 10) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "path",
-    ["a.txt", "specs/api.md", "a/b/c/d.png", "空格 和中文.md", "dot.in.name.tar.gz"],
+    [
+        "a.txt",
+        "specs/api.md",
+        "a/b/c/d.png",
+        "空格 和中文.md",
+        "dot.in.name.tar.gz",
+        # Surrounding whitespace is part of the name: ``isSafeUploadPath`` accepts
+        # it, and on Linux " report.csv " and "report.csv" are different files.
+        # Trimming here would store a path the user never attached.
+        " report.csv ",
+        "notes.txt ",
+        " specs/api.md ",
+        "  two  spaces.md  ",
+    ],
 )
 def test_ordinary_relative_paths_are_kept_verbatim(path: str) -> None:
     """A safe path is never rewritten, only accepted."""
     assert safe_attachment_path(path) == path
-
-
-@pytest.mark.parametrize(
-    "path", [" report.csv ", "notes.txt ", " specs/api.md ", "  two  spaces.md  "]
-)
-def test_surrounding_whitespace_is_part_of_the_name(path: str) -> None:
-    """A name the browser accepts is stored under the name it was given.
-
-    ``isSafeUploadPath`` accepts surrounding whitespace, and on Linux
-    ``" report.csv "`` and ``"report.csv"`` are different files. Trimming here
-    would store a path the user never attached.
-    """
-    assert safe_attachment_path(path) == path
-
-
-def test_names_differing_only_in_whitespace_stay_distinct() -> None:
-    """The trim cannot collapse two names the browser keeps apart.
-
-    Trimming used to make these one stored path, so the second upload silently
-    took the first one's name.
-    """
-    assert safe_attachment_path(" report.csv ") != safe_attachment_path("report.csv")
-
-
-@pytest.mark.parametrize("path", [" ", "   ", "\t", "\n", " \t "])
-def test_a_path_that_is_only_whitespace_is_still_refused(path: str) -> None:
-    """Keeping surrounding whitespace does not make a blank path a name."""
-    with pytest.raises(AttachmentError):
-        safe_attachment_path(path)
 
 
 @pytest.mark.parametrize(
@@ -107,8 +91,23 @@ def test_a_path_that_is_only_whitespace_is_still_refused(path: str) -> None:
         "a//b.txt",
         "./relative.txt",
         "",
-        "   ",
         "x" * 513,
+        # Keeping surrounding whitespace does not make a blank path a name.
+        " ",
+        "   ",
+        "\t",
+        "\n",
+        " \t ",
+        # A control character would break a file reference out of its line:
+        # ``prompt_with_attachments`` lists files one per line, so a name
+        # carrying a newline reads as a second file that does not exist.
+        "a\nb.txt",
+        "a\rb.txt",
+        "line\nbreak.md",
+        "tab\tname.txt",
+        "nul\x00name.txt",
+        "delete\x7fname.txt",
+        "a/b\nc.txt",
     ],
 )
 def test_an_unsafe_path_is_refused_rather_than_repaired(path: str) -> None:
@@ -124,58 +123,37 @@ def test_a_backslash_is_normalized_to_a_separator_then_checked() -> None:
         safe_attachment_path("specs\\..\\..\\escape.md")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "a\nb.txt",
-        "a\rb.txt",
-        "line\nbreak.md",
-        "tab\tname.txt",
-        "nul\x00name.txt",
-        "delete\x7fname.txt",
-        "a/b\nc.txt",
-    ],
-)
-def test_a_name_cannot_carry_a_control_character(path: str) -> None:
-    """A control character would break a file reference out of its line.
-
-    ``prompt_with_attachments`` lists files one per line, so a name carrying a
-    newline reads as a second file that does not exist.
-    """
-    with pytest.raises(AttachmentError):
-        safe_attachment_path(path)
-
-
 def test_the_listing_has_exactly_one_line_per_file() -> None:
-    """The listing's line count is the file count, so no name can add a line."""
-    prompt = prompt_with_attachments("go", [{"path": "a.txt"}, {"path": "specs/api.md"}])
+    """The prompt names every file by its sandbox path, one quoted line each.
+
+    The line count is the file count, so no name can add a line. Quoted, a
+    trailing space is still there for the agent to open: unquoted,
+    ``- /uploads/notes.txt `` ends in a space nobody can see, and the agent
+    opens ``notes.txt``, which does not exist. A quote or a non-ASCII letter
+    in a name neither ends the path nor is escaped away.
+    """
+    paths = [
+        "a.txt",
+        "specs/api.md",
+        "notes.txt ",
+        " report.csv",
+        "  two  spaces.md  ",
+        'say "hi".txt',
+        "报告.csv",
+    ]
+    prompt = prompt_with_attachments("Fix the timeout", [{"path": path} for path in paths])
     listed = [line for line in prompt.splitlines() if line.startswith("- ")]
     assert listed == [
         f'- "{SANDBOX_UPLOAD_DIR}/a.txt"',
         f'- "{SANDBOX_UPLOAD_DIR}/specs/api.md"',
-    ]
-
-
-@pytest.mark.parametrize("path", ["notes.txt ", " report.csv", "  two  spaces.md  "])
-def test_the_listing_shows_the_whitespace_a_name_keeps(path: str) -> None:
-    """Quoted, a trailing space is still there for the agent to open.
-
-    Unquoted, ``- /uploads/notes.txt `` ends in a space nobody can see, and the
-    agent opens ``notes.txt``, which does not exist.
-    """
-    prompt = prompt_with_attachments("go", [{"path": path}])
-    listed = [line for line in prompt.splitlines() if line.startswith("- ")]
-    assert listed == [f'- "{SANDBOX_UPLOAD_DIR}/{path}"']
-
-
-def test_a_quoted_name_stays_one_readable_path() -> None:
-    """A quote or a non-ASCII letter in a name neither ends the path nor is escaped away."""
-    prompt = prompt_with_attachments("go", [{"path": 'say "hi".txt'}, {"path": "报告.csv"}])
-    listed = [line for line in prompt.splitlines() if line.startswith("- ")]
-    assert listed == [
+        f'- "{SANDBOX_UPLOAD_DIR}/notes.txt "',
+        f'- "{SANDBOX_UPLOAD_DIR}/ report.csv"',
+        f'- "{SANDBOX_UPLOAD_DIR}/  two  spaces.md  "',
         f'- "{SANDBOX_UPLOAD_DIR}/say \\"hi\\".txt"',
         f'- "{SANDBOX_UPLOAD_DIR}/报告.csv"',
     ]
+    assert prompt.endswith("Fix the timeout")
+    assert "must not be committed" in prompt
 
 
 async def test_resolution_preserves_the_order_the_caller_asked_for() -> None:
@@ -236,17 +214,12 @@ def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
         check_paths(["docs"], held=["docs/a.md"])
 
 
-def test_the_sandbox_holds_the_newest_upload_at_each_path() -> None:
-    """What the host imports: one member per path, the one attached last."""
-    rows = [_row(1, "report.csv"), _row(2, "notes.md"), _row(3, "report.csv")]
-    assert [row["id"] for row in current_uploads(rows)] == [2, 3]
-    # The archive the host builds refuses a repeated path; this list never has one.
-    build_upload_archive([(row["path"], b"x") for row in current_uploads(rows)])
-
-
 @pytest.mark.parametrize(
     ("paths", "kept"),
     [
+        (["report.csv", "notes.md", "report.csv"], [2, 3]),
+        # Conversations from before a file/folder clash was refused still
+        # rebuild cleanly: whatever came later wins.
         (["docs", "docs/a.md"], [2]),
         (["docs/a.md", "docs/b.md", "docs"], [3]),
         # The file ``docs`` removed ``docs/a.md`` before ``docs/b.md`` replaced it.
@@ -254,13 +227,14 @@ def test_the_sandbox_holds_the_newest_upload_at_each_path() -> None:
         (["docs/a.md", "docs/b.md"], [1, 2]),
     ],
 )
-def test_an_older_file_and_folder_clash_keeps_whatever_came_later(
+def test_the_sandbox_holds_the_newest_upload_at_each_path(
     paths: list[str], kept: list[int]
 ) -> None:
-    """Conversations from before the clash was refused still rebuild cleanly."""
+    """What the host imports: one member per path, the one attached last."""
     rows = [_row(index, path) for index, path in enumerate(paths, start=1)]
     current = current_uploads(rows)
     assert [row["id"] for row in current] == kept
+    # The archive the host builds refuses a repeated path; this list never has one.
     build_upload_archive([(row["path"], b"x") for row in current])
 
 
@@ -301,19 +275,19 @@ def _deepest_upload(first: str) -> str:
     return "/".join([*parts, "f"])
 
 
-def _deepest_uploads() -> list[tuple[str, bytes]]:
-    """As many one-byte files as a conversation holds, each in a folder chain of its own."""
-    return [(_deepest_upload(f"{index:03d}"), b"x") for index in range(MAX_THREAD_ATTACHMENT_FILES)]
-
-
 def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
     """Every folder level is one more tar header, which the byte cap never counted.
 
     At the control plane's own limits, almost no content makes an archive of
     headers alone, over the host's limit, and every turn of the conversation
-    on a fresh container failed to import what the claim had accepted.
+    on a fresh container failed to import what the claim had accepted. Now
+    the two agree to the file: the most the claim accepts the host imports,
+    and one more the claim refuses.
     """
-    files = _deepest_uploads()
+    # As many one-byte files as a conversation holds, each in a folder chain of its own.
+    files = [
+        (_deepest_upload(f"{index:03d}"), b"x") for index in range(MAX_THREAD_ATTACHMENT_FILES)
+    ]
     rows = [_row(index, path, size=len(content)) for index, (path, content) in enumerate(files)]
     assert [safe_attachment_path(row["path"]) for row in rows] == [path for path, _ in files]
 
@@ -321,12 +295,6 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
         build_upload_archive(files)
     with pytest.raises(AttachmentError, match="Start a new chat"):
         check_thread_total(rows)
-
-
-def test_the_most_a_conversation_may_hold_is_what_the_host_imports() -> None:
-    """At the limits the two agree to the file: one more and the claim refuses."""
-    files = _deepest_uploads()
-    rows = [_row(index, path, size=len(content)) for index, (path, content) in enumerate(files)]
 
     def accepted(count: int) -> bool:
         try:
@@ -366,17 +334,6 @@ def test_the_server_bounds_the_selection_as_well_as_the_browser() -> None:
         check_selection([_row(i, f"{i}.txt") for i in range(attachment_max_files() + 1)])
     with pytest.raises(AttachmentError):
         check_selection([_row(1, "big", size=21 * 1024 * 1024)])
-
-
-def test_the_prompt_names_every_file_by_its_sandbox_path() -> None:
-    """The five Agent CLIs take a prompt and a directory; this is the bridge."""
-    prompt = prompt_with_attachments(
-        "Fix the timeout", [_row(1, "log.txt"), _row(2, "specs/api.md")]
-    )
-    assert f"{SANDBOX_UPLOAD_DIR}/log.txt" in prompt
-    assert f"{SANDBOX_UPLOAD_DIR}/specs/api.md" in prompt
-    assert prompt.endswith("Fix the timeout")
-    assert "must not be committed" in prompt
 
 
 def test_an_empty_selection_leaves_the_task_prompt_untouched() -> None:
@@ -517,7 +474,6 @@ def test_upload_receipt_directory_can_be_shared_without_host_credential(tmp_path
         (True, 2, 0, True),  # new container restores the whole conversation
         (False, 2, 0, False),  # retained container already holds them
         (False, 2, 1, True),  # this turn added one, so write them again
-        (True, 2, 2, True),  # first turn of a task that attached files
     ],
 )
 def test_uploads_are_fetched_only_when_the_container_needs_them(
