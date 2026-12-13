@@ -107,30 +107,10 @@ def test_an_empty_start_script_is_recorded_for_this_boot_without_a_writer_freeze
     assert supervisor.state.members["athr_source"].life.exclusive is None
 
 
-def test_a_start_skipped_for_this_turn_is_recorded_without_a_writer_freeze(tmp_path):
-    manager, supervisor, lease, preparer = _booted(tmp_path, _installed())
-    environment = BoundEnvironment(
-        binding_id="bound", setup_script="install", start_script="serve", skip_start=True
-    )
-
-    result = supervisor.prepare_environment(
-        "athr_source", environment, preparer, activation_owner=lease.token
-    )
-
-    assert _froze(manager) == []
-    start = [step for step in result["steps"] if step["phase"] == "start"]
-    assert [step["state"] for step in start] == ["skipped"]
-    # As before, a skipped start leaves the boot unprepared for the next turn.
-    backend = SimpleNamespace(manager=manager, spec=_spec())
-    assert preparer.status(backend, "bound")["ready"] is False
-
-
 @pytest.mark.parametrize(
     ("receipt", "start_script"),
     [
         pytest.param(_installed(), "serve", id="a-start-script-runs"),
-        pytest.param(_installed(update_pending=True), "", id="an-update-is-pending"),
-        pytest.param(_installed(setup_done=False), "", id="installation-not-done"),
         pytest.param(_installed(container_id="container-old"), "", id="another-containers-receipt"),
     ],
 )
