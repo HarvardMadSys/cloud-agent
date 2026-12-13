@@ -92,6 +92,18 @@ function handedOver(
   return handed;
 }
 
+/** The terminal a failed open made anyway: one a `TerminalAttachError` names. */
+function madeBy(cause: unknown): string | undefined {
+  return (cause as Partial<TerminalAttachError> | null)?.terminalId;
+}
+
+/** Delete a terminal opened for a workspace the panel has left since. */
+function deleteAbandoned(jobId: string, terminalId: string) {
+  void deleteAgentTerminal(jobId, terminalId).catch(() => {
+    // The old workspace may already have been reclaimed.
+  });
+}
+
 interface TerminalWorkspaceProps {
   jobId: string;
   /**
@@ -348,8 +360,7 @@ export function TerminalWorkspace({
       return;
     }
     if (!requestIsCurrent(request.workspace, request.generation)) return;
-    // What a `TerminalAttachError` names: the terminal made before its attach failed.
-    const named = (cause as Partial<TerminalAttachError> | null)?.terminalId;
+    const named = madeBy(cause);
     const made = listed.find((terminal) => terminal.id === named);
     const others = listed.filter((terminal) => terminal !== made);
     setSessions((current) => {
@@ -378,9 +389,7 @@ export function TerminalWorkspace({
       );
       if (!isCurrent()) {
         stream.release();
-        void deleteAgentTerminal(request.jobId, session.id).catch(() => {
-          // The old workspace may already have been reclaimed.
-        });
+        deleteAbandoned(request.jobId, session.id);
         return;
       }
       openedRef.current.set(session.id, handedOver(openedRef.current, session.id, stream));
@@ -390,6 +399,11 @@ export function TerminalWorkspace({
         setError(failure(cause, 'terminal.createFailed'));
         // The panel stays busy until it knows whether the terminal was made.
         await recoverFailedOpen(cause, request, placement);
+      } else {
+        // The panel has left: a terminal the open made before its attach
+        // failed is as abandoned as one a stale open that succeeded made.
+        const made = madeBy(cause);
+        if (made) deleteAbandoned(request.jobId, made);
       }
     } finally {
       if (isCurrent()) setBusy(false);

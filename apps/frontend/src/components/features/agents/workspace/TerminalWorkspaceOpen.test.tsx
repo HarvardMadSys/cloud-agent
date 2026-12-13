@@ -2,7 +2,16 @@
 import '@testing-library/jest-dom/vitest';
 
 import { StrictMode, type ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+  type RenderResult,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentTerminalApi, AgentTerminalListApi } from '@/lib/api/agents';
@@ -15,8 +24,9 @@ import { TerminalWorkspace } from './TerminalWorkspace';
 // click opens the terminal and its stream in one request, the new pane reads
 // that stream as its first connection, and a reconnect resumes the terminal
 // with `GET .../stream?after=`, never with another open. An open that fails is
-// followed by a listing, which finds the terminal an attach that failed after
-// its create left behind. Only `fetchWithAuth` and xterm stand in;
+// followed by a listing, in which the panel shows the terminal the failure
+// names when its attach failed after its create; a panel that has left by then
+// deletes that terminal instead. Only `fetchWithAuth` and xterm stand in;
 // `./TerminalWorkspace.test.tsx` covers the rest.
 
 const written = vi.hoisted(() => [] as string[]);
@@ -93,6 +103,8 @@ let openFailure: {
   made?: AgentTerminalApi;
   unlisted?: boolean;
 } | null;
+/** Until it settles, an open that fails is not answered. */
+let openHeld: Promise<void> | null;
 /** What the answer to an open starts with. */
 let openScript: string;
 
@@ -124,6 +136,10 @@ function opens(): string[] {
   return requests.filter((request) => request.endsWith('/terminals/open'));
 }
 
+function deletes(): string[] {
+  return requests.filter((request) => request.startsWith('DELETE'));
+}
+
 beforeEach(() => {
   requests = [];
   sent = [];
@@ -132,6 +148,7 @@ beforeEach(() => {
   listing = terminalListing([]);
   listingAnswers = [];
   openFailure = null;
+  openHeld = null;
   openScript = SESSION + ATTACHED + OUTPUT;
   const encoder = new TextEncoder();
   vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (_base, path, init = {}) => {
@@ -140,8 +157,11 @@ beforeEach(() => {
     if (request.startsWith('GET') && path.endsWith('/terminals')) {
       return listingAnswers.shift() ?? json(listing);
     }
-    if (/\/(resize|input)$/.test(path)) return new Response(null, { status: 204 });
+    if (/\/(resize|input)$/.test(path) || request.startsWith('DELETE')) {
+      return new Response(null, { status: 204 });
+    }
     if (path.endsWith('/terminals/open') && openFailure) {
+      if (openHeld) await openHeld;
       const { status, body, made, unlisted } = openFailure;
       if (made && !unlisted) listing = terminalListing([...listing.terminals, made]);
       return json(body, status, made ? { 'X-Agent-Terminal-Id': made.id } : {});
@@ -403,4 +423,49 @@ describe('an open that failed', () => {
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled();
     expect(streams()).toEqual([]);
   });
+});
+
+describe('an open the panel left while it was pending', () => {
+  const ATTACH_FAILED = { status: 503, body: UNAVAILABLE, made: OPENED };
+  const REFUSED = { status: 409, body: REFUSAL };
+  const DELETED = ['DELETE /v1/agent/jobs/job-1/terminals/term_1'];
+  const moveAway = (view: RenderResult) =>
+    view.rerender(<TerminalWorkspace jobId="job-2" active />);
+  const close = (view: RenderResult) => view.unmount();
+
+  it.each([
+    [
+      'an attach failure after its create',
+      'moved to another job',
+      moveAway,
+      ATTACH_FAILED,
+      DELETED,
+    ],
+    ['an attach failure after its create', 'closed', close, ATTACH_FAILED, DELETED],
+    ['a refusal', 'moved to another job', moveAway, REFUSED, []],
+    ['a refusal', 'closed', close, REFUSED, []],
+  ])(
+    'deletes only the terminal %s names, once the panel %s while it was pending',
+    async (_answer, _left, leave, failure, deleted) => {
+      const answered = deferred<void>();
+      openHeld = answered.promise;
+      openFailure = failure;
+
+      const view = render(<TerminalWorkspace jobId="job-1" active />);
+      await screen.findByText('No open terminals');
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
+      await waitFor(() => expect(opens()).toHaveLength(1));
+      leave(view);
+      await act(async () => {
+        answered.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      expect(deletes()).toEqual(deleted);
+      // The old job is not listed again, and nothing of it is shown.
+      expect(listings().filter((request) => request === LIST)).toHaveLength(1);
+      expect(screen.queryByRole('application')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
 });
