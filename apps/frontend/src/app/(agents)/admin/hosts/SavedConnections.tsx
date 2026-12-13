@@ -52,8 +52,8 @@ async function readSaved(signal: AbortSignal): Promise<Saved> {
     record(server.connection_id, server.name);
     record(server.ssh_connection_id, server.name);
   }
-  record(autoscaling?.policy.connection_id, 'CloudLab auto-scaling');
-  record(autoscaling?.policy.ssh_connection_id, 'CloudLab auto-scaling');
+  record(autoscaling?.policy.connection_id, 'auto-scaling');
+  record(autoscaling?.policy.ssh_connection_id, 'auto-scaling');
   record(setup?.defaults?.control.connection_id, 'Server setup');
   return { connections: connections.connections, users };
 }
@@ -169,9 +169,8 @@ function ConnectionList({
   return (
     <div ref={list} className="space-y-4">
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        An account or SSH key can be removed once no server, CloudLab auto-scaling or Server setup
-        uses it. A server uses its accounts until it is removed from the inventory, even after it
-        has ended.
+        An account or SSH key can be removed once no server, auto-scaling or Server setup uses it. A
+        server uses its accounts until it is removed from the inventory, even after it has ended.
       </p>
       {saved.connections.length ? (
         <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10">

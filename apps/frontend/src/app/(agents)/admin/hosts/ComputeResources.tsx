@@ -471,7 +471,7 @@ export default function ComputeResources({
       )}
 
       {panel?.kind === 'autoscaling' && catalog && (
-        <Panel title="CloudLab auto-scaling" onClose={() => setPanel(null)}>
+        <Panel title="Auto-scaling" onClose={() => setPanel(null)}>
           <CloudLabAutoscaling
             catalog={catalog}
             connections={connections}

@@ -347,7 +347,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
       "rules": {
-        "complexity": ["error", 78]
+        "complexity": ["error", 64]
       }
     },
     {
@@ -368,7 +368,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1188
+            "max": 911
           }
         ]
       }
