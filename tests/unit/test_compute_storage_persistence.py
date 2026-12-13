@@ -70,11 +70,11 @@ def test_inactive_fstab_conflicts_are_reported_by_read_only_preflight(
 
 
 @pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("kind", CONFLICTS)
 def test_inactive_fstab_conflicts_block_deployment_before_any_write(
-    tmp_path, machine, monkeypatch, capsys, store, kind
+    tmp_path, machine, monkeypatch, capsys, store
 ):
-    (machine.root / "etc/fstab").write_text(fstab_entry(store, kind))
+    # Deploy shares the preflight's guard, which the table above runs per spelling.
+    (machine.root / "etc/fstab").write_text(fstab_entry(store, "foreign"))
     before = snapshot(machine.root)
     root = tmp_path / "deploy"
     result = run_remote(_DEPLOY, deploy_params(root), monkeypatch, capsys, stdin=payload())
@@ -185,7 +185,8 @@ def test_native_masked_or_overridden_daemon_mount_units_block_read_only_prefligh
 
 
 @pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("kind", OVERRIDES)
+# One unit systemd reports and one dormant file; the preflight table runs every kind.
+@pytest.mark.parametrize("kind", ["native", "dormant"])
 def test_native_masked_or_overridden_daemon_mount_units_block_before_deployment_writes(
     tmp_path, machine, monkeypatch, capsys, store, kind
 ):

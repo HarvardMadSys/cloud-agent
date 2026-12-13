@@ -463,18 +463,10 @@ def test_online_rollback_to_an_old_protocol_is_refused_before_docker(tmp_path: P
     assert docker_calls == ""
 
 
-def test_a_successful_readiness_probe_allows_the_shared_only_service(tmp_path: Path) -> None:
-    result, docker_calls = _run_control_deploy(tmp_path, readiness_exit=0)
-
-    assert result.returncode == 0, result.stderr
-    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
-    assert re.search(r"--expected-deployment-sha [0-9a-f]{40}(?:\s|$)", docker_calls)
-    assert " up -d --remove-orphans" in docker_calls
-
-
 def test_private_override_is_the_last_compose_file_for_every_source_stack_call(
     tmp_path: Path,
 ) -> None:
+    """Also the successful readiness probe that allows the shared-only service."""
     override = tmp_path / "control-plane-private.yml"
     override.write_text("services:\n  control-plane:\n    environment:\n      TEST_OVERRIDE: set\n")
 
@@ -485,6 +477,9 @@ def test_private_override_is_the_last_compose_file_for_every_source_stack_call(
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
+    assert re.search(r"--expected-deployment-sha [0-9a-f]{40}(?:\s|$)", docker_calls)
+    assert " up -d --remove-orphans" in docker_calls
     compose_calls = [
         line.split() for line in docker_calls.splitlines() if line.startswith("compose ")
     ]
