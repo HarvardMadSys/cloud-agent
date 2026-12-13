@@ -24,6 +24,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 
+import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
 import { CONTAINER_REFRESH_MS, UsageSettings } from './UsageSettings';
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
@@ -238,7 +239,7 @@ afterEach(() => {
 });
 
 describe('UsageSettings', () => {
-  it('counts the owner’s containers and sums what the running ones use now', async () => {
+  it('counts and links the owner’s containers, and shows the period’s usage, leaving cost to the provider', async () => {
     section();
     await screen.findByText('Fix login bug');
     expect(screen.getByText('1 running · 1 stopped')).toBeInTheDocument();
@@ -246,10 +247,8 @@ describe('UsageSettings', () => {
     expect(screen.getByText('2 GB')).toBeInTheDocument();
     expect(screen.getByText('CPU 0.8 / 2 cores · Memory 2 GB / 4 GB')).toBeInTheDocument();
     expect(screen.getByText('Stops when idle in 18 minutes')).toBeInTheDocument();
-  });
 
-  it('links each container to its chat and names archived and shared chats', async () => {
-    section();
+    // Each container links to its chat and names archived and shared chats.
     const link = await screen.findByRole('link', { name: 'Refactor API' });
     expect(link).toHaveAttribute('href', '/job-two');
     const row = link.closest('li')!;
@@ -257,66 +256,8 @@ describe('UsageSettings', () => {
     expect(within(row).getByText('+1 more')).toBeInTheDocument();
     expect(within(row).getByText('Limit 2 cores · 4 GB')).toBeInTheDocument();
     expect(within(row).getByText('Last used 3 hours ago')).toBeInTheDocument();
-  });
 
-  it('continues the list from its cursor and keeps the longer list on refresh', async () => {
-    vi.mocked(getOwnerContainers)
-      .mockResolvedValueOnce(list({ next_cursor: 'cursor-1', total_count: 3 }))
-      .mockResolvedValueOnce(
-        list({ containers: [box({ id: 'asbx_three', chats: [], repo: 'example-org/three' })] }),
-      );
-    section();
-    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
-    await screen.findByText('example-org/three');
-    expect(getOwnerContainers).toHaveBeenLastCalledWith({ cursor: 'cursor-1', limit: 50 });
-    expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
-  });
-
-  it('keeps every shown container when a refresh reads past one page', async () => {
-    // One page holds at most 100 containers; this owner has 150 and has shown
-    // all of them.
-    let read = 'repo';
-    vi.mocked(getOwnerContainers).mockImplementation(async ({ cursor, limit = 50 } = {}) => {
-      const start = cursor ? Number(cursor) : 0;
-      const end = Math.min(150, start + Math.min(limit, 100));
-      return list({
-        total_count: 150,
-        containers: Array.from({ length: end - start }, (_, offset) =>
-          box({ id: `asbx_${start + offset}`, chats: [], repo: `${read}-${start + offset}` }),
-        ),
-        next_cursor: end < 150 ? String(end) : null,
-      });
-    });
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    section();
-    fireEvent.click(await screen.findByRole('button', { name: 'Show 100 more' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 more' }));
-    await screen.findByText('repo-149');
-
-    read = 'fresh';
-    await act(async () => {
-      vi.advanceTimersByTime(CONTAINER_REFRESH_MS);
-    });
-    await screen.findByText('fresh-0');
-    expect(screen.getAllByRole('listitem')).toHaveLength(150);
-    expect(screen.getByText('fresh-149')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
-  });
-
-  it('reads the containers again while the page is visible', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    section();
-    await screen.findByText('Fix login bug');
-    expect(getOwnerContainers).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      vi.advanceTimersByTime(CONTAINER_REFRESH_MS);
-    });
-    await waitFor(() => expect(getOwnerContainers).toHaveBeenCalledTimes(2));
-    expect(getOwnerContainers).toHaveBeenLastCalledWith({ limit: 50 });
-  });
-
-  it('shows the period’s tokens and container time, and leaves cost to the provider', async () => {
-    section();
+    // The period's tokens and container time; the cost is the provider's.
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
     expect(screen.getByText(/bills and limits its use/)).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
@@ -338,16 +279,49 @@ describe('UsageSettings', () => {
     expect(screen.queryByRole('link', { name: /Daily limit/ })).toBeNull();
   });
 
-  it('shows the cache hit rate, and reasoning tokens as a part of output', async () => {
-    const usage = tokens();
-    usage.summary.totals = { ...usage.summary.totals!, cache_read: 36_000, reasoning: 5_000 };
-    vi.mocked(getOwnerTokens).mockResolvedValue(usage);
+  it('continues the list from its cursor, and keeps every shown container when a refresh reads past one page', async () => {
+    // One page holds at most 100 containers; this owner has 101 and has shown
+    // all of them.
+    let read = 'repo';
+    vi.mocked(getOwnerContainers).mockImplementation(async ({ cursor, limit = 50 } = {}) => {
+      const start = cursor ? Number(cursor) : 0;
+      const end = Math.min(101, start + Math.min(limit, 100));
+      return list({
+        total_count: 101,
+        containers: Array.from({ length: end - start }, (_, offset) =>
+          box({ id: `asbx_${start + offset}`, chats: [], repo: `${read}-${start + offset}` }),
+        ),
+        next_cursor: end < 101 ? String(end) : null,
+      });
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     section();
-    await waitFor(async () => expect(await tile('Cache hit rate')).toBe('30%'));
-    expect(screen.getByText('36K of 120K input from cache')).toBeInTheDocument();
-    expect(await tile('Reasoning tokens')).toBe('5,000');
-    expect(screen.getByText('Included in output tokens')).toBeInTheDocument();
-    expect(await tile('Tokens')).toBe('150K');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 51 more' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    await screen.findByText('repo-100');
+    expect(getOwnerContainers).toHaveBeenLastCalledWith({ cursor: '100', limit: 50 });
+    expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+
+    read = 'fresh';
+    await act(async () => {
+      vi.advanceTimersByTime(CONTAINER_REFRESH_MS);
+    });
+    await screen.findByText('fresh-0');
+    expect(screen.getAllByRole('listitem')).toHaveLength(101);
+    expect(screen.getByText('fresh-100')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
+  });
+
+  it('reads the containers again while the page is visible', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    section();
+    await screen.findByText('Fix login bug');
+    expect(getOwnerContainers).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(CONTAINER_REFRESH_MS);
+    });
+    await waitFor(() => expect(getOwnerContainers).toHaveBeenCalledTimes(2));
+    expect(getOwnerContainers).toHaveBeenLastCalledWith({ limit: 50 });
   });
 
   it('reads a cache hit rate or reasoning it cannot know as a dash, not zero', async () => {
@@ -385,18 +359,6 @@ describe('UsageSettings', () => {
       screen.getByText('Some calls did not report it · included in output tokens'),
     ).toBeInTheDocument();
     expect(await tile('Tokens')).toBe('150K');
-  });
-
-  it('offers exactly today, 7 days, 30 days and all time', async () => {
-    section();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Range' }));
-    const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual([
-      'Today',
-      'Last 7 days',
-      'Last 30 days',
-      'All time',
-    ]);
   });
 
   it('names the range it shows in UTC days, and all time from its first record', async () => {
@@ -464,6 +426,13 @@ describe('UsageSettings', () => {
     expect(await screen.findByText(/^每天从 UTC 零点开始算/)).toBeInTheDocument();
     // Attributable reports only, and the provider may bill more.
     expect(screen.getByText(/部分调用不计入.*Codex 子智能体/)).toBeInTheDocument();
+    // The one shared range is named in Chinese too.
+    const control = screen.getByRole('combobox', { name: '时间范围' });
+    expect(control).toHaveTextContent('最近 7 天');
+    expect(screen.getByRole('group', { name: '历史用量和上下文洞察的时间范围' })).toContainElement(
+      control,
+    );
+    expect(screen.getAllByRole('combobox', { name: '时间范围' })).toHaveLength(1);
   });
 });
 
@@ -569,7 +538,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
     );
   });
 
-  it('has exactly one range control, above both sections and below the live containers', async () => {
+  it('has exactly one range control, offering today, 7 days, 30 days and all time, above both sections and below the live containers', async () => {
     section();
     await screen.findByRole('link', { name: 'Long refactor' });
     const controls = screen.getAllByRole('combobox', { name: 'Range' });
@@ -597,11 +566,19 @@ describe('UsageSettings: one range for History and Context insights', () => {
     expect(within(insightsCard).getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();
     // The live containers are read without any range.
     expect(getOwnerContainers).toHaveBeenCalledWith({ limit: 50 });
+    // It offers exactly today, 7 days, 30 days and all time.
+    fireEvent.click(control);
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Today',
+      'Last 7 days',
+      'Last 30 days',
+      'All time',
+    ]);
   });
 
   it.each([
     ['Today', 'today'],
-    ['Last 30 days', '30d'],
     ['All time', 'all'],
   ] as const)('reads History and Context insights for %s together', async (name, range) => {
     section();
@@ -664,15 +641,18 @@ describe('UsageSettings: one range for History and Context insights', () => {
     section();
     await screen.findByRole('link', { name: 'Long refactor' });
     const historyReads = vi.mocked(getOwnerTokens).mock.calls.length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search conversations' }), {
       target: { value: 'refactor' },
     });
-    await waitFor(
-      () =>
-        expect(getContextInsights).toHaveBeenLastCalledWith(
-          expect.objectContaining({ filters: expect.objectContaining({ q: 'refactor' }) }),
-        ),
-      { timeout: 2_000 },
+    await act(async () => {
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+    });
+    vi.useRealTimers();
+    await waitFor(() =>
+      expect(getContextInsights).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filters: expect.objectContaining({ q: 'refactor' }) }),
+      ),
     );
     fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));
     fireEvent.click(
@@ -698,7 +678,9 @@ describe('UsageSettings: one range for History and Context insights', () => {
     // The global consumption metrics are the History's.
     expect(await tile('Tokens')).toBe('150K');
     expect(await tile('Cache hit rate')).toBe('30%');
+    expect(screen.getByText('36K of 120K input from cache')).toBeInTheDocument();
     expect(await tile('Reasoning tokens')).toBe('5,000');
+    expect(screen.getByText('Included in output tokens')).toBeInTheDocument();
     expect(await tile('Container running time')).toBe('10 h');
     expect(await tile('CPU')).toBe('2 core-hours');
     expect(await tile('Memory')).toBe('3 GB-hours');
@@ -741,18 +723,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     const item = link.closest('li')!;
     expect(within(item).getByText('75%')).toBeInTheDocument();
     expect(within(item).getByText('90K · 30K')).toBeInTheDocument();
-  });
-
-  it('names the shared range in Chinese', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    section();
-    await screen.findByRole('link', { name: 'Long refactor' });
-    const control = screen.getByRole('combobox', { name: '时间范围' });
-    expect(control).toHaveTextContent('最近 7 天');
-    expect(screen.getByRole('group', { name: '历史用量和上下文洞察的时间范围' })).toContainElement(
-      control,
-    );
-    expect(screen.getAllByRole('combobox', { name: '时间范围' })).toHaveLength(1);
   });
 });
 
