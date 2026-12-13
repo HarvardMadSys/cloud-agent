@@ -44,12 +44,13 @@ API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
 #: The main API's streams: answers that arrive a piece at a time, which the
-#: edge must pass on as they come. Three are SSE; the archive and the database
+#: edge must pass on as they come. Four are SSE; the archive and the database
 #: backup can be gigabytes.
 STREAMS = {
     "/admin/agent/database-backup",
     "/v1/agent/changes",
     "/v1/agent/jobs/{job_id}/stream",
+    "/v1/agent/jobs/{job_id}/terminals/open",
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
     "/v1/agent/jobs/{job_id}/workspace/archive",
 }

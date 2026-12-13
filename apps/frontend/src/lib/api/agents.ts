@@ -256,12 +256,15 @@ export type {
   AgentTerminalExitEvent,
   AgentTerminalResetEvent,
   AgentTerminalAttachedEvent,
+  OpenedAgentTerminal,
+  OpenedTerminalConnection,
+  OpenedTerminalStream,
   StreamAgentTerminalOptions,
 } from './agents/terminals';
 
 export {
   listAgentTerminals,
-  createAgentTerminal,
+  openAgentTerminal,
   writeAgentTerminalInput,
   resizeAgentTerminal,
   deleteAgentTerminal,

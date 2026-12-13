@@ -7,10 +7,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
-  createAgentTerminal,
   deleteAgentTerminal,
   listAgentTerminals,
+  openAgentTerminal,
   type AgentTerminalApi,
+  type OpenedTerminalStream,
 } from '@/lib/api/agents';
 
 import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
@@ -121,11 +122,18 @@ export function TerminalWorkspace({
   // The sign-in terminals opened here, until they exit.
   const signInIdsRef = useRef(new Set<string>());
   const handledSignInRef = useRef<number | undefined>(undefined);
+  // The stream each terminal opened here came with, for the first pane that
+  // shows it to read. Released, if no pane took it, once the terminal is gone
+  // or this unmounts.
+  const openedRef = useRef(new Map<string, OpenedTerminalStream>());
 
   useEffect(() => {
     mountedRef.current = true;
+    const opened = openedRef.current;
     return () => {
       mountedRef.current = false;
+      for (const stream of opened.values()) stream.release();
+      opened.clear();
     };
   }, []);
 
@@ -166,8 +174,14 @@ export function TerminalWorkspace({
   }, [active]);
 
   // Keep the panes pointing at terminals that still exist, and keep one open
-  // while any do.
+  // while any do. A terminal that is gone needs its opened stream no more.
   useEffect(() => {
+    const opened = openedRef.current;
+    for (const [id, stream] of opened) {
+      if (sessions.some((session) => session.id === id)) continue;
+      stream.release();
+      opened.delete(id);
+    }
     setVisibleIds((current) => {
       const available = new Set(sessions.map((session) => session.id));
       const next = current.filter((id) => available.has(id));
@@ -263,15 +277,21 @@ export function TerminalWorkspace({
     setBusy(true);
     setError(null);
     try {
-      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current), {
-        signIn: signingIn,
-      });
+      // The terminal and its stream in one round trip: its pane reads this
+      // stream first, and reconnects as it would to any terminal.
+      const { terminal: session, stream } = await openAgentTerminal(
+        requestJobId,
+        estimateSize(sectionRef.current),
+        { signIn: signingIn },
+      );
       if (!requestIsCurrent(requestWorkspace, generation)) {
+        stream.release();
         void deleteAgentTerminal(requestJobId, session.id).catch(() => {
           // The old workspace may already have been reclaimed.
         });
         return;
       }
+      openedRef.current.set(session.id, stream);
       if (signingIn) signInIdsRef.current.add(session.id);
       setSessions((current) => {
         const next = [...current, session];
@@ -455,6 +475,7 @@ export function TerminalWorkspace({
               key={`${paneIndex}-${terminal.id}`}
               jobId={jobId}
               terminal={terminal}
+              openedStream={openedRef.current.get(terminal.id)}
               sessions={sessions}
               exitedIds={exitedIds}
               paneIndex={paneIndex}

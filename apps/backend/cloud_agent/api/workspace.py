@@ -12,6 +12,10 @@ the owner may still reach the repository the workspace was cloned from.
 
 An attached terminal's input, resize and kill go through `_terminal_control`
 instead: one read, and no start fence, since none of them can start the container.
+
+Opening a terminal (`open_agent_job_terminal`) is a create and an attach in one
+request, through the helpers those two routes use (`_create_terminal`,
+`_attach_terminal_stream`), under the create's authorization.
 """
 
 from __future__ import annotations
@@ -19,16 +23,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import json
 import re
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._operation_measurements import (
     FILE_READ_STAGE,
+    measured_body,
     measured_call,
     measured_response,
     profiling_answer_headers,
@@ -678,30 +684,22 @@ async def write_agent_job_workspace_file(
         raise _sandbox_manager_http_error(exc) from exc
 
 
-@router.post(
-    "/jobs/{job_id}/terminals",
-    response_model=AgentTerminalSessionResponse,
-)
-async def create_agent_job_terminal(
-    job_id: str,
+async def _create_terminal(
+    *,
     request: Request,
+    job: dict[str, Any],
+    sandbox_manager: Any,
     body: AgentTerminalSessionCreateRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
-    app_credentials: Any | None = Depends(get_agent_app_credentials),
-) -> Response:
-    """Open an interactive PTY in the agent's workspace.
+    user: dict[str, Any],
+    store: _WorkspaceStorage | None,
+) -> tuple[dict[str, Any], str | None]:
+    """Create one PTY in a workspace the caller authorized with ``require_ready``.
 
-    With ``sign_in``, the PTY runs the chat's agent CLI's own login as the
-    chat's agent instead of a shell (:func:`_member_sign_in`).
+    Returns the body ``POST .../terminals`` answers and, when the create was
+    measured, its interaction, which a stream attached in the same request
+    continues. Creating and opening a terminal share this, so the two cannot
+    come to differ in what a create checks or sends.
     """
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
-        require_ready=True,
-    )
     sign_in = _member_sign_in(job) if body.sign_in else None
     environment = (
         await require_store(store).environments.get_environment_binding(
@@ -741,13 +739,13 @@ async def create_agent_job_terminal(
                 opened["terminal"] = payload
             if measure is not None:
                 measure.outcome = "completed"
-            response = measured_response(AgentTerminalSessionResponse, measure, payload)
+            answer = measured_body(AgentTerminalSessionResponse, measure, payload)
             record_measurement(
                 store=_require_store(store),
                 job=job,
                 measure=measure,
             )
-            return response
+            return answer, (measure.interaction_id if measure is not None else None)
         except BaseException:
             record_measurement(
                 store=_require_store(store),
@@ -756,6 +754,41 @@ async def create_agent_job_terminal(
                 failure="failed",
             )
             raise
+
+
+@router.post(
+    "/jobs/{job_id}/terminals",
+    response_model=AgentTerminalSessionResponse,
+)
+async def create_agent_job_terminal(
+    job_id: str,
+    request: Request,
+    body: AgentTerminalSessionCreateRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _WorkspaceStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> Response:
+    """Open an interactive PTY in the agent's workspace.
+
+    With ``sign_in``, the PTY runs the chat's agent CLI's own login as the
+    chat's agent instead of a shell (:func:`_member_sign_in`).
+    """
+    job, sandbox_manager = await _terminal_owner_workspace(
+        job_id=job_id,
+        user=user,
+        store=store,
+        app_credentials=app_credentials,
+        require_ready=True,
+    )
+    answer, _interaction = await _create_terminal(
+        request=request,
+        job=job,
+        sandbox_manager=sandbox_manager,
+        body=body,
+        user=user,
+        store=store,
+    )
+    return JSONResponse(answer)
 
 
 @router.get(
@@ -825,6 +858,8 @@ async def _relay_terminal_stream(
     upstream: SandboxManagerStream,
     request: Request,
     still_admitted: Callable[[], Awaitable[bool]] | None = None,
+    *,
+    first: bytes = b"",
 ) -> AsyncIterator[bytes]:
     """Relay the sandbox manager's PTY stream until the client leaves or the cap passes.
 
@@ -832,11 +867,17 @@ async def _relay_terminal_stream(
     the client resumes after the last sequence it applied, and must never be
     handed half a frame. The sandbox manager writes a keepalive frame into a quiet
     stream every 15 seconds, so a boundary is never far off.
+
+    ``first`` is one whole frame sent ahead of the PTY's own: an opened
+    terminal's ``session``. The sandbox manager's stream is released however
+    the relay ends, while that frame is being sent included.
     """
     clock = asyncio.get_running_loop().time
     closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
     tail = b""
     try:
+        if first:
+            yield first
         async for chunk in upstream:
             if await request.is_disconnected():
                 break
@@ -849,6 +890,69 @@ async def _relay_terminal_stream(
                 break
     finally:
         await upstream.aclose()
+
+
+async def _attach_terminal_stream(
+    *,
+    request: Request,
+    job: dict[str, Any],
+    sandbox_manager: Any,
+    terminal_id: str,
+    after: int,
+    store: _WorkspaceStorage | None,
+    continuing: str | None,
+) -> tuple[SandboxManagerStream, dict[str, str]]:
+    """Open an authorized terminal's stream at its sandbox manager.
+
+    Returns the stream and the headers its relay answers with. ``continuing``
+    is the interaction the attach belongs to.
+    """
+    scope = root_scope(TERMINAL_OPEN, job, service=ROUTE_TERMINALS)
+    with measured_operation(TERMINAL_OPEN, scope, continuing=continuing) as measure:
+        try:
+            if measure is not None:
+                measure.name_request(TERMINAL_STREAM)
+                measure.mark(TERMINAL_STREAM)
+            stream_call = measure.begin_call(TERMINAL_STREAM) if measure is not None else None
+            try:
+                upstream = await measured_call(
+                    measure,
+                    TERMINAL_STREAM,
+                    call=lambda profiling: sandbox_manager.stream_terminal(
+                        _workspace_id(job), terminal_id, after=after, profiling=profiling
+                    ),
+                    record=False,
+                    call_id=stream_call,
+                )
+            except SandboxManagerError as exc:
+                raise _terminal_sandbox_manager_http_error(exc) from exc
+            if measure is not None:
+                measure.record_answer_from_headers(
+                    TERMINAL_STREAM, stream_call, upstream.profiling_answer
+                )
+                measure.outcome = "completed"
+            headers = (
+                _SSE_HEADERS
+                if measure is None
+                else {**_SSE_HEADERS, **profiling_answer_headers(measure)}
+            )
+            # This operation is the attach handshake, not the lifetime of the
+            # terminal byte stream.  Persist now so an hour-long SSE does not
+            # turn one short attach into a late, rejected delivery.
+            record_measurement(
+                store=_require_store(store),
+                job=job,
+                measure=measure,
+            )
+            return upstream, headers
+        except BaseException:
+            record_measurement(
+                store=_require_store(store),
+                job=job,
+                measure=measure,
+                failure="failed",
+            )
+            raise
 
 
 @router.get("/jobs/{job_id}/terminals/{terminal_id}/stream")
@@ -873,61 +977,94 @@ async def stream_agent_job_terminal(
         store=store,
         app_credentials=app_credentials,
     )
-    scope = root_scope(TERMINAL_OPEN, job, service=ROUTE_TERMINALS)
-    with measured_operation(
-        TERMINAL_OPEN, scope, continuing=continuation(request.headers)
-    ) as measure:
-        try:
-            if measure is not None:
-                measure.name_request(TERMINAL_STREAM)
-                measure.mark(TERMINAL_STREAM)
-            stream_call = measure.begin_call(TERMINAL_STREAM) if measure is not None else None
-            try:
-                upstream = await measured_call(
-                    measure,
-                    TERMINAL_STREAM,
-                    call=lambda profiling: sandbox_manager.stream_terminal(
-                        _workspace_id(job), terminal_id, after=after, profiling=profiling
-                    ),
-                    record=False,
-                    call_id=stream_call,
-                )
-            except SandboxManagerError as exc:
-                raise _terminal_sandbox_manager_http_error(exc) from exc
-            if measure is not None:
-                measure.record_answer_from_headers(
-                    TERMINAL_STREAM, stream_call, upstream.profiling_answer
-                )
-                measure.outcome = "completed"
+    upstream, headers = await _attach_terminal_stream(
+        request=request,
+        job=job,
+        sandbox_manager=sandbox_manager,
+        terminal_id=terminal_id,
+        after=after,
+        store=store,
+        continuing=continuation(request.headers),
+    )
+    return StreamingResponse(
+        _relay_terminal_stream(
+            upstream, request, owner_stream_guard(request, str(user["user_id"]))
+        ),
+        media_type="text/event-stream",
+        headers=headers,
+    )
 
-            response = StreamingResponse(
-                _relay_terminal_stream(
-                    upstream, request, owner_stream_guard(request, str(user["user_id"]))
-                ),
-                media_type="text/event-stream",
-                headers=(
-                    _SSE_HEADERS
-                    if measure is None
-                    else {**_SSE_HEADERS, **profiling_answer_headers(measure)}
-                ),
-            )
-            # This operation is the attach handshake, not the lifetime of the
-            # terminal byte stream.  Persist now so an hour-long SSE does not
-            # turn one short attach into a late, rejected delivery.
-            record_measurement(
-                store=_require_store(store),
-                job=job,
-                measure=measure,
-            )
-            return response
-        except BaseException:
-            record_measurement(
-                store=_require_store(store),
-                job=job,
-                measure=measure,
-                failure="failed",
-            )
-            raise
+
+def _session_frame(session: dict[str, Any]) -> bytes:
+    """The ``session`` event an opened terminal's stream starts with.
+
+    Its data is the body ``POST .../terminals`` answers, encoded as that answer
+    is (Starlette's ``JSONResponse``), which keeps it on the one line an SSE
+    data field allows.
+    """
+    data = json.dumps(session, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return f"event: session\ndata: {data}\n\n".encode()
+
+
+@router.post("/jobs/{job_id}/terminals/open")
+async def open_agent_job_terminal(
+    job_id: str,
+    request: Request,
+    body: AgentTerminalSessionCreateRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _WorkspaceStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> StreamingResponse:
+    """Open an interactive PTY and its output stream in one round trip.
+
+    Creating a terminal and then attaching to it cost two serial round trips,
+    the second waiting for the id the first returned. This does both and
+    answers SSE: its first event, ``session``, carries exactly the body
+    ``POST .../terminals`` answers, and the PTY's stream from its start
+    follows, as ``GET .../terminals/{terminal_id}/stream`` relays it.
+
+    It is authorized once, as a create is, which checks everything an attach
+    does. Both the create and the attach finish before anything is sent, so a
+    refusal or a failure of either is an ordinary error response. An attach
+    that fails after its create leaves the terminal in the listing, as a
+    failed attach after a create always has. Only a new terminal's first
+    connection opens here: a reconnect names the terminal and resumes with
+    ``GET .../stream?after=``, so it never creates another.
+    """
+    job, sandbox_manager = await _terminal_owner_workspace(
+        job_id=job_id,
+        user=user,
+        store=store,
+        app_credentials=app_credentials,
+        require_ready=True,
+    )
+    session, interaction = await _create_terminal(
+        request=request,
+        job=job,
+        sandbox_manager=sandbox_manager,
+        body=body,
+        user=user,
+        store=store,
+    )
+    upstream, headers = await _attach_terminal_stream(
+        request=request,
+        job=job,
+        sandbox_manager=sandbox_manager,
+        terminal_id=str(session["id"]),
+        after=0,
+        store=store,
+        continuing=interaction or continuation(request.headers),
+    )
+    return StreamingResponse(
+        _relay_terminal_stream(
+            upstream,
+            request,
+            owner_stream_guard(request, str(user["user_id"])),
+            first=_session_frame(session),
+        ),
+        media_type="text/event-stream",
+        headers=headers,
+    )
 
 
 @router.post(
