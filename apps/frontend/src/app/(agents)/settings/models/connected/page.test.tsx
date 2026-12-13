@@ -60,15 +60,6 @@ describe('ModelSignInCallbackPage', () => {
     expect(announce).toHaveBeenCalled();
   });
 
-  it('ends on the Models page when the trip did not note a start', async () => {
-    navigation.search = 'state=signed-state&code=one-time-code';
-    finish.mockResolvedValue(saved());
-
-    render(<ModelSignInCallbackPage />);
-
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/settings/models'));
-  });
-
   it('names the models it left off before going back', async () => {
     navigation.search = 'state=signed-state&code=one-time-code';
     finish.mockResolvedValue(saved(['model-b', 'model-c']));
@@ -86,7 +77,8 @@ describe('ModelSignInCallbackPage', () => {
     navigation.search = 'state=signed-state&code=one-time-code';
     finish.mockResolvedValue(saved());
     const { unmount } = render(<ModelSignInCallbackPage />);
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+    // The trip did not note a start, so it ends on the Models page.
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/settings/models'));
     unmount();
     navigation.replace.mockReset();
 
