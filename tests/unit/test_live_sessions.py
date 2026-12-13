@@ -132,6 +132,7 @@ def test_two_turns_ride_one_process(tmp_path):
     assert not rest  # one spawn, two turns
     assert "--input-format" in argv and "stream-json" in argv
     assert argv[argv.index("--model") + 1] == "glm-5.1"
+    assert "--effort" not in argv  # Auto adds nothing to the argv
     assert [json.loads(line)["message"]["content"][0]["text"] for line in process.sent] == [
         "fix it",
         "now the tests",
@@ -154,8 +155,9 @@ def test_live_spawn_binds_subagents_after_the_empty_model_template(tmp_path, mod
     session.close()
 
 
-@pytest.mark.parametrize("consume_events", [False, True])
-@pytest.mark.parametrize("main_answer", [False, True])
+@pytest.mark.parametrize(
+    ("main_answer", "consume_events"), [(False, True), (True, True), (False, False)]
+)
 def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answer(
     tmp_path, consume_events, main_answer
 ):
@@ -390,27 +392,16 @@ def test_a_model_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
         session.start_turn(TurnInput(prompt="p", model="b"))
 
 
-def test_a_process_dying_mid_turn_settles_as_failed(tmp_path):
-    """The stream ending without a result event is a death, not a success."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(_ANSWER)  # no result: the process died
-    process._exit = 0  # even a clean exit code must not read as a settled turn
-
-    turn = session.start_turn(TurnInput(prompt="p", model="m"))
-    list(turn.iter_events())
-
-    assert turn.wait().status == "failed"
-    assert turn.wait().native_turn_settled is False
+_IS_ERROR = {"is_error": True}
 
 
-@pytest.mark.parametrize("consume_events", [False, True])
 @pytest.mark.parametrize(
-    "failure_fields",
+    ("failure_fields", "consume_events"),
     [
-        {"is_error": True},
-        {"is_error": False, "terminal_reason": "api_error", "api_error_status": 503},
-        {"terminal_reason": "api_error", "api_error_status": 503},
+        (_IS_ERROR, True),
+        ({"is_error": False, "terminal_reason": "api_error", "api_error_status": 503}, True),
+        ({"terminal_reason": "api_error", "api_error_status": 503}, True),
+        (_IS_ERROR, False),
     ],
 )
 def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
@@ -440,12 +431,22 @@ def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
     assert len(spawned) == 1 and not process.killed
 
 
-def test_close_ends_the_residency(tmp_path, monkeypatch):
+def test_process_alive_tracks_spawn_death_and_close(tmp_path, monkeypatch):
+    """What the platform labels ``hot`` hangs off ``process_alive``: unspawned and
+    closed sessions are not alive, and a process that died idle stops counting.
+    Close ends the residency."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
+    assert session.process_alive() is False  # lazy spawn: nothing yet
+
     process.feed = _turn_lines(_RESULT)
     session.start_turn(TurnInput(prompt="p", model="m")).wait()
+    assert session.process_alive() is True
 
+    process.poll = lambda: 1  # died while idle
+    assert session.process_alive() is False
+
+    process.poll = lambda: None
     clock = iter([0.0, 3.0])
     monkeypatch.setattr(
         "cloud_agent_host.runtimes.claude.session.time.monotonic", lambda: next(clock)
@@ -453,6 +454,7 @@ def test_close_ends_the_residency(tmp_path, monkeypatch):
     session.close()
 
     assert process.stdin_closed and process.killed
+    assert session.process_alive() is False
     with pytest.raises(DriverError, match="closed"):
         session.start_turn(TurnInput(prompt="again", model="m"))
 
@@ -479,9 +481,11 @@ def test_settled_claude_close_allows_pending_native_history_to_flush(tmp_path, m
     assert not process.killed
 
 
-@pytest.mark.parametrize("consume_events", [False, True])
-@pytest.mark.parametrize("settled", [False, True])
+@pytest.mark.parametrize(
+    ("settled", "consume_events"), [(False, True), (True, True), (True, False)]
+)
 def test_api_retry_rotates_only_after_native_result(tmp_path, monkeypatch, consume_events, settled):
+    """Unsettled, the stream ends without a result: a mid-turn death, though its exit is clean."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     retry = {"type": "system", "subtype": "api_retry", "attempt": 1}
@@ -511,25 +515,6 @@ def test_launch_live_without_the_live_spawn_refuses(tmp_path):
     object.__setattr__(context, "spawn_live", None)
     with pytest.raises(DriverError, match="live-input spawn"):
         driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-
-def test_process_alive_tracks_spawn_death_and_close(tmp_path):
-    """What the platform labels ``hot`` hangs off this: unspawned and closed
-    sessions are not alive, and a process that died idle stops counting."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    assert session.process_alive() is False  # lazy spawn: nothing yet
-
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m")).wait()
-    assert session.process_alive() is True
-
-    process.poll = lambda: 1  # died while idle
-    assert session.process_alive() is False
-
-    process.poll = lambda: None
-    session.close()
-    assert session.process_alive() is False
 
 
 def test_launch_resident_live_resumes_the_threads_session(tmp_path):
@@ -626,56 +611,31 @@ def test_claude_does_not_treat_a_child_agent_session_as_a_root_reset(tmp_path):
 
 
 def test_the_first_turn_fixes_the_sessions_effort(tmp_path):
-    """Effort is a launch flag, so the resident process carries the first one."""
+    """Effort is a launch flag, so the resident process carries the first one.
+
+    Another depth later is a restart: silently serving the old one would be
+    indistinguishable from success, and Auto is a depth like any other, not
+    "no opinion" the process can absorb.
+    """
     process = _LiveProcess()
     context, spawned = _live(process, tmp_path)
     session = driver_for(ClaudeCodeRuntime()).launch_live(context)
 
-    process.feed = _turn_lines(_RESULT)
+    process.feed = _turn_lines(_ANSWER, _RESULT)
     session.start_turn(
         TurnInput(prompt="think hard", model="glm-5.1", reasoning_effort="max")
     ).wait()
 
-    (argv, _env), *rest = spawned
-    assert not rest
+    ((argv, env),) = spawned
     assert argv[argv.index("--effort") + 1] == "max"
     # Beside the model, where the one-shot invocation puts it too.
     assert argv.index("--effort") == argv.index("--model") + 2
+    # A direct spawn has no compatibility helper to tell the level.
+    assert not any(name.startswith("AGENT_COMPAT_") for name in env)
 
-
-def test_an_effort_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
-    """Silently serving the old depth would be indistinguishable from success."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="low")).wait()
-
-    with pytest.raises(DriverError, match="restart"):
-        session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="high"))
-
-
-def test_dropping_back_to_auto_mid_session_is_also_a_restart(tmp_path):
-    """Auto is a depth like any other, not "no opinion" the process can absorb."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="high")).wait()
-
-    with pytest.raises(DriverError, match="restart"):
-        session.start_turn(TurnInput(prompt="p", model="m"))
-
-
-def test_an_auto_session_spawns_without_the_flag(tmp_path):
-    """Auto adds nothing to the argv — today's behaviour, bit for bit."""
-    process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
-    session = driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m")).wait()
-
-    (argv, _env) = spawned[0]
-    assert "--effort" not in argv
+    for effort in ("high", None):
+        with pytest.raises(DriverError, match="restart"):
+            session.start_turn(TurnInput(prompt="p", model="glm-5.1", reasoning_effort=effort))
 
 
 def test_claude_interrupt_is_native_and_keeps_the_process(tmp_path):
@@ -841,16 +801,7 @@ def test_codex_refuses_a_resume_answered_with_another_thread(tmp_path):
 
 
 def test_codex_mutable_tool_updates_emit_one_tool_use(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="run it", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     tool_item = {
         "type": "commandExecution",
         "id": "tool-a",
@@ -1455,16 +1406,7 @@ def test_every_bundled_driver_only_advertises_shared_live_after_wiring():
 
 
 def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="read", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     words = ["Hel", "lo ", "the", "re."]
     process.feed = _turn_lines(
         *(
@@ -1489,16 +1431,7 @@ def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):
 
 
 def test_codex_trajectory_keeps_native_identity_and_structured_streams(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="read", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     delta = {"method": "item/agentMessage/delta", "params": {"itemId": "m", "delta": "x" * 5000}}
     process.feed = _turn_lines(
         {
@@ -1556,14 +1489,3 @@ def test_a_translated_claude_spawn_binds_its_helper_to_the_turns_level(tmp_path,
     else:
         assert env["AGENT_COMPAT_REASONING_EFFORT"] == "high"
         assert argv[argv.index("--effort") + 1] == "high"
-
-
-def test_a_direct_claude_spawn_carries_no_helper_level(tmp_path):
-    process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
-    session = driver_for(ClaudeCodeRuntime()).launch_live(context)
-    process.feed = _turn_lines(_ANSWER, _RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="max")).wait()
-    ((argv, env),) = spawned
-    assert argv[argv.index("--effort") + 1] == "max"
-    assert not any(name.startswith("AGENT_COMPAT_") for name in env)

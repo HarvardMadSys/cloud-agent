@@ -184,7 +184,11 @@ def _held_secrets(value: Any) -> list[str]:
 
 def test_every_value_kept_out_of_a_repr_is_masked_with_the_launch():
     """A facet may hold a credential another facet names; the launch masks it once."""
-    masked = set(launch_secrets(_FULL).values())
+    values = launch_secrets(_FULL)
+    assert values["mcp_credential"] == _MCP
+    assert values["github_credential"] == _GITHUB
+    assert values["inference_credential"] == _fake("owner-key")
+    masked = set(values.values())
     holders: list[tuple[str, str, Any]] = [
         ("ResidentLaunch", item.name, getattr(_FULL, item.name))
         for item in fields(_FULL)
@@ -204,13 +208,6 @@ def test_every_value_kept_out_of_a_repr_is_masked_with_the_launch():
     ]
     assert missing == []
     assert {_MCP, _GITHUB, _KEYED.secret_env["KEY"]} <= masked
-
-
-def test_launch_secrets_names_the_residency_credentials():
-    values = launch_secrets(_FULL)
-    assert values["mcp_credential"] == _MCP
-    assert values["github_credential"] == _GITHUB
-    assert values["inference_credential"] == _fake("owner-key")
 
 
 def test_launch_secrets_leaves_a_short_value_out():

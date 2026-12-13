@@ -62,28 +62,20 @@ def _manager(monkeypatch, answers: list[int] | None = None):
 
 
 def test_a_downloaded_version_found_in_a_proven_container_is_not_probed_again(monkeypatch):
+    """Probed once, as root; another version has a marker of its own."""
     manager, execs = _manager(monkeypatch)
     spec = _spec()
     manager.exact._proven.record(spec, _running("container-one"))
 
     manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")
     manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")
+    manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.301")
+    manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.301")
 
-    ((probe, uid),) = execs
+    (probe, uid), (other, _uid) = execs
     assert uid == 0
     assert probe[-2:] == [_MARKER, "2.1.300"]
-
-
-def test_another_version_has_a_marker_of_its_own(monkeypatch):
-    manager, execs = _manager(monkeypatch)
-    spec = _spec()
-    manager.exact._proven.record(spec, _running("container-one"))
-
-    manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")
-    manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.301")
-    manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.301")
-
-    assert [argv[-1] for argv, _uid in execs] == ["2.1.300", "2.1.301"]
+    assert other[-1] == "2.1.301"
 
 
 def test_an_unproven_or_replaced_container_is_probed_again(monkeypatch):

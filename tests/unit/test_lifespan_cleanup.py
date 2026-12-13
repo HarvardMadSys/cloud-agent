@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import weakref
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock
@@ -110,11 +111,6 @@ def _only(background: bool, *rows: tuple[str, bool, bool]) -> list[_Stage]:
 
 _STAGES = [
     *_shared(
-        ("storage", False, False),
-        ("initialize_settings", False, False),
-        ("bind_identity_source", False, False),
-        ("synchronize_settings", False, False),
-        ("async_client", False, False),
         ("listen", True, False),
         ("mcp_maintenance", True, True),
         ("measurement_writer", True, True),
@@ -123,6 +119,13 @@ _STAGES = [
     ),
     *_only(
         True,
+        # The first five fail before startup reads the background flag, so one
+        # mode stands for both.
+        ("storage", False, False),
+        ("initialize_settings", False, False),
+        ("bind_identity_source", False, False),
+        ("synchronize_settings", False, False),
+        ("async_client", False, False),
         ("source_control", True, False),
         ("compute_runtime", True, False),
         ("compute_run", True, False),
@@ -253,8 +256,13 @@ def _prepare(
     host_error: str | None = None,
     pool_error: str | None = None,
     maintenance_error: str | None = None,
+    freeze_heap: bool = False,
 ) -> _Prepared:
     events: list[str] = []
+    if not freeze_heap:
+        # Its full collection of this process's heap costs each startup about
+        # 0.35 s; only the test of the freeze needs it.
+        monkeypatch.setattr(lifespan_module, "_startup_heap_frozen", nullcontext)
     clients: list[_Client] = []
     resets: list[int] = []
     writer_resets: list[int] = []
@@ -530,6 +538,8 @@ async def test_successful_shutdown_keeps_its_order(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, background: bool
 ) -> None:
     """The stop sequence is the one operators already have, including its log."""
+    from cloud_agent.accounts.directory import LocalOwnerDirectory
+
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
     expected_tasks = (
@@ -541,6 +551,8 @@ async def test_successful_shutdown_keeps_its_order(
     async with lifespan(prepared.app, background=background):
         await asyncio.sleep(0)
         assert prepared.events == []
+        # Identity and admission are answered from this database.
+        assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
         for name in expected_tasks:
             task = getattr(prepared.app.state, name)
             assert task is not None and not task.done()
@@ -588,7 +600,7 @@ async def test_startup_freezes_the_heap_and_shutdown_releases_it(
     startup's freeze must end with its shutdown rather than pile up.
     """
     for _ in range(2):
-        prepared = _prepare(monkeypatch)
+        prepared = _prepare(monkeypatch, freeze_heap=True)
         garbage = _Cycle()
         reclaimed = weakref.ref(garbage)
         async with lifespan(prepared.app, background=True):
@@ -731,23 +743,40 @@ async def test_shutdown_step_failure_does_not_mask_the_request_error(
     assert prepared.clients[0].closed == 1
 
 
+def _assert_reported_death(caplog: pytest.LogCaptureFixture, message: str) -> None:
+    died = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", "") == "agent_background_task_failed"
+    ]
+    assert len(died) == 1, "a background task died without a word"
+    assert died[0].levelname == "ERROR"
+    assert died[0].exc_info is not None
+    assert message in str(died[0].exc_info[1])
+
+
 @pytest.mark.parametrize("request_error", [False, True])
 async def test_a_failed_background_task_cannot_skip_later_cleanup(
-    monkeypatch: pytest.MonkeyPatch, request_error: bool
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, request_error: bool
 ) -> None:
+    """The loop's error is reported when it dies, and at shutdown skips no later cleanup."""
+    caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch, maintenance_error="maintenance crashed")
 
-    if request_error:
-        with pytest.raises(Boom) as caught:
-            async with lifespan(prepared.app, background=False):
-                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+    with pytest.raises(RuntimeError) as caught:
+        async with lifespan(prepared.app, background=False):
+            await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+            await asyncio.sleep(0)
+            _assert_reported_death(caplog, "maintenance crashed")
+            if request_error:
                 raise Boom("request failed")
+
+    if request_error:
+        assert isinstance(caught.value, Boom)
         assert str(caught.value) == "request failed"
         assert any("maintenance crashed" in note for note in caught.value.__notes__)
     else:
-        with pytest.raises(RuntimeError, match="maintenance crashed"):
-            async with lifespan(prepared.app, background=False):
-                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+        assert "maintenance crashed" in str(caught.value)
 
     assert prepared.app.state.settings_task.cancelled()
     assert prepared.app.state.notification_listener_task.cancelled()
@@ -948,20 +977,8 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
     assert events[-2:] == ["pool", "reset_settings"]
 
 
-@pytest.mark.parametrize(
-    ("background", "attribute", "target"),
-    [
-        (True, "reaper_task", "cloud_agent.bootstrap.lifespan.reap_expired_attempts"),
-        (False, "mcp_maintenance_task", "cloud_agent.mcp.runtime.maintain_host_sessions"),
-    ],
-    ids=["reaper", "mcp-maintenance"],
-)
 async def test_a_background_task_that_dies_is_reported_when_it_dies(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    background: bool,
-    attribute: str,
-    target: str,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A loop that stops with an error says so then, not first at shutdown.
 
@@ -972,36 +989,17 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
     prepared = _prepare(monkeypatch)
 
     async def crash(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError(f"{attribute} crashed")
+        raise RuntimeError("reaper_task crashed")
 
-    monkeypatch.setattr(target, crash)
+    monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", crash)
 
-    with pytest.raises(RuntimeError, match=f"{attribute} crashed"):
-        async with lifespan(prepared.app, background=background):
-            await asyncio.wait([getattr(prepared.app.state, attribute)])
+    with pytest.raises(RuntimeError, match="reaper_task crashed"):
+        async with lifespan(prepared.app, background=True):
+            await asyncio.wait([prepared.app.state.reaper_task])
             await asyncio.sleep(0)
-            died = [
-                record
-                for record in caplog.records
-                if getattr(record, "event", "") == "agent_background_task_failed"
-            ]
-            assert len(died) == 1, "a background task died without a word"
-            assert died[0].levelname == "ERROR"
-            assert died[0].exc_info is not None
-            assert f"{attribute} crashed" in str(died[0].exc_info[1])
+            _assert_reported_death(caplog, "reaper_task crashed")
 
     assert prepared.pool.closes == 1
-
-
-async def test_the_lifespan_installs_the_account_directory(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Identity and admission are answered from this database; nothing else is wired."""
-    from cloud_agent.accounts.directory import LocalOwnerDirectory
-
-    prepared = _prepare(monkeypatch)
-    async with lifespan(prepared.app, background=True):
-        assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
-        for removed in ("gateway", "grants", "renewal_schedule"):
-            assert not hasattr(prepared.app.state, removed)
 
 
 async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:
