@@ -412,7 +412,5 @@ async def test_admin_cannot_use_transfer_to_probe_a_members_gateway_access(app):
     assert response.status_code == 403
     app.state.repository.list_members.assert_not_called()
     app.state.repository.transfer_ownership.assert_not_called()
-    assert all(
-        call.kwargs.get("user_id") != "carol"
-        for call in app.state.owners.agent_access.call_args_list
-    )
+    # Only the caller's own access was read: nothing about carol.
+    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("bob",)]

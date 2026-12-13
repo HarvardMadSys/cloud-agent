@@ -48,11 +48,16 @@ async def _create_temporary(client: AsyncClient) -> dict[str, Any]:
     return created.json()
 
 
-async def test_null_repo_creates_a_temporary_workspace_on_the_fixed_base(
+async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fixed_base(
     client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No repository is checked, and the base is the empty commit every one starts from."""
-    _no_repository_check(monkeypatch, "cloud_agent.application.job_admission")
+    """No repository is checked, and the base is the empty commit every one starts from.
+
+    The next message is admitted on the owner's access alone, keeping the base.
+    """
+    _no_repository_check(
+        monkeypatch, "cloud_agent.application.job_admission", "cloud_agent.application.follow_ups"
+    )
 
     job = await _create_temporary(client)
 
@@ -63,6 +68,14 @@ async def test_null_repo_creates_a_temporary_workspace_on_the_fixed_base(
     assert store.jobs[job["id"]]["repo"] is None
     fetched = await client.get(f"/v1/agent/jobs/{job['id']}")
     assert fetched.json()["repo"] is None
+
+    store.jobs[job["id"]]["state"] = "succeeded"
+    sent = await _send(client, store, job["id"], {"prompt": "now add tests"})
+
+    assert sent.status_code == 201, sent.text
+    follow_up = sent.json()["job"]
+    assert follow_up["repo"] is None
+    assert follow_up["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
 
 
 @pytest.mark.parametrize(
@@ -143,26 +156,13 @@ async def test_conversation_and_session_lists_forward_the_temporary_filter(
     assert listing.await_count == 1
 
 
-async def test_a_follow_up_in_a_temporary_workspace_checks_no_repository(
-    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next message is admitted on the owner's access alone, keeping the base."""
-    job = await _create_temporary(client)
-    _no_repository_check(monkeypatch, "cloud_agent.application.follow_ups")
-    store.jobs[job["id"]]["state"] = "succeeded"
-
-    sent = await _send(client, store, job["id"], {"prompt": "now add tests"})
-
-    assert sent.status_code == 201, sent.text
-    follow_up = sent.json()["job"]
-    assert follow_up["repo"] is None
-    assert follow_up["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
-
-
-async def test_the_claim_carries_no_repository_credential(
+async def test_a_temporary_claim_carries_its_owners_memories_and_no_repository_credential(
     store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no repository there is nothing to clone and nothing to scope a token to."""
+    """With no repository there is nothing to clone and nothing to scope a token to.
+
+    The worker reads user memory with no repository and injects its fenced tool ids.
+    """
     from cloud_agent.api.deps import get_agent_app_credentials
 
     asked: list[str] = []
@@ -172,26 +172,6 @@ async def test_the_claim_carries_no_repository_credential(
             asked.append(repo)
             return "token"
 
-    _no_repository_check(monkeypatch, "cloud_agent.application.turn_claim")
-    app = _build_app(store)
-    app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        await _create_temporary(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-
-    assert claim.status_code == 200, claim.text
-    body = claim.json()
-    assert body["repo"] is None
-    assert body["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
-    assert body["clone_token"] is None
-    assert "github_token" not in body
-    assert asked == []
-
-
-async def test_a_temporary_claim_receives_only_its_owners_durable_memories(
-    store: FakeStorage, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The worker reads user memory with no repository and injects its fenced tool ids."""
     read = AsyncMock(
         return_value={
             "repo": None,
@@ -204,11 +184,18 @@ async def test_a_temporary_claim_receives_only_its_owners_durable_memories(
     monkeypatch.setattr(store, "mark_memories_used", mark, raising=False)
     _no_repository_check(monkeypatch, "cloud_agent.application.turn_claim")
     app = _build_app(store)
+    app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
         claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.status_code == 200, claim.text
+    body = claim.json()
+    assert body["repo"] is None
+    assert body["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
+    assert body["clone_token"] is None
+    assert "github_token" not in body
+    assert asked == []
     owner = store.jobs[job["id"]]["user_id"]
     read.assert_awaited_once_with(owner, None)
     mark.assert_awaited_once_with(owner, ["user-rule"])
@@ -312,10 +299,15 @@ async def test_a_download_needs_an_owned_retained_workspace(
 ) -> None:
     """No sandbox yet is a conflict, and someone else's conversation does not exist."""
     job = await _create_temporary(client)
+    theirs = await _create_temporary(client)
+    store.jobs[theirs["id"]]["user_id"] = "someone-else"
+    _attach_shared_workspace(store, theirs["id"])
 
     not_yet = await client.get(f"/v1/agent/jobs/{job['id']}/workspace/archive")
     missing = await client.get("/v1/agent/jobs/ajob_missing/workspace/archive")
+    foreign = await client.get(f"/v1/agent/jobs/{theirs['id']}/workspace/archive")
 
     assert not_yet.status_code == 409
     assert not_yet.json()["detail"]["error"]["type"] == "workspace_unavailable"
     assert missing.status_code == 404
+    assert foreign.status_code == 404

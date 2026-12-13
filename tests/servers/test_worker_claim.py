@@ -276,21 +276,6 @@ async def test_claim_delivers_the_threads_plugins(claim, monkeypatch):
     assert response.json()["plugins"] == plugins
 
 
-async def test_an_unavailable_repository_lookup_delays_the_claim(claim, monkeypatch):
-    from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-
-    async def unavailable(*args: Any, **kwargs: Any) -> None:
-        raise RepoAccessUnavailable("GitHub is temporarily unavailable")
-
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", unavailable)
-    store = _ClaimStore()
-    response = await claim(store)
-    assert response.status_code == 503
-    assert response.json()["detail"]["error"]["type"] == "source_control_unavailable"
-    assert store.failed == []
-    assert store.retry_delays == [30]
-
-
 @pytest.mark.parametrize(
     "owners",
     [
@@ -367,6 +352,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
         assert store.failed == [_JOB]
         assert store.released == []
     else:
+        assert response.json()["detail"]["error"]["type"] == "source_control_unavailable"
         assert store.failed == []
         assert store.retry_delays == [30]
 
@@ -633,56 +619,11 @@ async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
 
 
 async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
-    from unittest.mock import AsyncMock
+    """The claim carries the group's SSH state, and the prompt never the key.
 
-    from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
-
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-claim-encryption-key")
-    _public, private = generate_key_pair("cloud-agent:gpu-3f9c2a1e")
-    from tests.support.ssh_keys import host_key as fresh_host_key
-
-    host_key = fresh_host_key()
-    server = {
-        "id": "3f9c2a1e-0000-4000-8000-000000000001",
-        "name": "gpu",
-        "description": "",
-        "pinned_ipv4": "93.184.216.34",
-        "port": 22,
-        "username": "ubuntu",
-        "host_key_type": "ssh-ed25519",
-        "host_key": host_key,
-        "private_key_ciphertext": ssh_key_cipher().encrypt(private),
-    }
-    store = _ClaimStore()
-    store.ssh_group_state = AsyncMock(
-        return_value={
-            "revision": 9,
-            "sandbox_id": "asbx_1",
-            "members": [{"thread_id": "athr_1", "slot_id": 2, "servers": [server]}],
-        }
-    )
-    body = {"worker_id": "w1", "attestation": {"runner_capabilities": []}}
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(store)), base_url="http://test"
-    ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=body)
-    store.ssh_group_state.assert_awaited_once_with(thread_id="athr_1")
-    assert response.status_code == 200, response.text
-    access = response.json()["ssh_access"]
-    assert access["revision"] == 9
-    (member,) = access["members"]
-    assert member["slot_id"] == 2
-    assert member["servers"][0]["private_key"] == private
-    prompt = response.json()["task_prompt"]
-    assert '"login": "ubuntu@93.184.216.34:22"' in prompt and prompt.endswith("fix it")
-    assert private not in prompt
-
-
-async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
-    """Every Fork leaves a membership row, deleted or failed, and the state lists them all.
-
-    Only the chats with a usable server change anything on the host, so the
-    claim still carries the state when the group has more rows than the
+    Every Fork leaves a membership row, deleted or failed, and the state lists
+    them all. Only the chats with a usable server change anything on the host,
+    so the claim still carries the state when the group has more rows than the
     protocol's member bound.
     """
     from unittest.mock import AsyncMock
@@ -722,10 +663,15 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
     ) as client:
         response = await client.post("/v1/agent/worker/claim", json=body)
 
+    store.ssh_group_state.assert_awaited_once_with(thread_id="athr_1")
     assert response.status_code == 200, response.text
     assert store.released == []
     access = response.json()["ssh_access"]
+    assert access["revision"] == 9
     assert [(member["thread_id"], member["slot_id"]) for member in access["members"]] == [
         ("athr_1", 2)
     ]
     assert access["members"][0]["servers"][0]["private_key"] == private
+    prompt = response.json()["task_prompt"]
+    assert '"login": "ubuntu@93.184.216.34:22"' in prompt and prompt.endswith("fix it")
+    assert private not in prompt
