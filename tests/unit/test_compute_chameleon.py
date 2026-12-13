@@ -716,6 +716,12 @@ def test_a_replacement_reserves_its_own_lease():
             "lease_too_long",
         ),
         (
+            403,
+            "Lease duration exceeds this site's limit of 604800 seconds",
+            "invalid_configuration",
+            "lease_too_long",
+        ),
+        (
             400,
             "Project CHI-123456 is not permitted to reserve GPU nodes",
             "permission_denied",
@@ -732,7 +738,8 @@ async def test_usage_enforcement_refusals_are_named_in_fixed_words(
         await provider.acquire(request, intent(request))
     error = refused.value
     assert (error.code, error.retryable) == (code, False)
-    assert not {"CHI-123456", "alice", "3.50", "1209599"} & set(str(error).split())
+    leaks = ("CHI-123456", "alice", "24.00", "3.50", "1209599", "604800")
+    assert not [leak for leak in leaks if leak in str(error)]
     assert site.leases == {}
     public = provider_diagnostic_result(error, {"step": "acquiring"}, outcome="blocked")
     assert {
@@ -755,9 +762,11 @@ async def test_an_extension_before_the_window_names_the_window(site, provider):
     target = datetime.now(UTC) + timedelta(days=3)
     with pytest.raises(ProviderError) as refused:
         await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renewal"))
-    assert refused.value.code == "invalid_configuration"
+    # The window opens as the lease nears its end, so renewal tries again.
+    assert (refused.value.code, refused.value.retryable) == ("invalid_configuration", True)
     assert refused.value.diagnostics["provider_reason_code"] == "lease_extension_window"
-    assert "last 48 hours (2880 minutes). Set Request before expiry" in str(refused.value)
+    assert "last 48 hours (2880 minutes), so renewal tries again until then." in str(refused.value)
+    assert "Set Request before expiry to no more than that." in str(refused.value)
 
 
 async def test_every_request_has_an_operation_name_diagnostics_keep(site, provider):

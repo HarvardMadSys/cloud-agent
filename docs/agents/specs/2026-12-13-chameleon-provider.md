@@ -96,10 +96,12 @@ allows, or an extension before its window, is a configuration error; an
 allocation with too few SUs, one past its expiry, or a node type the project
 may not reserve is a permission error. Each is matched by its wording to fixed
 text and a reason code, since the message names the project and its balance.
+Only an extension sent before its window is retried, since the window opens
+as the lease nears its end and renewal sends one request per lease end.
 Other 401 and 403 answers are credential or permission errors; a 5xx answer to
 a write is `result_unknown`; 429 is a rate limit. Diagnostics keep each
 request's service, resource and method, and OpenStack's request ID as its
-UUID.
+UUID, without the `req-` prefix that OpenStack's logs put before it.
 
 ## Renewal, replacement and release
 

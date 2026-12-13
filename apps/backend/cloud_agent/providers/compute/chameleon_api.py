@@ -51,22 +51,26 @@ _CAPACITY = re.compile(r"\bnot enough [a-z ]{1,40}? available\b", re.IGNORECASE)
 #: Chameleon's usage enforcement refuses a lease or its extension through
 #: Blazar's external service filter, which answers 400 with the portal's own
 #: words; upstream Blazar's lease-length filter answers 400 as well. Each such
-#: refusal maps to a code, a reason and fixed text, so the body itself, which
-#: names the project and its balance, is never returned.
-_ENFORCEMENT: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
+#: refusal maps to a code, a reason, fixed text and whether to try again, so
+#: the body itself, which names the project and its balance, is never
+#: returned. Only an extension sent too early is tried again: the window
+#: opens as the lease nears its end, and renewal sends one request per end.
+_ENFORCEMENT: tuple[tuple[re.Pattern[str], str, str, str, bool], ...] = (
     (
-        re.compile(r"\bmaximum lease duration\b", re.IGNORECASE),
+        re.compile(r"\blease duration\b", re.IGNORECASE),
         "invalid_configuration",
         "lease_too_long",
         "The lease is longer than this Chameleon site allows. Shorten the initial "
         "duration or the renewal horizon.",
+        False,
     ),
     (
         re.compile(r"\bcan only be extended within\b", re.IGNORECASE),
         "invalid_configuration",
         "lease_extension_window",
-        "Chameleon extends a lease only in its last {window}. Set Request before expiry "
-        "to no more than that.",
+        "Chameleon extends a lease only in its last {window}, so renewal tries again "
+        "until then. Set Request before expiry to no more than that.",
+        True,
     ),
     (
         re.compile(r"\bwould spend\b.{1,80}\bSUs\b", re.IGNORECASE),
@@ -74,6 +78,7 @@ _ENFORCEMENT: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
         "allocation_exhausted",
         "Chameleon refused the lease: the project's allocation, or your budget in it, "
         "has too few SUs left. Recharge the allocation or shorten the lease.",
+        False,
     ),
     (
         re.compile(r"\bproject expiration date\b", re.IGNORECASE),
@@ -81,6 +86,7 @@ _ENFORCEMENT: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
         "allocation_expired",
         "Chameleon refused the lease: it would end after the project's allocation "
         "expires. Renew the allocation or shorten the lease.",
+        False,
     ),
     (
         re.compile(r"\bnot permitted to reserve\b", re.IGNORECASE),
@@ -88,6 +94,7 @@ _ENFORCEMENT: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
         "reservation_not_permitted",
         "Chameleon does not let this project reserve one of the node types, such as a "
         "GPU node. Remove it from the node types.",
+        False,
     ),
 )
 #: The extension window an enforcement refusal names, in seconds; Chameleon's
@@ -96,14 +103,14 @@ _WINDOW = re.compile(r"\bwithin (\d{1,9}) seconds\b", re.IGNORECASE)
 _DEFAULT_WINDOW_S = 48 * 3600
 
 
-def enforcement_refusal(message: str) -> tuple[str, str, str] | None:
-    """The code, reason and fixed text for a usage-enforcement refusal, if it is one."""
-    for pattern, code, reason, text in _ENFORCEMENT:
+def enforcement_refusal(message: str) -> tuple[str, str, str, bool] | None:
+    """The code, reason, fixed text and retry for a usage-enforcement refusal, if it is one."""
+    for pattern, code, reason, text, retryable in _ENFORCEMENT:
         if pattern.search(message):
             named = _WINDOW.search(message)
             seconds = int(named.group(1)) if named else _DEFAULT_WINDOW_S
             window = f"{seconds / 3600:g} hours ({seconds // 60} minutes)"
-            return code, reason, text.format(window=window)
+            return code, reason, text.format(window=window), retryable
     return None
 
 
@@ -403,9 +410,9 @@ class ChameleonApi:
                 diagnostics["provider_request_id"] = str(UUID(request_id[4:]))
         refusal = enforcement_refusal(message) if status in {400, 403} else None
         if refusal is not None:
-            code, reason, text = refusal
+            code, reason, text, retryable = refusal
             diagnostics["provider_reason_code"] = reason
-            raise ProviderError(code, text, diagnostics=diagnostics)
+            raise ProviderError(code, text, retryable=retryable, diagnostics=diagnostics)
         if status in {401, 403}:
             diagnostics["provider_reason_code"] = "authorization_denied"
             raise ProviderError(

@@ -62,7 +62,9 @@ _SAFE_PROVIDER_OPERATIONS = {
     "profiles.read",
     "profiles.request",
     "provider.request",
-    # Chameleon: each OpenStack service, the resource and the HTTP method.
+    # Chameleon: each OpenStack service, the resource and the HTTP method. A new
+    # Chameleon request needs its name here, or diagnostics drop it:
+    # test_every_request_has_an_operation_name_diagnostics_keep fails until then.
     "compute.flavors.get",
     "compute.servers.get",
     "compute.servers.post",
