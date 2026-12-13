@@ -57,22 +57,8 @@ def test_native_request_retains_wire_identity_and_answers_once(tmp_path, runtime
     # A returned snapshot cannot alter the input echoed to the CLI.
     question["question"] = "changed"
     question_id = question["id"]
-    assert turn.answer_question(pending["request_id"], {question_id: ["B"]}).accepted
-    assert json.loads(process.sent[-1]) == response
-    assert turn.pending_questions() == []
-    assert turn.answer_question(pending["request_id"], {question_id: ["A"]}).reason == INPUT_REFUSED
-    if runtime == "claude":
-        argv = spawned[0][0]
-        assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
-        assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
-def test_two_tabs_can_write_only_one_answer(tmp_path, runtime):
-    process, _session, turn, _request, _response, _spawned = _turn(tmp_path, runtime)
-    (pending,) = turn.pending_questions()
-    question_id = pending["questions"][0]["id"]
     before = len(process.sent)
+    # Two tabs answering at once write exactly one reply.
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(
             pool.map(
@@ -82,6 +68,13 @@ def test_two_tabs_can_write_only_one_answer(tmp_path, runtime):
         )
     assert sorted(outcome.accepted for outcome in outcomes) == [False, True]
     assert len(process.sent) == before + 1
+    assert json.loads(process.sent[-1]) == response
+    assert turn.pending_questions() == []
+    assert turn.answer_question(pending["request_id"], {question_id: ["A"]}).reason == INPUT_REFUSED
+    if runtime == "claude":
+        argv = spawned[0][0]
+        assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
+        assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
@@ -131,8 +124,7 @@ def test_native_request_cancellation_clears_popup(tmp_path, runtime):
     assert turn.pending_questions() == []
 
 
-@pytest.mark.parametrize("native_id", [41, "41"])
-def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path, native_id):
+def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path):
     _process, _session, turn, request, _response, _spawned = _turn(tmp_path, "codex")
     turn.events_for_line(
         json.dumps(
@@ -144,7 +136,8 @@ def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path, native
     )
     for field, other in (("threadId", "other-thread"), ("turnId", "other-turn")):
         wrong = copy.deepcopy(request)
-        wrong["id"] = native_id
+        # Not the resolved numeric id 41, which could never reopen anyway.
+        wrong["id"] = "41"
         wrong["params"][field] = other
         turn.events_for_line(json.dumps(wrong))
     assert turn.pending_questions() == []
@@ -272,48 +265,10 @@ def test_bridge_keeps_failed_question_post_retryable_and_fences_siblings():
 
 
 @pytest.mark.parametrize(
-    "tool_input",
-    [
-        {},
-        {"allowedPrompts": [{"tool": "Bash", "prompt": "run tests"}]},
-    ],
-)
-def test_claude_exit_plan_mode_approval_allows_the_original_input(tmp_path, tool_input):
-    process, _session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
-    turn.events_for_line(
-        json.dumps({"type": "control_cancel_request", "request_id": request["request_id"]})
-    )
-    request["request_id"] = "exit-plan-1"
-    request["request"]["tool_name"] = "ExitPlanMode"
-    request["request"]["input"] = tool_input
-
-    before = len(process.sent)
-    turn.events_for_line(json.dumps(request))
-    assert len(process.sent) == before
-    (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {"0": ["Approve plan"]}).accepted
-
-    reply = json.loads(process.sent[-1])
-    assert reply == {
-        "type": "control_response",
-        "response": {
-            "subtype": "success",
-            "request_id": "exit-plan-1",
-            "response": {
-                "behavior": "allow",
-                "updatedInput": request["request"]["input"],
-            },
-        },
-    }
-    assert turn.pending_questions() == []
-
-
-@pytest.mark.parametrize(
     ("tool_name", "tool_input"),
     [
         ("unsupported-tool", {}),
         ("AskUserQuestion", {}),
-        ("ExitPlanMode", None),
     ],
 )
 def test_claude_unsupported_or_malformed_interactions_are_denied(tmp_path, tool_name, tool_input):
@@ -418,6 +373,8 @@ def test_claude_plan_approval_matches_the_pinned_native_contract(tmp_path):
 )
 def test_claude_plan_approval_waits_and_preserves_native_input(tmp_path, original):
     process, _session, turn, request = _plan_turn(tmp_path, original)
+    # The native request waits for the user: nothing answers it on arrival.
+    assert not any("plan-native-1" in line for line in process.sent)
     expected = copy.deepcopy(original)
     before = len(process.sent)
     turn.events_for_line(json.dumps(request))
@@ -451,44 +408,27 @@ def test_claude_plan_approval_waits_and_preserves_native_input(tmp_path, origina
     assert len(process.sent) == before + 1
 
 
-def test_claude_declining_plan_sends_native_denial(tmp_path):
+@pytest.mark.parametrize(
+    ("answers", "reject", "message"),
+    [
+        ({}, True, "The user declined this plan. Keep planning."),
+        # Feedback declines the plan and carries the comment back.
+        (
+            {"0": ["Skip the migration; fix the endpoint in place instead."]},
+            False,
+            "The user declined this plan: Skip the migration; fix the endpoint in place instead.",
+        ),
+        # Rejection wins over feedback matching the approval label.
+        ({"0": ["Approve plan"]}, True, "The user declined this plan: Approve plan"),
+    ],
+)
+def test_claude_declining_plan_sends_native_denial(tmp_path, answers, reject, message):
     process, _session, turn, _request = _plan_turn(tmp_path, {})
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {}, reject=True).accepted
+    assert turn.answer_question(pending["request_id"], answers, reject=reject).accepted
     reply = json.loads(process.sent[-1])
     assert reply["response"]["request_id"] == "plan-native-1"
-    assert reply["response"]["response"] == {
-        "behavior": "deny",
-        "message": "The user declined this plan. Keep planning.",
-    }
-    assert turn.pending_questions() == []
-
-
-@pytest.mark.parametrize("reject", [False, True])
-def test_claude_plan_feedback_declines_and_carries_the_comment_back(tmp_path, reject):
-    process, _session, turn, _request = _plan_turn(tmp_path, {})
-    (pending,) = turn.pending_questions()
-    feedback = "Skip the migration; fix the endpoint in place instead."
-    assert turn.answer_question(pending["request_id"], {"0": [feedback]}, reject=reject).accepted
-    reply = json.loads(process.sent[-1])
-    assert reply["response"]["request_id"] == "plan-native-1"
-    assert reply["response"]["response"] == {
-        "behavior": "deny",
-        "message": f"The user declined this plan: {feedback}",
-    }
-    assert turn.pending_questions() == []
-
-
-def test_claude_plan_rejection_wins_over_feedback_matching_the_approval_label(tmp_path):
-    process, _session, turn, _request = _plan_turn(tmp_path, {})
-    (pending,) = turn.pending_questions()
-    assert turn.answer_question(
-        pending["request_id"], {"0": ["Approve plan"]}, reject=True
-    ).accepted
-    assert json.loads(process.sent[-1])["response"]["response"] == {
-        "behavior": "deny",
-        "message": "The user declined this plan: Approve plan",
-    }
+    assert reply["response"]["response"] == {"behavior": "deny", "message": message}
     assert turn.pending_questions() == []
 
 
@@ -525,6 +465,7 @@ def test_claude_malformed_plan_requests_are_denied_without_blocking(tmp_path, or
     assert reply["response"]["request_id"] == "plan-native-1"
     assert reply["response"]["response"]["behavior"] == "deny"
     assert "invalid" in reply["response"]["response"]["message"]
+    assert "Ask the user in chat" in reply["response"]["response"]["message"]
     assert turn.pending_questions() == []
 
 
