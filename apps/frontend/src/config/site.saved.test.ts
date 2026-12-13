@@ -112,28 +112,23 @@ describe('saved public site settings', () => {
 
   it('uses saved branding while retaining only deployment metadata from the server', () => {
     const site = parseSavedSiteConfig(
-      { ...saved, secret: 'must-never-be-published' },
+      { ...saved, branding: { ...saved.branding, orgUrl: '' }, secret: 'must-never-be-published' },
       {
         AGENT_WEB_APP_NAME: 'Old environment name',
+        AGENT_WEB_ORG_URL: 'https://old.example.com',
         AGENT_DEPLOYMENT_SHA: 'image-version',
         AGENT_WEB_DEPLOYED_AT: '2026-10-10T12:00:00Z',
       },
     );
     expect(site.branding.appName).toBe('Admin configured app');
+    // A deliberately empty saved link stays empty instead of returning to the environment's.
+    expect(site.branding.orgUrl).toBe('');
     expect(site.deployment).toEqual({
       version: 'image-version',
       deployedAt: '2026-10-10T12:00:00.000Z',
     });
     expect(JSON.stringify(site)).not.toContain('must-never-be-published');
     expect(JSON.stringify(site)).not.toContain('Old environment name');
-  });
-
-  it('preserves deliberate empty links instead of returning to environment settings', () => {
-    const site = parseSavedSiteConfig(
-      { ...saved, branding: { ...saved.branding, orgUrl: '' } },
-      { AGENT_WEB_ORG_URL: 'https://old.example.com' },
-    );
-    expect(site.branding.orgUrl).toBe('');
   });
 
   it.each([
