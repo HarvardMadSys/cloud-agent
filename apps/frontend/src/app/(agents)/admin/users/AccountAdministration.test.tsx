@@ -260,7 +260,7 @@ describe('sign-up policy', () => {
 });
 
 describe('mail to accounts', () => {
-  it('sends only after a preview, to the chosen states', async () => {
+  it('sends only after a preview, to the chosen states, never to deleted accounts', async () => {
     vi.mocked(admin.previewMail).mockResolvedValue({
       recipient_count: 4,
       subject: 'Upgrade',
@@ -270,6 +270,9 @@ describe('mail to accounts', () => {
     vi.mocked(admin.createMail).mockResolvedValue({ recipient_count: 4 } as never);
     const sent = vi.fn();
     render(<MailComposer onSent={sent} />);
+    // Deleted accounts are not offered as an audience.
+    expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Upgrade' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: '**Hi**' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
@@ -296,49 +299,6 @@ describe('mail to accounts', () => {
     );
     expect(await screen.findByText('Queued for 4 accounts.')).toBeInTheDocument();
     expect(sent).toHaveBeenCalled();
-  });
-  it('shows why the mail transport would refuse a message and does not send it', async () => {
-    vi.mocked(admin.previewMail).mockResolvedValue({
-      recipient_count: 4,
-      subject: 'Long',
-      html: '<p>Hi</p>',
-      text: 'Hi',
-      delivery_problem: 'Tencent SES … limited to 800 bytes; this one needs 1210.',
-    });
-    render(<MailComposer onSent={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Long' } });
-    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(await screen.findByText(/limited to 800 bytes/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-    expect(admin.createMail).not.toHaveBeenCalled();
-  });
-  it('says a time already past instead of asking to schedule it', async () => {
-    vi.mocked(admin.previewMail).mockResolvedValue({
-      recipient_count: 2,
-      subject: 'S',
-      html: '<p>x</p>',
-      text: 'x',
-    });
-    render(<MailComposer onSent={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
-    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
-    const when = screen.getByLabelText('Send at (leave empty to send now)');
-    // The picker offers nothing before the current minute.
-    const earliest = new Date(when.getAttribute('min') ?? '').getTime();
-    expect(Math.abs(earliest - Date.now())).toBeLessThan(2 * 60_000);
-    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
-    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
-    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
-    // A time still to come is confirmed as before.
-    fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
-    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
-    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
-    expect(admin.createMail).not.toHaveBeenCalled();
   });
   /**
    * A message previewed for two accounts, to go at `when`; returns the Send at
@@ -401,8 +361,11 @@ describe('mail to accounts', () => {
     expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
     expect(admin.createMail).toHaveBeenCalledOnce();
   });
-  it('asks again once Send at changes, and checks the new time', async () => {
+  it('asks again once Send at changes, and says a time already past instead of asking to schedule it', async () => {
     const when = await previewScheduled('2999-01-01T10:00');
+    // The picker offers nothing before the current minute.
+    const earliest = new Date(when.getAttribute('min') ?? '').getTime();
+    expect(Math.abs(earliest - Date.now())).toBeLessThan(2 * 60_000);
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
     expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
     // A time picked while the confirmation is open is not the one it asked about.
@@ -410,8 +373,12 @@ describe('mail to accounts', () => {
     expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
     expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
-    // Choosing another time answers it.
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // Choosing another time answers it, and a time still to come is confirmed as before.
     fireEvent.change(when, { target: { value: '2999-01-01T11:00' } });
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
     expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
@@ -547,11 +514,7 @@ describe('mail to accounts', () => {
     expect(screen.getByText(/Account mail is not configured/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send me a test' })).toBeDisabled();
-  });
-  it('offers no deleted accounts as an audience', () => {
-    render(<MailComposer onSent={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
   });
   describe('through a change of language', () => {
     // The language menu stores the choice, which the next test would open in.

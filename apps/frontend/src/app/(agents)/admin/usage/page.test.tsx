@@ -221,11 +221,12 @@ describe('admin usage page', () => {
     expect(getAdminUsage).not.toHaveBeenCalled();
   });
 
-  it('defaults to an absolute seven-day window and compares it with the week before', async () => {
+  it('defaults to an absolute seven-day window, compared with the week before, and shows its numbers and links', async () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     const [selection] = reads();
     expect(Date.parse(selection.until!) - Date.parse(selection.since!)).toBe(7 * DAY_MS);
+    expect(selection.user_id).toBeUndefined();
     await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(2));
     const comparison = vi.mocked(getAdminUsage).mock.calls[1][0];
     expect(comparison.until).toBe(selection.since);
@@ -236,11 +237,8 @@ describe('admin usage page', () => {
         name: 'Usage',
       }),
     ).toHaveAttribute('aria-current', 'page');
-  });
 
-  it('shows the headline numbers, shortened, with the exact figures in tooltips', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
+    // The headline numbers are shortened, with the exact figures in tooltips.
     expect(headline('Turns')).toHaveTextContent('4');
     expect(headline('Input tokens')).toHaveTextContent('40.1K');
     expect(headline('Input tokens')).toHaveAttribute('title', '40,086');
@@ -255,6 +253,41 @@ describe('admin usage page', () => {
       screen.getByText(/Codex subagent work that outlives its turn is not/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+
+    // Each day of the chart links to that day in Activity.
+    const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });
+    expect(params(day.getAttribute('href'))).toEqual({
+      since: '2026-09-03T00:00:00Z',
+      until: '2026-09-04T00:00:00Z',
+    });
+    expect(day.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
+    // A day the window cuts is named as part of one, and an empty day as such.
+    expect(
+      screen.getByRole('link', { name: 'Sep 4 (part of the day) · no turns' }),
+    ).toBeInTheDocument();
+
+    // A user, and the whole selection, link to Activity.
+    expect(
+      params(screen.getByRole('link', { name: 'Open owner-one in Activity' }).getAttribute('href')),
+    ).toEqual({ since: selection.since, until: selection.until, user_id: 'owner-one' });
+    const whole = screen.getByRole('link', { name: /^Open in Activity/ });
+    expect(whole.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
+    expect(params(whole.getAttribute('href'))).toEqual({
+      since: selection.since,
+      until: selection.until,
+    });
+
+    // An unknown model and the remainder offer no filter, and each says why.
+    const models = screen.getByRole('region', { name: 'Models' });
+    expect(within(models).getByText('Unknown model').closest('li')!.title).toContain(
+      'An unknown model cannot be filtered by.',
+    );
+    expect(within(models).getByText('Other · 20 models').closest('li')!.title).toContain(
+      'they are not one filter',
+    );
+    expect(within(models).getAllByRole('button')).toHaveLength(1);
+    expect(within(models).getAllByRole('link')).toHaveLength(1);
+    expect(within(models).getByRole('button', { name: 'Show only model-a' })).toBeInTheDocument();
   });
 
   it('states the change from the previous window', async () => {
@@ -351,23 +384,6 @@ describe('admin usage page', () => {
     expect(line.getAttribute('title')).toContain('1 turn partly counted');
   });
 
-  it('links each day of the chart to that day in Activity', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const [selection] = reads();
-    const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });
-    expect(params(day.getAttribute('href'))).toEqual({
-      since: '2026-09-03T00:00:00Z',
-      until: '2026-09-04T00:00:00Z',
-    });
-    expect(day.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
-    // A day the window cuts is named as part of one, and an empty day as such.
-    expect(
-      screen.getByRole('link', { name: 'Sep 4 (part of the day) · no turns' }),
-    ).toBeInTheDocument();
-    expect(selection.user_id).toBeUndefined();
-  });
-
   it('switches the chart between metrics', async () => {
     render(<AdminUsagePageComponent />);
     await loaded();
@@ -394,37 +410,6 @@ describe('admin usage page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the user filter' }));
     await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[2]).toEqual({ since: first.since, until: first.until });
-  });
-
-  it('links a user, and the whole selection, to Activity', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const [selection] = reads();
-    expect(
-      params(screen.getByRole('link', { name: 'Open owner-one in Activity' }).getAttribute('href')),
-    ).toEqual({ since: selection.since, until: selection.until, user_id: 'owner-one' });
-    const whole = screen.getByRole('link', { name: /^Open in Activity/ });
-    expect(whole.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
-    expect(params(whole.getAttribute('href'))).toEqual({
-      since: selection.since,
-      until: selection.until,
-    });
-  });
-
-  it('offers no filter for an unknown model or for the remainder', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const models = screen.getByRole('region', { name: 'Models' });
-    // Each says why it has no filter rather than leaving it unexplained.
-    expect(within(models).getByText('Unknown model').closest('li')!.title).toContain(
-      'An unknown model cannot be filtered by.',
-    );
-    expect(within(models).getByText('Other · 20 models').closest('li')!.title).toContain(
-      'they are not one filter',
-    );
-    expect(within(models).getAllByRole('button')).toHaveLength(1);
-    expect(within(models).getAllByRole('link')).toHaveLength(1);
-    expect(within(models).getByRole('button', { name: 'Show only model-a' })).toBeInTheDocument();
   });
 
   it('re-anchors the window when another one is chosen, keeping the identities', async () => {
@@ -454,16 +439,7 @@ describe('admin usage page', () => {
     });
   });
 
-  it('keeps a linked window exactly on Refresh', async () => {
-    search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z';
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    expect(reads()[1]).toEqual(reads()[0]);
-  });
-
-  it('keeps the previous numbers when a refresh of the same window fails', async () => {
+  it('keeps a linked window exactly on Refresh, and its numbers when that read fails', async () => {
     // A linked window is re-read exactly, so its numbers stay on screen. A
     // window chosen here moves to now, which is another selection.
     search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z';
@@ -472,6 +448,8 @@ describe('admin usage page', () => {
     await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(2));
     vi.mocked(getAdminUsage).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1]).toEqual(reads()[0]);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The numbers below are from the previous read.');
     expect(headline('Input tokens')).toHaveTextContent('40.1K');

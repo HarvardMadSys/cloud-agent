@@ -131,6 +131,8 @@ describe('Admin → Teams → one team', () => {
       'Member',
     ]);
     expect(within(rows[2]).getByText(/^Removed/)).toBeInTheDocument();
+    // Every departure is listed, so none is counted.
+    expect(members).not.toHaveTextContent(/Showing the latest/);
     // bob has no profile name, so his email names him; carol has neither.
     expect(within(rows[1]).getAllByText('bob@example.com')).toHaveLength(1);
     expect(within(rows[2]).getByText('carol')).toBeInTheDocument();
@@ -166,16 +168,6 @@ describe('Admin → Teams → one team', () => {
     expect(members).toHaveTextContent(
       'Showing the latest 1 of 120 people who left or were removed.',
     );
-  });
-
-  it('does not count departures when it lists them all', async () => {
-    vi.mocked(getAdminTeam).mockResolvedValue(detail());
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
-
-    render(<AdminTeamPage />);
-
-    const members = await screen.findByRole('region', { name: 'Members (2)' });
-    expect(members).not.toHaveTextContent(/Showing the latest/);
   });
 
   it('counts every request waiting, not only the oldest ones it lists', async () => {
