@@ -917,10 +917,10 @@ describe('CloudLab auto-scaling panel', () => {
 });
 
 describe('Chameleon auto-scaling', () => {
-  it('switches an empty pool to Chameleon leases without CloudLab settings', async () => {
-    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(
-      autoscaling({ members: [], profile_reservations: [] }),
-    );
+  it('switches a pool with only released members to Chameleon leases', async () => {
+    const emptied = autoscaling({ profile_reservations: [] });
+    emptied.members = emptied.members.map((member) => ({ ...member, state: 'released' }));
+    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(emptied);
     render(
       <CloudLabAutoscaling
         catalog={chameleonCatalog}

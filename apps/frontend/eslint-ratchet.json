@@ -368,7 +368,7 @@
         "max-lines": [
           "error",
           {
-            "max": 911
+            "max": 902
           }
         ]
       }
@@ -489,7 +489,7 @@
         "max-lines": [
           "error",
           {
-            "max": 911
+            "max": 902
           }
         ]
       }

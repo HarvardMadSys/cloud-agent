@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { ComputeCatalog } from '@/lib/api/compute';
+import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
 import { Field, inputClass } from './compute-ui';
 
@@ -28,6 +28,18 @@ export function defaultNodeTypes(
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : [];
+}
+
+/** Saved connections to choose from; one not yet verified is listed but cannot be chosen. */
+export function connectionOptions(connections: ComputeConnection[]) {
+  return [
+    { value: '', label: 'Select…' },
+    ...connections.map((connection) => ({
+      value: connection.id,
+      label: `${connection.name}${connection.status === 'verified' ? '' : ' (not verified)'}`,
+      disabled: connection.status !== 'verified',
+    })),
+  ];
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

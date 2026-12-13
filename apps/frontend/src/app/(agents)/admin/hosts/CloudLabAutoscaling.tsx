@@ -17,6 +17,7 @@ import { Select } from '@/components/ui/Select';
 
 import {
   AUTOSCALING_PROVIDERS,
+  connectionOptions,
   defaultNodeTypes as providerNodeTypes,
   fieldDefault,
   NumericField,
@@ -67,18 +68,6 @@ function asDraft(policy: CloudLabAutoscalingPolicy, defaults: NodeTypeDefaults):
 
 function signature(draft: Draft): string {
   return JSON.stringify(draft);
-}
-
-/** Saved connections to choose from; one not yet verified is listed but cannot be chosen. */
-function connectionOptions(connections: ComputeConnection[]) {
-  return [
-    { value: '', label: 'Select…' },
-    ...connections.map((connection) => ({
-      value: connection.id,
-      label: `${connection.name}${connection.status === 'verified' ? '' : ' (not verified)'}`,
-      disabled: connection.status !== 'verified',
-    })),
-  ];
 }
 
 function Count({ label, value }: { label: string; value: ReactNode }) {
@@ -399,6 +388,8 @@ export default function CloudLabAutoscaling({
     });
   }
   const dirty = signature(draft) !== baseline.current;
+  // Released members stay listed; any other member keeps the provider it was created with.
+  const providerLocked = snapshot.members.some((member) => member.state !== 'released');
   const profileSet = new Set(policy.deployment_profiles);
   const nodeTypeBinding = policy.configuration.node_type_binding ?? defaultNodeTypeBinding;
 
@@ -599,7 +590,7 @@ export default function CloudLabAutoscaling({
             <Select
               className={inputClass}
               value={providerId}
-              disabled={snapshot.members.length > 0}
+              disabled={providerLocked}
               onValueChange={(next) => changeProvider(next as AutoscalingProviderId)}
               options={AUTOSCALING_PROVIDERS.map((id) => ({
                 value: id,
@@ -608,7 +599,7 @@ export default function CloudLabAutoscaling({
               }))}
             />
           </Field>
-          {snapshot.members.length > 0 && (
+          {providerLocked && (
             <p className="text-xs text-muted">
               Release every auto-scaled Host before the pool grows with another provider.
             </p>
