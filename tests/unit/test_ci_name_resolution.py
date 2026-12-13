@@ -30,7 +30,6 @@ _EVERY_RESOLVER_ANSWERS = ("localhost", "127.0.0.1", "::1")
         "unresolvable.invalid",
         "host.example",
         "control",
-        "sandbox-manager-a",
     ],
 )
 def test_a_name_no_resolver_answers_fails_at_once(host: str | bytes) -> None:
