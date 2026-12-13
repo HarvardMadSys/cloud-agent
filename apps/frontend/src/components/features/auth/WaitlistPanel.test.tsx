@@ -34,14 +34,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('waiting list access states', () => {
-  it('pending users see their application without an Agent entry or second application form', async () => {
-    vi.mocked(api.getWaitlist).mockResolvedValue(pending);
-    render(<WaitlistPanel />);
-    await screen.findByText('Waiting for review');
-    expect(screen.queryByRole('link', { name: 'Open Cloud Agent' })).toBeNull();
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByText('Research tools')).toBeInTheDocument();
-  });
   it.each(['rejected', 'revoked'] as const)(
     '%s users can read a reason and explicitly reapply',
     async (status) => {
@@ -62,12 +54,15 @@ describe('waiting list access states', () => {
       expect(auth.refreshUser).toHaveBeenCalled();
     },
   );
-  it('refresh reflects approval and refreshes the current permissions', async () => {
+  it('pending users see their application without an Agent entry or second application form until refresh reflects approval and refreshes the current permissions', async () => {
     vi.mocked(api.getWaitlist)
       .mockResolvedValueOnce(pending)
       .mockResolvedValueOnce({ ...pending, status: 'approved' });
     render(<WaitlistPanel />);
     await screen.findByText('Waiting for review');
+    expect(screen.queryByRole('link', { name: 'Open Cloud Agent' })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Research tools')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     expect(await screen.findByRole('link', { name: 'Open Cloud Agent' })).toHaveAttribute(
       'href',
