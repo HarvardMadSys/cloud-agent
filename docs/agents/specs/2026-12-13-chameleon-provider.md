@@ -59,6 +59,9 @@ sees no change.
    reservation as its scheduler hint, cloud-init user data that installs the
    deployment key and the registration script, and the lease ID in its
    metadata. The token is minted last, so a refused boot leaves none unused.
+   A boot whose answer was lost may still commit: the worker records when,
+   and no second instance is booted until ten minutes pass without one
+   appearing, since another boot would void the first node's token.
 3. **advance**, once the instance is `ACTIVE`, associates the reserved
    floating IP with its port.
 4. **inspect** reports the node once the instance exists and its SSH address
@@ -80,6 +83,10 @@ the lease is gone, and with it the instance and floating IP, so inspect and
 release report it terminated: an expired or purged lease needs no
 administrator. From any other project, a 404 may mean lost visibility and
 proves nothing.
+
+**Attach.** Release deletes the whole lease, so only a lease that reserves
+exactly one host can be attached; its single instance is then the lease's
+whole scope.
 
 **Errors.** Capacity refusals are `capacity_unavailable` and retryable;
 lease-duration refusals (HTTP 403 naming the duration) are configuration
