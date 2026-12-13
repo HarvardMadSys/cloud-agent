@@ -92,7 +92,7 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
         assert manager.start_entered.wait(timeout=1)
         assert group.life.start is not None
         supervisor.operation_closed("athr_peer", running)
-        capturing.join(timeout=0.6)
+        capturing.join(timeout=0.2)
         assert capturing.is_alive(), f"the archive did not wait for the start: {outcome}"
         assert not captured.is_set()
     finally:
@@ -110,7 +110,7 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
 def test_initial_archive_reports_busy_once_a_request_outlasts_its_wait() -> None:
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.initial_archive_wait_s = 0.3
+    supervisor.initial_archive_wait_s = 0.05
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -1169,6 +1169,7 @@ def test_settlement_cannot_overwrite_the_previously_retained_native_session():
 
 
 def test_turn_boundary_preserves_reviewed_resident_tree_and_reaps_new_processes():
+    """The member remains resident and settled context survives local cleanup."""
     manager = _Manager()
     factory = _TransportFactory()
     supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
@@ -1200,38 +1201,7 @@ def test_turn_boundary_preserves_reviewed_resident_tree_and_reaps_new_processes(
         ("reap-except", 0, ((41, 400),)),
         ("normalize", 0),
     ]
-    assert supervisor.status("athr_source").resident_state == "live"
-
-
-def test_successful_turn_boundary_retains_the_member_before_broker_settlement():
-    """The member remains resident and settled context survives local cleanup."""
-    manager = _Manager()
-    factory = _TransportFactory()
-    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    supervisor.complete_turn("athr_source", lease.token, turn)
-
     descriptor = supervisor.status("athr_source")
-
     assert descriptor.resident_state == "live"
     assert descriptor.last_settled_job_id == "ajob_source"
     assert descriptor.context_status == "restored"

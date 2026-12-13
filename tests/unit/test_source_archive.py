@@ -16,10 +16,12 @@ from cloud_agent_shared.git.source_archive import build_base_bundle, build_sourc
 
 
 def _archive(root, **kwargs) -> bytes:
-    out = io.BytesIO()
-    written = build_source_archive(str(root), out, uid=10001, gid=10001, **kwargs)
-    assert written == out.tell()
-    return out.getvalue()
+    # A real file, as the host streams the archive into one.
+    with tempfile.TemporaryFile() as out:
+        written = build_source_archive(str(root), out, uid=10001, gid=10001, **kwargs)
+        assert written == out.tell()
+        out.seek(0)
+        return out.read()
 
 
 def _base_bundle(root, **kwargs) -> bytes:
@@ -73,14 +75,6 @@ def test_source_archive_requires_a_real_git_checkout(tmp_path):
 
     with pytest.raises(SandboxError, match="no Git checkout"):
         _archive(empty)
-
-
-def test_source_archive_refuses_oversized_checkout_before_import(tmp_path):
-    root = _checkout(tmp_path)
-    (root / "large.bin").write_bytes(b"x" * 1024)
-
-    with pytest.raises(SandboxError, match="size limit"):
-        _archive(root, max_bytes=512)
 
 
 def test_oversized_checkout_refusal_names_its_size_and_the_limit(tmp_path):
@@ -146,19 +140,6 @@ def test_source_archive_does_not_retain_written_tar_members(tmp_path, monkeypatc
     assert retained == 1
 
 
-def test_source_archive_streams_into_a_real_file(tmp_path):
-    root = _checkout(tmp_path)
-
-    with tempfile.TemporaryFile() as out:
-        written = build_source_archive(str(root), out, uid=10001, gid=10001)
-        out.seek(0)
-        with tarfile.open(fileobj=out, mode="r:") as archive:
-            names = set(archive.getnames())
-
-    assert written > 0
-    assert {".git/config", "src/main.py", "link.py"} <= names
-
-
 def test_source_archive_refuses_special_files(tmp_path):
     root = _checkout(tmp_path)
     fifo = root / "pipe"
@@ -197,7 +178,9 @@ def test_base_bundle_contains_exact_commit_and_is_bounded(tmp_path):
     ).stdout.strip()
 
     assert listed == f"{commit} HEAD"
-    with pytest.raises(SandboxError, match="size limit"):
+    with pytest.raises(
+        SandboxError, match=r"base bundle \(\d+ B\) exceeds the 16 B import size limit"
+    ):
         build_base_bundle(str(root), commit=commit, max_bytes=16)
 
 
@@ -281,15 +264,3 @@ def test_base_bundle_after_a_prerequisite_carries_only_what_the_commit_adds(tmp_
     _git("init", "--quiet", ".", cwd=empty)
     with pytest.raises(subprocess.CalledProcessError):
         _git("bundle", "verify", str(bundle), cwd=empty)
-
-
-def test_base_bundle_refusal_names_its_size(tmp_path):
-    root = tmp_path / "repo"
-    root.mkdir()
-    _git("init", "--quiet", ".", cwd=root)
-    (root / "file.txt").write_text("one\n")
-    _git("add", "file.txt", cwd=root)
-    _git("commit", "--quiet", "-m", "one", cwd=root)
-
-    with pytest.raises(SandboxError, match=r"base bundle \(\d+ B\) exceeds the 16 B import size"):
-        build_base_bundle(str(root), commit=_git("rev-parse", "HEAD", cwd=root), max_bytes=16)
