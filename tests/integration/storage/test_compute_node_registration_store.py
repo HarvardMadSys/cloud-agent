@@ -132,20 +132,9 @@ async def test_a_superseded_or_retiring_registration_is_not_reopened(host_pool_s
     assert not await repo.reopen_node_registration(
         allocation_id=allocation_id, ttl_seconds=3600, **fence(retire)
     )
+    # A retiring allocation accepts no registration, even on its newest live token.
     assert (
         await repo.complete_node_registration(token_hash=hash_secret(newer), host_keys=KEY_A)
-        == "invalid"
-    )
-
-
-async def test_a_retiring_allocation_accepts_no_registration(host_pool_store):
-    allocation_id, _, _ = await resource(host_pool_store, provision=True)
-    repo = host_pool_store.compute_resources
-    token = await open_registration(host_pool_store, allocation_id)
-    op = await operation(repo, allocation_id, kind="retire")
-    await repo.begin_retirement(allocation_id=allocation_id, **fence(op))
-    assert (
-        await repo.complete_node_registration(token_hash=hash_secret(token), host_keys=KEY_A)
         == "invalid"
     )
 
@@ -167,21 +156,11 @@ async def test_a_pinned_host_key_survives_later_provider_observations(host_pool_
     stored = (await repo.get_allocation(allocation_id))["nodes"][0]["connection"]
     assert stored == {**connection, "host_key": KEY_A[0]}
 
-
-async def test_a_pinned_host_key_survives_an_observation_serialized_with_its_empty_fields(
-    host_pool_store,
-):
-    """The reconciler saves the adapter's whole connection model, unset fields as null."""
-    allocation_id, node, _ = await resource(host_pool_store, provision=True)
-    repo = host_pool_store.compute_resources
+    # The reconciler saves the adapter's whole connection model, unset fields as null.
     observed = SshConnection(
         address="node.example.org", username="agent", credential_ref="ssh-1"
     ).model_dump(mode="json")
     assert observed["host_key"] is None
-    identity = {k: node[k] for k in ("provider_node_id", "instance_identity", "name")}
-    await observe_nodes(repo, allocation_id, {**identity, "connection": observed})
-    op = await operation(repo, allocation_id, kind="acquire")
-    await repo.record_host_key(node_id=node["id"], host_key=KEY_A[0], **fence(op))
-    await observe_nodes(repo, allocation_id, {**identity, "connection": observed})
+    await observe_nodes(repo, allocation_id, {**_identity(node), "connection": observed})
     stored = (await repo.get_allocation(allocation_id))["nodes"][0]["connection"]
     assert stored == {**observed, "host_key": KEY_A[0]}
