@@ -94,29 +94,12 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(job_s
         await heard.connection.close()
 
 
-async def test_a_turn_only_its_groups_host_can_take_names_that_host(job_store, job_pool):
-    """The other hosts are not woken for work they could not claim."""
-    job, claim, sandbox = await _reserve_retained_chat(job_store)
-    heard = await _listen()
-    try:
-        assert await job_store.attempt_commands.release_claim(
-            job_id=job["id"], attempt_id=claim["attempt_id"]
-        )
-        assert await heard.next() == "runner-a", "its group lives on runner-a"
-
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_sandboxes SET state = 'lost' WHERE id = $1", sandbox["sandbox_id"]
-            )
-            await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
-        assert await heard.next() == f":{job['id']}", "a group on no host leaves the turn to any"
-    finally:
-        await heard.connection.close()
-
-
 async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(job_store, job_pool):
-    """Only that host can take a conversation with no group yet; a group's host still wins."""
-    retained, claim, _sandbox = await _reserve_retained_chat(job_store)
+    """Only that host can take a conversation with no group yet; a group's host still wins.
+
+    The other hosts are not woken for work they could not claim.
+    """
+    retained, claim, sandbox = await _reserve_retained_chat(job_store)
     await job_store.host_pool.register_host(
         host="runner-b", credential_hash="runner-b-credential-hash", slots_total=4
     )
@@ -136,6 +119,17 @@ async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(job_s
         async with job_pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
         assert await heard.next() == f":{job['id']}", "unpinned, any host may take it"
+
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_sandboxes SET state = 'lost' WHERE id = $1", sandbox["sandbox_id"]
+            )
+            await conn.execute(
+                "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", retained["id"]
+            )
+        assert await heard.next() == f":{retained['id']}", (
+            "a group on no host leaves the turn to any"
+        )
     finally:
         await heard.connection.close()
 
@@ -158,32 +152,6 @@ async def test_an_ended_turn_names_the_turn_its_end_releases(job_store, job_pool
         await heard.connection.close()
 
 
-async def test_a_queued_job_wakes_a_waiting_host_through_the_listener(job_store):
-    config = db_config()
-    dsn = (
-        f"postgresql://{quote(str(config['user']), safe='')}:"
-        f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
-        f"{config['database']}"
-    )
-    signal = WorkSignal()
-    before_listening = signal.token
-    listener = asyncio.create_task(listen(dsn, (signal,)))
-    try:
-        # The listener announces itself once it is listening.
-        await asyncio.wait_for(signal.wait(before_listening, 10), 10)
-        held = signal.token
-        parked = asyncio.create_task(signal.wait(held, 30))
-        await asyncio.sleep(0)
-
-        await _create_job(job_store)
-
-        assert await asyncio.wait_for(parked, 5) != held
-    finally:
-        listener.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await listener
-
-
 async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store):
     """Not all of them: one host's claim takes it, and the rest keep waiting."""
     config = db_config()
@@ -198,6 +166,7 @@ async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store)
     hosts = ["runner-a", "runner-b", "runner-c"]
     parked: dict[str, asyncio.Task[str]] = {}
     try:
+        # The listener announces itself once it is listening.
         await asyncio.wait_for(signal.wait(before_listening, 10), 10)
         parked = {
             host: asyncio.create_task(signal.wait(signal.token_for(host), 20 + index, host=host))
