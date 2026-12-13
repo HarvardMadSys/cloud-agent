@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import TYPE_CHECKING, Any
@@ -113,7 +114,8 @@ async def test_existing_transport_uses_updated_default_timeouts_and_keeps_overri
     async with _client(handle) as http:
         implicit = StreamableHttpTransport(_config(), http)
         explicit = StreamableHttpTransport(_config(request_timeout=17, connect_timeout=3), http)
-        await implicit.request("tools/list")
+        # A JSON reply, the common case, is read directly.
+        assert await implicit.request("tools/list") == {"tools": []}
         values.update(mcp_request_timeout_s=31.0, mcp_connect_timeout_s=2.0)
         await implicit.request("tools/list")
         await explicit.request("tools/list")
@@ -258,13 +260,6 @@ class TestStatuses:
 class TestStreamableReplies:
     """Finding the answer, whichever shape it arrives in."""
 
-    async def test_a_json_reply_is_read_directly(self) -> None:
-        """The common case."""
-        client = _client(lambda request: _reply(request, {"tools": []}))
-        transport = StreamableHttpTransport(_config(), client)
-        assert await transport.request("tools/list") == {"tools": []}
-        await client.aclose()
-
     async def test_the_answer_is_found_after_a_progress_notification(self) -> None:
         """A stream carries everything the server has to say, not only the reply.
 
@@ -332,52 +327,23 @@ class TestStreamableReplies:
 class TestEraDetection:
     """Which shape the server turned out to speak."""
 
-    def _with_discovery(self, handler: Any) -> httpx.AsyncClient:
-        return _client(handler)
-
-    async def test_a_handshake_era_server_falls_back_to_the_handshake(self) -> None:
-        """A plain "no such method" is a server describing itself.
-
-        Over a success status this is the common shape -- a server that has
-        never heard of ``server/discover`` answers with the ordinary JSON-RPC
-        code rather than an HTTP error. Reading it as a modern refusal failed
-        the connection against every server the handshake era covers.
-        """
-        methods: list[str] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            method = str(_json_body(request).get("method"))
-            methods.append(method)
-            if method == "server/discover":
-                return httpx.Response(
-                    200,
-                    json={
-                        "jsonrpc": "2.0",
-                        "id": _json_body(request)["id"],
-                        "error": {"code": -32601, "message": "method not found"},
-                    },
-                    headers={"content-type": "application/json"},
-                )
-            if method == "initialize":
-                return _reply(request, {"protocolVersion": "2025-11-25", "capabilities": {}})
-            return httpx.Response(202, content=b"")
-
-        client = self._with_discovery(handler)
-        transport, handshake = await connect_streamable(_config(), client=client)
-        assert methods == ["server/discover", "initialize", "notifications/initialized"]
-        assert handshake.protocol_version == "2025-11-25"
-        assert transport.era == "handshake"
-        await client.aclose()
-
     async def test_the_handshake_is_confirmed_before_any_other_request(self) -> None:
-        """``initialize`` alone does not finish the handshake era's lifecycle.
+        """A handshake-era server falls back to ``initialize``, which is then confirmed.
 
+        A plain "no such method" over a success status is a server describing
+        itself -- one that has never heard of ``server/discover`` answers with
+        the ordinary JSON-RPC code rather than an HTTP error. Reading it as a
+        modern refusal failed the connection against every server the
+        handshake era covers.
+
+        ``initialize`` alone does not finish the handshake era's lifecycle.
         A server that enforces it -- the Python SDK in stateful mode -- refuses
         every request but ``ping`` until ``notifications/initialized`` arrives,
         so a client that never sends it can discover nothing and call nothing.
         The notification carries the agreed revision and the session, like
         every request after initialization.
         """
+        methods: list[str] = []
         confirmed: list[httpx.Request] = []
 
         def refusal(body: dict[str, Any], code: int, message: str) -> httpx.Response:
@@ -394,6 +360,7 @@ class TestEraDetection:
         def handler(request: httpx.Request) -> httpx.Response:
             body = _json_body(request)
             method = body.get("method")
+            methods.append(str(method))
             if method == "server/discover":
                 return refusal(body, -32601, "method not found")
             if method == "initialize":
@@ -410,7 +377,10 @@ class TestEraDetection:
             return _reply(request, {"tools": []})
 
         client = _client(handler)
-        transport, _handshake = await connect_streamable(_config(), client=client)
+        transport, handshake = await connect_streamable(_config(), client=client)
+        assert methods == ["server/discover", "initialize", "notifications/initialized"]
+        assert handshake.protocol_version == "2025-06-18"
+        assert transport.era == "handshake"
         assert await transport.request("tools/list") == {"tools": []}
         assert len(confirmed) == 1
         assert "id" not in _json_body(confirmed[0])
@@ -707,12 +677,43 @@ class TestTheCallDeadline:
                 200, headers={"content-type": content_type}, stream=stream
             )
         )
-        transport = StreamableHttpTransport(_config(request_timeout=0.2), client, owns_client=True)
+        transport = StreamableHttpTransport(_config(request_timeout=0.05), client, owns_client=True)
         with pytest.raises(TransportError) as raised:
             await asyncio.wait_for(transport.request("tools/call"), timeout=5)
         assert raised.value.kind == "unreachable"
         assert stream.closed
         await client.aclose()
+
+
+def _serve_ok(served: list[int]) -> HTTPServer:
+    """A plain-HTTP server on loopback that answers every JSON-RPC POST with ``ok``."""
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            served.append(int(self.server.server_address[1]))
+            payload = json.dumps(
+                {"jsonrpc": "2.0", "id": body.get("id"), "result": {"ok": True}}
+            ).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args: Any) -> None:
+            """Keep the test output to the test's own assertions."""
+
+    class _Server(socketserver.ThreadingMixIn, HTTPServer):
+        daemon_threads = True
+
+    server = _Server(("127.0.0.1", 0), _Handler)
+    # A short poll, so shutdown() does not wait out serve_forever's default 0.5 s.
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
+    return server
 
 
 class TestAddressPinning:
@@ -738,31 +739,7 @@ class TestAddressPinning:
         the check, which is the only one that may be reached.
         """
         served: list[int] = []
-
-        class _Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                length = int(self.headers.get("content-length") or 0)
-                body = json.loads(self.rfile.read(length) or b"{}")
-                served.append(int(self.server.server_address[1]))
-                payload = json.dumps(
-                    {"jsonrpc": "2.0", "id": body.get("id"), "result": {"ok": True}}
-                ).encode()
-                self.send_response(200)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-            def log_message(self, *args: Any) -> None:
-                """Keep the test output to the test's own assertions."""
-
-        import socketserver
-
-        class _Server(socketserver.ThreadingMixIn, HTTPServer):
-            daemon_threads = True
-
-        checked = _Server(("127.0.0.1", 0), _Handler)
-        threading.Thread(target=checked.serve_forever, daemon=True).start()
+        checked = _serve_ok(served)
 
         lookups = {"n": 0}
         real_getaddrinfo = socket.getaddrinfo
@@ -1065,31 +1042,7 @@ class TestAddressPinning:
         belong to a host nobody connects to.
         """
         served: list[int] = []
-
-        class _Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                length = int(self.headers.get("content-length") or 0)
-                body = json.loads(self.rfile.read(length) or b"{}")
-                served.append(int(self.server.server_address[1]))
-                payload = json.dumps(
-                    {"jsonrpc": "2.0", "id": body.get("id"), "result": {"ok": True}}
-                ).encode()
-                self.send_response(200)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-            def log_message(self, *args: Any) -> None:
-                """Keep the test output to the test's own assertions."""
-
-        import socketserver
-
-        class _Server(socketserver.ThreadingMixIn, HTTPServer):
-            daemon_threads = True
-
-        server = _Server(("127.0.0.1", 0), _Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        server = _serve_ok(served)
 
         asked: list[str] = []
         real_getaddrinfo = socket.getaddrinfo

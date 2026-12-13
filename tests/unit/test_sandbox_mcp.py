@@ -310,25 +310,9 @@ def test_a_programs_keys_reach_its_runner_and_never_the_admission():
     assert "sealed-key" not in repr(keyed)
 
 
-def test_turning_servers_off_revokes_even_after_the_host_restarts(monkeypatch):
-    """Codex's P2: a restarted host forgot what it admitted and skipped the revoke."""
-    manager = _Manager()
-    sandbox_mcp.admit_sandbox_mcp(
-        manager, _spec(), slot_id=0, credential="c", servers=(PLAYWRIGHT,)
-    )
-    monkeypatch.setattr(sandbox_mcp, "_known_clean", set())  # the host restarts
-    manager.calls.clear()
-
-    assert not sandbox_mcp.admit_sandbox_mcp(
-        manager, _spec(), slot_id=0, credential="c", servers=()
-    )
-
-    [(argv, uid)] = _steps(manager)
-    assert (argv, uid) == (["admit", "0"], 0)
-    assert json.loads(manager.calls[0][1]["input_bytes"])["servers"] == []
-
-
 def test_a_slot_known_clean_costs_no_exec_until_it_is_admitted_again():
+    # A fresh (or restarted) host revokes a slot it does not know to be clean:
+    # Codex's P2 was a restarted host that forgot what it admitted and skipped it.
     manager = _Manager()
     sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
     sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
@@ -338,8 +322,11 @@ def test_a_slot_known_clean_costs_no_exec_until_it_is_admitted_again():
         manager, _spec(), slot_id=0, credential="c", servers=(PLAYWRIGHT,)
     )
     manager.calls.clear()
-    sandbox_mcp.admit_sandbox_mcp(manager, _spec(), slot_id=0, credential="c", servers=())
+    assert not sandbox_mcp.admit_sandbox_mcp(
+        manager, _spec(), slot_id=0, credential="c", servers=()
+    )
     assert _steps(manager) == [(["admit", "0"], 0)]
+    assert json.loads(manager.calls[0][1]["input_bytes"])["servers"] == []
 
 
 def test_a_failed_revoke_is_tried_again_at_the_next_launch():

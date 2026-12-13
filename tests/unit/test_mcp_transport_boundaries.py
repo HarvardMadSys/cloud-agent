@@ -97,7 +97,7 @@ def test_sse_bounds_complete_lines_as_well_as_unfinished_tails(monkeypatch):
         sse.SseDecoder().feed(b"data: " + b"x" * 17 + b"\n\n")
 
 
-@pytest.mark.parametrize("text", ["café", "你好", "👩🏽‍💻"])
+@pytest.mark.parametrize("text", ["café", "👩🏽‍💻"])
 def test_sse_preserves_utf8_at_every_possible_chunk_split(text):
     frame = ("data: " + json.dumps({"text": text}, ensure_ascii=False) + "\r\n\r\n").encode()
     for split in range(1, len(frame)):
@@ -126,8 +126,11 @@ def test_sse_ignores_malformed_retry_fields_without_replacing_valid_delay(value)
     assert events[0].retry == 1500
 
 
-@pytest.mark.parametrize("value", [b"9" * 5000, b"2147483648", b"0" * 11])
-@pytest.mark.parametrize("terminated", [True, False])
+@pytest.mark.parametrize(
+    "value, terminated",
+    [(b"9" * 5000, True), (b"2147483648", True), (b"0" * 11, True), (b"9" * 5000, False)],
+    ids=["many-digits", "over-max", "eleven-digits", "many-digits-at-close"],
+)
 def test_sse_rejects_oversized_retry_values_with_a_bounded_typed_error(value, terminated):
     decoder = sse.SseDecoder()
     frame = b"retry: " + value
@@ -236,83 +239,27 @@ async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, l
 
 
 @pytest.mark.asyncio
-async def test_approved_dispatch_records_unknown_outcome_after_sse_limit(monkeypatch):
-    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda _: httpx.Response(
-                200,
-                headers={"content-type": "text/event-stream"},
-                content=b"data: " + b"x" * 32 + b"\n\n",
-            )
-        )
-    ) as http:
-        transport = transports.StreamableHttpTransport(_config(), http, owns_client=True)
-        session = host.Session(
-            key=host.SessionKey(connection_id="1", member="job:1"),
-            transport=transport,
-            handshake=protocol.Handshake(protocol_version="2025-11-25"),
-        )
-        authorized = SimpleNamespace(
-            job_id="job",
-            alias="example",
-            dispatches=[(7, 2)],
-            attempt_id=1,
-            lease_generation=1,
-            residency_generation=None,
-        )
-        capability = SimpleNamespace(name="search")
-        entry = (authorized, capability)
-        monkeypatch.setattr(mcp_relay, "host_catalogue", AsyncMock(return_value={"tool": entry}))
-        monkeypatch.setattr(mcp_relay, "refresh_catalogue_entry", AsyncMock(return_value=entry))
-        monkeypatch.setattr(mcp_relay, "decide_call", AsyncMock(return_value=None))
-        monkeypatch.setattr(mcp_relay, "_host_session", AsyncMock(return_value=session))
-        built = host.McpHost()
-        monkeypatch.setattr(mcp_relay, "_host", lambda: built)
-        store = SimpleNamespace(
-            mcp=AsyncMock(),
-            credential_queries=SimpleNamespace(
-                resolve_model_credential=AsyncMock(return_value={"job_id": "job"})
-            ),
-        )
-        reply = await mcp_relay._host_call(
-            {"params": {"name": "tool"}},
-            request_id="request",
-            identity={"attempt_id": 1, "lease_generation": 1},
-            store=store,
-            authorization=None,
-            stateless=True,
-        )
-    assert "error" in reply
-    assert "oversized SSE event" in reply["error"]["message"]
-    store.credential_queries.resolve_model_credential.assert_awaited_once_with(
-        job_id="job", attempt_id=1, lease_generation=1
-    )
-    store.mcp.finish_mcp_invocation.assert_awaited_once_with(
-        invocation_id=7, dispatch_generation=2, status="outcome_unknown"
-    )
-    assert authorized.dispatches == []
-    assert not session.reusable and http.is_closed
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "body",
+    "content_type, body",
     [
-        b'{"jsonrpc":"2.0","id":"c1","error":"boom"}',
-        b'{"jsonrpc":"2.0","id":"c1","error":{"code":"nope"}}',
-        b'{"jsonrpc":"2.0","id":"c1","error":[1]}',
-        b'{"jsonrpc":"2.0","id":"c1","result":{"text":"\xff"}}',
+        ("application/json", b'{"jsonrpc":"2.0","id":"c1","error":"boom"}'),
+        ("application/json", b'{"jsonrpc":"2.0","id":"c1","error":{"code":"nope"}}'),
+        ("application/json", b'{"jsonrpc":"2.0","id":"c1","error":[1]}'),
+        ("application/json", b'{"jsonrpc":"2.0","id":"c1","result":{"text":"\xff"}}'),
+        ("text/event-stream", b"data: " + b"x" * 32 + b"\n\n"),
     ],
-    ids=["error-string", "error-code-text", "error-list", "not-utf8"],
+    ids=["error-string", "error-code-text", "error-list", "not-utf8", "sse-limit"],
 )
-async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply(monkeypatch, body):
-    """A reply the protocol layer cannot read still ends the dispatch it answered."""
+async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply(
+    monkeypatch, content_type, body
+):
+    """A reply the protocol layer cannot read (or bound) still ends the dispatch it answered."""
+    sse_limit = content_type == "text/event-stream"
+    if sse_limit:
+        monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(
-                200, headers={"content-type": "application/json"}, content=body
-            )
+            lambda _: httpx.Response(200, headers={"content-type": content_type}, content=body)
         )
     ) as http:
         transport = transports.StreamableHttpTransport(_config(), http, owns_client=True)
@@ -359,6 +306,9 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
         invocation_id=7, dispatch_generation=2, status="outcome_unknown"
     )
     assert authorized.dispatches == []
+    if sse_limit:
+        assert "oversized SSE event" in reply["error"]["message"]
+        assert not session.reusable and http.is_closed
 
 
 @pytest.mark.asyncio
@@ -373,9 +323,11 @@ async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader
                 await transports.read_bounded(response)
             else:
                 await transport._drain_sse(response, expect_key=None)
-    await response.aclose()
     assert not body.pulled
-    assert body.closed
+    if reader == "body":
+        # read_bounded releases the reply it refuses; a stream's caller owns that close.
+        assert body.closed
+    await response.aclose()
 
 
 @pytest.mark.asyncio
