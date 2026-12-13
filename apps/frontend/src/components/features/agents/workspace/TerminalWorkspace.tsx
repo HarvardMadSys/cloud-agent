@@ -57,6 +57,20 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
+/** Where a terminal opened from the panel goes, and whether it runs a sign-in. */
+interface Placement {
+  mode: 'new' | 'split';
+  paneIndex: number;
+  signingIn: boolean;
+}
+
+/** An open request, and the workspace it was made for. */
+interface OpenRequest {
+  jobId: string;
+  workspace: string;
+  generation: number;
+}
+
 interface TerminalWorkspaceProps {
   jobId: string;
   /**
@@ -109,6 +123,11 @@ export function TerminalWorkspace({
   const [loadFailed, setLoadFailed] = useState(false);
   // The workspace whose listing has answered, so that its cap is known.
   const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
+  // The latest render's terminals and listing, for an answer that lands later.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const listedWorkspaceRef = useRef(listedWorkspace);
+  listedWorkspaceRef.current = listedWorkspace;
   // Translated as it is shown, so the listing below needs no `t`, and a
   // change of language says a failure already on screen again.
   const [error, setError] = useState<Message | null>(null);
@@ -269,58 +288,97 @@ export function TerminalWorkspace({
     setLoadFailed(false);
   }
 
+  /** Show the terminal a click opened: in the pane it was opened from, focused. */
+  function show(session: AgentTerminalApi, { mode, paneIndex, signingIn }: Placement) {
+    if (signingIn) signInIdsRef.current.add(session.id);
+    setSessions((current) => {
+      if (current.some((candidate) => candidate.id === session.id)) return current;
+      const next = [...current, session];
+      // The sandbox manager made room the same way: the oldest ended shells go first.
+      while (next.length > maxSessions) {
+        const index = next.findIndex((candidate) => hasExited(candidate, exitedIds));
+        if (index < 0) break;
+        next.splice(index, 1);
+      }
+      return next;
+    });
+    setVisibleIds((current) => {
+      if (mode === 'split') {
+        return current.length > 0 ? [current[0], session.id] : [session.id];
+      }
+      if (current.length > 1) {
+        const next = [...current];
+        next[paneIndex] = session.id;
+        return next;
+      }
+      return [session.id];
+    });
+    setFocusId(session.id);
+  }
+
+  /**
+   * After a failed open, look for the terminal it may have made anyway: an
+   * attach that fails after its create leaves the terminal listed. Exactly one
+   * terminal new to this panel is that one. It is shown as an opened terminal
+   * is, but attaches as a listed one does, and the failure is withdrawn.
+   * Otherwise what the listing adds joins the tabs, no pane moves, and the
+   * failure stands, as it does when the listing fails too.
+   */
+  async function recoverFailedOpen(request: OpenRequest, placement: Placement) {
+    let listed: AgentTerminalApi[];
+    try {
+      listed = (await listAgentTerminals(request.jobId)).terminals;
+    } catch {
+      return;
+    }
+    if (!requestIsCurrent(request.workspace, request.generation)) return;
+    const known = new Set(sessionsRef.current.map((session) => session.id));
+    const added = listed.filter((terminal) => !known.has(terminal.id));
+    // Until this workspace's own listing has answered, a terminal new to the
+    // panel may be one that was there all along.
+    if (added.length === 1 && listedWorkspaceRef.current === request.workspace) {
+      setError(null);
+      show(added[0], placement);
+    } else if (added.length > 0) {
+      setSessions((current) => [
+        ...current,
+        ...added.filter((terminal) => !current.some((session) => session.id === terminal.id)),
+      ]);
+    }
+  }
+
   async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
     if (!canCreate || busy) return;
-    const requestJobId = jobId;
-    const requestWorkspace = workspaceKey;
-    const generation = workspaceGenerationRef.current;
+    const request = { jobId, workspace: workspaceKey, generation: workspaceGenerationRef.current };
+    const isCurrent = () => requestIsCurrent(request.workspace, request.generation);
+    const placement = { mode, paneIndex, signingIn };
     setBusy(true);
     setError(null);
     try {
       // The terminal and its stream in one round trip: its pane reads this
       // stream first, and reconnects as it would to any terminal.
       const { terminal: session, stream } = await openAgentTerminal(
-        requestJobId,
+        request.jobId,
         estimateSize(sectionRef.current),
         { signIn: signingIn },
       );
-      if (!requestIsCurrent(requestWorkspace, generation)) {
+      if (!isCurrent()) {
         stream.release();
-        void deleteAgentTerminal(requestJobId, session.id).catch(() => {
+        void deleteAgentTerminal(request.jobId, session.id).catch(() => {
           // The old workspace may already have been reclaimed.
         });
         return;
       }
       openedRef.current.set(session.id, stream);
-      if (signingIn) signInIdsRef.current.add(session.id);
-      setSessions((current) => {
-        const next = [...current, session];
-        // The sandbox manager made room the same way: the oldest ended shells go first.
-        while (next.length > maxSessions) {
-          const index = next.findIndex((candidate) => hasExited(candidate, exitedIds));
-          if (index < 0) break;
-          next.splice(index, 1);
-        }
-        return next;
-      });
-      setVisibleIds((current) => {
-        if (mode === 'split') {
-          return current.length > 0 ? [current[0], session.id] : [session.id];
-        }
-        if (current.length > 1) {
-          const next = [...current];
-          next[paneIndex] = session.id;
-          return next;
-        }
-        return [session.id];
-      });
-      setFocusId(session.id);
+      show(session, placement);
     } catch (cause: unknown) {
-      if (requestIsCurrent(requestWorkspace, generation)) {
+      if (isCurrent()) {
         setError(failure(cause, 'terminal.createFailed'));
+        // The panel stays busy until it knows whether the terminal was made.
+        await recoverFailedOpen(request, placement);
       }
     } finally {
-      if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
