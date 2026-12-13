@@ -634,36 +634,6 @@ async def test_an_owner_wakeup_on_an_idle_conversation_queues_the_first_work_rou
     assert store.wakeup(wakeup["id"])["state"] == "processed"
 
 
-async def test_a_finish_wakeup_with_an_absent_report_queues_the_next_work_round():
-    store = FakeStore(
-        goal=goal_row(rounds_used=1),
-        turns=[
-            turn(id="job-1", input_seq_at_create=1),
-            turn(
-                id="job-2",
-                turn_source="goal",
-                goal_id=GOAL_ID,
-                round_kind="work",
-                report_parse="absent",
-                input_seq_at_create=1,
-                turn_no=2,
-            ),
-        ],
-        input_seq=1,
-    )
-    store.goal_wakeups.arm(trigger="finish", trigger_ref="job:job-2")
-
-    assert await _consume(store) == "queue_work_round"
-
-    assert len(store.queued_rounds()) == 1
-    queued = store.queued_rounds()[0]
-    assert queued["goal_round"] == 2
-    assert queued["parent_job_id"] == "job-2"
-    assert queued["client_request_id"] == client_request_id_for(
-        thread_id=THREAD_ID, goal_id=GOAL_ID, kind="work", trigger_ref="job:job-2"
-    )
-
-
 def _finished_round_store() -> tuple[FakeStore, dict[str, Any]]:
     """An unbounded goal whose last round finished, and the wakeup asking for more."""
     store = FakeStore(
@@ -740,7 +710,8 @@ async def test_an_unbounded_goal_queues_round_fifty_one():
     A goal the owner never bounded has to keep producing rounds however many it
     has run. This is the same regression the decision test pins, asserted one
     layer up so that a reader that clamped or defaulted the column would fail
-    here rather than only there.
+    here rather than only there. A finish wakeup whose round made no report
+    queues the next work round, parented on the round that finished.
     """
     store = FakeStore(
         goal=goal_row(rounds_used=50),
@@ -762,8 +733,13 @@ async def test_an_unbounded_goal_queues_round_fifty_one():
 
     assert await _consume(store) == "queue_work_round"
 
+    assert len(store.queued_rounds()) == 1
     queued = store.queued_rounds()[0]
     assert queued["goal_round"] == 51
+    assert queued["parent_job_id"] == "job-50"
+    assert queued["client_request_id"] == client_request_id_for(
+        thread_id=THREAD_ID, goal_id=GOAL_ID, kind="work", trigger_ref="job:job-50"
+    )
     assert '<goal_round kind="work" round="51">' in queued["task_prompt"]
     assert store.goal["state"] == "active"
 
