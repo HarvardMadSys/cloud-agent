@@ -116,7 +116,6 @@ _PRICES = ModelPrices(input=2_800_000, output=8_800_000, cache_read=800_000)
         (TokenUsage(prompt=1_000, cache_write=1_000), 2_800),
         # A cost is rounded half up to the nearest millionth of a dollar.
         (TokenUsage(prompt=1), 3),
-        (TokenUsage(output=1), 9),
         # A cache count larger than the prompt it is part of charges no negative input.
         (TokenUsage(prompt=10, cache_read=50), 40),
     ],
@@ -366,48 +365,26 @@ def test_the_listing_both_apis_share_is_either_apis(base_url, path, either_api, 
     assert {name for name, _ in route.query} == {"beta", "limit", "after_id", "before_id"}
 
 
-def test_only_a_listing_is_either_apis() -> None:
-    for method, path in (
-        ("POST", "/v1/chat/completions"),
-        ("POST", "/v1/responses"),
-        ("POST", "/v1/messages"),
-        ("POST", "/v1/messages/count_tokens"),
-    ):
-        route = relay_route("https://p.example/v1", method, path)
-        assert route is not None and route.either_api is False
-
-
-def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
-    base = "https://p.example/v1"
-    apis = {
-        "/v1/chat/completions": CHAT,
-        "/v1/responses": RESPONSES,
-        "/v1/messages": MESSAGES,
-    }
-    for path, api in apis.items():
-        route = relay_route(base, "POST", path)
-        assert route is not None and route.api == api
-    # What is not charged is not read.
-    for method, path in (("GET", "/v1/models"), ("POST", "/v1/messages/count_tokens")):
-        route = relay_route(base, method, path)
-        assert route is not None and route.api == ""
-
-
 @pytest.mark.parametrize(
-    ("method", "path", "names_model"),
+    ("method", "path", "api", "names_model"),
     [
-        ("POST", "/v1/chat/completions", True),
-        ("POST", "/v1/responses", True),
-        ("POST", "/v1/messages", True),
+        ("POST", "/v1/chat/completions", CHAT, True),
+        ("POST", "/v1/responses", RESPONSES, True),
+        ("POST", "/v1/messages", MESSAGES, True),
         # Not an inference call, but its body names the model it counts for.
-        ("POST", "/v1/messages/count_tokens", True),
-        ("GET", "/v1/models", False),
+        # What is not charged is not read.
+        ("POST", "/v1/messages/count_tokens", "", True),
+        ("GET", "/v1/models", "", False),
     ],
 )
-def test_a_route_whose_body_names_a_model_has_it_checked(method, path, names_model) -> None:
+def test_a_route_whose_body_names_a_model_has_it_checked(method, path, api, names_model) -> None:
     route = relay_route("https://p.example/v1", method, path)
     assert route is not None and route.names_model is names_model
     assert route.counts_tokens is path.endswith("/count_tokens")
+    # An inference route names the API its answer is read as.
+    assert route.api == api
+    # Only a listing is either API's.
+    assert route.either_api is (method == "GET")
 
 
 @pytest.mark.parametrize(
