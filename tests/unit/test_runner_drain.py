@@ -20,54 +20,17 @@ import sys
 import textwrap
 
 
-def test_sigterm_sets_the_flag_and_does_not_kill_the_process() -> None:
-    """The whole bug in one assertion.
-
-    Run it in a child, because installing a SIGTERM handler in the test process
-    and sending it a signal is a good way to lose a test runner. The child
-    prints what it saw, and its exit code is the thing that used to be wrong:
-    a process killed by SIGTERM exits ``-15``.
-    """
-    program = textwrap.dedent(
-        """
-        import os, signal, sys, time
-        sys.path.insert(0, os.environ["HOST_PKG"])
-        from cloud_agent_host.service import runner_stop
-
-        runner_stop.drain_on_sigterm()
-        os.kill(os.getpid(), signal.SIGTERM)
-
-        # The handler runs on the main thread at the next bytecode boundary.
-        for _ in range(100):
-            if runner_stop.STOPPING.is_set():
-                break
-            time.sleep(0.01)
-
-        print("STOPPING" if runner_stop.STOPPING.is_set() else "NOT_SET")
-        sys.exit(0)
-        """
-    )
-    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    env = {**os.environ, "HOST_PKG": os.path.join(here, "host")}
-
-    done = subprocess.run(
-        [sys.executable, "-c", program], capture_output=True, text=True, timeout=30, env=env
-    )
-
-    assert done.returncode == 0, (
-        f"the child died instead of handling SIGTERM "
-        f"(rc={done.returncode}, -{signal.SIGTERM} means killed): {done.stderr[-400:]}"
-    )
-    assert "STOPPING" in done.stdout
-    assert "finishing the current job" in done.stderr
-
-
 def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
     """A deploy may arrive before the child answers the handover pipe.
 
     That window used to have Python's default SIGTERM action, so a slow
     preflight followed by a graceful runner drain could still kill the child
     with ``-15`` and strand its claimed lease.
+
+    Run it in a child, because installing a SIGTERM handler in the test process
+    and sending it a signal is a good way to lose a test runner. The child
+    prints what it saw, and its exit code is the thing that used to be wrong:
+    a process killed by SIGTERM exits ``-15``.
     """
     program = textwrap.dedent(
         """
@@ -79,11 +42,13 @@ def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
         class Backend:
             def preflight(self):
                 os.kill(os.getpid(), signal.SIGTERM)
+                # The handler runs on the main thread at the next bytecode boundary.
                 for _ in range(100):
                     if runner_stop.STOPPING.is_set():
                         break
                     time.sleep(0.01)
                 print("PREFLIGHT_SURVIVED", flush=True)
+                print("STOPPING" if runner_stop.STOPPING.is_set() else "NOT_SET", flush=True)
 
         turn_child.build_backend_from_env = Backend
         read_fd, write_fd = os.pipe()
@@ -112,6 +77,7 @@ def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
         f"(rc={done.returncode}, -{signal.SIGTERM} means killed): {done.stderr[-400:]}"
     )
     assert "PREFLIGHT_SURVIVED" in done.stdout
+    assert "STOPPING" in done.stdout
     assert "declined" in done.stdout
     assert "finishing the current job" in done.stderr
 

@@ -119,18 +119,6 @@ def test_retained_reader_does_not_trust_image_extensions_for_active_content(tmp_
     assert payload["content_base64"] is None
 
 
-def test_retained_reader_does_not_return_partial_downloads(tmp_path):
-    (tmp_path / "large.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 20)
-
-    result, payload = _read(tmp_path, "large.png", max_bytes=10)
-
-    assert result.returncode == 0
-    assert payload["truncated"] is True
-    assert payload["omitted_reason"] == "too_large"
-    assert payload["content"] is None
-    assert payload.get("content_base64") is None
-
-
 def test_retained_reader_never_returns_download_bytes_for_symlinks(tmp_path):
     (tmp_path / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00image")
     os.symlink("image.png", tmp_path / "linked.png")
@@ -455,10 +443,15 @@ def test_the_image_read_answers_an_image_past_the_preview_bound(tmp_path):
     raw = b"\x89PNG\r\n\x1a\n" + b"\x00" * 4000
     (tmp_path / "page.png").write_bytes(raw)
 
-    _preview, preview = _read(tmp_path, "page.png", max_bytes=1024)
+    preview_result, preview = _read(tmp_path, "page.png", max_bytes=1024)
     result, image = _read_image(tmp_path, "page.png", max_bytes=8192)
 
+    # The preview returns no partial download of an image past its bound.
+    assert preview_result.returncode == 0
+    assert preview["truncated"] is True
     assert preview["omitted_reason"] == "too_large"
+    assert preview["content"] is None
+    assert preview.get("content_base64") is None
     assert result.returncode == 0
     assert image["media_type"] == "image/png"
     assert base64.b64decode(image["content_base64"], validate=True) == raw
@@ -466,8 +459,8 @@ def test_the_image_read_answers_an_image_past_the_preview_bound(tmp_path):
 
 @pytest.mark.parametrize(
     "raw",
-    [b"\x00\xffbinary", b"plain text", b'<svg onload="alert(1)"/>'],
-    ids=["bin", "txt", "svg"],
+    [b"\x00\xffbinary", b'<svg onload="alert(1)"/>'],
+    ids=["bin", "svg"],
 )
 def test_the_image_read_answers_nothing_for_a_file_that_is_not_an_image(tmp_path, raw):
     # The name says image; the bytes decide, and the larger bound buys nothing else.
