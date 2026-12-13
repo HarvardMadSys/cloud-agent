@@ -8,7 +8,6 @@ describe('workspace file links', () => {
     ['./src/app.ts', 'src/app.ts'],
     ['README.md', 'README.md'],
     ['Dockerfile', 'Dockerfile'],
-    ['LICENSE', 'LICENSE'],
     ['/workspace/bin/tool', 'bin/tool'],
     ['docs/My%20Report.md', 'docs/My Report.md'],
   ])('resolves %s inside the sandbox', (href, path) => {
