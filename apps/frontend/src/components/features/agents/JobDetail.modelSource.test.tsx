@@ -152,24 +152,18 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('follow-up model sources', () => {
-  it('inherits its source without naming it again', async () => {
+  // Inheriting a source without naming it again is sent in "keeps the inherited
+  // level and sends nothing for it", on the second of the two `shared` sources.
+  it("switches to another connection's model of the same name", async () => {
     render(<JobDetail job={makeJob({ modelConnectionId: CONNECTION })} />);
+    await screen.findByLabelText('Model for this turn');
+    await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
     // Two connections list `shared`, so the label names the one it is on.
     await waitFor(() =>
       expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription(
         'shared · My provider',
       ),
     );
-    await send('Carry on');
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'Carry on' }),
-    );
-  });
-
-  it("switches to another connection's model of the same name", async () => {
-    render(<JobDetail job={makeJob({ modelConnectionId: CONNECTION })} />);
-    await screen.findByLabelText('Model for this turn');
-    await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
     chooseModel('shared · Other provider');
     await send('Use the other key');
     // The model goes even though its name is unchanged: the source changed.
@@ -370,6 +364,7 @@ describe('follow-up reasoning levels', () => {
       expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('max'),
     );
     await send('Again');
+    // The turn ran on the second of two `shared` sources: neither it nor the level is named again.
     await waitFor(() => expect(sentBody()).toEqual({ prompt: 'Again' }));
   });
 
