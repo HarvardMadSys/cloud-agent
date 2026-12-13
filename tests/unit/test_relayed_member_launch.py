@@ -115,13 +115,16 @@ def test_a_relayed_claim_puts_no_key_on_the_host() -> None:
 
 def test_the_sandbox_manager_launches_it_at_its_own_model_relay(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY + "/")
-    launch = resident_launch("athr_1", _body())
-    # The connection's own path, on this host's relay: never the provider's host.
-    assert launch.inference_base_url == "http://agent-models:8000/api/v1"
-    assert launch.inference_source == f"{_PROVIDED}@3"
-    assert launch.inference_relayed == "1"
-    assert launch.credential == _PLACEHOLDER
-    assert _PLACEHOLDER not in repr(launch)
+    # A provided connection, and an owner's one the control plane keeps the key
+    # of: either way the member holds only its placeholder.
+    for source in (f"{_PROVIDED}@3", f"{_OWNER}@3"):
+        launch = resident_launch("athr_1", _body(inference_source=source))
+        # The connection's own path, on this host's relay: never the provider's host.
+        assert launch.inference_base_url == "http://agent-models:8000/api/v1"
+        assert launch.inference_source == source
+        assert launch.inference_relayed == "1"
+        assert launch.credential == _PLACEHOLDER
+        assert _PLACEHOLDER not in repr(launch)
 
 
 @pytest.mark.parametrize(
@@ -145,16 +148,6 @@ def test_a_provided_connection_is_always_relayed(monkeypatch) -> None:
     ):
         with pytest.raises(ValidationError):
             _body(**bad)
-
-
-def test_an_owner_connection_marked_relayed_is_launched_at_the_relay_too(monkeypatch) -> None:
-    """One the control plane keeps the key of: the member holds only its placeholder."""
-    monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
-    launch = resident_launch("athr_1", _body(inference_source=f"{_OWNER}@3"))
-    assert launch.inference_base_url.startswith(_RELAY)
-    assert launch.inference_relayed == "1"
-    assert launch.inference_source == f"{_OWNER}@3"
-    assert launch.credential == _PLACEHOLDER
 
 
 def test_an_owner_connection_is_untouched_by_the_relay_setting(monkeypatch) -> None:
@@ -318,7 +311,9 @@ class _Relay:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        ).start()
 
 
 def test_the_meter_forwards_to_the_relay_in_the_clear_with_the_cli_s_own_credential() -> None:
@@ -328,7 +323,9 @@ def test_the_meter_forwards_to_the_relay_in_the_clear_with_the_cli_s_own_credent
     sock.listen(4)
     binding = PassthroughBinding(host="127.0.0.1", port=relay.port, tls=False)
     server = _PassthroughServer(sock, binding)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     try:
         connection = http.client.HTTPConnection("127.0.0.1", sock.getsockname()[1], timeout=10)
         body = json.dumps({"model": "model-1", "messages": []}).encode()
