@@ -100,6 +100,9 @@ class ChameleonConfig(ComputeValue):
     image_id: str | None = None
     flavor_id: str | None = None
     network_id: str | None = None
+    #: The project the lease belongs to. A 404 answered with a token of that
+    #: project proves the lease is gone; any other project's answer does not.
+    project_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     ssh_username: str | None = Field(default=None, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
     #: Installed for the SSH user on new nodes through cloud-init.
     ssh_public_key: str | None = Field(default=None, max_length=8192)
@@ -399,16 +402,27 @@ class ChameleonProvider(ComputeProvider):
         """Create the lease, or attach to an existing one."""
         validated = self.validate_config(request.mode, request.config)
         config = ChameleonConfig.model_validate(validated)
+        session = await self._api.session(config.credential_ref)
         if request.mode == "attach":
             observation = await self.inspect(
-                ResourceRef(external_id=str(config.external_id), config=validated)
+                ResourceRef(
+                    external_id=str(config.external_id),
+                    config={**validated, "project_id": session.project_id}
+                    if session.project_id
+                    else validated,
+                )
             )
             if observation.state == "terminated":
                 raise ProviderError("not_found", "The lease no longer exists")
             return self._receipt(observation)
-        session = await self._api.session(config.credential_ref)
         resolved = await self._resolve_names(session, config)
         name = lease_name(config, intent.allocation_id)
+        if config.name and await self._leases_named(session, name):
+            # Recovery adopts a lease by its name, so the name must be this create's alone.
+            raise ProviderError(
+                "invalid_configuration",
+                f"A Chameleon lease named {name} already exists. Choose another name.",
+            )
         candidates = self._candidates(config, request.skip_node_types)
         for index, node_type in enumerate(candidates):
             body = self._lease_body(name, config, node_type, resolved["public_network_id"])
@@ -421,7 +435,7 @@ class ChameleonProvider(ComputeProvider):
                 if exc.code in {"result_unknown", "invalid_response"}:
                     return ProviderReceipt(outcome="unknown", diagnostics=exc.diagnostics)
                 raise
-            ref = self._lease_ref(validated, lease, name, node_type, resolved)
+            ref = self._lease_ref(validated, lease, name, node_type, resolved, session)
             return ProviderReceipt(outcome="pending", resource=ref)
         raise AssertionError("Chameleon acquisition has no node type candidates")
 
@@ -452,6 +466,7 @@ class ChameleonProvider(ComputeProvider):
         name: str,
         node_type: str | None,
         resolved: dict[str, str],
+        session: Session,
     ) -> ResourceRef:
         external_id = str(UUID(lease["id"]))
         config = {
@@ -463,6 +478,8 @@ class ChameleonProvider(ComputeProvider):
             "flavor_id": resolved["flavor_id"],
             "network_id": resolved["network_id"],
         }
+        if session.project_id:
+            config["project_id"] = session.project_id
         if node_type is not None:
             config["node_type"] = node_type
         return ResourceRef(
@@ -496,7 +513,7 @@ class ChameleonProvider(ComputeProvider):
         lease = self._lease_object(lease)
         resolved = await self._resolve_names(session, config)
         node_type = config.node_type or self._reserved_type(lease)
-        ref = self._lease_ref(validated, lease, name, node_type, resolved)
+        ref = self._lease_ref(validated, lease, name, node_type, resolved, session)
         return self._receipt(await self.inspect(ref))
 
     @staticmethod
@@ -556,12 +573,22 @@ class ChameleonProvider(ComputeProvider):
             observation=observation,
         )
 
-    async def _lease(self, session: Session, external_id: str) -> dict[str, Any]:
+    @staticmethod
+    def _absence_proven(session: Session, config: ChameleonConfig) -> bool:
+        """A 404 proves a lease gone only when asked with a token of its own project."""
+        return bool(config.project_id) and session.project_id == config.project_id
+
+    async def _lease(
+        self, session: Session, config: ChameleonConfig, external_id: str
+    ) -> dict[str, Any] | None:
+        """The lease, or None once its own project's token no longer finds it."""
         try:
             data = await self._get(session, "reservation", f"/leases/{external_id}")
         except ProviderError as exc:
             if exc.code != "not_found":
                 raise
+            if self._absence_proven(session, config):
+                return None
             # A lease another project owns answers the same: absence is not proven.
             raise ProviderError(
                 "resource_visibility_unknown",
@@ -633,7 +660,9 @@ class ChameleonProvider(ComputeProvider):
         config = ChameleonConfig.model_validate(ref.config)
         external_id = str(UUID(ref.external_id))
         session = await self._api.session(config.credential_ref)
-        lease = await self._lease(session, external_id)
+        lease = await self._lease(session, config, external_id)
+        if lease is None:
+            return self._gone(ref, "lease_absent")
         lease_status = str(lease.get("status") or "unknown").upper()
         expires = blazar_moment(lease.get("end_date"))
         server: dict[str, Any] | None = None
@@ -736,8 +765,8 @@ class ChameleonProvider(ComputeProvider):
         if config.server_id or not config.host_reservation_id:
             return False
         session = await self._api.session(config.credential_ref)
-        lease = await self._lease(session, external_id)
-        if str(lease.get("status") or "").upper() != "ACTIVE":
+        lease = await self._lease(session, config, external_id)
+        if lease is None or str(lease.get("status") or "").upper() != "ACTIVE":
             return False
         server = await self._server(session, config, external_id)
         if server is None:
@@ -823,8 +852,9 @@ class ChameleonProvider(ComputeProvider):
     async def release(self, ref: ResourceRef, intent: OperationIntent) -> ProviderReceipt:
         """Delete the lease by its UUID; Blazar removes its instance and floating IP.
 
-        Replaying the DELETE can affect only this UUID. A 404 may mean lost
-        visibility, so it never confirms an earlier, unanswered delete.
+        Replaying the DELETE can affect only this UUID. A 404 confirms the lease
+        gone only when the token is of the lease's own project; from any other,
+        it may mean lost visibility and confirms nothing.
         """
         config = ChameleonConfig.model_validate(ref.config)
         external_id = str(UUID(ref.external_id))
@@ -834,6 +864,10 @@ class ChameleonProvider(ComputeProvider):
                 session, "reservation", "DELETE", f"/leases/{external_id}"
             )
         except ProviderError as exc:
+            if exc.code == "not_found" and self._absence_proven(session, config):
+                return ProviderReceipt(
+                    outcome="confirmed", resource=ref, observation=self._gone(ref, "lease_absent")
+                )
             if exc.code in {"result_unknown", "not_found"}:
                 return ProviderReceipt(outcome="unknown", resource=ref, diagnostics=exc.diagnostics)
             raise
@@ -843,13 +877,18 @@ class ChameleonProvider(ComputeProvider):
         return ProviderReceipt(
             outcome="confirmed",
             resource=ref,
-            observation=ResourceObservation(
-                ref=ref,
-                state="terminated",
-                raw_state="delete_acknowledged",
-                observed_at=datetime.now(UTC),
-                provider_http_status=response.status_code,
-                lease_known=True,
-                scope_complete=True,
-            ),
+            observation=self._gone(ref, "delete_acknowledged", response.status_code),
+        )
+
+    @staticmethod
+    def _gone(ref: ResourceRef, raw_state: str, status: int | None = None) -> ResourceObservation:
+        """The lease, its instance and its floating IP no longer exist."""
+        return ResourceObservation(
+            ref=ref,
+            state="terminated",
+            raw_state=raw_state,
+            observed_at=datetime.now(UTC),
+            provider_http_status=status,
+            lease_known=True,
+            scope_complete=True,
         )

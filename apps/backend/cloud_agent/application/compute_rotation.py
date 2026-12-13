@@ -158,6 +158,7 @@ _OWN_RESOURCE_KEYS = frozenset(
         "image_id",
         "flavor_id",
         "network_id",
+        "project_id",
     }
 )
 

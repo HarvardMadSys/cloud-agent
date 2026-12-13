@@ -26,9 +26,12 @@ v3 application credential: its site's auth URL, its ID and its secret. The
 secret is a compute secret; the auth URL and ID are its non-secret
 configuration. The credential must be created **Unrestricted**, because
 Blazar creates trusts on the user's behalf and Keystone refuses that to a
-restricted credential. The control plane caches the issued token per
-credential until five minutes before it expires, and accepts only catalog
-endpoints on the auth URL's site domain, over HTTPS, with no redirects.
+restricted credential. The auth URL decides where the secret goes, so only
+the two supported sites' identity URLs are accepted, on save and again before
+each token request. The control plane caches the issued token per credential
+until five minutes before it expires, replaces a token Keystone revoked early
+once on its first 401, and accepts only catalog endpoints on the auth URL's
+site domain, over HTTPS, with no redirects.
 
 **One lease per server, one node per lease.** A lease carries the server's
 whole lifetime: Chameleon releases the node, its instance and its floating IP
@@ -67,7 +70,16 @@ Blazar. A create whose outcome is unknown is recovered by listing leases with
 the saved name: exactly one is adopted, and none or several leave the outcome
 unknown for an administrator, who confirms through the existing
 **Nothing was created** flow. The control plane never reports "not created" on
-its own.
+its own. The derived name carries the allocation's ID; a name the administrator
+chose is refused when a lease of that name already exists, so recovery cannot
+adopt a lease someone made by hand.
+
+**Absence is proven only in the lease's own project.** Each lease records the
+project it was created in. A 404 answered with a token of that project means
+the lease is gone, and with it the instance and floating IP, so inspect and
+release report it terminated: an expired or purged lease needs no
+administrator. From any other project, a 404 may mean lost visibility and
+proves nothing.
 
 **Errors.** Capacity refusals are `capacity_unavailable` and retryable;
 lease-duration refusals (HTTP 403 naming the duration) are configuration
@@ -78,7 +90,9 @@ answer to a write is `result_unknown`; 429 is a rate limit.
 
 Extension moves the lease's end date and is confirmed by reading it back.
 Chameleon allows it only within 48 hours of the end, up to seven days, so a
-refused extension starts replacement where it is on. Replacement is
+refused extension starts replacement where it is on. An instance that fails to
+boot fails the acquisition, which deletes the lease at once rather than leaving
+the reservation to run out. Replacement is
 capability-gated and needs no Chameleon code beyond the candidate's
 configuration: the candidate keeps the source's settings, drops its own
 resource IDs and takes the next node type. Release deletes the lease;

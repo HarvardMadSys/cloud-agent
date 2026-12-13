@@ -22,7 +22,7 @@ from cloud_agent.domain.chameleon import (
 )
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.providers.compute.chameleon import ChameleonProvider
-from cloud_agent.providers.compute.chameleon_api import validated_auth_url
+from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import current_cloudlab_api_url
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
@@ -201,9 +201,8 @@ class ComputeProviderRegistration:
 def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:
     """Keep an OpenStack site and application credential ID beside the write-only secret.
 
-    The site's identity URL decides where the secret is sent, so it must be an
-    HTTPS URL without credentials of its own, exactly as the administrator
-    chose it.
+    The site's identity URL decides where the secret is sent, so it must be
+    one of the Chameleon sites the provider supports.
     """
     if set(configuration) != {"auth_url", "application_credential_id"}:
         raise ComputeRefusal(
@@ -213,9 +212,11 @@ def _openstack_application_credential(configuration: dict[str, Any], secret: str
         )
     auth_url = configuration["auth_url"]
     credential_id = configuration["application_credential_id"]
-    if not isinstance(auth_url, str) or not validated_auth_url(auth_url):
+    if not isinstance(auth_url, str) or not chameleon_site_url(auth_url):
         raise ComputeRefusal(
-            "invalid_configuration", "The site's identity URL must be HTTPS.", status=422
+            "invalid_configuration",
+            "Choose CHI@TACC or CHI@UC; other sites are not supported.",
+            status=422,
         )
     if not isinstance(credential_id, str) or not re.fullmatch(
         r"[A-Za-z0-9_-]{1,64}", credential_id.strip()
@@ -228,7 +229,7 @@ def _openstack_application_credential(configuration: dict[str, Any], secret: str
             "invalid_credential", "The application credential secret is invalid.", status=422
         )
     return {
-        "auth_url": validated_auth_url(auth_url),
+        "auth_url": chameleon_site_url(auth_url),
         "application_credential_id": credential_id.strip(),
     }
 

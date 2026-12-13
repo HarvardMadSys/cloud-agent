@@ -18,13 +18,14 @@ import json
 import re
 import ssl
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
 
+from cloud_agent.domain.chameleon import CHAMELEON_SITES
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.ports.external.compute_provider import ProviderError
 
@@ -48,6 +49,16 @@ SERVICES = ("reservation", "compute", "network", "image")
 _CAPACITY = re.compile(r"\bnot enough [a-z ]{1,40}? available\b", re.IGNORECASE)
 #: Blazar's enforcement refuses a lease longer than the site allows with 403.
 _DURATION = re.compile(r"\bduration\b", re.IGNORECASE)
+
+
+def chameleon_site_url(value: str) -> str:
+    """One of Chameleon's bare-metal identity URLs, or "" for any other address.
+
+    That URL decides where the credential secret is sent, so only the sites
+    the provider supports may receive it.
+    """
+    url = validated_auth_url(value)
+    return url if url in {site for _, site in CHAMELEON_SITES} else ""
 
 
 def validated_auth_url(value: str) -> str:
@@ -95,6 +106,8 @@ class Session:
     endpoints: dict[str, str]
     project_id: str
     expires_at: datetime
+    #: The account the token was issued for, to replace a revoked token.
+    credential_ref: str | None = None
 
 
 def _error_message(body: bytes) -> str:
@@ -172,7 +185,7 @@ class ChameleonApi:
         The cache key covers the site, credential ID and secret, so an
         administrator's rotation or a changed site takes effect at once.
         """
-        auth_url = validated_auth_url(await self._resolver.resolve(f"{credential_ref}:auth_url"))
+        auth_url = chameleon_site_url(await self._resolver.resolve(f"{credential_ref}:auth_url"))
         credential_id = (
             await self._resolver.resolve(f"{credential_ref}:application_credential_id")
         ).strip()
@@ -194,7 +207,7 @@ class ChameleonApi:
             }
         }
         response = await self._send("identity", "POST", auth_url + "/auth/tokens", None, body)
-        session = self._parse_token(response, auth_url)
+        session = replace(self._parse_token(response, auth_url), credential_ref=credential_ref)
         # One account's tokens replace each other; nothing else is kept.
         self._sessions = {
             k: v for k, v in self._sessions.items() if v.expires_at > datetime.now(UTC)
@@ -253,10 +266,23 @@ class ChameleonApi:
         path: str,
         payload: dict[str, Any] | None = None,
     ) -> httpx.Response:
-        """Send one request to a service the token's catalog names."""
-        return await self._send(
-            service, method, session.endpoints[service] + path, session.token, payload
-        )
+        """Send one request to a service the token's catalog names.
+
+        Keystone can revoke a token before it expires. A 401 is answered once
+        with a fresh token for the same account; a second 401 stands.
+        """
+        try:
+            return await self._send(
+                service, method, session.endpoints[service] + path, session.token, payload
+            )
+        except ProviderError as exc:
+            if exc.code != "credential_invalid" or session.credential_ref is None:
+                raise
+            self._sessions = {k: v for k, v in self._sessions.items() if v.token != session.token}
+            fresh = await self.session(session.credential_ref)
+            return await self._send(
+                service, method, fresh.endpoints[service] + path, fresh.token, payload
+            )
 
     async def _send(
         self,

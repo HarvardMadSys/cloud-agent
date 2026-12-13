@@ -568,8 +568,9 @@ its end, so renewal and replacement work as for CloudLab within those limits.
 **Retire/release** deletes the lease, which removes the instance and the
 floating IP.
 
-If a lease create times out, the control plane looks for exactly one lease
-with the saved name and adopts it. With none or several it leaves the outcome
+A lease name you choose under Advanced must not already be taken in the
+project. If a lease create times out, the control plane looks for exactly one
+lease with the saved name and adopts it. With none or several it leaves the outcome
 unknown: check the project's leases on the site, delete any stray one, and
 then use **Nothing was created**. To attach a node created outside the control
 plane, give its lease and instance UUIDs; an attached server keeps its own

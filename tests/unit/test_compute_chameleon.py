@@ -88,6 +88,9 @@ class Site:
         self.catalog_host = SITE
         self.tokens_issued = 0
         self.delete_status = 200
+        self.lose_server_reply = False
+        self.revoked: set[str] = set()
+        self.reject_every_token = False
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -105,10 +108,12 @@ class Site:
             self.tokens_issued += 1
             return httpx.Response(
                 201,
-                headers={"X-Subject-Token": TOKEN},
+                headers={"X-Subject-Token": self.token()},
                 json={"token": self.token_body()},
             )
-        assert request.headers["x-auth-token"] == TOKEN
+        if self.reject_every_token or request.headers["x-auth-token"] in self.revoked:
+            return httpx.Response(401, json={"error": {"message": "token revoked"}})
+        assert request.headers["x-auth-token"] == self.token()
         if path == "/v2/images":
             return httpx.Response(200, json={"images": [self.named(IMAGE, query["name"][0])]})
         if path == "/v2.1/flavors/detail":
@@ -154,6 +159,8 @@ class Site:
                 "request": body,
             }
             self.servers[server["id"]] = server
+            if self.lose_server_reply:
+                raise httpx.ReadError("connection reset after the instance was recorded")
             return httpx.Response(202, json={"server": {"id": server["id"]}})
         if path == "/v2.0/ports":
             device = query["device_id"][0]
@@ -164,6 +171,10 @@ class Site:
             self.floating["port_id"] = body["floatingip"]["port_id"]
             return httpx.Response(200, json={"floatingip": self.floating})
         raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    def token(self) -> str:
+        """The newest token; each one issued after a revocation is new."""
+        return f"{TOKEN}-{self.tokens_issued}"
 
     def token_body(self) -> dict[str, Any]:
         expires = (datetime.now(UTC) + timedelta(hours=8)).isoformat().replace("+00:00", "Z")
@@ -300,6 +311,12 @@ def test_registry_keeps_the_site_and_credential_id_beside_the_secret():
             "application_credential_id": "x",
         },
         {"auth_url": "https://user:pw@chi.example.org/v3", "application_credential_id": "x"},
+        # Any HTTPS identity URL other than the supported sites would receive the secret.
+        {"auth_url": "https://keystone.example.org:5000/v3", "application_credential_id": "x"},
+        {
+            "auth_url": "https://kvm.tacc.chameleoncloud.org:5000/v3",
+            "application_credential_id": "x",
+        },
         {"auth_url": AUTH, "application_credential_id": "not an id"},
         {"auth_url": AUTH},
     ):
@@ -470,14 +487,77 @@ async def test_extension_moves_the_lease_end_to_the_requested_minute(site, provi
 async def test_release_deletes_the_lease_by_its_uuid(site, provider, status):
     site.delete_status = status
     ref = await acquired(provider)
+    assert ref.config["project_id"] == PROJECT
     receipt = await provider.release(ref, intent())
     assert receipt.outcome == "confirmed"
     assert receipt.observation is not None and receipt.observation.state == "terminated"
-    # A replay meets a 404, which proves nothing about the earlier delete.
-    assert (await provider.release(ref, intent())).outcome == "unknown"
-    with pytest.raises(ProviderError) as unseen:
-        await provider.inspect(ref)
-    assert unseen.value.code == "resource_visibility_unknown"
+    # The lease's own project no longer finds it: the lease is gone.
+    replay = await provider.release(ref, intent())
+    assert replay.outcome == "confirmed"
+    assert replay.observation is not None and replay.observation.raw_state == "lease_absent"
+    assert (await provider.inspect(ref)).state == "terminated"
+
+
+async def test_a_404_from_another_project_proves_nothing(site, provider):
+    ref = await acquired(provider)
+    del site.leases[ref.external_id]
+    for elsewhere in (
+        ResourceRef(external_id=ref.external_id, config={**ref.config, "project_id": "other"}),
+        ResourceRef(
+            external_id=ref.external_id,
+            config={k: v for k, v in ref.config.items() if k != "project_id"},
+        ),
+    ):
+        assert (await provider.release(elsewhere, intent())).outcome == "unknown"
+        with pytest.raises(ProviderError) as unseen:
+            await provider.inspect(elsewhere)
+        assert unseen.value.code == "resource_visibility_unknown"
+
+
+async def test_an_administrators_lease_name_must_be_free(site, provider):
+    named = {**PROVISION, "name": "my-node"}
+    request = AcquireRequest(mode="provision", config=named, registration=registration())
+    first = await provider.acquire(request, intent(request))
+    assert first.outcome == "pending"
+    sent = len(site.leases)
+    with pytest.raises(ProviderError) as taken:
+        await provider.acquire(request, intent(request))
+    assert taken.value.code == "invalid_configuration"
+    assert "my-node" in str(taken.value)
+    assert len(site.leases) == sent  # nothing was created
+
+
+def _server_posts(site: Site) -> int:
+    return sum(1 for r in site.requests if r.method == "POST" and r.url.path == "/v2.1/servers")
+
+
+async def test_an_unanswered_boot_is_found_on_the_next_poll(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    site.lose_server_reply = True
+    with pytest.raises(ProviderError) as unknown:
+        await provider.advance(ref, registration=_mint)
+    assert unknown.value.code == "result_unknown"
+    site.lose_server_reply = False
+    assert _server_posts(site) == 1
+    assert await provider.advance(ref, registration=_mint) is False  # still building
+    assert _server_posts(site) == 1 and len(site.servers) == 1
+    observed = await provider.inspect(ref)
+    assert observed.raw_state == "server_build" and len(observed.nodes) == 1
+
+
+async def test_a_revoked_token_is_replaced_once(site, provider):
+    await provider.validate_connection("account")
+    site.revoked.add(site.token())
+    await provider.validate_connection("account")
+    assert site.tokens_issued == 2
+    # When every token is refused, one fresh token is tried and the refusal stands.
+    site.reject_every_token = True
+    with pytest.raises(ProviderError) as refused:
+        await provider.validate_connection("account")
+    assert refused.value.code == "credential_invalid"
+    assert site.tokens_issued == 3
+    assert SECRET not in str(refused.value)
 
 
 async def test_attach_observes_an_existing_lease_without_changing_it(site, provider):
