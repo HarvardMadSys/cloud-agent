@@ -57,31 +57,12 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('Multipart part bytes')).toBeVisible();
   });
 
-  it('separates saved policy from sandbox manager rollout by revision', () => {
+  it('separates saved policy from sandbox manager rollout by revision, counting every server toward another bucket', () => {
     const hosts = [
       { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
       { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
       // Never confirmed a revision: it waits like any other.
       { host: 'runner-c', sandbox_archive_settings_applied_revision: null },
-    ] as AgentRunnerHost[];
-    render(
-      <SandboxArchiveSettingsCard
-        settings={settings()}
-        hosts={hosts}
-        busy={false}
-        onSave={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText(/^Applied on/)).toHaveTextContent(
-      'Applied on 1 of 3 servers. Waiting for runner-b, runner-c.',
-    );
-  });
-
-  it('counts every server toward another bucket', () => {
-    const hosts = [
-      { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
-      { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
     ] as AgentRunnerHost[];
     render(
       <SandboxArchiveSettingsCard
@@ -94,7 +75,7 @@ describe('sandbox archive settings card', () => {
 
     expect(screen.getByLabelText('S3 bucket')).toHaveValue('example-archives');
     expect(screen.getByText(/^Applied on/)).toHaveTextContent(
-      'Applied on 1 of 2 servers. Waiting for runner-b.',
+      'Applied on 1 of 3 servers. Waiting for runner-b, runner-c.',
     );
   });
 
@@ -165,30 +146,6 @@ describe('sandbox archive settings card', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('saves all eight mutable values and the revision together', () => {
-    const onSave = vi.fn();
-    render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={onSave} />);
-
-    fireEvent.click(screen.getByLabelText('Enable sandbox archives'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
-
-    expect(onSave).toHaveBeenCalledWith({
-      enabled: true,
-      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
-      checkpoints_enabled: true,
-      region: 'us-east-1',
-      kms_key_arn: KMS_ARN,
-      expected_bucket_owner: '123456789012',
-      aws_access_key_id: '',
-      aws_secret_access_key: '',
-      max_archive_bytes: 2_147_483_648,
-      multipart_threshold_bytes: 8_388_608,
-      multipart_part_bytes: 8_388_608,
-      revision: 7,
-    });
-    expect(onSave.mock.calls[0][0]).not.toHaveProperty('aws_secret_access_key_configured');
-  });
-
   it('saves an access key without a bucket owner or KMS key', () => {
     const onSave = vi.fn();
     render(
@@ -224,7 +181,7 @@ describe('sandbox archive settings card', () => {
     });
   });
 
-  it('keeps upload edits visible and saves them with the storage settings', () => {
+  it('keeps upload edits visible and saves them with all mutable values and the revision', () => {
     const onSave = vi.fn();
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={onSave} />);
 
@@ -255,6 +212,7 @@ describe('sandbox archive settings card', () => {
       multipart_part_bytes: 8_388_608,
       revision: 7,
     });
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('aws_secret_access_key_configured');
   });
 
   it('requires the KMS region and account to match the related fields', () => {
