@@ -643,8 +643,8 @@ class ChameleonProvider(ComputeProvider):
             server = await self._server(session, config, external_id)
             server_status = str((server or {}).get("status") or "").upper()
             raw = "server_" + server_status.lower() if server else "lease_active_no_server"
-            if server_status == "ACTIVE":
-                port_id = await self._port_id(session, str(server["id"]))  # type: ignore[index]
+            if server is not None and server_status == "ACTIVE":
+                port_id = await self._port_id(session, str(server["id"]))
                 floating = await self._floating_ip(session, config, port_id)
                 if floating and port_id and floating.get("port_id") == port_id:
                     address = str(floating.get("floating_ip_address") or "") or None

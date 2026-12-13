@@ -6,6 +6,7 @@ import base64
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -285,7 +286,7 @@ def test_modes_need_their_identities():
 
 
 def test_registry_keeps_the_site_and_credential_id_beside_the_secret():
-    registry = build_registry(ComputeConfiguration(), resolver=Resolver(), transport=object())  # type: ignore[arg-type]
+    registry = build_registry(ComputeConfiguration(), resolver=Resolver(), transport=AsyncMock())
     entry = registry.get("chameleon")
     assert entry.catalog()["capabilities"] == {"extend": True, "release": True, "import": True}
     configuration = {"auth_url": AUTH + "/", "application_credential_id": CREDENTIAL_ID}
