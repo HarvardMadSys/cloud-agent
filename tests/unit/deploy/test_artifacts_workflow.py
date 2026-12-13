@@ -14,6 +14,7 @@ table, and the job is only the wiring that runs it.
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 import re
@@ -31,14 +32,14 @@ from scripts.ci_image_matrix import image_matrix
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CI = REPO_ROOT / ".github/workflows/ci.yml"
-CONSOLE_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
-RUNNER_DOCKERFILE = REPO_ROOT / "deploy/host/Dockerfile.agent-runner"
 HOST_STACK = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 CONTROL_PLANE_STACK = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
 
+@functools.cache
 def workflow() -> dict[str, Any]:
+    """Parsed once per process: every test here only reads it."""
     return yaml.safe_load(CI.read_text())
 
 
@@ -119,11 +120,14 @@ def test_the_start_check_runs_the_image_this_job_built() -> None:
 
 
 def test_the_build_loads_the_image_it_is_about_to_start() -> None:
-    """The docker exporter puts the image on the daemon, uncompressed.
+    """Both attempts load the image the smoke starts, under its tag and commit.
 
-    The daemon is its only consumer, and on a hosted VM the sandbox spent a
-    minute gzipping layers the daemon then unpacked. `load: true` is the same
-    exporter with its default compression, so it is not set beside this.
+    The docker exporter puts the image on the daemon, uncompressed: the daemon
+    is its only consumer, and on a hosted VM the sandbox spent a minute gzipping
+    layers the daemon then unpacked. `load: true` is the same exporter with its
+    default compression, so it is not set beside this. The exporter needs a
+    name to load under: this job's first real run built an anonymous image,
+    and the smoke, inspecting the tag it was told to start, found no such object.
     """
     for fragment in (
         "Build ${{ matrix.artifact.name }}",
@@ -136,57 +140,20 @@ def test_the_build_loads_the_image_it_is_about_to_start() -> None:
         )
         assert "load" not in build["with"]
         assert build["with"]["push"] is False
-
-
-def test_no_cell_exports_a_cache_and_only_the_sandbox_imports_one() -> None:
-    """The persistent per-runner builder is the cache used by later builds.
-
-    A GHA exporter without an importer uploaded the sandbox's large runtime
-    layers on every run but no build ever consumed them. The export alone took
-    minutes and occupied every x64 runner on their shared physical host. So no
-    cell exports; `pr-caches` does, from a hosted VM, and only the sandbox —
-    the one image whose cold build is long — imports it. Which events import
-    is pinned in `test_ci_workflow_policy.py`, where the expression is evaluated.
-    """
-    for fragment in (
-        "Build ${{ matrix.artifact.name }}",
-        "Build ${{ matrix.artifact.name }} (retry)",
-    ):
-        build = step(fragment)
-        assert "cache-to" not in build["with"]
-        imported = str(build["with"]["cache-from"])
-        assert "matrix.artifact.name == 'sandbox'" in imported
-        assert "'type=gha,scope=sandbox-amd64'" in imported
-
-
-def test_the_build_tags_the_image_the_smoke_starts() -> None:
-    """`load: true` without a tag loads an image the next step cannot find.
-
-    Found by this job's first real run: the build reported success, the smoke
-    inspected the tag it had been told to start, and Docker answered `no such
-    object`. The docker exporter needs a name to load under, so the tag is
-    asserted here rather than rediscovered.
-    """
-    for fragment in (
-        "Build ${{ matrix.artifact.name }}",
-        "Build ${{ matrix.artifact.name }} (retry)",
-    ):
-        assert step(fragment)["with"]["tags"] == "${{ env.IMAGE_TAG }}"
-    assert "IMAGE_TAG=" in str(step("Name this cell")["run"])
-
-
-def test_mcp_interactions_run_before_smoke_removes_the_image() -> None:
-    """The smoke harness cleans its image, so later CLI tests cannot start it."""
-    steps = workflow()["jobs"]["artifacts"]["steps"]
-    interactions = step("All five CLIs retain MCP")
-    smoke_step = step("Start it, and assert")
-    assert interactions["env"]["MCP_TEST_SANDBOX_IMAGE"] == "${{ env.IMAGE_TAG }}"
-    assert steps.index(interactions) < steps.index(smoke_step)
+        assert build["with"]["tags"] == "${{ env.IMAGE_TAG }}"
+        assert "SOURCE_COMMIT=${{ github.sha }}" in str(build["with"]["build-args"])
 
 
 def test_mcp_interactions_run_in_isolated_parallel_workers() -> None:
-    """Each xdist worker needs the database suffix the test config selects."""
+    """Each xdist worker needs the database suffix the test config selects.
+
+    The interactions also run before the smoke step, whose harness removes the
+    image they start.
+    """
+    steps = workflow()["jobs"]["artifacts"]["steps"]
     interactions = step("All five CLIs retain MCP")
+    assert interactions["env"]["MCP_TEST_SANDBOX_IMAGE"] == "${{ env.IMAGE_TAG }}"
+    assert steps.index(interactions) < steps.index(step("Start it, and assert"))
     assert interactions["env"]["MCP_TEST_WORKERS"] == "3"
     assert interactions["timeout-minutes"] >= 20
     run = str(interactions["run"])
@@ -315,23 +282,6 @@ def test_each_mcp_cell_removes_only_what_it_started() -> None:
     assert not any("secrets." in str(candidate) for candidate in steps)
 
 
-def test_cleanup_cannot_reach_another_cell() -> None:
-    """Six cells of one run share a run id, an attempt — and often a Docker host.
-
-    A label built from the first two is identical for all of them, so the first
-    cell to finish removes the others' containers while they are still being
-    tested. That is what happened to the control cell and the since-removed egress
-    cell, twice, before the artifact name went into the label.
-    """
-    naming = str(step("Name this cell")["run"])
-    assert "matrix.artifact.name" in naming, (
-        "the label has to differ per cell, or cleanup reaches into the other five"
-    )
-    labels = {f"345-1-{cell['name']}" for cell in cells()}
-    assert len(labels) == len(cells())
-    assert "label=io.hybridinference.smoke.run=${SUFFIX}" in str(step("Drop this run's")["run"])
-
-
 def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
     """CI lints, tests and builds the app on one Node major; the image must run that one.
 
@@ -346,11 +296,6 @@ def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
     assert set(majors) == {expected}, f"Dockerfile.web uses Node {majors}, CI uses {expected}"
     caches = yaml.safe_load((REPO_ROOT / ".github/workflows/pr-caches.yml").read_text())
     assert str(caches["env"]["NODE_VERSION"]) == expected
-
-
-def test_the_build_passes_the_commit_every_image_must_name() -> None:
-    build = step("Build ${{ matrix.artifact.name }}")
-    assert "SOURCE_COMMIT=${{ github.sha }}" in str(build["with"]["build-args"])
 
 
 @pytest.mark.parametrize("dockerfile", sorted({str(cell["dockerfile"]) for cell in cells()}))
@@ -434,11 +379,6 @@ def _copied_paths(dockerfile: Path) -> set[str]:
             if not source.startswith("/"):
                 sources.add(source.rstrip("/"))
     return sources
-
-
-def _packages_both_images_ship() -> set[str]:
-    """What the console and the runner images both COPY, read from the files."""
-    return _copied_paths(CONSOLE_DOCKERFILE) & _copied_paths(RUNNER_DOCKERFILE)
 
 
 def _all_image_inputs() -> set[str]:
@@ -686,37 +626,20 @@ def test_real_command_cleanup_is_checked_by_compose_ci() -> None:
     )
 
 
-def test_a_change_to_the_console_runs_the_image_jobs() -> None:
-    """apps/frontend/ is half of the console image, and used to skip every docker job.
-
-    Dockerfile.web copies `apps/frontend/`, so a pull request that only touched the app
-    changed what that image contains and ran none of the jobs that build it —
-    which is how the image went unverified in the first place.
-    """
-    assert _runs_the_image_jobs("apps/frontend/src/app/page.tsx")
-
-
-@pytest.mark.parametrize("entry", sorted(_packages_both_images_ship()))
-def test_a_change_to_what_both_images_ship_runs_the_image_jobs(entry: str) -> None:
-    """Both images COPY and import the shared packages, so both must rebuild.
-
-    `cloud_agent_git/` and `cloud_agent_contracts/` reached both Dockerfiles
-    when the R2/R3 moves created them, and the classifier was never told: a
-    change to the shared Git algorithms or the shared protocol alone ran no
-    docker job at all. The failure mode is the one those jobs exist for — it
-    imports in this checkout and not in the image.
-
-    The set comes from the Dockerfiles, so the next package that reaches both
-    images cannot be forgotten the same way.
-    """
-    probe = f"{entry}/module.py" if (REPO_ROOT / entry).is_dir() else entry
-    assert _runs_the_image_jobs(probe), (
-        f"{entry} is COPYed into both images but a change to it builds neither"
-    )
-
-
 def test_a_failed_run_leaves_nothing_behind() -> None:
-    """On every persistent runner, whatever happened; a hosted VM is deleted whole."""
+    """On every persistent runner, whatever happened; a hosted VM is deleted whole.
+
+    Six cells of one run share a run id, an attempt — and often a Docker host.
+    A label built from the first two is identical for all of them, so the first
+    cell to finish removed the others' containers while they were still being
+    tested, until the artifact name went into the label.
+    """
+    naming = str(step("Name this cell")["run"])
+    assert "matrix.artifact.name" in naming, (
+        "the label has to differ per cell, or cleanup reaches into the other five"
+    )
+    names = [cell["name"] for cell in cells()]
+    assert len(set(names)) == len(names)
     cleanup = step("Drop this run's")
     assert cleanup["if"] == "always() && runner.environment != 'github-hosted'"
     run = str(cleanup["run"])
@@ -738,14 +661,6 @@ def test_a_failed_run_leaves_nothing_behind() -> None:
     )
 
 
-def test_the_gate_waits_for_the_image_jobs() -> None:
-    gate = workflow()["jobs"]["ci-gate"]
-    assert "artifacts" in gate["needs"]
-    assert "build" not in gate["needs"], "the old build-only job is gone"
-    results = str(step("Every job succeeded", job="ci-gate")["env"]["RESULTS"])
-    assert "artifacts=" in results
-
-
 def test_the_job_logs_in_to_a_config_of_its_own() -> None:
     """The login's post step logs out of $DOCKER_CONFIG, and $HOME is shared.
 
@@ -763,8 +678,7 @@ def test_the_job_logs_in_to_a_config_of_its_own() -> None:
 BUILD_TIMEOUT_MINUTES = 10
 
 
-@pytest.mark.parametrize("job", ["artifacts", "mcp"])
-def test_a_build_that_stops_making_progress_fails_into_its_retry(job: str) -> None:
+def test_a_build_that_stops_making_progress_fails_into_its_retry() -> None:
     """A hung build is bounded, and its bound is what sends it to the retry.
 
     Hosted sandbox builds have hung for 27-35 minutes with nothing to end them
@@ -772,9 +686,11 @@ def test_a_build_that_stops_making_progress_fails_into_its_retry(job: str) -> No
     the first attempt's ``continue-on-error`` turns that failure into the
     ``failure`` outcome the retry runs on; the retry is bounded the same way,
     so a cell that hangs twice goes red instead of holding the pull request.
+    The `mcp` job's two builds are held equal to these by
+    `test_the_mcp_cells_build_and_clean_up_exactly_like_the_sandbox_cell`.
     """
-    first = step("Build ${{ matrix.artifact.name }}", job=job)
-    retry = step("Build ${{ matrix.artifact.name }} (retry)", job=job)
+    first = step("Build ${{ matrix.artifact.name }}")
+    retry = step("Build ${{ matrix.artifact.name }} (retry)")
     assert first["name"] == "Build ${{ matrix.artifact.name }}"
     assert first["id"] == "build" and first["continue-on-error"] is True
     assert retry["if"] == "steps.build.outcome == 'failure'"

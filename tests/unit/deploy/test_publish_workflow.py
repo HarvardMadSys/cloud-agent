@@ -10,6 +10,7 @@ a change to the workflow has to change a test.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -30,7 +31,9 @@ PUBLISH = REPO_ROOT / ".github/workflows/publish.yml"
 CI = REPO_ROOT / ".github/workflows/ci.yml"
 
 
+@functools.cache
 def workflow() -> dict[str, Any]:
+    """Parsed once per process: every test here only reads it."""
     return yaml.safe_load(PUBLISH.read_text())
 
 
@@ -199,12 +202,9 @@ def test_the_matrix_is_the_one_ci_verifies() -> None:
         assert {**published, "runner": ""} == {**checked, "runner": ""}, published["name"]
     assert generate_artifact_contracts.stale_outputs() == []
     assert job("artifacts")["strategy"]["fail-fast"] is False
-
-
-def test_the_cells_are_the_ones_the_collector_assembles() -> None:
-    names = {cell["name"] for cell in job("artifacts")["strategy"]["matrix"]["artifact"]}
+    # The cells are the ones the collector assembles into the manifest.
     assert (
-        names
+        {cell["name"] for cell in mine}
         == set(pi.expected_cells())
         == {
             "control",
@@ -298,14 +298,6 @@ def test_the_record_describes_the_pulled_digest() -> None:
     assert upload["if-no-files-found"] == "error"
 
 
-def test_the_human_tag_names_the_cell_and_the_commit() -> None:
-    run = str(step("Tag the digest")["run"])
-    assert (
-        'imagetools create --tag "${PUBLISH_REPOSITORY}:${{ matrix.artifact.name }}-${SHA}" "${IMAGE_REF}"'
-        in run
-    )
-
-
 def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
     """A Host is given a sandbox digest only if this attestation names it.
 
@@ -353,7 +345,11 @@ def test_the_sandbox_s_tag_names_the_digest_its_attestation_names() -> None:
         assert "provenance" not in options, fragment
         assert "attests" not in options, fragment
     tag = str(step("Tag the digest")["run"])
-    assert "imagetools create --tag" in tag and '"${IMAGE_REF}"' in tag
+    # The human-readable tag names the cell and the commit, and points at the pushed digest.
+    assert (
+        'imagetools create --tag "${PUBLISH_REPOSITORY}:${{ matrix.artifact.name }}-${SHA}" "${IMAGE_REF}"'
+        in tag
+    )
     # An annotation would make it write a new index, as a manifest would.
     assert "--annotation" not in tag
 

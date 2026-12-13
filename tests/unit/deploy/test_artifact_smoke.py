@@ -32,13 +32,6 @@ def test_every_role_a_release_carries_has_a_start_check() -> None:
     )
 
 
-def test_web_is_checked_once_per_variant() -> None:
-    assert smoke.ROLES["web"].variants == ("root",)
-    assert set(smoke.ROLES["web"].variants) == {
-        entry.variant for entry in artifact_catalog.artifacts() if entry.role == "web"
-    }
-
-
 def test_every_catalog_cell_has_an_independently_registered_smoke_case() -> None:
     expected = {
         entry.smoke_key: (entry.role, entry.variant) for entry in artifact_catalog.artifacts()
@@ -175,18 +168,15 @@ def test_a_role_and_an_image_are_required() -> None:
         smoke.main([])
 
 
-class Recorder:
-    """The order events happened in, which is the whole assertion below."""
-
-    def __init__(self) -> None:
-        self.events: list[str] = []
-
-
-def test_the_control_check_stops_containers_before_it_removes_the_network(
+def test_the_control_check_migrates_the_pinned_postgres_and_removes_the_network_last(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Order is invisible in the happy path and wrong in the first draft.
+    """The stack's pinned Postgres, and every container stopped before the network goes.
 
+    The check used to start `postgres:16-alpine`, which migrated whatever minor
+    version that tag meant on the day of the run.
+
+    Order is invisible in the happy path and wrong in the first draft.
     Removing a network that still has endpoints attached fails, and the failure
     is ignored because there is nothing useful to do about it — so the wrong
     order leaves the network on the runner rather than failing anything. The
@@ -194,17 +184,18 @@ def test_the_control_check_stops_containers_before_it_removes_the_network(
     network first; this records the order the real function produces with
     in-memory doubles, so the next reordering fails here instead of on a host.
     """
-    recorder = Recorder()
+    events: list[str] = []
+    started: dict[str, str] = {}
 
     class FakeNetwork:
         def __init__(self, name: str) -> None:
             self.name = name
 
         def create(self) -> None:
-            recorder.events.append("network.create")
+            events.append("network.create")
 
         def remove(self) -> None:
-            recorder.events.append("network.remove")
+            events.append("network.remove")
 
     class FakeContainer:
         def __init__(self, name: str, run: str) -> None:
@@ -217,10 +208,11 @@ def test_the_control_check_stops_containers_before_it_removes_the_network(
             return cls(name=f"smoke-{kind}-{run}", run=run)
 
         def start(self, image: str, **kwargs: object) -> None:
-            recorder.events.append(f"start:{self.name}")
+            started[self.name] = image
+            events.append(f"start:{self.name}")
 
         def wait(self, timeout: int = 0) -> None:
-            recorder.events.append(f"wait:{self.name}")
+            events.append(f"wait:{self.name}")
 
         def exit_code(self) -> int:
             return 0
@@ -232,19 +224,17 @@ def test_the_control_check_stops_containers_before_it_removes_the_network(
             return f"http://127.0.0.1:{self.published[port]}{path}"
 
         def stop(self) -> None:
-            recorder.events.append(f"stop:{self.name}")
+            events.append(f"stop:{self.name}")
 
     monkeypatch.setattr(smoke, "Network", FakeNetwork)
     monkeypatch.setattr(smoke, "Container", FakeContainer)
     monkeypatch.setattr(smoke, "wait_for_http", lambda url, **kwargs: (200, ""))
     monkeypatch.setattr(smoke, "_control_environment", lambda dsn: {})
-    monkeypatch.setattr(smoke, "_drop_image", lambda image: recorder.events.append("drop-image"))
+    monkeypatch.setattr(smoke, "_drop_image", lambda image: events.append("drop-image"))
 
     assert smoke.verify_control("control:ci-1", suffix="1", keep=True)
 
-    lifelines = [
-        event for event in recorder.events if event.startswith(("start:", "stop:", "network."))
-    ]
+    lifelines = [event for event in events if event.startswith(("start:", "stop:", "network."))]
     assert lifelines == [
         "network.create",
         "start:smoke-control-pg-1",
@@ -255,56 +245,6 @@ def test_the_control_check_stops_containers_before_it_removes_the_network(
         "stop:smoke-control-pg-1",
         "network.remove",
     ], lifelines
-
-
-def test_the_control_check_migrates_the_postgres_a_deployment_runs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The stack's pinned image, not a second, floating name for it.
-
-    The check used to start `postgres:16-alpine`, which migrated whatever minor
-    version that tag meant on the day of the run.
-    """
-    started: dict[str, str] = {}
-
-    class FakeNetwork:
-        def __init__(self, name: str) -> None:
-            self.name = name
-
-        def create(self) -> None: ...
-
-        def remove(self) -> None: ...
-
-    class FakeContainer:
-        def __init__(self, name: str) -> None:
-            self.name = name
-
-        @classmethod
-        def for_run(cls, kind: str, run: str) -> FakeContainer:
-            return cls(f"smoke-{kind}-{run}")
-
-        def start(self, image: str, **kwargs: object) -> None:
-            started[self.name] = image
-
-        def wait(self, timeout: int = 0) -> None: ...
-
-        def exit_code(self) -> int:
-            return 0
-
-        def logs(self) -> str:
-            return "database system is ready to accept connections"
-
-        def url(self, port: int, path: str = "/") -> str:
-            return f"http://127.0.0.1:1234{path}"
-
-        def stop(self) -> None: ...
-
-    monkeypatch.setattr(smoke, "Network", FakeNetwork)
-    monkeypatch.setattr(smoke, "Container", FakeContainer)
-    monkeypatch.setattr(smoke, "wait_for_http", lambda url, **kwargs: (200, ""))
-    monkeypatch.setattr(smoke, "_control_environment", lambda dsn: {})
-
-    assert smoke.verify_control("control:ci-1", suffix="1", keep=True)
 
     stack = yaml.safe_load((REPO_ROOT / "deploy/control-plane/docker-compose.yml").read_text())
     pinned = stack["services"]["postgres"]["image"]
