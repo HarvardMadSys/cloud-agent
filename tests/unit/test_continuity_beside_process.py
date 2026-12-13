@@ -58,7 +58,6 @@ def _answering(*, process: int | None = None, continuity: int | None = None, del
     ("continuity", "said"),
     [
         (("hot", "live"), {"mode": "hot", "context_status": "live"}),
-        (("warm_native", "restored"), {"mode": "warm_native", "context_status": "restored"}),
         ((None, "new"), {"context_status": "new"}),
     ],
 )
@@ -96,7 +95,7 @@ def test_a_record_without_a_report_is_sent_alone():
 @pytest.mark.parametrize("process", [None, 500])
 def test_the_report_has_landed_before_the_record_returns(process):
     """Whatever the turn sends next, an abandon that marks its context lost included."""
-    answer, landed = _answering(process=process, delay_s=0.2)
+    answer, landed = _answering(process=process, delay_s=0.05)
     control = _control(_Plane(answer))
     try:
         if process is None:

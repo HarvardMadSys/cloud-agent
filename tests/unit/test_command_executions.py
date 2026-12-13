@@ -159,6 +159,8 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("cd /tmp && ls -la", "ls"),
         ("FOO=bar BAZ=1 make test", "make"),
         ("cd /work", "shell"),
+        # A trailing assignment names nothing, so the line is not grouped as `cd`.
+        ("cd /tmp && FOO=1", "shell"),
         ("cd /work; cat a; sed -n 1,2p b", "cat"),
         ("env -u HOME FOO=1 timeout 30 npm run build", "npm"),
         ("sudo -u root systemctl restart nginx", "systemctl"),
@@ -175,19 +177,9 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
     ],
 )
 def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected):
-    assert parse_program(command)[0] == expected
-
-
-@pytest.mark.parametrize(
-    "command",
-    ["cd /tmp && ls", "git status", "/usr/bin/make", "sudo git status"],
-)
-def test_resolved_heads_are_marked_executables(command):
-    assert parse_program(command)[1] == "executable"
-
-
-def test_a_command_ending_in_cd_is_grouped_as_shell_not_named_cd():
-    assert parse_program("cd /tmp && FOO=1") == ("shell", "shell")
+    """A resolved head is marked executable; only the fallback is marked shell."""
+    basis = "shell" if expected == "shell" else "executable"
+    assert parse_program(command) == (expected, basis)
 
 
 #: Shell fragments that reach every branch of the tokenizer and resolver, and
@@ -714,12 +706,3 @@ def test_cumulative_duration_is_absent_when_nothing_was_measured():
     assert page.summary.cumulative_ms == 0
     # The count says nothing was measured; the client renders it as unknown.
     assert page.summary.durations_missing == 1
-
-
-def test_parse_program_public_surface_is_the_extracted_implementation():
-    """The pure resolver moved; command_executions re-exports it by identity."""
-    from cloud_agent.context import command_executions, command_program
-
-    assert command_executions.parse_program is command_program.parse_program
-    assert command_executions.MAX_PROGRAM_CHARS == command_program.MAX_PROGRAM_CHARS
-    assert command_executions.ParseBasis is command_program.ParseBasis

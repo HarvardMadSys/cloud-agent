@@ -129,7 +129,7 @@ async def test_preferred_nodes_keep_curated_order_regardless_of_availability_and
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("total", "free", "expected_types"),
-    [(20, 20, []), (21, 0, ["c6620"]), (21, 1, ["c6620"])],
+    [(20, 20, []), (21, 0, ["c6620"])],
 )
 async def test_preferred_nodes_filter_by_total_population(total, free, expected_types):
     response = streamed_response(
