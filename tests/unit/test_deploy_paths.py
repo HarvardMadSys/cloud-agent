@@ -78,8 +78,14 @@ def test_the_runner_image_runs_the_host_package() -> None:
 
 
 def test_the_remote_compose_builds_from_files_that_exist() -> None:
-    """Every build context/dockerfile pair in the compose must resolve."""
-    compose = yaml.safe_load((HOST / "docker-compose.sandbox.yml").read_text())
+    """Every build context/dockerfile pair in the compose must resolve.
+
+    And its commands must name the moved package, not the gateway's.
+    """
+    text = (HOST / "docker-compose.sandbox.yml").read_text(encoding="utf-8")
+    assert "cloud_agent_host.sandbox_manager" in text
+    assert "cloud_agent_host.runner" in text
+    compose = yaml.safe_load(text)
     checked = 0
     for name, service in compose["services"].items():
         build = service.get("build")
@@ -90,13 +96,6 @@ def test_the_remote_compose_builds_from_files_that_exist() -> None:
         assert resolved.exists(), f"service {name}: {build['dockerfile']} does not exist"
         checked += 1
     assert checked, "compose declares no builds — the path rewrite was not exercised"
-
-
-def test_the_remote_compose_invokes_host_modules() -> None:
-    """The commands must name the moved package, not the gateway's."""
-    text = (HOST / "docker-compose.sandbox.yml").read_text(encoding="utf-8")
-    assert "cloud_agent_host.sandbox_manager" in text
-    assert "cloud_agent_host.runner" in text
 
 
 def _text_files() -> list[Path]:

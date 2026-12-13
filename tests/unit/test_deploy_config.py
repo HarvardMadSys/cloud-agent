@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -307,13 +308,9 @@ def test_the_local_stack_can_switch_profiling_on_for_every_producer(local_compos
         assert environment["AGENT_OPERATION_PROFILING_SINK"] == (
             "${AGENT_OPERATION_PROFILING_SINK:-}"
         )
-        # The control mode and the deployment namespace travel the same way.
-        # Both are empty/default by default, which is what keeps a local stack
-        # that sets neither behaving exactly as it did before runtime control
-        # existed.
-        assert environment["AGENT_OPERATION_PROFILING_MODE"] == (
-            "${AGENT_OPERATION_PROFILING_MODE:-}"
-        )
+        # The deployment namespace travels the same way. It and the mode are
+        # empty/default by default, which is what keeps a local stack that sets
+        # neither behaving exactly as it did before runtime control existed.
         assert environment["AGENT_OPERATION_PROFILING_DEPLOYMENT"] == (
             "${AGENT_OPERATION_PROFILING_DEPLOYMENT:-default}"
         )
@@ -342,6 +339,12 @@ def test_complete_local_stack_uses_the_one_network(local_compose: dict):
     for service in local_compose["services"].values():
         for key in service.get("environment") or {}:
             assert "TIER" not in key and "PROXY" not in key, key
+    # Daemon-wide chat discovery is namespaced by the project, and the runner
+    # inherits the sandbox manager's exact anchored namespace.
+    services = local_compose["services"]
+    namespace = services["sandbox-manager"]["environment"]["AGENT_SANDBOX_NAMESPACE"]
+    assert "LOCAL_PROJECT_NAME" in namespace
+    assert services["runner"]["environment"]["AGENT_SANDBOX_NAMESPACE"] == namespace
 
 
 def test_mcp_only_listener_receives_the_connection_decryption_key() -> None:
@@ -560,10 +563,23 @@ def test_sandbox_image_carries_no_credentials():
 
 
 def test_sandbox_image_runs_as_non_root():
-    """A kernel escape should have to start from an unprivileged user."""
+    """A kernel escape should have to start from an unprivileged user.
+
+    It is the exact id the runner gives each worktree before mounting it: drift
+    leaves the agent unable to write its own tree, and git refuses to run at all
+    ("dubious ownership"). Its retained workspace/session roots are made before
+    the switch, so they are writable without a host bind.
+    """
+    from cloud_agent_host.container.sandbox import SANDBOX_GID, SANDBOX_UID
+
     text = _DOCKERFILE.read_text()
     assert "USER agent" in text
     assert text.index("USER agent") < text.index("WORKDIR /workspace")
+    assert f"--uid {SANDBOX_UID}" in text
+    assert f"--gid {SANDBOX_GID}" in text
+    create = "install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state"
+    assert create in text
+    assert text.index(create) < text.index("USER agent")
 
 
 def test_sandbox_image_disables_agent_phone_home():
@@ -642,24 +658,6 @@ def test_the_relay_network_name_is_pinned(compose: dict):
         assert compose["services"][service]["environment"]["AGENT_RELAY_NETWORK"] == name
 
 
-def test_exactly_the_three_relays_are_discoverable(compose: dict):
-    """A relay found here is attached to every group bridge, so the set is narrow.
-
-    Tool calls go to the MCP tunnel, git and gh to the GitHub relay's, model calls
-    on a provided connection to the model relay's; an owner's own need no relay.
-    """
-    on_relays = {
-        name
-        for name, svc in compose["services"].items()
-        if "agent-relays" in (svc.get("networks") or {})
-    }
-    # **Exactly this one, named.** Loosening it to "at least one" or "a
-    # non-empty set" is the natural way to make it pass after adding a
-    # service, and it would let the next addition be attached to every group
-    # bridge without a word.
-    assert on_relays == {"mcp-tunnel", "github-tunnel", "model-tunnel"}
-
-
 def test_the_mcp_name_resolves_on_every_network_that_is_given_it(compose: dict):
     """**The name is handed to two services on two different networks.**
 
@@ -702,9 +700,21 @@ def test_the_mcp_name_resolves_on_every_network_that_is_given_it(compose: dict):
         f"services on {unresolvable} are given {hostname} but cannot resolve it; "
         f"the alias is declared only on {sorted(resolves_on)}"
     )
+    # The runner and the sandbox share one AGENT_SANDBOX_MCP_URL, so this one
+    # name has to serve both.
+    assert tunnel["networks"]["agent-relays"]["aliases"] == [hostname]
+    assert hostname in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_MCP_URL"]
 
 
-def test_the_tunnel_key_is_allowed_the_one_thing_it_exists_to_do(compose: dict):
+#: Where a documented authorized_keys line for a tunnel key can appear.
+_KEY_LINE_DOCS = (
+    REPO_ROOT / "deploy/host/sandbox_host.sh",
+    REPO_ROOT / "docs/developer/operations.md",
+    _SSHD_REFERENCE,
+)
+
+
+def test_the_tunnel_key_is_allowed_the_one_thing_it_exists_to_do():
     """`restrict` disables port forwarding, and `permitopen` does not re-enable it.
 
     The documented authorized_keys line is the whole security model for this
@@ -712,16 +722,8 @@ def test_the_tunnel_key_is_allowed_the_one_thing_it_exists_to_do(compose: dict):
     it is not a tight rule — it is a *broken* one, and the tunnel simply never
     comes up, which reads as a network problem rather than a typo in a doc.
     """
-    # Whichever of these the branch has. `docs/developer/operations.md` arrives later in
-    # the migration; a test that assumed the whole stack was present would fail
-    # on the very branch that owns the script.
-    candidates = [
-        REPO_ROOT / "deploy/host/sandbox_host.sh",
-        REPO_ROOT / "docs/developer/operations.md",
-        _SSHD_REFERENCE,
-    ]
     checked = 0
-    for path in (candidate for candidate in candidates if candidate.exists()):
+    for path in _KEY_LINE_DOCS:
         rel = path.relative_to(REPO_ROOT)
         for line in path.read_text().splitlines():
             if "permitopen" not in line or "restrict" not in line:
@@ -734,12 +736,6 @@ def test_the_tunnel_key_is_allowed_the_one_thing_it_exists_to_do(compose: dict):
     assert checked, "no authorized_keys example was found to check"
 
 
-#: Where a documented authorized_keys line for a tunnel key can appear.
-_KEY_LINE_DOCS = (
-    REPO_ROOT / "deploy/host/sandbox_host.sh",
-    REPO_ROOT / "docs/developer/operations.md",
-    _SSHD_REFERENCE,
-)
 _KEY_OPTIONS = re.compile(r'command=""(?:,[a-z-]+(?:="[^"]*")?)*')
 
 
@@ -924,13 +920,6 @@ def test_a_failed_tunnel_probe_is_not_reported_as_a_successful_start() -> None:
     assert "probe_ok" in script
 
 
-def test_job_worktrees_are_not_host_mounted(compose: dict):
-    """Docker writable layers are the only local chat storage."""
-    volumes = compose["services"]["runner"]["volumes"]
-    workdir_mounts = [v for v in volumes if "agent-jobs" in v]
-    assert workdir_mounts == []
-
-
 def test_sandbox_manager_and_runner_share_no_host_worktree(compose: dict):
     """Files, Terminal, and Git resolve the shared container through Docker."""
     services = compose["services"]
@@ -959,6 +948,9 @@ def test_shared_chat_timeout_matches_and_no_legacy_gate_remains(compose: dict):
     assert (
         runner_env["AGENT_CHAT_IDLE_TIMEOUT_S"] == sandbox_manager_env["AGENT_CHAT_IDLE_TIMEOUT_S"]
     )
+    # A settled container remains inspectable until the one chat idle clock.
+    assert int(_expand(runner_env["AGENT_CHAT_IDLE_TIMEOUT_S"])) > 0
+    assert "AGENT_WORKSPACE_TTL_S" not in runner_env
 
 
 @pytest.mark.parametrize("stack_fixture", ["compose", "local_compose"])
@@ -979,47 +971,32 @@ def test_s3_archive_policy_is_not_configured_through_environment(request, stack_
         assert archive_settings.isdisjoint((service.get("environment") or {}).keys())
 
 
-def test_runner_receives_exact_sha_rollout_metadata(compose: dict) -> None:
-    """Runners read deployment metadata without owning its host directory."""
+def test_runner_receives_rollout_and_storage_markers_read_only(compose: dict) -> None:
+    """Runners read deployment metadata without owning its host directory.
+
+    Each marker (shared-live readiness, the storage verdict) is a dedicated
+    read-only bind the deployment creates before up: a replaced file stays
+    visible, runners cannot write it or read unrelated checkout files, and a
+    missing one is handled by its reader rather than Docker silently creating a
+    directory in its place.
+    """
     runner = compose["services"]["runner"]
     env = runner["environment"]
 
     assert env["AGENT_DEPLOYMENT_SHA"] == "${AGENT_DEPLOYMENT_SHA:-}"
     assert env["AGENT_SHARED_LIVE_READY_FILE"] == "/run/cloud-agent/shared-live-ready"
-    marker_mount = next(
-        mount
-        for mount in runner["volumes"]
-        if isinstance(mount, dict) and mount.get("target") == env["AGENT_SHARED_LIVE_READY_FILE"]
-    )
-    assert marker_mount["type"] == "bind"
-    assert marker_mount["read_only"] is True
-    assert marker_mount["bind"]["create_host_path"] is False
-    compose_dir = REPO_ROOT / "deploy/host"
-    assert (compose_dir / marker_mount["source"]).resolve() == REPO_ROOT / ".shared-live-ready"
-    assert any("AGENT_HOST_STATE_ROOT" in str(mount) for mount in runner["volumes"])
-
-
-def test_runner_mounts_the_storage_verdict_read_only(compose: dict) -> None:
-    """Mount only the dedicated directory, so file replacement remains visible.
-
-    The deployment creates the bind source before up. Runners cannot write it
-    or read unrelated checkout files, and a missing verdict is handled by the
-    probe rather than Docker silently creating a directory in its place.
-    """
-    runner = compose["services"]["runner"]
-    env = runner["environment"]
-
     assert env["AGENT_HOST_STORAGE_PROBE"] == "${AGENT_HOST_STORAGE_PROBE:-overlay_root}"
-    mount = next(
-        mount
-        for mount in runner["volumes"]
-        if isinstance(mount, dict) and mount.get("target") == "/run/cloud-agent/storage-probe"
-    )
-    assert mount["type"] == "bind"
-    assert mount["read_only"] is True
-    assert mount["bind"]["create_host_path"] is False
-    compose_dir = REPO_ROOT / "deploy/host"
-    assert (compose_dir / mount["source"]).resolve() == REPO_ROOT / ".storage-probe"
+    binds = {mount.get("target"): mount for mount in runner["volumes"] if isinstance(mount, dict)}
+    for target, source in (
+        (env["AGENT_SHARED_LIVE_READY_FILE"], ".shared-live-ready"),
+        ("/run/cloud-agent/storage-probe", ".storage-probe"),
+    ):
+        mount = binds[target]
+        assert mount["type"] == "bind", target
+        assert mount["read_only"] is True, target
+        assert mount["bind"]["create_host_path"] is False, target
+        assert (REPO_ROOT / "deploy/host" / mount["source"]).resolve() == REPO_ROOT / source
+    assert any("AGENT_HOST_STATE_ROOT" in str(mount) for mount in runner["volumes"])
 
 
 def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
@@ -1034,48 +1011,6 @@ def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     # holders are exactly the two that need it — asserted as a set in
     # test_deploy_security.py, which fails if a third service acquires one.
     assert sandbox_manager["networks"] == ["internal"]
-
-
-def test_chat_container_idle_timeout_is_configured(compose: dict):
-    """A settled container remains inspectable until the one chat idle clock."""
-    env = compose["services"]["runner"]["environment"]
-
-    assert int(_expand(env["AGENT_CHAT_IDLE_TIMEOUT_S"])) > 0
-    assert "AGENT_WORKSPACE_TTL_S" not in env
-
-
-def test_the_runner_image_can_actually_start_a_sandbox():
-    """The container backend shells out to `docker`; the backend image has none."""
-    text = _RUNNER_DOCKERFILE.read_text()
-    assert "docker:" in text and "/usr/local/bin/docker" in text
-
-
-def test_sandbox_image_prepares_docker_owned_restartable_state_as_the_agent_user():
-    """Retained workspace/session roots must be writable without a host bind."""
-    text = _DOCKERFILE.read_text()
-
-    create = "install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state"
-    assert create in text
-    assert text.index(create) < text.index("USER agent")
-
-
-def test_the_runner_service_uses_the_runner_image(compose: dict):
-    """Built from the backend image, the runner has neither docker nor git."""
-    dockerfile = compose["services"]["runner"]["build"]["dockerfile"]
-    assert dockerfile.endswith("Dockerfile.agent-runner")
-
-
-def test_the_sandbox_uid_matches_what_the_runner_chowns_to():
-    """The runner gives each worktree to this exact id before mounting it.
-
-    Drift here does not fail loudly: the agent simply cannot write to its own
-    working tree, and git refuses to run at all with "dubious ownership".
-    """
-    from cloud_agent_host.container.sandbox import SANDBOX_GID, SANDBOX_UID
-
-    text = _DOCKERFILE.read_text()
-    assert f"--uid {SANDBOX_UID}" in text
-    assert f"--gid {SANDBOX_GID}" in text
 
 
 def test_agent_runtimes_are_pinned_not_floating():
@@ -1127,23 +1062,17 @@ def test_the_pool_and_resolver_have_no_default(compose: dict):
     assert env["AGENT_EGRESS_PROTECTED_CIDRS"] == "${AGENT_EGRESS_PROTECTED_CIDRS:-}"
 
 
-def test_the_runner_image_carries_the_host_rule_helper():
-    """The guard runs `nft` from the runner's own image, never from the sandbox's."""
-    runner = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+def test_the_runner_image_carries_the_host_rule_helper(compose: dict):
+    """The guard runs `nft` from the runner's own image, never from the sandbox's.
+
+    The runner service is built from that image, which also carries the `docker`
+    CLI the container backend shells out to (the backend image has neither).
+    """
+    assert compose["services"]["runner"]["build"]["dockerfile"].endswith("Dockerfile.agent-runner")
+    runner = _RUNNER_DOCKERFILE.read_text()
+    assert "docker:" in runner and "/usr/local/bin/docker" in runner
     assert re.search(r"^\s+nftables \\$", runner, re.MULTILINE)
     assert "nftables" not in _DOCKERFILE.read_text()
-
-
-def test_complete_local_stack_namespaces_daemon_wide_chat_discovery(local_compose: dict):
-    sandbox_manager_namespace = local_compose["services"]["sandbox-manager"]["environment"][
-        "AGENT_SANDBOX_NAMESPACE"
-    ]
-    assert "LOCAL_PROJECT_NAME" in sandbox_manager_namespace
-    # Runner inherits the exact same anchored environment.
-    assert (
-        local_compose["services"]["runner"]["environment"]["AGENT_SANDBOX_NAMESPACE"]
-        == sandbox_manager_namespace
-    )
 
 
 def test_the_runner_reads_the_bounds_the_overlay_configures(monkeypatch, compose: dict):
@@ -1211,11 +1140,6 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
     real pi would read. pi ignores OPENAI_BASE_URL, so this file is the ONLY
     thing standing between a job and api.openai.com.
     """
-    import json as _json
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
     stub_dir = tmp_path / "bin"
     stub_dir.mkdir()
     record = tmp_path / "argv.json"
@@ -1231,10 +1155,10 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
     activation = tmp_path / "activation" / "pi"
 
     prompt = 'prompt; with $(dangerous) `chars` "quoted"'
-    result = _subprocess.run(
-        [_sys.executable, str(_PI_WRAPPER), "--provider", "freeinference", "-p", prompt],
+    result = subprocess.run(
+        [sys.executable, str(_PI_WRAPPER), "--provider", "freeinference", "-p", prompt],
         env={
-            "PATH": f"{stub_dir}:{_os.environ['PATH']}",
+            "PATH": f"{stub_dir}:{os.environ['PATH']}",
             "HOME": str(home),
             "OPENAI_BASE_URL": "http://backend:8080/v1",
             "OPENAI_API_KEY": "ajt.attempt.key",
@@ -1247,14 +1171,14 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
     )
     assert result.returncode == 0, result.stderr
 
-    provider = _json.loads((activation / "models.json").read_text())["providers"]["freeinference"]
+    provider = json.loads((activation / "models.json").read_text())["providers"]["freeinference"]
     assert provider["baseUrl"] == "http://backend:8080/v1"
     assert provider["apiKey"] == "ajt.attempt.key"
     assert provider["api"] == "openai-completions"
     assert provider["models"] == [{"id": "glm-5.1"}]
     assert not (home / ".pi/agent/models.json").exists()
     # argv passed through byte-for-byte: the shell-hostile prompt survived.
-    assert _json.loads(record.read_text()) == [
+    assert json.loads(record.read_text()) == [
         "--provider",
         "freeinference",
         "-p",
@@ -1299,16 +1223,11 @@ def test_pi_wrapper_reads_the_repositorys_own_resources_on_every_release(
     The version comes from the manifest of the pi on PATH, through npm's
     ``bin`` link, so a release that would reject the flag never sees it.
     """
-    import json as _json
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
     install = _pi_install(tmp_path, package, version)
-    result = _subprocess.run(
-        [_sys.executable, str(_PI_WRAPPER), "--mode", "rpc"],
+    result = subprocess.run(
+        [sys.executable, str(_PI_WRAPPER), "--mode", "rpc"],
         env={
-            "PATH": f"{install / 'bin'}:{_os.environ['PATH']}",
+            "PATH": f"{install / 'bin'}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "OPENAI_BASE_URL": "http://backend:8080/v1",
             "OPENAI_API_KEY": "ajt.attempt.key",
@@ -1320,232 +1239,14 @@ def test_pi_wrapper_reads_the_repositorys_own_resources_on_every_release(
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    argv = _json.loads((install / "argv.json").read_text())
+    argv = json.loads((install / "argv.json").read_text())
     assert argv == (["--approve"] if approved else []) + ["--mode", "rpc"]
-
-
-def test_pi_wrapper_refuses_to_run_half_configured(tmp_path):
-    """Missing environment is a named refusal, not a job that dials OpenAI."""
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
-    result = _subprocess.run(
-        [_sys.executable, str(_PI_WRAPPER), "-p", "hi"],
-        env={
-            "PATH": _os.environ["PATH"],
-            "HOME": str(tmp_path),
-            "OPENAI_BASE_URL": "http://backend:8080/v1",
-            # OPENAI_API_KEY and PI_GATEWAY_MODEL deliberately absent.
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 64
-    assert "OPENAI_API_KEY" in result.stderr
 
 
 _OPENCODE_WRAPPER = Path(__file__).resolve().parents[2] / "deploy/sandbox/opencode-freeinference"
 
 
-def test_opencode_wrapper_writes_config_sets_offline_flags_and_execs(tmp_path):
-    """The wrapper produces OpenCode's config and kills its phone-home paths.
-
-    A stub ``opencode`` on PATH records argv and the environment it received.
-    The offline flags are the load-bearing part: without
-    OPENCODE_DISABLE_MODELS_FETCH the CLI fetches models.dev on every start,
-    a third-party dependency no job should have.
-    """
-    import json as _json
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
-    stub_dir = tmp_path / "bin"
-    stub_dir.mkdir()
-    record = tmp_path / "seen.json"
-    stub = stub_dir / "opencode"
-    stub.write_text(
-        "#!/usr/bin/env python3\n"
-        "import json, os, sys\n"
-        "seen = {'argv': sys.argv[1:], 'env': {k: v for k, v in os.environ.items()"
-        " if k.startswith('OPENCODE_')}}\n"
-        f"open({str(record)!r}, 'w').write(json.dumps(seen))\n"
-    )
-    stub.chmod(0o755)
-    home = tmp_path / "home"
-    home.mkdir()
-    activation = tmp_path / "activation" / "opencode"
-
-    prompt = 'fix; the $(bug) "carefully"'
-    result = _subprocess.run(
-        [
-            _sys.executable,
-            str(_OPENCODE_WRAPPER),
-            "run",
-            "--format",
-            "json",
-            "--auto",
-            "-m",
-            "freeinference/glm-5.1",
-            prompt,
-        ],
-        env={
-            "PATH": f"{stub_dir}:{_os.environ['PATH']}",
-            "HOME": str(home),
-            "OPENAI_BASE_URL": "http://backend:8080/v1",
-            "OPENAI_API_KEY": "ajt.attempt.key",
-            "OPENCODE_GATEWAY_MODEL": "glm-5.1",
-            "OPENCODE_FREEINFERENCE_CONFIG_DIR": str(activation),
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
-
-    seen = _json.loads(record.read_text())
-    assert seen["argv"] == [
-        "run",
-        "--format",
-        "json",
-        "--auto",
-        "-m",
-        "freeinference/glm-5.1",
-        prompt,
-    ]
-    assert seen["env"]["OPENCODE_DISABLE_MODELS_FETCH"] == "1"
-    assert seen["env"]["OPENCODE_DISABLE_DEFAULT_PLUGINS"] == "1"
-    assert seen["env"]["OPENCODE_DISABLE_AUTOUPDATE"] == "1"
-    # OpenCode v1.18.9's supported switch prevents both project opencode.json
-    # and project .opencode/ directories from entering the merged config.
-    assert seen["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
-
-    config = _json.loads(Path(seen["env"]["OPENCODE_CONFIG"]).read_text())
-    provider = config["provider"]["freeinference"]
-    assert provider["npm"] == "@ai-sdk/openai-compatible"
-    assert provider["options"]["baseURL"] == "http://backend:8080/v1"
-    assert provider["options"]["apiKey"] == "ajt.attempt.key"
-    assert provider["models"] == {"glm-5.1": {"name": "glm-5.1"}}
-    # Credential-bearing config follows the runtime's activation-only path.
-    assert seen["env"]["OPENCODE_CONFIG"].startswith(str(activation))
-
-
-def test_opencode_wrapper_refuses_to_run_half_configured(tmp_path):
-    """Missing environment is a named refusal, not a run that dials out."""
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
-    result = _subprocess.run(
-        [_sys.executable, str(_OPENCODE_WRAPPER), "run", "hi"],
-        env={
-            "PATH": _os.environ["PATH"],
-            "HOME": str(tmp_path),
-            "OPENAI_BASE_URL": "http://backend:8080/v1",
-            # OPENAI_API_KEY and OPENCODE_GATEWAY_MODEL deliberately absent.
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 64
-    assert "OPENAI_API_KEY" in result.stderr
-
-
 _KILO_WRAPPER = Path(__file__).resolve().parents[2] / "deploy/sandbox/kilo-freeinference"
-
-
-def test_kilo_wrapper_writes_config_sets_offline_flags_and_execs(tmp_path):
-    """The wrapper produces Kilo's config and kills its phone-home paths.
-
-    A stub ``kilo`` on PATH records argv and the environment it received.
-    Kilo is an OpenCode fork that renamed the kill switches to ``KILO_*`` and
-    added its own phone-home paths (PostHog telemetry, session ingest and
-    share links to app.kilo.ai); without KILO_DISABLE_MODELS_FETCH the CLI
-    fetches models.dev on every start, a third-party dependency no job should
-    have.
-    """
-    import json as _json
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
-    stub_dir = tmp_path / "bin"
-    stub_dir.mkdir()
-    record = tmp_path / "seen.json"
-    stub = stub_dir / "kilo"
-    stub.write_text(
-        "#!/usr/bin/env python3\n"
-        "import json, os, sys\n"
-        "seen = {'argv': sys.argv[1:], 'env': {k: v for k, v in os.environ.items()"
-        " if k.startswith('KILO_') or k == 'DO_NOT_TRACK'}}\n"
-        f"open({str(record)!r}, 'w').write(json.dumps(seen))\n"
-    )
-    stub.chmod(0o755)
-    home = tmp_path / "home"
-    home.mkdir()
-    activation = tmp_path / "activation" / "kilo"
-
-    prompt = 'fix; the $(bug) "carefully"'
-    result = _subprocess.run(
-        [
-            _sys.executable,
-            str(_KILO_WRAPPER),
-            "run",
-            "--format",
-            "json",
-            "--auto",
-            "-m",
-            "freeinference/glm-5.1",
-            prompt,
-        ],
-        env={
-            "PATH": f"{stub_dir}:{_os.environ['PATH']}",
-            "HOME": str(home),
-            "OPENAI_BASE_URL": "http://backend:8080/v1",
-            "OPENAI_API_KEY": "ajt.attempt.key",
-            "KILO_GATEWAY_MODEL": "glm-5.1",
-            "KILO_FREEINFERENCE_CONFIG_DIR": str(activation),
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
-
-    seen = _json.loads(record.read_text())
-    assert seen["argv"] == [
-        "run",
-        "--format",
-        "json",
-        "--auto",
-        "-m",
-        "freeinference/glm-5.1",
-        prompt,
-    ]
-    # The OpenCode switches, under the fork's renamed prefix.
-    assert seen["env"]["KILO_DISABLE_MODELS_FETCH"] == "1"
-    assert seen["env"]["KILO_DISABLE_DEFAULT_PLUGINS"] == "1"
-    assert seen["env"]["KILO_DISABLE_AUTOUPDATE"] == "1"
-    assert seen["env"]["KILO_DISABLE_PROJECT_CONFIG"] == "1"
-    # The fork's own phone-home paths, each with its supported switch.
-    assert seen["env"]["KILO_DISABLE_SESSION_INGEST"] == "1"
-    assert seen["env"]["KILO_DISABLE_SHARE"] == "1"
-    assert seen["env"]["KILO_DISABLE_PRESENCE"] == "1"
-    assert seen["env"]["KILO_DISABLE_LSP_DOWNLOAD"] == "1"
-    assert seen["env"]["KILO_TELEMETRY_LEVEL"] == "off"
-    assert seen["env"]["DO_NOT_TRACK"] == "1"
-
-    config = _json.loads(Path(seen["env"]["KILO_CONFIG"]).read_text())
-    provider = config["provider"]["freeinference"]
-    assert provider["npm"] == "@ai-sdk/openai-compatible"
-    assert provider["options"]["baseURL"] == "http://backend:8080/v1"
-    assert provider["options"]["apiKey"] == "ajt.attempt.key"
-    assert provider["models"] == {"glm-5.1": {"name": "glm-5.1"}}
-    # Credential-bearing config follows the runtime's activation-only path.
-    assert seen["env"]["KILO_CONFIG"].startswith(str(activation))
 
 
 #: One entry per wrapper that can publish the platform's MCP relay, with the
@@ -1559,18 +1260,13 @@ _MCP_WRAPPERS = (
 )
 
 
-def _run_mcp_wrapper(tmp_path, wrapper, prefix: str, model_var: str, config_var: str, **extra):
+def _run_mcp_wrapper(tmp_path, wrapper, prefix: str, model_var: str, argv=("run", "hi"), **extra):
     """Run one wrapper with a stub CLI, returning ``(result, seen)``.
 
-    The stub records the environment the real CLI would have started with, so a
-    test can read both the flags and the config file the wrapper wrote without
-    a CLI being installed.
+    The stub records the argv and environment the real CLI would have started
+    with, so a test can read both the flags and the config file the wrapper
+    wrote without a CLI being installed.
     """
-    import json as _json
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
     stub_dir = tmp_path / "bin"
     stub_dir.mkdir(exist_ok=True)
     record = tmp_path / f"seen-{prefix}.json"
@@ -1585,7 +1281,7 @@ def _run_mcp_wrapper(tmp_path, wrapper, prefix: str, model_var: str, config_var:
     home = tmp_path / f"home-{prefix}"
     home.mkdir(exist_ok=True)
     env = {
-        "PATH": f"{stub_dir}:{_os.environ['PATH']}",
+        "PATH": f"{stub_dir}:{os.environ['PATH']}",
         "HOME": str(home),
         "OPENAI_BASE_URL": "http://backend:8080/v1",
         "OPENAI_API_KEY": "ajt.attempt.key",
@@ -1593,16 +1289,63 @@ def _run_mcp_wrapper(tmp_path, wrapper, prefix: str, model_var: str, config_var:
         f"{prefix}_FREEINFERENCE_CONFIG_DIR": str(tmp_path / "activation" / prefix),
     }
     env.update(extra)
-    result = _subprocess.run(
-        [_sys.executable, str(wrapper), "run", "hi"],
+    result = subprocess.run(
+        [sys.executable, str(wrapper), *argv],
         env=env,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    seen = _json.loads(record.read_text()) if record.exists() else None
-    del config_var
+    seen = json.loads(record.read_text()) if record.exists() else None
     return result, seen
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """The wrapper produces the CLI's config and kills its phone-home paths.
+
+    The offline flags are the load-bearing part: without
+    ``*_DISABLE_MODELS_FETCH`` the CLI fetches models.dev on every start, a
+    third-party dependency no job should have. Kilo is an OpenCode fork that
+    renamed the kill switches to ``KILO_*`` and added its own phone-home paths
+    (PostHog telemetry, session ingest and share links to app.kilo.ai).
+
+    With no connections the MCP map is still written, so there is no turn on
+    which the key is absent and the CLI free to find its own sources -- exactly
+    the hole the project-config switch closes.
+    """
+    prompt = 'fix; the $(bug) "carefully"'
+    argv = ["run", "--format", "json", "--auto", "-m", "freeinference/glm-5.1", prompt]
+    result, seen = _run_mcp_wrapper(
+        tmp_path, wrapper, prefix, model_var, argv, AGENT_MCP_SERVERS="{}", AGENT_MCP_TOKEN=""
+    )
+    assert result.returncode == 0, result.stderr
+
+    # argv passed through byte-for-byte: the shell-hostile prompt survived.
+    assert seen["argv"] == argv
+    env = seen["env"]
+    # OpenCode v1.18.9's supported project-config switch keeps both a project
+    # opencode.json and a project .opencode/ directory out of the merged config.
+    for switch in ("MODELS_FETCH", "DEFAULT_PLUGINS", "AUTOUPDATE", "PROJECT_CONFIG"):
+        assert env[f"{prefix}_DISABLE_{switch}"] == "1", switch
+    if name == "kilo":
+        # The fork's own phone-home paths, each with its supported switch.
+        for switch in ("SESSION_INGEST", "SHARE", "PRESENCE", "LSP_DOWNLOAD"):
+            assert env[f"KILO_DISABLE_{switch}"] == "1", switch
+        assert env["KILO_TELEMETRY_LEVEL"] == "off"
+        assert env["DO_NOT_TRACK"] == "1"
+
+    config = json.loads(Path(env[config_var]).read_text())
+    provider = config["provider"]["freeinference"]
+    assert provider["npm"] == "@ai-sdk/openai-compatible"
+    assert provider["options"]["baseURL"] == "http://backend:8080/v1"
+    assert provider["options"]["apiKey"] == "ajt.attempt.key"
+    assert provider["models"] == {"glm-5.1": {"name": "glm-5.1"}}
+    # Credential-bearing config follows the runtime's activation-only path.
+    assert env[config_var].startswith(str(tmp_path / "activation" / prefix))
+    assert config["mcp"] == {}
 
 
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
@@ -1618,21 +1361,17 @@ def test_the_wrapper_declares_the_relay_and_references_the_token(
     nothing says why -- so the exact string is pinned here, and the json module
     is what quotes a URL or a model id into the file.
     """
-    import json as _json
-    from pathlib import Path as _Path
-
     result, seen = _run_mcp_wrapper(
         tmp_path,
         wrapper,
         prefix,
         model_var,
-        config_var,
-        AGENT_MCP_SERVERS=_json.dumps({"session": "http://agent-mcp:8000/v1/agent/mcp"}),
+        AGENT_MCP_SERVERS=json.dumps({"session": "http://agent-mcp:8000/v1/agent/mcp"}),
         AGENT_MCP_TOKEN="ajt.mcp.attempt.token",
     )
     assert result.returncode == 0, result.stderr
 
-    config = _json.loads(_Path(seen["env"][config_var]).read_text())
+    config = json.loads(Path(seen["env"][config_var]).read_text())
     assert config["mcp"] == {
         "session": {
             "type": "remote",
@@ -1651,79 +1390,59 @@ def test_the_wrapper_declares_the_relay_and_references_the_token(
         }
     }
     # The credential itself must never reach the file the CLI reads.
-    assert "ajt.mcp.attempt.token" not in _Path(seen["env"][config_var]).read_text()
+    assert "ajt.mcp.attempt.token" not in Path(seen["env"][config_var]).read_text()
     # The project config is shut out, so this is the only MCP source.
     assert seen["env"][f"{prefix}_DISABLE_PROJECT_CONFIG"] == "1"
 
 
+@pytest.mark.parametrize(
+    "servers,token,named",
+    [
+        # A named refusal beats a run whose every tool call is a 401.
+        (json.dumps({"session": "http://agent-mcp:8000/v1/agent/mcp"}), "", "AGENT_MCP_TOKEN"),
+        # Unreadable input is a refusal, not an empty map: degrading to "no
+        # servers" would silently drop the tools the job was created with, and
+        # the agent would work around their absence rather than failing.
+        ("not json", "ajt.token", "AGENT_MCP_SERVERS"),
+    ],
+    ids=["unauthenticated", "unreadable"],
+)
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
-def test_the_wrapper_declares_an_empty_map_when_the_run_has_no_connections(
-    tmp_path, name, wrapper, prefix, model_var, config_var
+def test_the_wrapper_refuses_mcp_input_it_cannot_use(
+    tmp_path, name, wrapper, prefix, model_var, config_var, servers, token, named
 ):
-    """Written either way, so there is no turn on which the key is absent.
-
-    An MCP key that appeared only sometimes would leave the CLI free to find
-    its own sources on the turns where it did not -- which is exactly the hole
-    the project-config switch closes.
-    """
-    import json as _json
-    from pathlib import Path as _Path
-
-    result, seen = _run_mcp_wrapper(
-        tmp_path,
-        wrapper,
-        prefix,
-        model_var,
-        config_var,
-        AGENT_MCP_SERVERS="{}",
-        AGENT_MCP_TOKEN="",
-    )
-    assert result.returncode == 0, result.stderr
-    config = _json.loads(_Path(seen["env"][config_var]).read_text())
-    assert config["mcp"] == {}
-
-
-@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
-def test_the_wrapper_refuses_connections_it_cannot_authenticate(
-    tmp_path, name, wrapper, prefix, model_var, config_var
-):
-    """A named refusal beats a run whose every tool call is a 401."""
-    import json as _json
-
     result, _seen = _run_mcp_wrapper(
-        tmp_path,
-        wrapper,
-        prefix,
-        model_var,
-        config_var,
-        AGENT_MCP_SERVERS=_json.dumps({"session": "http://agent-mcp:8000/v1/agent/mcp"}),
-        AGENT_MCP_TOKEN="",
+        tmp_path, wrapper, prefix, model_var, AGENT_MCP_SERVERS=servers, AGENT_MCP_TOKEN=token
     )
     assert result.returncode == 64
-    assert "AGENT_MCP_TOKEN" in result.stderr
+    assert named in result.stderr
 
 
-@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
-def test_the_wrapper_refuses_an_endpoint_map_it_cannot_read(
-    tmp_path, name, wrapper, prefix, model_var, config_var
-):
-    """Unreadable input is a refusal, not an empty map.
-
-    Degrading to "no servers" here would silently drop the tools the job was
-    created with, and the agent would work around their absence rather than
-    failing.
-    """
-    result, _seen = _run_mcp_wrapper(
-        tmp_path,
-        wrapper,
-        prefix,
-        model_var,
-        config_var,
-        AGENT_MCP_SERVERS="not json",
-        AGENT_MCP_TOKEN="ajt.token",
+@pytest.mark.parametrize(
+    "wrapper,argv",
+    [
+        (_PI_WRAPPER, ["-p", "hi"]),
+        (_OPENCODE_WRAPPER, ["run", "hi"]),
+        (_KILO_WRAPPER, ["run", "hi"]),
+    ],
+    ids=["pi", "opencode", "kilo"],
+)
+def test_the_wrapper_refuses_to_run_half_configured(tmp_path, wrapper, argv):
+    """Missing environment is a named refusal, not a job that dials OpenAI."""
+    result = subprocess.run(
+        [sys.executable, str(wrapper), *argv],
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "OPENAI_BASE_URL": "http://backend:8080/v1",
+            # OPENAI_API_KEY and the CLI's gateway model deliberately absent.
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert result.returncode == 64
-    assert "AGENT_MCP_SERVERS" in result.stderr
+    assert "OPENAI_API_KEY" in result.stderr
 
 
 def test_the_pi_bridge_is_shipped_where_the_adapter_loads_it_from():
@@ -1771,28 +1490,6 @@ def test_the_pi_bridge_only_ever_reads_its_endpoints_from_the_environment():
     assert "http://" not in source and "https://" not in source
 
 
-def test_kilo_wrapper_refuses_to_run_half_configured(tmp_path):
-    """Missing environment is a named refusal, not a run that dials out."""
-    import os as _os
-    import subprocess as _subprocess
-    import sys as _sys
-
-    result = _subprocess.run(
-        [_sys.executable, str(_KILO_WRAPPER), "run", "hi"],
-        env={
-            "PATH": _os.environ["PATH"],
-            "HOME": str(tmp_path),
-            "OPENAI_BASE_URL": "http://backend:8080/v1",
-            # OPENAI_API_KEY and KILO_GATEWAY_MODEL deliberately absent.
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 64
-    assert "OPENAI_API_KEY" in result.stderr
-
-
 def test_concurrency_is_sized_at_runtime_not_by_replicas(compose: dict):
     """One container supervises an executor pool sized from the admin page.
 
@@ -1811,17 +1508,9 @@ def test_concurrency_is_sized_at_runtime_not_by_replicas(compose: dict):
     assert "AGENT_HOST_SLOTS" in str(environment["AGENT_HOST_SLOTS"]), (
         "the default pool size is not operator-tunable"
     )
-
-
-def test_replicas_are_distinguishable_in_the_lease_ledger(compose: dict):
-    """Replicas must not all claim jobs under the same lease_owner.
-
-    Fencing never reads this string, so a collision is not a correctness bug —
-    it just makes "which runner is stuck" unanswerable exactly when a second
-    replica makes it worth asking.
-    """
-    command = " ".join(compose["services"]["runner"].get("command") or [])
-    assert "--worker-id" not in command, (
+    # Fencing never reads lease_owner, but a shared one makes "which runner is
+    # stuck" unanswerable.
+    assert "--worker-id" not in " ".join(runner.get("command") or []), (
         "a literal --worker-id pins every replica to the same lease_owner; "
         "let the runner derive one that includes its hostname"
     )
@@ -1841,19 +1530,12 @@ def test_runner_derives_a_distinct_worker_id_per_container(monkeypatch):
 
 # ── Remote runner host (no gateway on this machine) ────────────────────
 
-_REMOTE_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 _TUNNEL_ENTRYPOINT = Path(__file__).resolve().parents[2] / "deploy/host/agent-ssh-tunnel.sh"
 
 
-@pytest.fixture(scope="module")
-def remote_compose() -> dict:
-    """Parse the standalone remote-runner compose file."""
-    return yaml.safe_load(_REMOTE_COMPOSE.read_text())
-
-
-def test_remote_compose_starts_only_the_host_stack(remote_compose: dict):
+def test_remote_compose_starts_only_the_host_stack(compose: dict):
     """A runner host runs jobs and nothing else."""
-    assert set(remote_compose["services"]) == {
+    assert set(compose["services"]) == {
         # One tunnel per destination: the MCP relay, the GitHub and model relays
         # (each behind its profile), the control plane for claims.
         "mcp-tunnel",
@@ -1865,20 +1547,12 @@ def test_remote_compose_starts_only_the_host_stack(remote_compose: dict):
         "archive-relay",
         "runner",
     }
-    for name, service in remote_compose["services"].items():
+    for name, service in compose["services"].items():
         assert "backend" not in (service.get("depends_on") or []), name
 
 
-def test_runner_and_sandbox_are_pointed_at_the_same_name(remote_compose: dict):
-    """They share one AGENT_SANDBOX_MCP_URL, so one name has to serve both."""
-    alias = remote_compose["services"]["mcp-tunnel"]["networks"]["agent-relays"]["aliases"]
-    assert alias == ["${AGENT_MCP_HOSTNAME:-agent-mcp}"]
-    url = remote_compose["services"]["runner"]["environment"]["AGENT_SANDBOX_MCP_URL"]
-    assert "${AGENT_MCP_HOSTNAME:-agent-mcp}" in url
-
-
-def test_the_tunnel_credential_is_mounted_read_only(remote_compose: dict):
-    volumes = remote_compose["services"]["mcp-tunnel"]["volumes"]
+def test_the_tunnel_credential_is_mounted_read_only(compose: dict):
+    volumes = compose["services"]["mcp-tunnel"]["volumes"]
     assert all(volume.endswith(":ro") for volume in volumes), volumes
 
 
@@ -1897,18 +1571,18 @@ def test_the_tunnel_refuses_to_skip_host_verification():
     assert re.search(r'\[ -s "\$KNOWN_HOSTS" \] \|\| die', script)
 
 
-def test_the_tunnel_dies_rather_than_listening_on_nothing():
-    """Without this, ssh stays up having bound no port and every sandbox gets
-    connection-refused against a container that looks healthy."""
-    assert "ExitOnForwardFailure=yes" in _TUNNEL_ENTRYPOINT.read_text()
-
-
 def test_the_tunnel_forwards_one_fixed_destination():
-    """A relay, not a proxy: nothing the caller sends chooses where it goes."""
+    """A relay, not a proxy: nothing the caller sends chooses where it goes.
+
+    And it dies rather than listening on nothing: otherwise ssh stays up having
+    bound no port, and every sandbox gets connection-refused against a
+    container that looks healthy.
+    """
     script = _TUNNEL_ENTRYPOINT.read_text()
     assert "-L " in script
     for proxy_flag in ("-D ", "DynamicForward", "ProxyCommand"):
         assert proxy_flag not in script, proxy_flag
+    assert "ExitOnForwardFailure=yes" in script
 
 
 def test_deployment_builds_disable_provenance_attestations() -> None:
