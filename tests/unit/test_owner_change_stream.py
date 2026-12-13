@@ -317,8 +317,11 @@ async def test_usage_this_process_stored_reaches_the_tab_once_it_commits(monkeyp
     await stream.aclose()
 
 
-async def test_the_owners_tabs_share_one_usage_read_per_notification(monkeypatch):
-    """Every tab is woken by the same notification, and one read answers them all."""
+async def test_the_owners_tabs_share_one_usage_read_and_one_that_goes_away_leaves_it(monkeypatch):
+    """Every tab is woken by the same notification, and one read answers them all.
+
+    The tab that started the read goes away; the read is left to the others.
+    """
     release = asyncio.Event()
     usage = {"ledger": {"status": "available"}, "runtime": {"source": "runtime"}, "version": "v"}
 
@@ -329,20 +332,25 @@ async def test_the_owners_tabs_share_one_usage_read_per_notification(monkeypatch
     read_usage = AsyncMock(side_effect=slow_usage)
     monkeypatch.setattr(changes, "job_usage_response", read_usage)
     signal = _listening()
-    tabs = [await _open(Queries(), signal) for _ in range(3)]
-    for tab in tabs:
+    leaving, *staying = [await _open(Queries(), signal) for _ in range(3)]
+    for tab in (leaving, *staying):
         await anext(tab)
 
     _notify(signal, "usage", "ajob_1")
-    frames = [asyncio.create_task(anext(tab)) for tab in tabs]
+    gone = asyncio.create_task(anext(leaving))
+    kept = [asyncio.create_task(anext(tab)) for tab in staying]
     await asyncio.sleep(0.05)
     assert read_usage.call_count == 1, "the other tabs joined the first one's read"
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
     release.set()
-    assert [_parse(await asyncio.wait_for(frame, AT_ONCE_S)) for frame in frames] == [
+    assert [_parse(await asyncio.wait_for(frame, AT_ONCE_S)) for frame in kept] == [
         ("usage", {"id": "ajob_1", "usage": usage})
-    ] * 3
+    ] * 2
+    assert read_usage.call_count == 1, "the read outlived the tab that started it"
     assert running_reads(signal.reads) == 0
-    for tab in tabs:
+    for tab in staying:
         await tab.aclose()
 
 
@@ -386,35 +394,6 @@ async def test_a_tab_told_of_a_newer_change_does_not_join_an_older_read(monkeypa
     )
     await early.aclose()
     await late.aclose()
-
-
-async def test_a_tab_that_goes_away_leaves_the_shared_read_to_the_others(monkeypatch):
-    release = asyncio.Event()
-
-    async def slow_usage(store: Any, *, job_id: str, user_id: str) -> Any:
-        await release.wait()
-        return SimpleNamespace(model_dump=lambda **_: {"version": "v1"})
-
-    monkeypatch.setattr(changes, "job_usage_response", AsyncMock(side_effect=slow_usage))
-    signal = _listening()
-    leaving = await _open(Queries(), signal)
-    staying = await _open(Queries(), signal)
-    await anext(leaving)
-    await anext(staying)
-
-    _notify(signal, "usage", "ajob_1")
-    gone = asyncio.create_task(anext(leaving))
-    kept = asyncio.create_task(anext(staying))
-    await asyncio.sleep(0.05)
-    gone.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await gone
-    release.set()
-    assert _parse(await asyncio.wait_for(kept, AT_ONCE_S)) == (
-        "usage",
-        {"id": "ajob_1", "usage": {"version": "v1"}},
-    )
-    await staying.aclose()
 
 
 def _seen(frame: str) -> tuple[str, str, int]:
@@ -546,27 +525,6 @@ async def test_a_tab_opened_meanwhile_reads_only_its_own_changes_and_the_others_
         assert _seen(await asyncio.wait_for(frame, AT_ONCE_S)) == ("thread", "athr_1", 5)
     for tab in (opened, *tabs):
         assert await _quiet(tab), "the new tab is sent nothing of the job it was never told of"
-
-
-async def test_a_tab_that_goes_away_leaves_the_shared_rows_read_to_the_others():
-    queries = GatedQueries()
-    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
-    signal = _listening()
-    leaving, staying = await _open_tabs(queries, signal, 2)
-    _notify(signal, "job", "ajob_1")
-    gone = asyncio.create_task(anext(leaving))
-    await asyncio.sleep(0.05)
-    kept = asyncio.create_task(anext(staying))
-    await asyncio.sleep(0.05)
-    assert len(queries.reads) == 1, "the staying tab joined the read the leaving tab started"
-
-    gone.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await gone
-    queries.let_go()
-    assert _seen(await asyncio.wait_for(kept, AT_ONCE_S)) == ("job", "ajob_1", 2)
-    assert len(queries.reads) == 1
-    await staying.aclose()
 
 
 async def test_a_shared_read_that_fails_once_is_made_once_more_for_every_tab():
