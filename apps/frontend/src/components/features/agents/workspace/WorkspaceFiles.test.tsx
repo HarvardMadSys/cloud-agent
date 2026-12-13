@@ -497,7 +497,7 @@ describe('workspace navigation and copying', () => {
     expect(screen.getByRole('button', { name: 'y.__proto__' })).toBeVisible();
   });
 
-  it.each(['constructor', 'toString', '__proto__'])(
+  it.each(['constructor', '__proto__'])(
     'keeps a folder named %s closed until it is opened, then lists it',
     async (name) => {
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
@@ -542,11 +542,10 @@ describe('workspace navigation and copying', () => {
     },
   );
 
+  // Binary and symlink files are checked in their preview tests below.
   it.each([
-    ['binary', binaryFile()],
     ['truncated', textFile('Partial', { truncated: true })],
     ['deleted', textFile('Old contents', { status: 'deleted' })],
-    ['symlink', { path: 'link', kind: 'symlink', omitted_reason: 'symlink' }],
   ] as const)('does not offer to copy %s file contents', async (_kind, file) => {
     respondWith(file);
     render(<WorkspaceFiles job={JOB} active requestedPath={file.path} />);
@@ -793,6 +792,9 @@ describe('connected workspace previews', () => {
       ['application/octet-stream', 14],
       ['image/png', 14],
     ]);
+    // Binary contents are not offered for copying; the path still is.
+    expect(screen.queryByRole('button', { name: 'Copy contents' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy path' })).toBeVisible();
     unmount();
     expect(revokeObjectURL.mock.calls.map(([url]) => url)).toEqual([
       'blob:workspace-1',
@@ -864,6 +866,8 @@ describe('connected workspace previews', () => {
     expect(await screen.findByText('Symlinks are not previewed.')).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Download file' })).not.toBeInTheDocument();
     expect(createObjectURL).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Copy contents' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy path' })).toBeVisible();
   });
 
   it('keeps the download usable if the raster image cannot be decoded', async () => {

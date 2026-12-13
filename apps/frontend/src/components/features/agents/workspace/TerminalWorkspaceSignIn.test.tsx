@@ -181,32 +181,35 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     vi.restoreAllMocks();
   });
 
-  it('starts the sign-in once, and says it has', async () => {
+  it('waits for the listing, which says whether a slot is free, then starts the sign-in once, and says it has', async () => {
+    let answer: (listing: AgentTerminalListApi) => void = () => {};
+    vi.mocked(listAgentTerminals).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
     const handled = vi.fn();
-    const view = render(
+    const asked = () => (
       <TerminalWorkspace
         jobId="job-1"
         active
         signIn={CODEX}
         signInRequest={1}
         onSignInRequestHandled={handled}
-      />,
+      />
     );
+    const view = render(asked());
+    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalled());
+    expect(createAgentTerminal).not.toHaveBeenCalled();
+    await act(async () => answer(terminalListing([])));
+
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(createAgentTerminal).toHaveBeenCalledOnce();
     expect(createAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), { signIn: true });
     expect(handled).toHaveBeenCalledWith(1);
 
     // The same request again starts nothing more.
-    view.rerender(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={CODEX}
-        signInRequest={1}
-        onSignInRequestHandled={handled}
-      />,
-    );
+    view.rerender(asked());
     expect(createAgentTerminal).toHaveBeenCalledOnce();
   });
 
@@ -257,24 +260,6 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
       signIn: true,
     });
     expect(handled).toHaveBeenLastCalledWith(3);
-  });
-
-  it('waits for the listing, which says whether a slot is free', async () => {
-    let answer: (listing: AgentTerminalListApi) => void = () => {};
-    vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
-    render(<TerminalWorkspace jobId="job-1" active signIn={CODEX} signInRequest={1} />);
-    await waitFor(() => expect(listAgentTerminals).toHaveBeenCalled());
-    expect(createAgentTerminal).not.toHaveBeenCalled();
-    await act(async () => answer(terminalListing([])));
-    await waitFor(() =>
-      expect(createAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), {
-        signIn: true,
-      }),
-    );
   });
 
   it('keeps the request while every slot is taken, and starts it once one frees', async () => {
