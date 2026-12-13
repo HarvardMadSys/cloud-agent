@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import httpx
 import pytest
@@ -227,7 +227,7 @@ async def test_switches_and_project_lists_are_owner_scoped(app):
     assert invalid.status_code == 422 and anonymous.status_code == 401
 
 
-async def test_only_its_owner_turns_a_repositorys_note_import_on(app):
+async def test_only_its_owner_switches_a_repositorys_note_import(app):
     repository = app.state.repository
     repository.set_native_import.side_effect = lambda user_id, repo, enabled: {
         "repo": repo,
@@ -238,13 +238,20 @@ async def test_only_its_owner_turns_a_repositorys_note_import_on(app):
     }
     url = PATH + "/settings/native-import"
     async with client(app) as http:
+        turned_off = await http.put(
+            url, json={"repo": "owner/api", "enabled": False}, headers=headers()
+        )
         turned_on = await http.put(
             url, json={"repo": "owner/api", "enabled": True}, headers=headers()
         )
         # Notes go into a repository's memory alone, never the user's.
         user_scope = await http.put(url, json={"repo": None, "enabled": True}, headers=headers())
-        anonymous = await http.put(url, json={"repo": "owner/api", "enabled": True})
+        anonymous = await http.put(url, json={"repo": "owner/api", "enabled": False})
+    assert turned_off.status_code == 200 and turned_off.json()["native_import"] is False
     assert turned_on.status_code == 200 and turned_on.json()["native_import"] is True
-    assert turned_on.headers["cache-control"] == "no-store"
-    repository.set_native_import.assert_awaited_once_with("owner-1", "owner/api", True)
+    assert turned_off.headers["cache-control"] == "no-store"
+    assert repository.set_native_import.await_args_list == [
+        call("owner-1", "owner/api", False),
+        call("owner-1", "owner/api", True),
+    ]
     assert user_scope.status_code == 422 and anonymous.status_code == 401

@@ -30,7 +30,7 @@ export interface AgentMemoryScope {
   enabled: boolean;
   /**
    * Whether the repository's memory takes the notes Claude Code keeps in its
-   * chats' sandboxes: off until the owner turns it on, and never on for the
+   * chats' sandboxes: on until the owner turns it off, and never on for the
    * user. Absent from an older API, which imports none.
    */
   native_import?: boolean;

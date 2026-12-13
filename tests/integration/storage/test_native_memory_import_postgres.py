@@ -36,10 +36,11 @@ async def _job(
 ):
     """A job with a running attempt, and the fence its worker token carries.
 
-    Its owner has importing on for its repository, unless ``native_import`` is false.
+    Its repository imports notes, as one does until its owner chooses, unless
+    ``native_import`` is false: then its owner turned the import off.
     """
-    if repo is not None and native_import:
-        await store.agent_memory.set_native_import(user_id, repo, True)
+    if repo is not None and not native_import:
+        await store.agent_memory.set_native_import(user_id, repo, False)
     job = await create_job(store, user_id=user_id, repo=repo)
     claim = await claim_job(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
@@ -101,32 +102,40 @@ async def test_a_turns_notes_become_its_repositorys_memories_once(job_store, job
     assert len(await _active(job_store)) == 2
 
 
-async def test_a_repository_takes_notes_only_once_its_owner_turns_importing_on(job_store, job_pool):
+async def test_a_repository_takes_notes_until_its_owner_turns_importing_off(job_store, job_pool):
     memories = job_store.agent_memory
-    notes = [_note("pnpm.md", "Use pnpm.")]
-    _, fence = await _job(job_store, native_import=False)
-    # Off until the owner turns it on: a claim asks for no notes, and any sent are refused.
-    assert await memories.native_import_enabled("alice", _REPO) is False
-    assert (await memories.list_memories("alice", _REPO))["native_import"] is False
-    assert await memories.import_native_memories(**fence, memories=notes) == {"state": "import_off"}
-    assert await _active(job_store) == [] and await _records(job_pool) == []
-    turned_on = await memories.set_native_import("alice", _REPO, True)
-    assert (turned_on["native_import"], turned_on["enabled"]) == (True, True)
+    _, fence = await _job(job_store)
+    # On until the owner chooses: a claim asks for the notes, and they are imported.
     assert await memories.native_import_enabled("alice", _REPO) is True
-    assert await memories.import_native_memories(**fence, memories=notes) == _counts(imported=1)
-    # With the repository's memory off, no notes either; the switch is kept.
-    await memories.set_memory_enabled("alice", _REPO, False)
-    assert await memories.native_import_enabled("alice", _REPO) is False
     assert (await memories.list_memories("alice", _REPO))["native_import"] is True
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("pnpm.md", "Use pnpm.")]
+    ) == _counts(imported=1)
+    # Switching the repository's memory makes no choice about the import.
     await memories.set_memory_enabled("alice", _REPO, True)
-    # Turned off again: nothing more is imported, and what was imported stays.
-    await memories.set_native_import("alice", _REPO, False)
+    assert await memories.native_import_enabled("alice", _REPO) is True
+    # Turned off: a claim asks for no notes, any sent are refused, and what was
+    # imported stays.
+    turned_off = await memories.set_native_import("alice", _REPO, False)
+    assert (turned_off["native_import"], turned_off["enabled"]) == (False, True)
+    assert await memories.native_import_enabled("alice", _REPO) is False
     assert await memories.import_native_memories(
         **fence, memories=[_note("tabs.md", "Use tabs.")]
     ) == {"state": "import_off"}
     assert [m["content"] for m in await _active(job_store)] == ["Use pnpm."]
-    # Another repository, and the user scope, take no notes.
-    assert await memories.native_import_enabled("alice", "owner/web") is False
+    # The choice outlives the memory switch going off and on again.
+    await memories.set_memory_enabled("alice", _REPO, False)
+    await memories.set_memory_enabled("alice", _REPO, True)
+    assert (await memories.list_memories("alice", _REPO))["native_import"] is False
+    # Turned on again; with the repository's memory off, no notes either, and
+    # the switch is kept.
+    await memories.set_native_import("alice", _REPO, True)
+    assert await memories.native_import_enabled("alice", _REPO) is True
+    await memories.set_memory_enabled("alice", _REPO, False)
+    assert await memories.native_import_enabled("alice", _REPO) is False
+    assert (await memories.list_memories("alice", _REPO))["native_import"] is True
+    # Another repository imports until its owner chooses; the user scope never does.
+    assert await memories.native_import_enabled("alice", "owner/web") is True
     assert await memories.native_import_enabled("alice", None) is False
     assert (await memories.list_memories("alice", None))["native_import"] is False
     async with job_pool.acquire() as conn:
@@ -374,6 +383,76 @@ async def test_a_record_its_notes_still_send_is_never_trimmed(job_store, job_poo
     # So the memory the owner removed stays removed.
     assert await memories.import_native_memories(**keeper, memories=pnpm) == _counts(known=1)
     assert "Use pnpm." not in [m["content"] for m in await _active(job_store)]
+
+
+async def test_every_repository_whose_owner_has_not_chosen_imports_after_the_upgrade(
+    upgrade_store: Storage,
+):
+    config = db_config()
+    downgrade_to(config, "0151_native_memory_imports")
+    conn = await asyncpg.connect(**config)
+    try:
+        # Under 0151 importing was off until turned on, and its default was FALSE.
+        await conn.execute(
+            "INSERT INTO agent_memory_settings (user_id, repo, enabled) "
+            "VALUES ('alice', '', FALSE), ('alice', 'owner/api', TRUE)"
+        )
+        await conn.execute(
+            "INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import) "
+            "VALUES ('alice', 'owner/web', TRUE, TRUE)"
+        )
+    finally:
+        await conn.close()
+    apply_migrations(config, "0152_native_import_default")
+    memories = upgrade_store.agent_memory
+    assert await memories.native_import_enabled("alice", "owner/api") is True
+    assert await memories.native_import_enabled("alice", "owner/web") is True
+    assert await memories.native_import_enabled("alice", None) is False
+    await memories.set_native_import("alice", "owner/docs", False)
+    conn = await asyncpg.connect(**config)
+    try:
+        rows = await conn.fetch(
+            "SELECT repo, native_import FROM agent_memory_settings ORDER BY repo"
+        )
+        assert [tuple(row) for row in rows] == [
+            ("", None),
+            ("owner/api", None),
+            ("owner/docs", False),
+            ("owner/web", True),
+        ]
+    finally:
+        await conn.close()
+    # The downgrade turns off what no owner chose, and keeps the owners' choices.
+    downgrade_to(config, "0151_native_memory_imports")
+    conn = await asyncpg.connect(**config)
+    try:
+        rows = await conn.fetch(
+            "SELECT repo, native_import FROM agent_memory_settings ORDER BY repo"
+        )
+        assert [tuple(row) for row in rows] == [
+            ("", False),
+            ("owner/api", False),
+            ("owner/docs", False),
+            ("owner/web", True),
+        ]
+        await conn.execute(
+            "INSERT INTO agent_memory_settings (user_id, repo, enabled) "
+            "VALUES ('bob', 'owner/api', TRUE)"
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT native_import FROM agent_memory_settings WHERE user_id = 'bob'"
+            )
+            is False
+        )
+        with pytest.raises(asyncpg.NotNullViolationError):
+            await conn.execute(
+                "INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import) "
+                "VALUES ('bob', 'owner/web', TRUE, NULL)"
+            )
+    finally:
+        await conn.close()
+    apply_migrations(config)
 
 
 async def test_a_downgrade_keeps_imported_memories_as_ones_an_agent_saved(

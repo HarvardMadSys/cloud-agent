@@ -131,8 +131,7 @@ ask for no code.
 `0151_native_memory_imports` lets a memory's origin be `native`, for one
 imported from the notes Claude Code keeps in a chat's sandbox. It adds
 `agent_memory_settings.native_import`, each repository's switch for that
-import, off for every existing scope: nothing is imported until an owner turns
-it on under **My Settings → Memory**. It adds `agent_native_memory_imports`,
+import, `FALSE` for every existing scope. It adds `agent_native_memory_imports`,
 which records each text imported into a repository's memory. It rewrites no
 row. Replacing the `CHECK` on `agent_memories.origin` reads `agent_memories`,
 which keeps at most 30 active memories per scope, once while holding its lock,
@@ -143,6 +142,25 @@ get one; apply it again. The control plane being replaced uses neither the new
 origin, the new column nor the new table, so it serves on this revision until
 its replacement does. The downgrade drops the table and the switch, and makes
 every imported memory one an agent saved: the memories stay.
+
+### Repositories import those notes until their owner turns it off
+
+`0152_native_import_default` turns that import on by default.
+`agent_memory_settings.native_import` loses its `NOT NULL` and its default:
+`NULL` stands for an owner who has not chosen, which imports, and `TRUE` or
+`FALSE` is the owner's choice under **My Settings → Memory**. The revision
+turns every `FALSE` into `NULL`, so every repository imports from this release
+on, one whose owner turned the import off under `0151_native_memory_imports`
+included: that revision's default was `FALSE` too, and the two cannot be told
+apart, so such an owner turns it off again. The table holds a row only for a
+scope whose owner switched its memory or its import, and the revision rewrites
+those rows while holding the table's lock. It waits at most five seconds for
+that lock, which memory writes and turn claims contend for, and fails without a
+change when it cannot get it; apply it again. The control plane being replaced
+reads `NULL` as off, so it serves on this revision, importing only where an
+owner turned the import on, until its replacement does. The downgrade turns
+every `NULL` back into `FALSE` and restores the default and `NOT NULL`: a
+repository then imports only where its owner turned the import on.
 
 ### Saved settings are read only under their own names
 

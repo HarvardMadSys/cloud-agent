@@ -212,7 +212,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
       ) : null}
 
       {/* A repository's own switch: Claude Code's notes in its sandboxes become
-          memories here only once its owner turns this on. */}
+          memories here unless its owner turns this off. */}
       {repo ? (
         <>
           <label className="mt-1 flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">

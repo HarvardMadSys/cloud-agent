@@ -603,9 +603,9 @@ a deployment may turn it on
 
 ### Memory imported from the sandbox
 
-- Off until the owner turns it on for one repository (`native_import`, under
-  **Settings > Memory**). Then, at the end of each settled turn of a Claude
-  Code chat with that repository, the host reads Claude Code's own notes (its
+- On for each repository until its owner turns it off (`native_import`, under
+  **Settings > Memory**). At the end of each settled turn of a Claude Code chat
+  with such a repository, the host reads Claude Code's own notes (its
   auto memory) as the member, never following a link, and the control plane
   imports them into that repository's memory alone: never the owner's user
   memory, never from a chat without a repository
@@ -613,7 +613,7 @@ a deployment may turn it on
   tells the host whether to read the notes, and the import checks the switch
   again. A note holding a claim secret is not sent, and text with a credential
   pattern is not imported.
-- Accepted where the owner turned it on: anything that runs as the member can
+- Accepted unless the owner turns it off: anything that runs as the member can
   write a note, and it becomes a memory that the owner's later tasks in that
   repository receive, as data without system authority. The repository's own
   `AGENTS.md` and `CLAUDE.md` already reach those tasks. The owner sees each

@@ -417,10 +417,11 @@ are, so a scope full of them refuses a new one. Archived memories can be
 restored for 90 days.
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
-A repository takes them only once its owner turns on its **Import Claude Code
-notes** switch, which is off by default because anything that runs in a chat's
-sandbox can write a note. Then, at the end of each settled turn of a Claude
-Code chat with that repository, the claim having told the host to, the host
+A repository takes them until its owner turns off its **Import Claude Code
+notes** switch, which is on by default. Anything that runs in a chat's sandbox
+can write a note, so the owner turns it off for a repository whose sandboxes
+they do not trust. At the end of each settled turn of a Claude Code chat with a
+repository that takes them, the claim having told the host to, the host
 reads those notes as the chat's member and sends them to
 `POST /v1/agent/worker/jobs/{job_id}/native-memories`, which imports each one
 into that repository's memory as an imported memory (origin `native`): the

@@ -41,6 +41,8 @@ function scope(scopeRepo: string | null, content: string): AgentMemoryScope {
   return {
     repo: scopeRepo,
     enabled: true,
+    // As the server sends it: a repository imports Claude Code's notes until its owner chooses.
+    native_import: scopeRepo !== null,
     memories: [
       {
         id: `m-${scopeRepo ?? 'user'}`,
@@ -113,7 +115,7 @@ describe('memory settings card', () => {
     await project.findByText('Use pnpm.');
 
     // Only a repository's memory can take Claude Code's notes.
-    expect(project.getByRole('switch', { name: 'Import Claude Code notes' })).not.toBeChecked();
+    expect(project.getByRole('switch', { name: 'Import Claude Code notes' })).toBeChecked();
     expect(
       account.queryByRole('switch', { name: 'Import Claude Code notes', hidden: true }),
     ).not.toBeInTheDocument();

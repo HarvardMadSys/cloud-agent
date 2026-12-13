@@ -247,8 +247,8 @@ def give_native_memories(
     """Give the control plane the notes the chat's CLI keeps, to import as memory.
 
     Only for a runtime that keeps notes, in a chat with a repository whose
-    owner turned importing on, as the claim says: the control plane imports
-    them into that repository's memory alone. Anything but a lost lease leaves
+    owner has not turned importing off, as the claim says: the control plane
+    imports them into that repository's memory alone. Anything but a lost lease leaves
     the notes where they are, and the next settled turn gives them again; only
     the error's type is logged.
     """

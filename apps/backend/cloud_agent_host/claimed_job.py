@@ -158,7 +158,7 @@ class ClaimedJob:
     #: What the platform wrapped the prompt in, by size (``started`` carries it).
     context_injections: tuple[dict[str, Any], ...] = ()
     #: Whether settlement gives the control plane the notes the chat's CLI
-    #: keeps: only when the repository's owner turned importing them on.
+    #: keeps: unless the repository's owner turned importing them off.
     native_memory_import: bool = False
 
     @classmethod
