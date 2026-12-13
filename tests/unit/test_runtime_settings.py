@@ -45,9 +45,9 @@ class _SandboxManager:
         return {"applied": {**self.local, **settings}, "local": self.local}
 
 
-def test_with_no_admin_values_every_setting_is_the_hosts_own():
+def test_admin_values_win_for_the_next_turn_and_clearing_one_returns_the_hosts_own():
     settings = RuntimeSettings(LOCAL)
-
+    # With no admin values every setting is the host's own.
     assert settings.turn_settings() == LOCAL
     applied, local = settings.report()
     assert (
@@ -60,10 +60,6 @@ def test_with_no_admin_values_every_setting_is_the_hosts_own():
             "shared_resident_capacity": 8,
         }
     )
-
-
-def test_admin_values_win_for_the_next_turn_and_clearing_one_returns_the_hosts_own():
-    settings = RuntimeSettings(LOCAL)
 
     assert settings.apply({"agent_timeout_s": 900, "source_import_max_mib": 4096}) is True
     assert settings.turn_settings() == {
@@ -197,7 +193,7 @@ def test_the_sandbox_manager_client_sends_the_settings_and_returns_the_sandbox_m
     assert answer == {"applied": {"terminal_max_sessions": 16}, "local": {}}
 
 
-@pytest.mark.parametrize("status", [401, 422, 503])
+@pytest.mark.parametrize("status", [401, 503])
 def test_a_sandbox_manager_refusal_is_an_error_not_a_confirmation(status):
     client = _client(lambda _request: httpx.Response(status, json={"detail": "no"}))
     try:

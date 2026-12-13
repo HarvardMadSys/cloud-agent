@@ -75,17 +75,11 @@ def test_one_probe_serves_every_turn_until_something_changes(lab):
         assert lab.host.refresh()
         verdicts.append(lab.host.verdict())
     assert lab.probes == ["probe"]
-    adopted, child = _child(lab, verdicts[-1])
+    # The child reads the verdict back from the turn payload on its stdin.
+    adopted, child = _child(lab, json.loads(json.dumps(verdicts[-1])))
     assert adopted
     assert child._kernel_probe["guest_kernel"] == "guest-kernel"
     assert verdicts[0] == verdicts[-1]
-
-
-def test_a_verdict_survives_the_json_handoff(lab):
-    """The child reads the verdict back from the turn payload on its stdin."""
-    assert lab.host.refresh()
-    adopted, _child_backend = _child(lab, json.loads(json.dumps(lab.host.verdict())))
-    assert adopted
 
 
 class _Guard:
