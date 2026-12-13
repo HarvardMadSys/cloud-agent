@@ -88,10 +88,18 @@ proves nothing.
 exactly one host can be attached; its single instance is then the lease's
 whole scope.
 
-**Errors.** Capacity refusals are `capacity_unavailable` and retryable;
-lease-duration refusals (HTTP 403 naming the duration) are configuration
-errors; other 401 and 403 answers are credential or permission errors; a 5xx
-answer to a write is `result_unknown`; 429 is a rate limit.
+**Errors.** Capacity refusals are `capacity_unavailable` and retryable.
+Chameleon's usage enforcement refuses through Blazar's external service
+filter, which answers HTTP 400 with the portal's own message (upstream
+Blazar's lease-length filter answers 400 too): a lease longer than the site
+allows, or an extension before its window, is a configuration error; an
+allocation with too few SUs, one past its expiry, or a node type the project
+may not reserve is a permission error. Each is matched by its wording to fixed
+text and a reason code, since the message names the project and its balance.
+Other 401 and 403 answers are credential or permission errors; a 5xx answer to
+a write is `result_unknown`; 429 is a rate limit. Diagnostics keep each
+request's service, resource and method, and OpenStack's request ID as its
+UUID.
 
 ## Renewal, replacement and release
 
