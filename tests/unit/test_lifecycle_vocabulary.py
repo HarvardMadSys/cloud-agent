@@ -198,8 +198,16 @@ def _attempt_status_constants() -> dict[str, str]:
 # ── jobs ──────────────────────────────────────────────────────────────────
 
 
-def test_every_job_state_the_code_names_is_a_state_the_schema_accepts() -> None:
-    """A constant with no migration is a ``CHECK`` violation waiting for traffic."""
+def test_the_schema_accepts_exactly_the_job_states_the_domain_names() -> None:
+    """Both directions, the retired register, and the terminal subset, against one parse.
+
+    A constant with no migration is a ``CHECK`` violation waiting for traffic,
+    and a schema state nobody names is a row nobody reads. ``waiting`` was
+    retired; nothing may quietly bring it back. If the schema re-accepts it,
+    this fails and whoever did it says why. That is the point: the state was two
+    scheduler generations ago, and a partial resurrection would put queued work
+    in a state the claim query skips.
+    """
     schema_states = set(_jobs_state_check())
     named = _job_state_constants()
     assert named, "no job-state constants were discovered; the parser lost its target"
@@ -209,35 +217,19 @@ def test_every_job_state_the_code_names_is_a_state_the_schema_accepts() -> None:
         "add a migration that widens agent_jobs_state_check"
     )
 
-
-def test_every_job_state_the_schema_accepts_is_accounted_for() -> None:
-    """The reverse direction: a schema state nobody names is a row nobody reads."""
-    schema_states = set(_jobs_state_check())
-    named = set(_job_state_constants().values())
-    unaccounted = schema_states - named - set(RETIRED_JOB_STATES)
+    unaccounted = schema_states - set(named.values()) - set(RETIRED_JOB_STATES)
     assert not unaccounted, (
         f"the schema accepts job states nothing in domain/ or the retired register "
         f"explains: {sorted(unaccounted)}"
     )
 
-
-def test_the_retired_register_is_still_retired() -> None:
-    """``waiting`` was retired; nothing may quietly bring it back.
-
-    If the schema re-accepts it, this fails and whoever did it says why. That
-    is the point: the state was two scheduler generations ago, and a partial
-    resurrection would put queued work in a state the claim query skips.
-    """
-    schema_states = set(_jobs_state_check())
     still_retired = set(RETIRED_JOB_STATES) - schema_states
     assert still_retired == set(RETIRED_JOB_STATES), (
         "a retired job state is accepted by the schema again: "
         f"{sorted(set(RETIRED_JOB_STATES) & schema_states)}"
     )
 
-
-def test_terminal_states_are_a_subset_of_the_states_a_row_may_carry() -> None:
-    assert set(execution.TERMINAL_STATES) <= set(_jobs_state_check())
+    assert set(execution.TERMINAL_STATES) <= schema_states
     # And they must be exactly the three the schema's terminal-shaped indexes
     # and the fork-copy CHECK agree on.
     assert set(execution.TERMINAL_STATES) == {
@@ -280,11 +272,3 @@ def test_the_inline_job_state_literals_match_the_constants() -> None:
             if match.group(1) not in allowed:
                 offenders.append(f"{path.relative_to(REPO)}: {match.group(1)}")
     assert not offenders, f"job-state literals the schema does not accept: {offenders}"
-
-
-def test_the_state_check_parser_found_a_real_constraint() -> None:
-    """Guard the guard: a parser that silently returns nothing proves nothing."""
-    states = _jobs_state_check()
-    assert len(states) >= 5, states
-    assert execution.SUCCEEDED in states
-    assert execution.QUEUED in states
