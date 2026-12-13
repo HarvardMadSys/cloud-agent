@@ -1,4 +1,4 @@
-"""Durable CloudLab capacity control.
+"""Durable autoscaling of the CloudLab or Chameleon server pool.
 
 The browser edits one revisioned policy; this controller observes queue and
 Host state from Postgres and only queues the existing durable compute
@@ -13,6 +13,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -35,12 +36,13 @@ _ACQUIRE_IN_FLIGHT = frozenset(
         "running",
         "retry_wait",
         # Raw durable-operation vocabulary, accepted defensively so a
-        # projection change can never turn into duplicate CloudLab creates.
+        # projection change can never turn into duplicate provider creates.
         "pending",
         "waiting",
     }
 )
 _ACQUIRE_CIRCUIT_BREAKERS = frozenset({"blocked", "unknown", "failed"})
+_PROVIDER_LABELS = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
 _LIVE_MEMBER_STATES = frozenset({"provisioning", "active", "retiring", "blocked"})
 _CAPACITY_MEMBER_STATES = frozenset({"provisioning", "active", "blocked"})
 
@@ -161,7 +163,7 @@ def _autoscale_gate(
         blocker_code = f"acquire_{operation_state}"
         blocker_message = (
             "An autoscaled acquisition needs administrator resolution before another "
-            "CloudLab experiment can be created."
+            "server can be created."
         )
         decision = {"action": "blocked", "reason": blocker_code}
     elif enabled and retire_failure is not None:
@@ -169,7 +171,7 @@ def _autoscale_gate(
         blocker_code = f"retire_{operation_state}"
         blocker_message = (
             "An autoscaled retirement needs administrator resolution before another "
-            "CloudLab experiment can be created."
+            "server can be created."
         )
         decision = {"action": "blocked", "reason": blocker_code}
     elif enabled and in_flight is not None:
@@ -203,7 +205,7 @@ def _host_slot_target(
 
 
 class CloudLabAutoscaler:
-    """Reconcile one durable CloudLab policy on every compute-worker poll."""
+    """Reconcile the one durable autoscaling policy on every compute-worker poll."""
 
     def __init__(
         self,
@@ -508,9 +510,13 @@ class CloudLabAutoscaler:
     ) -> None:
         policy_revision = int(policy["revision"])
         generation = int(runtime["generation"])
-        request_id = f"autoscale:cloudlab:up:{policy_revision}:{generation}"
+        provider_id = str(policy.get("provider_id") or "cloudlab")
+        label = _PROVIDER_LABELS.get(provider_id, provider_id)
+        request_id = f"autoscale:{provider_id}:up:{policy_revision}:{generation}"
         effective_configuration = dict(policy.get("configuration") or {})
-        if (
+        if provider_id == "chameleon":
+            effective_configuration.setdefault("node_types", list(DEFAULT_CHAMELEON_NODE_TYPES))
+        elif (
             "node_types" not in effective_configuration
             or "node_type_binding" not in effective_configuration
         ):
@@ -522,8 +528,8 @@ class CloudLabAutoscaler:
         # Freeze effective preferences in each newly queued operation. Changes
         # to provider defaults affect the next allocation, never one in flight.
         supplied = dict(effective_configuration)
-        # CloudLab experiment names must be unique within a project. Omitting
-        # it lets the existing adapter derive one from the new allocation id.
+        # A name derived from the new allocation id identifies each node's
+        # experiment or lease; the adapter derives it when none is given.
         supplied.pop("name", None)
         supplied["credential_ref"] = policy["connection_id"]
         ssh_connection_id = policy.get("ssh_connection_id")
@@ -537,7 +543,7 @@ class CloudLabAutoscaler:
             "trigger": "autoscaler",
             "policy_revision": policy_revision,
             "runtime_generation": generation,
-            "provider_id": "cloudlab",
+            "provider_id": provider_id,
             "mode": "provision",
             "connection_id": policy["connection_id"],
             "ssh_connection_id": ssh_connection_id,
@@ -547,8 +553,8 @@ class CloudLabAutoscaler:
             "policy": policy.get("renewal_policy") or {},
         }
         allocation = {
-            "name": f"CloudLab autoscale {generation}",
-            "provider_id": "cloudlab",
+            "name": f"{label} autoscale {generation}",
+            "provider_id": provider_id,
             "mode": "provision",
             "connection_id": policy["connection_id"],
             "ssh_connection_id": ssh_connection_id,
@@ -583,7 +589,8 @@ class CloudLabAutoscaler:
     ) -> None:
         policy_revision = int(policy["revision"])
         generation = int(runtime["generation"])
-        request_id = f"autoscale:cloudlab:down:{policy_revision}:{generation}"
+        provider_id = str(policy.get("provider_id") or "cloudlab")
+        request_id = f"autoscale:{provider_id}:down:{policy_revision}:{generation}"
         parameters = {
             "allocation_id": allocation_id,
             "trigger": "autoscaler",

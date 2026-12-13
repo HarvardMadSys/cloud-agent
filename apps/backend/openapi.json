@@ -452,7 +452,8 @@
           "provider_id": {
             "enum": [
               "existing_ssh",
-              "cloudlab"
+              "cloudlab",
+              "chameleon"
             ],
             "title": "Provider Id",
             "type": "string"
@@ -660,7 +661,8 @@
           "provider_id": {
             "enum": [
               "existing_ssh",
-              "cloudlab"
+              "cloudlab",
+              "chameleon"
             ],
             "title": "Provider Id",
             "type": "string"
@@ -10435,7 +10437,7 @@
       },
       "CloudLabAutoscalingPolicy": {
         "additionalProperties": false,
-        "description": "Desired singleton policy; provider secrets remain connection references.",
+        "description": "Desired singleton policy; provider secrets remain connection references.\n\nOne provider at a time grows the pool: CloudLab experiments or Chameleon\nleases. The provider can change only while the pool has no live member.",
         "properties": {
           "configuration": {
             "additionalProperties": true,
@@ -10489,6 +10491,15 @@
             "minimum": 0.0,
             "title": "Min Hosts",
             "type": "integer"
+          },
+          "provider_id": {
+            "default": "cloudlab",
+            "enum": [
+              "cloudlab",
+              "chameleon"
+            ],
+            "title": "Provider Id",
+            "type": "string"
           },
           "renewal_policy": {
             "$ref": "#/components/schemas/RenewalPolicy"
@@ -16862,7 +16873,10 @@
             "type": "string"
           },
           "provider_id": {
-            "const": "cloudlab",
+            "enum": [
+              "cloudlab",
+              "chameleon"
+            ],
             "title": "Provider Id",
             "type": "string"
           },
@@ -30336,7 +30350,7 @@
         "summary": "Cloudlab Autoscaling"
       },
       "put": {
-        "description": "Compare and replace the singleton CloudLab autoscaling policy.",
+        "description": "Compare and replace the singleton autoscaling policy.",
         "operationId": "set_cloudlab_autoscaling_admin_agent_compute_autoscaling_cloudlab_put",
         "parameters": [
           {

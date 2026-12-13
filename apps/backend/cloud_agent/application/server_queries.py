@@ -59,7 +59,7 @@ class ServerQueries:
             reasons.append(
                 {
                     "code": "autoscaling_managed",
-                    "message": "Renewal policy and node replacement are managed by CloudLab autoscaling.",
+                    "message": "Renewal policy and node replacement are managed by autoscaling.",
                 }
             )
         if row.get("management_mode") == "manage" and self.secrets.configured:

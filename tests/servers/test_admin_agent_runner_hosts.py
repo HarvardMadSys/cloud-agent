@@ -481,7 +481,7 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
     )
 
     assert response.status_code == 409
-    assert "managed by CloudLab autoscaling" in response.json()["detail"]
+    assert "managed by autoscaling" in response.json()["detail"]
     assert store.rows["runner-a"]["slots_desired"] == 6
     assert len(store.audit) == 0
 

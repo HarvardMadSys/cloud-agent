@@ -142,9 +142,14 @@ class CloudLabAutoscalingSlotPolicy(ComputeRequest):
 
 
 class CloudLabAutoscalingPolicy(ComputeRequest):
-    """Desired singleton policy; provider secrets remain connection references."""
+    """Desired singleton policy; provider secrets remain connection references.
+
+    One provider at a time grows the pool: CloudLab experiments or Chameleon
+    leases. The provider can change only while the pool has no live member.
+    """
 
     enabled: bool = False
+    provider_id: Literal["cloudlab", "chameleon"] = "cloudlab"
     min_hosts: int = Field(default=0, ge=0, le=8)
     max_hosts: int = Field(default=0, ge=0, le=8)
     connection_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -177,14 +182,14 @@ class CloudLabAutoscalingPolicy(ComputeRequest):
         if len(set(self.deployment_profiles)) != len(self.deployment_profiles):
             raise ValueError("deployment profiles must be distinct")
         if self.renewal_policy.rotation_enabled:
-            raise ValueError("automatic node rotation is not supported by CloudLab autoscaling v1")
+            raise ValueError("automatic node rotation is not supported by autoscaling v1")
         if self.max_hosts > len(self.deployment_profiles):
             raise ValueError("maximum hosts exceeds reserved deployment profiles")
         if self.enabled and (
             self.max_hosts < 1 or self.connection_id is None or self.ssh_connection_id is None
         ):
             raise ValueError(
-                "enabled autoscaling requires capacity and CloudLab and SSH connections"
+                "enabled autoscaling requires capacity and provider and SSH connections"
             )
         return self
 

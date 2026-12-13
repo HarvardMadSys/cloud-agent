@@ -33,11 +33,12 @@ def test_provider_can_be_enabled_changed_and_disabled_without_rebuilding_registr
     settings.apply_settings(1, {})
     configuration = ComputeConfiguration().with_runtime_settings()
     registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
-    assert set(registry.entries) == {"existing_ssh"}
+    # Chameleon needs no deployment setting: each account names its own site.
+    assert set(registry.entries) == {"existing_ssh", "chameleon"}
 
     settings.apply_settings(2, {"compute.cloudlab_api_url": "https://portal.example/api"})
     provider = registry.get("cloudlab").provider
-    assert set(registry.entries) == {"existing_ssh", "cloudlab"}
+    assert set(registry.entries) == {"existing_ssh", "cloudlab", "chameleon"}
     settings.apply_settings(3, {"compute.cloudlab_api_url": "https://new.example/api"})
     assert registry.get("cloudlab").provider is provider
     settings.apply_settings(4, {})

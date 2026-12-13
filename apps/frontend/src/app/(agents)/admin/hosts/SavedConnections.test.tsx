@@ -29,7 +29,7 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 const IN_USE =
-  'A server or CloudLab autoscaling still uses this account; remove the server, or choose another account for autoscaling, first.';
+  'A server or autoscaling still uses this account; remove the server, or choose another account for autoscaling, first.';
 
 const catalog: ComputeCatalog = {
   secret_store_configured: true,
