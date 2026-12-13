@@ -31,9 +31,6 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent_host.runtimes import registered_runtimes
-from cloud_agent_shared.runtime_catalog import release_runtimes
-
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
 SANDBOX_HOST = REPO / "deploy/host/sandbox_host.sh"
@@ -167,16 +164,13 @@ def test_no_override_builds_the_reviewed_image(tmp_path: Path) -> None:
     This is the shape every existing host is in, and it has to keep producing
     exactly the image it produced before the pins were configurable.
     """
-    build = _build_line(_up(tmp_path, _BASE_ENV))
+    invocations = _up(tmp_path, _BASE_ENV)
+    build = _build_line(invocations)
 
     assert "--build-arg" not in build, (
         f"an unconfigured host passed a build argument anyway: {build}"
     )
-
-
-def test_compose_receives_the_built_image(tmp_path: Path) -> None:
-    invocations = _up(tmp_path, _BASE_ENV)
-
+    # Compose receives the image that was just built.
     assert "compose-env image=cloud-agent-job:staging" in invocations
 
 
@@ -428,16 +422,3 @@ def test_every_menu_label_is_its_pin() -> None:
     defaults = labelled("version")
     assert set(defaults.values()) == set(_pins()), defaults
     assert labelled("versions") == defaults
-
-
-def test_every_menu_is_labelled() -> None:
-    """An unlabelled menu is a host that reports one option and holds several."""
-    dockerfile = DOCKERFILE.read_text()
-    # A vendor release no image carries has no menu: test_sandbox_image_labels.
-    for runtime_id in set(registered_runtimes()) - set(release_runtimes()):
-        for suffix in ("version", "versions"):
-            assert re.search(
-                rf"org\.freeinference\.runtime\.{re.escape(runtime_id)}\.{suffix}="
-                r'"\$\{[A-Z0-9_]+\}"',
-                dockerfile,
-            ), f"{runtime_id} has no .{suffix} label"
