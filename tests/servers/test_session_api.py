@@ -61,8 +61,8 @@ async def test_me_without_a_session_is_a_401(client: AsyncClient):
     assert (await client.get("/v1/session/me")).status_code == 401
 
 
-async def test_me_answers_the_account_and_its_current_access(
-    client: AsyncClient, accounts: SessionAccounts
+async def test_me_reads_access_afresh_so_a_withdrawal_shows_at_once(
+    client: AsyncClient, accounts: SessionAccounts, owners: FakeOwners
 ):
     client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
     response = await client.get("/v1/session/me")
@@ -71,13 +71,6 @@ async def test_me_answers_the_account_and_its_current_access(
     assert body["id"] == _USER
     assert body["agent_access"]["allowed"] is True
     assert "auth_mode" not in body
-
-
-async def test_me_reads_access_afresh_so_a_withdrawal_shows_at_once(
-    client: AsyncClient, accounts: SessionAccounts, owners: FakeOwners
-):
-    client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
-    assert (await client.get("/v1/session/me")).json()["agent_access"]["allowed"] is True
     owners.grant(_USER)
     denied = await client.get("/v1/session/me")
     assert denied.status_code == 200, "a withdrawn account stays identifiable"
