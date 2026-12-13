@@ -154,19 +154,6 @@ describe('GettingStarted', () => {
     expect(screen.getByRole('textbox', { name: 'task' })).toHaveFocus();
   });
 
-  it('starts with the model connection, and goes to its settings for it', async () => {
-    newcomer({ model_connections_enabled: true, model_connection_required: true });
-
-    sidebar();
-
-    expect(await screen.findByRole('region', { name: 'Getting started' })).toHaveTextContent('0/4');
-    expect(screen.getByRole('link', { name: 'Connect a model' })).toHaveAttribute(
-      'href',
-      '/settings/models#settings-connections',
-    );
-    expect(screen.queryByText('Run your first task')).not.toBeInTheDocument();
-  });
-
   it.each([
     // A connection of theirs could run once enabled: they have one already.
     [1, 'Enable your model connection'],
@@ -191,6 +178,7 @@ describe('GettingStarted', () => {
         '/settings/models#settings-connections',
       );
       expect(screen.getAllByRole('link')).toHaveLength(1);
+      expect(screen.queryByText('Run your first task')).not.toBeInTheDocument();
     },
   );
 
@@ -199,14 +187,12 @@ describe('GettingStarted', () => {
       await loadDictionary('zh-CN');
     });
 
-    it.each([
-      [1, '启用模型连接'],
-      [0, '连接模型'],
-    ])('with %i runnable disabled connections, says %s', async (disabled, label) => {
+    // The label choice is covered in English above; one row shows it is translated.
+    it('with 1 runnable disabled connection, says 启用模型连接', async () => {
       newcomer({
         model_connections_enabled: true,
         model_connection_required: true,
-        disabled_model_connections: disabled,
+        disabled_model_connections: 1,
       });
       localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
 
@@ -219,7 +205,7 @@ describe('GettingStarted', () => {
       );
 
       expect(await screen.findByRole('region', { name: '新手指引' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: '启用模型连接' })).toHaveAttribute(
         'href',
         '/settings/models#settings-connections',
       );

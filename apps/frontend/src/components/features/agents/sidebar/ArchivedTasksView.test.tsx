@@ -211,6 +211,7 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     const title = await screen.findByRole('link', { name: /Session running/ });
     expect(title).toHaveAttribute('href', '/job-running');
+    expect(title).toHaveAttribute('data-prefetch', 'false');
     expect(within(title).getByText('Running')).toBeVisible();
     expect(title.querySelector('time')).toHaveAttribute('datetime', '2026-09-09T16:27:00Z');
     expect(
@@ -221,13 +222,6 @@ describe('archived session management', () => {
       expect.any(AbortSignal),
     );
     expect(mocks.setArchived).not.toHaveBeenCalled();
-  });
-
-  it('links archived history without prefetching it', async () => {
-    render(<ArchivedTasksView />);
-    const title = await screen.findByRole('link', { name: /Session one/ });
-    expect(title).toHaveAttribute('href', '/job-one');
-    expect(title).toHaveAttribute('data-prefetch', 'false');
   });
 
   it('marks an archived live session waiting for an answer beside its activity and archive date', async () => {
