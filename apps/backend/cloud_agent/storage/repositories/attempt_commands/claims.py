@@ -62,6 +62,16 @@ from cloud_agent_shared.sandbox_restore import (
 )
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
+#: A claimed turn's conversation, taken without waiting. Starting the turn
+#: writes the conversation's activity time, through a trigger, and a
+#: conversation comes before its turns: a claim that waited for it while
+#: holding the turn would deadlock with an owner who holds the conversation
+#: and asks for the turn. ``NO KEY``, so a foreign-key check of the
+#: conversation never waits for the claim.
+_TAKE_CONVERSATION_SQL = (
+    "SELECT TRUE FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED"
+)
+
 
 class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
@@ -334,6 +344,13 @@ class ClaimsMixin(AttemptCommandsBase):
                 return None
             job_id = job_row["id"]
             thread_sandbox = load_json(job_row["thread_sandbox"])
+            conversation_held = bool(
+                await conn.fetchval(_TAKE_CONVERSATION_SQL, job_row["thread_id"])
+            )
+            # A turn without a group whose conversation is busy waits for the
+            # next claim; one with a group, see below.
+            if not (conversation_held or isinstance(thread_sandbox, dict)):
+                return None
             restore = isinstance(thread_sandbox, dict) and thread_sandbox.get("state") == "cold"
             # Only the silent-Host branch admits a stopped group on another host.
             take_silent = (
@@ -360,7 +377,17 @@ class ClaimsMixin(AttemptCommandsBase):
                     thread_sandbox["sandbox_id"],
                     restore,
                 )
-                if not claimable:
+                # A conversation that was busy is asked for again once the
+                # group is held, still without waiting, before anything is
+                # written. A cold group's deletion holds the conversations
+                # while it waits for the group, and gives way to a claim that
+                # holds one of their queued turns (``_discard_cold_group``):
+                # the claim keeps the turn until then. One still busy gives
+                # the turn up to the next claim.
+                if not claimable or not (
+                    conversation_held
+                    or await conn.fetchval(_TAKE_CONVERSATION_SQL, job_row["thread_id"])
+                ):
                     return None
                 if take_silent:
                     # A savepoint, so a claim that then finds no slot leaves
@@ -514,7 +541,10 @@ class ClaimsMixin(AttemptCommandsBase):
             # update ``agent_threads`` while already holding this job's row
             # lock, which is the reverse of the thread-before-job order the
             # rest of the repository takes and deadlocked against pausing or
-            # messaging at exactly the moment a runner claimed a round.
+            # messaging at exactly the moment a runner claimed a round. (The
+            # job update above does write the conversation, through the
+            # activity trigger, but the claim took the conversation before
+            # it, without waiting.)
         claim = job_row_to_dict(job_row)
         claim["state"] = RUNNING
         claim["current_attempt_id"] = attempt["id"]

@@ -162,6 +162,33 @@ owner turned the import on, until its replacement does. The downgrade turns
 every `NULL` back into `FALSE` and restores the default and `NOT NULL`: a
 repository then imports only where its owner turned the import on.
 
+### Conversations keep their activity time
+
+`0154_conversation_activity` adds `agent_threads.last_activity_at`, the time
+the conversation list sorts by: the later of the conversation's own update and
+its newest turn's. The list worked it out for every conversation an owner had
+on each page it read; triggers now keep it on the row, and two partial
+indexes hold the list's order, so a page reads only what it shows. The
+revision writes the column of every conversation that has a turn, reading every
+turn once, and adds a `CHECK` that `pinned_at` is later than `-infinity`, which
+every pin is. It holds `agent_threads` exclusively and keeps turns from being
+written while it does: in a test with 65,000 conversations and 80,000 turns,
+about 6 seconds. It waits at most five seconds for each lock and fails without
+a change when it cannot get one; apply it again. It then builds the indexes
+`CONCURRENTLY`, while writes go on, and a build that is interrupted is built
+again when the revision is applied again.
+
+The control plane being replaced does not read the column, so it serves on this
+revision until its replacement does. A turn's write now writes its
+conversation too, and some of that control plane's writes, a host's claim
+among them, take a turn before its conversation: until it is replaced, such a
+write and an owner's write to the same conversation can deadlock, and
+PostgreSQL then aborts one of the two. A claim is tried again at the host's
+next poll and a periodic pass at its next run; an owner's action that is
+aborted fails and can be repeated. The downgrade drops the column, its
+triggers and indexes and the `CHECK`, and refuses nothing: the turns it is
+worked out from stay.
+
 ### Saved settings are read only under their own names
 
 An existing deployment's saved settings are no longer completed from its

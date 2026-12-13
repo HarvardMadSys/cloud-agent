@@ -54,6 +54,12 @@ if TYPE_CHECKING:
 # the pooled connection (``bootstrap/lifespan._release_as_is``), as for the
 # insights reads (``context_queries``).
 
+#: The conversation list's first key, written as its indexes are
+#: (``idx_agent_threads_activity`` and ``idx_agent_threads_repo_activity``,
+#: migration ``0154_conversation_activity``): Postgres uses an expression index
+#: only for the same expression.
+_PIN_KEY = "COALESCE(t.pinned_at, '-infinity'::timestamptz)"
+
 
 class PostgresConversationQueries:
     """Reading conversations, their jobs, and the project list."""
@@ -349,11 +355,21 @@ class PostgresConversationQueries:
         Activity is the thread's own update or the most recently updated of
         its turns, whichever is later. Any turn counts, not only the newest:
         an earlier turn completes or records a pull request after a later one
-        was cancelled, and that completion is the activity. It is one probe of the
-        ``(thread_id, updated_at)`` index per owned thread, never an aggregate
-        over the whole history, and the newest turn is fetched in full only
-        for the bounded result page. Messages and job transitions move a
-        thread; lease heartbeats do not. The unique thread id breaks ties.
+        was cancelled, and that completion is the activity. Triggers keep it
+        on the thread's row, ``last_activity_at``, which is ``NULL`` for a
+        thread without a turn, so a page is one range of an index in the
+        list's order, and the newest turn is fetched in full only for the
+        bounded result page. Messages and job transitions move a thread; lease
+        heartbeats do not. The unique thread id breaks ties.
+
+        Pinned threads come first, by pin time: ``COALESCE(pinned_at,
+        '-infinity')`` orders as ``pinned_at DESC NULLS LAST`` does, because a
+        check keeps every pin time later than ``-infinity``. A cursor at an
+        unpinned thread is said with an equality on that key and a comparison
+        of activity and id, rather than one comparison of all three: Postgres
+        estimates a row comparison from its first column alone, and the first
+        column says nothing about how many unpinned threads remain.
+
         A cursor is scoped to its owner and filters, and is a pagination hint,
         never authority to read a thread. Updates may move a thread ahead of a
         previously issued cursor; refreshing starts again from the latest page.
@@ -372,36 +388,26 @@ class PostgresConversationQueries:
             await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 f"""
-                WITH owned AS (
+                WITH page AS (
                     SELECT t.id AS thread_id, t.title, t.pinned_at,
-                           t.archived_at IS NOT NULL AS archived,
-                           GREATEST(t.updated_at, freshest.updated_at) AS last_activity_at
+                           t.archived_at IS NOT NULL AS archived, t.last_activity_at
                     FROM agent_threads t
-                    CROSS JOIN LATERAL (
-                        SELECT j.updated_at
-                        FROM agent_jobs j
-                        WHERE j.thread_id = t.id AND j.user_id = $1
-                        ORDER BY j.updated_at DESC
-                        LIMIT 1
-                    ) freshest
                     WHERE t.user_id = $1 AND t.deleted_at IS NULL
+                      AND t.last_activity_at IS NOT NULL
                       AND ($2::text IS NULL OR t.repo = $2)
                       AND (NOT $11::boolean OR t.repo IS NULL)
                       AND ($3::text = '' OR POSITION(LOWER($3) IN LOWER(t.title)) > 0
                            OR POSITION(LOWER($3) IN LOWER(t.repo)) > 0)
                       AND ($4::boolean OR t.archived_at IS NULL)
-                      AND ($10::boolean IS NULL OR (t.pinned_at IS NOT NULL) = $10)
-                ), page AS (
-                    SELECT * FROM owned
-                    WHERE ($6::boolean IS NULL OR (
-                          pinned_at IS NOT NULL,
-                          COALESCE(pinned_at, '-infinity'::timestamptz),
-                          last_activity_at, thread_id
-                      ) < (
-                          $6, COALESCE($7::timestamptz, '-infinity'::timestamptz),
-                          $8::timestamptz, $9::text
-                      ))
-                    ORDER BY pinned_at DESC NULLS LAST, last_activity_at DESC, thread_id DESC
+                      AND ($10::boolean IS NULL
+                           OR ($10 AND {_PIN_KEY} > '-infinity'::timestamptz)
+                           OR (NOT $10 AND {_PIN_KEY} = '-infinity'::timestamptz))
+                      AND ($6::boolean IS NULL
+                           OR ($6 AND ({_PIN_KEY}, t.last_activity_at, t.id)
+                                      < ($7::timestamptz, $8::timestamptz, $9::text))
+                           OR (NOT $6 AND {_PIN_KEY} = '-infinity'::timestamptz
+                               AND (t.last_activity_at, t.id) < ($8::timestamptz, $9::text)))
+                    ORDER BY {_PIN_KEY} DESC, t.last_activity_at DESC, t.id DESC
                     LIMIT $5
                 )
                 SELECT {QUALIFIED_JOB_SUMMARY_COLUMNS}, page.title, page.pinned_at,

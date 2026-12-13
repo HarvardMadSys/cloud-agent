@@ -64,6 +64,12 @@ class PostgresGitHubRelayRepository:
         revision, which is what tells the owner's open tabs to read it.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            # The conversation before its turn: naming the pull request on the
+            # turn moves the conversation's activity time, which a trigger
+            # writes to its row.
+            await conn.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
+            )
             await conn.execute(
                 """
                 INSERT INTO agent_thread_pull_requests

@@ -600,6 +600,13 @@ class PostgresConversationCommands:
                 wakeup_id=wakeup_id,
             )
         async with self._pool.acquire() as acquired, acquired.transaction():
+            # The conversation's lock, which a controller's transaction already
+            # holds when it passes one: the round's insert writes the
+            # conversation's activity time, and the conversation comes before
+            # the turns this reads.
+            await acquired.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
+            )
             return await self._create_goal_round_on(
                 acquired,
                 thread_id=thread_id,

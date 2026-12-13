@@ -41,6 +41,7 @@ from cloud_agent.storage.repositories.attempt_commands import (
     reaper as attempt_reaper,
     reports as attempt_reports,
 )
+from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -1024,3 +1025,200 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
     assert [(action["id"], action["recovery_action"]) for action in reaped] == [
         (fork["id"], "cleanup") for fork in stalled
     ]
+
+
+# ── A turn's activity is its conversation's ───────────────────────────
+# Inserting a turn, or moving its ``updated_at``, writes its conversation's
+# activity time (``agent_jobs_track_activity``): a write to the turn is a write
+# to the conversation too, so every writer of a turn takes the conversation
+# first. The rival in these is an owner's write to the conversation -- a
+# rename, a cancel, a follow-up -- which holds the conversation and then asks
+# for the turn.
+
+_HOLD_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
+
+
+async def test_a_claim_passes_over_a_turn_whose_conversation_is_busy(job_pool, job_store: Storage):
+    """A claim never waits for a busy conversation, and gives its turn up rather than keep it.
+
+    Starting a turn moves its conversation's activity time. A claim that held
+    the turn while it waited for the conversation would hold it from an owner
+    who held the conversation and asked for the turn next.
+    """
+    job = await _create_job(job_store)
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        busy = await asyncio.wait_for(
+            _claim(job_store, worker_id="w1", lease_ttl_seconds=60), timeout=10
+        )
+        # Its next lock, which the claim must not have kept.
+        await owner.execute("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"])
+    assert busy is None
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None and claim["id"] == job["id"]
+
+
+async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(
+    job_pool, job_store: Storage
+):
+    """Naming a pull request on its turn waits for the conversation, holding nothing."""
+    job, claim, _sandbox = await _reserve_shared_chat(job_store)
+    url = "https://github.com/example-org/example-repo/pull/7"
+    record = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                record = asyncio.create_task(
+                    PostgresGitHubRelayRepository(job_pool).record_pull_request(
+                        thread_id=job["thread_id"],
+                        job_id=job["id"],
+                        user_id=job["user_id"],
+                        repo="example-org/example-repo",
+                        number=7,
+                        url=url,
+                        head_ref="fix/one",
+                        base_ref="dev",
+                        draft=False,
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    owner, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            await asyncio.wait_for(record, timeout=10)
+        finally:
+            await _settle(record)
+    assert claim is not None
+    assert (await job_store.conversation_queries.get_job(job["id"]))["published_pr_url"] == url
+
+
+async def test_releasing_an_intact_activation_takes_its_conversation_after_its_attempt(
+    job_pool, job_store: Storage
+):
+    """An activation released intact takes the conversation before its membership.
+
+    When the group's restores have run out, the release fails the turns queued
+    behind it after writing the membership and the group, and failing a turn
+    writes its conversation. It waits for the conversation first, holding
+    only its attempt, as losing an activation does.
+    """
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    abandon = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                abandon = asyncio.create_task(
+                    job_store.sandbox.abandon_thread_sandbox(
+                        thread_id=job["thread_id"],
+                        attempt_id=claim["attempt_id"],
+                        lease_generation=claim["lease_generation"],
+                        sandbox_generation=sandbox["generation"],
+                        activation_generation=sandbox["activation_generation"],
+                        lost=False,
+                        detail="checkout failed",
+                        idle_timeout_seconds=1800,
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # Its next locks, which the waiting release must not be holding.
+                await owner.execute(
+                    "SELECT thread_id FROM agent_thread_sandbox_memberships "
+                    "WHERE thread_id = $1 FOR UPDATE NOWAIT",
+                    job["thread_id"],
+                )
+                await owner.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE NOWAIT",
+                    sandbox["sandbox_id"],
+                )
+            abandoned = await asyncio.wait_for(abandon, timeout=10)
+        finally:
+            await _settle(abandon)
+    assert abandoned is not None
+
+
+async def test_the_follow_up_sweep_leaves_a_busy_conversation_to_its_next_pass(
+    job_pool, job_store: Storage
+):
+    """Failing the turns a lost context strands takes their conversation first, or skips it."""
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    queued = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert queued is not None and queued.get("error") is None
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost' "
+            "WHERE thread_id = $1",
+            job["thread_id"],
+        )
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        await asyncio.wait_for(job_store.attempt_commands.sweep_queued_follow_ups(), timeout=10)
+        await owner.execute(
+            "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", queued["id"]
+        )
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "queued"
+    await job_store.attempt_commands.sweep_queued_follow_ups()
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "failed"
+
+
+async def test_the_goal_sweep_leaves_a_busy_conversations_stale_round_to_its_next_pass(
+    job_pool, job_store: Storage
+):
+    """Cancelling a round that no longer matches its goal takes its conversation first, or skips it."""
+    job = await _create_job(job_store)
+    async with job_pool.acquire() as conn:
+        # An automatic round whose goal is gone: the claim would never hand it out.
+        await conn.execute(
+            "UPDATE agent_jobs SET turn_source = 'goal', goal_id = 'goal-gone', "
+            "goal_revision = 1, goal_round = 1, goal_round_kind = 'work' WHERE id = $1",
+            job["id"],
+        )
+    sweep = {"arm_after_seconds": 60.0, "stalled_after_seconds": 3600.0}
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        await asyncio.wait_for(job_store.goals.sweep_goal_scheduling(**sweep), timeout=10)
+        await owner.execute("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"])
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    await job_store.goals.sweep_goal_scheduling(**sweep)
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
+
+
+async def test_fork_finalization_takes_its_target_before_the_turns_it_copies(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """The copied turns write the target's activity time, so the target is taken for that write.
+
+    Finalization took a share of the target, enough for the copied turns'
+    foreign keys, and the activity trigger then asked for more while
+    finalization held the source. An owner writing the target, who held it
+    and then asked for the source in id order, deadlocked with it.
+    """
+    operation, job = await _forked(job_store, monkeypatch, target_sorts_first=True)
+    await _materialized(job_store, operation)
+    target = operation["target_thread_id"]
+    finalize = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, target)
+                finalize = asyncio.create_task(
+                    job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(owner, _LOCK_CONVERSATION, job["thread_id"])
+            anchor = await asyncio.wait_for(finalize, timeout=10)
+        finally:
+            await _settle(finalize)
+    assert anchor is not None and anchor["thread_id"] == target
+    async with job_pool.acquire() as conn:
+        activity = await conn.fetchrow(
+            "SELECT t.last_activity_at AS stored, GREATEST(t.updated_at, max(j.updated_at)) AS due "
+            "FROM agent_threads t JOIN agent_jobs j ON j.thread_id = t.id "
+            "WHERE t.id = $1 GROUP BY t.id",
+            target,
+        )
+    assert activity is not None and activity["stored"] == activity["due"]
