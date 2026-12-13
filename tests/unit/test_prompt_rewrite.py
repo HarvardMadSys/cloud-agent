@@ -273,12 +273,24 @@ async def test_a_provider_refusal_names_its_category_and_never_its_body(status, 
 
 
 async def test_a_provided_connections_failure_says_only_that_rewriting_is_unavailable():
+    recorded: list[RewriteUse] = []
+
+    async def record(use: RewriteUse) -> None:
+        recorded.append(use)
+
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "bad key"})
 
     with pytest.raises(PromptRewriteError) as refused:
-        await _rewrite(respond, _body(model_connection_id=_PROVIDED), store=_store(_row(_PROVIDED)))
+        await _rewrite(
+            respond,
+            _body(model_connection_id=_PROVIDED),
+            store=_store(_row(_PROVIDED)),
+            record=record,
+        )
     assert (refused.value.status_code, refused.value.error_type) == (503, "rewrite_unavailable")
+    # A request the provider refused served nothing, so it records nothing.
+    assert recorded == []
 
 
 @pytest.mark.parametrize(
@@ -357,22 +369,6 @@ async def test_a_served_answer_that_could_not_be_used_is_still_recorded():
             record=record,
         )
     assert [use.used.output for use in recorded] == [30]
-
-
-async def test_a_request_the_provider_refused_records_nothing():
-    recorded: list[RewriteUse] = []
-
-    async def record(use: RewriteUse) -> None:
-        recorded.append(use)
-
-    with pytest.raises(PromptRewriteError):
-        await _rewrite(
-            lambda request: httpx.Response(500),
-            _body(model_connection_id=_PROVIDED),
-            store=_store(_row(_PROVIDED)),
-            record=record,
-        )
-    assert recorded == []
 
 
 async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():

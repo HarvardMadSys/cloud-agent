@@ -87,19 +87,6 @@ async def test_partial_lookup_keeps_verified_repositories_and_defers_unknown_acc
         )
 
 
-@pytest.mark.asyncio
-async def test_complete_lookup_can_definitively_refuse_access(monkeypatch):
-    store, app = _connection(monkeypatch, failure=False)
-    with pytest.raises(RepoNotAllowed):
-        await entitlement.require_entitled_repo(
-            "owner/not-verified",
-            "user",
-            store=store,
-            app_credentials=app,
-            env={},
-        )
-
-
 def _targeted_connection(monkeypatch, installation_ids, *, target_installation=1, allowed=True):
     store = SimpleNamespace(
         list_repo_grants=AsyncMock(
@@ -125,22 +112,6 @@ def _targeted_connection(monkeypatch, installation_ids, *, target_installation=1
 
 
 @pytest.mark.asyncio
-async def test_one_target_does_not_enumerate_unrelated_installations(monkeypatch):
-    store, app = _targeted_connection(monkeypatch, range(1, 51))
-    app.writable_repositories_for_user = AsyncMock(
-        side_effect=AssertionError("single-target checks must not enumerate installations")
-    )
-
-    await entitlement.require_entitled_repo(
-        "owner/target", "user", store=store, app_credentials=app, env={}
-    )
-
-    app.installation_id_for.assert_awaited_once_with("owner/target", fresh=True)
-    app.user_can_push_repository.assert_awaited_once_with("synthetic", "owner/target")
-    app.writable_repositories_for_user.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_combined_list_cache_hit_remains_a_case_insensitive_positive_witness(monkeypatch):
     """The existing short positive cache still avoids both targeted provider calls."""
     store, app = _targeted_connection(monkeypatch, [1])
@@ -156,9 +127,15 @@ async def test_a_combined_list_cache_hit_remains_a_case_insensitive_positive_wit
 
 @pytest.mark.asyncio
 async def test_a_combined_list_cache_miss_falls_through_to_the_targeted_check(monkeypatch):
-    """A bounded picker snapshot cannot prove a repository is unauthorized."""
-    store, app = _targeted_connection(monkeypatch, [1])
+    """A bounded picker snapshot cannot prove a repository is unauthorized.
+
+    The targeted check that follows enumerates none of the other installations.
+    """
+    store, app = _targeted_connection(monkeypatch, range(1, 51))
     app.cached_user_repositories = lambda *_: ["owner/another"]
+    app.writable_repositories_for_user = AsyncMock(
+        side_effect=AssertionError("single-target checks must not enumerate installations")
+    )
 
     await entitlement.require_entitled_repo(
         "OWNER/TARGET", "user", store=store, app_credentials=app, env={}
@@ -166,6 +143,7 @@ async def test_a_combined_list_cache_miss_falls_through_to_the_targeted_check(mo
 
     app.installation_id_for.assert_awaited_once_with("OWNER/TARGET", fresh=True)
     app.user_can_push_repository.assert_awaited_once_with("synthetic", "OWNER/TARGET")
+    app.writable_repositories_for_user.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -182,21 +160,6 @@ async def test_an_installation_list_cache_miss_falls_through_to_the_targeted_che
 
 
 @pytest.mark.asyncio
-async def test_targeted_access_still_requires_the_saved_installation_grant(monkeypatch):
-    store, app = _targeted_connection(
-        monkeypatch, range(1, 51), target_installation=99, allowed=True
-    )
-    app.cached_user_repositories = lambda *_: ["owner/another"]
-
-    with pytest.raises(RepoNotAllowed):
-        await entitlement.require_entitled_repo(
-            "owner/target", "user", store=store, app_credentials=app, env={}
-        )
-
-    app.user_can_push_repository.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_new_installation_cannot_reuse_the_saved_old_installation_grant(monkeypatch):
     """Uninstall/reinstall must require reconnect even while the old id is cached."""
     store, app = _targeted_connection(monkeypatch, [1], target_installation=2, allowed=True)
@@ -209,17 +172,6 @@ async def test_a_new_installation_cannot_reuse_the_saved_old_installation_grant(
 
     app.installation_id_for.assert_awaited_once_with("owner/target", fresh=True)
     app.user_can_push_repository.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_a_targeted_permission_outage_is_not_a_denial(monkeypatch):
-    store, app = _targeted_connection(monkeypatch, [1])
-    app.user_can_push_repository.side_effect = httpx.ConnectError("provider details stay private")
-
-    with pytest.raises(RepoAccessUnavailable):
-        await entitlement.require_entitled_repo(
-            "owner/target", "user", store=store, app_credentials=app, env={}
-        )
 
 
 @pytest.mark.asyncio

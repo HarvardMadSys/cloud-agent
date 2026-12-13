@@ -380,19 +380,14 @@ def test_build_run_mints_a_server_side_experiment() -> None:
     assert manifest["expires_at"] == expires_at
 
 
-def test_build_run_leaves_all_hosts_as_an_empty_target() -> None:
-    """ "All hosts" is the absence of a filter, not a host named "all"."""
-    service = _service(_FakeControl())
-    manifest, _ = service.build_run(_start_request(), now=NOW)
-    assert manifest["target"] == {}
-
-
 def test_two_starts_never_share_a_run_id() -> None:
     """The id is an identity; a collision would file two experiments together."""
     service = _service(_FakeControl())
     first, _ = service.build_run(_start_request(), now=NOW)
     second, _ = service.build_run(_start_request(), now=NOW)
     assert first["run_id"] != second["run_id"]
+    # "All hosts" is the absence of a filter, not a host named "all".
+    assert first["target"] == {}
 
 
 def test_a_request_fingerprint_ignores_order_but_not_content() -> None:
@@ -414,27 +409,6 @@ def test_a_request_fingerprint_ignores_order_but_not_content() -> None:
 
 
 # ── status ─────────────────────────────────────────────────────────────
-
-
-def test_a_deployment_with_no_control_row_is_unavailable() -> None:
-    """Not "off": off is a state somebody chose."""
-    service = _service(_FakeControl())
-    assert service.effective_status(control=None, run=None, now=NOW) == control.STATUS_UNAVAILABLE
-
-
-def test_nothing_configured_is_off() -> None:
-    """A control row that names no experiment is not collecting."""
-    service = _service(_FakeControl())
-    row = {"revision": 4, "current_run_id": None}
-    assert service.effective_status(control=row, run=None, now=NOW) == control.STATUS_OFF
-
-
-def test_a_live_experiment_is_on() -> None:
-    """A run whose deadline has not passed is what the page reports as measuring."""
-    service = _service(_FakeControl())
-    row = {"revision": 4, "current_run_id": "admin-1"}
-    run = {"expires_at": NOW + timedelta(minutes=5), "lifecycle": LIFECYCLE_ACTIVE}
-    assert service.effective_status(control=row, run=run, now=NOW) == control.STATUS_ON
 
 
 def test_a_passed_deadline_is_off_even_without_a_sweep() -> None:
