@@ -267,15 +267,38 @@ describe('question clocks while hints flow', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('let a consumer keep a shorter pace than the backstop while hints flow', async () => {
+    vi.useFakeTimers();
+    const reads = createQuestionReadScope(changeStream(true).pushes);
+    const page = vi.fn();
+    const row = vi.fn();
+    const leavePage = reads.watch('thread', { intervalMs: 2_000, pushedIntervalMs: 15_000 }, page);
+    const leaveRow = reads.watch('thread', { intervalMs: 12_000 }, row);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(row).toHaveBeenCalledTimes(2);
+    // Without the conversation on screen, the row keeps the backstop.
+    leavePage();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(row).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(row).toHaveBeenCalledTimes(3);
+    leaveRow();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('reads every watched conversation again after a gap, but not a hidden page', () => {
+    vi.useFakeTimers();
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const reads = createQuestionReadScope(changeStream(true).pushes);
     const page = vi.fn();
     const row = vi.fn();
     const notification = vi.fn();
-    reads.watch('open', { intervalMs: 2_000 }, page);
-    reads.watch('other', { intervalMs: 12_000 }, row);
-    reads.watch('other', { intervalMs: 12_000, whileHidden: true }, notification);
+    const leave = [
+      reads.watch('open', { intervalMs: 2_000 }, page),
+      reads.watch('other', { intervalMs: 12_000 }, row),
+      reads.watch('other', { intervalMs: 12_000, whileHidden: true }, notification),
+    ];
     reads.invalidate(undefined, true);
     expect(page).toHaveBeenLastCalledWith(true);
     expect(row).toHaveBeenLastCalledWith(true);
@@ -288,6 +311,8 @@ describe('question clocks while hints flow', () => {
     // Without `refresh`, nothing reads until its clock ticks.
     reads.invalidate();
     expect(notification).toHaveBeenCalledTimes(3);
+    for (const stop of leave) stop();
+    expect(vi.getTimerCount()).toBe(0);
     visibility.mockRestore();
   });
 

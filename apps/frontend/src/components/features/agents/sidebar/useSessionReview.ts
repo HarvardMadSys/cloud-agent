@@ -40,14 +40,16 @@ export function useSessionReview(job: ReviewJob): SessionReview | null {
   const { state } = useAuth();
   const ownerId = state.user?.id;
   const active = job.state === 'running' && !job.cancelRequested;
-  // A row marks a question on the slower clock; the conversation on screen
-  // reads faster, and the row shares those reads.
+  // A row marks a question on the slower clock, and on the backstop while
+  // pushes flow; the conversation on screen reads faster, and the row shares
+  // those reads.
   const questions = useNativeQuestions({
     threadId: job.threadId ?? '',
     jobId: job.id,
     attemptId: job.currentAttemptId,
     active,
     intervalMs: QUESTION_BACKGROUND_POLL_MS,
+    pushedIntervalMs: PUSH_FALLBACK_POLL_MS,
   });
   const approvals = useMcpApprovals();
   const pushLive = useAgentPushLive();

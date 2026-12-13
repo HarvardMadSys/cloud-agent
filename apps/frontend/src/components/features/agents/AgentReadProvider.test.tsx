@@ -169,8 +169,8 @@ describe('the shell read scope', () => {
     act(() => setAgentPushLive(true));
     const page = vi.fn();
     const row = vi.fn();
-    questions.watch('thread-a', { intervalMs: 2_000 }, page);
-    questions.watch('thread-b', { intervalMs: 12_000 }, row);
+    const leavePage = questions.watch('thread-a', { intervalMs: 2_000 }, page);
+    const leaveRow = questions.watch('thread-b', { intervalMs: 12_000 }, row);
     await act(() => vi.advanceTimersByTimeAsync(PUSH_FALLBACK_POLL_MS - 1));
     expect(page).toHaveBeenCalledOnce();
     expect(row).toHaveBeenCalledOnce();
@@ -195,5 +195,8 @@ describe('the shell read scope', () => {
     act(() => setAgentPushLive(false));
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(page).toHaveBeenCalledTimes(4);
+    leavePage();
+    leaveRow();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -22,8 +22,9 @@ import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
 /**
  * The change stream as the question clocks follow it. While it is live, the
- * host's question hints read each conversation at once, so its clock keeps
- * only the backstop every list keeps.
+ * host's question hints read each conversation at once, so a clock keeps only
+ * the backstop every list keeps, unless a consumer needs more: the
+ * conversation on screen (`QUESTION_PUSHED_POLL_MS`).
  */
 const QUESTION_PUSHES: QuestionPushes = {
   live: isAgentPushLive,

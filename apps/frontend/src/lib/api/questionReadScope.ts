@@ -4,11 +4,13 @@ export const QUESTION_READ_TTL_MS = 500;
 
 /** How often one consumer needs a conversation's questions read. */
 export interface QuestionPace {
-  /**
-   * The longest this consumer may wait between two reads while nothing pushes
-   * question hints. While hints flow, its clock waits the pushes' backstop.
-   */
+  /** The longest this consumer may wait between two reads while nothing pushes question hints. */
   intervalMs: number;
+  /**
+   * The longest it may wait while hints flow; the pushes' backstop if unset.
+   * A hint reads at once, so this only bounds what a lost hint costs.
+   */
+  pushedIntervalMs?: number;
   /**
    * Keep reading while the tab is hidden. Only a consumer that acts for an
    * owner who is not looking, such as a desktop notification, needs to; one
@@ -27,7 +29,7 @@ export interface QuestionPushes {
   live: () => boolean;
   /** Call `listener` whenever `live` may have changed. Returns the function that stops. */
   subscribe: (listener: () => void) => () => void;
-  /** The longest a clock waits between two reads while hints flow. */
+  /** How long a consumer without its own `pushedIntervalMs` waits while hints flow. */
   backstopMs: number;
 }
 
@@ -42,9 +44,9 @@ export interface QuestionReadScope {
   /**
    * Call `read` on this tab's one clock for `threadId`: now, then on every
    * tick, while the consumer is due. The clock ticks as often as its most
-   * frequent due consumer needs, or at the backstop while hints flow, and
-   * every due consumer reads on each tick, so they join one request. Returns
-   * the function that leaves the clock.
+   * frequent due consumer needs at the time (`pushedIntervalMs` while hints
+   * flow), and every due consumer reads on each tick, so they join one
+   * request. Returns the function that leaves the clock.
    */
   watch: (threadId: string, pace: QuestionPace, read: (hinted?: boolean) => void) => () => void;
 }
@@ -114,16 +116,18 @@ export function createQuestionClocks(pushes?: QuestionPushes): QuestionClocks {
     }
   }
 
-  /**
-   * Tick as often as the most frequent due consumer needs, or at the backstop
-   * while hints flow; not at all if none is due.
-   */
+  /** How long `watcher` may wait between two reads now. */
+  function paceOf(watcher: QuestionWatcher): number {
+    if (!pushes?.live()) return watcher.intervalMs;
+    return Math.max(watcher.intervalMs, watcher.pushedIntervalMs ?? pushes.backstopMs);
+  }
+
+  /** Tick as often as the most frequent due consumer needs now; not at all if none is due. */
   function schedule(clock: QuestionClock): void {
     let intervalMs: number | null = null;
     for (const watcher of clock.watchers) {
-      if (isDue(watcher)) intervalMs = Math.min(intervalMs ?? Infinity, watcher.intervalMs);
+      if (isDue(watcher)) intervalMs = Math.min(intervalMs ?? Infinity, paceOf(watcher));
     }
-    if (intervalMs !== null && pushes?.live()) intervalMs = Math.max(intervalMs, pushes.backstopMs);
     if (intervalMs === clock.intervalMs) return;
     if (clock.timer !== null) clearInterval(clock.timer);
     clock.intervalMs = intervalMs;
@@ -162,8 +166,8 @@ export function createQuestionClocks(pushes?: QuestionPushes): QuestionClocks {
       const refreshed = threadId === undefined ? [...clocks.values()] : [clocks.get(threadId)];
       for (const clock of refreshed) if (clock) tick(clock, true);
     },
-    watch: (threadId, { intervalMs, whileHidden }, read) => {
-      const watcher: QuestionWatcher = { intervalMs, whileHidden, read };
+    watch: (threadId, { intervalMs, pushedIntervalMs, whileHidden }, read) => {
+      const watcher: QuestionWatcher = { intervalMs, pushedIntervalMs, whileHidden, read };
       let clock = clocks.get(threadId);
       if (!clock) {
         clock = { watchers: new Set(), intervalMs: null, timer: null };

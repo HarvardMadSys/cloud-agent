@@ -8,9 +8,11 @@ import {
   type AgentQuestionsApi,
 } from '@/lib/api/questions';
 import { AgentReadProvider, useQuestionReads } from '../AgentReadProvider';
+import { PUSH_FALLBACK_POLL_MS, resetAgentPush, setAgentPushLive } from '../agentPush';
 import {
   QUESTION_BACKGROUND_POLL_MS,
   QUESTION_POLL_MS,
+  QUESTION_PUSHED_POLL_MS,
   useNativeQuestions,
 } from './useNativeQuestions';
 
@@ -21,6 +23,7 @@ vi.mock('@/lib/api/questions', () => ({
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => {
   cleanup();
+  resetAgentPush();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -203,6 +206,37 @@ it('reads once per tick for the page and its row, at the page pace only while it
   expect(result.current.row.request).toBeNull();
   rerender({ open: false });
   await act(async () => vi.advanceTimersByTimeAsync(QUESTION_BACKGROUND_POLL_MS - 1));
+  expect(listThreadQuestions).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(listThreadQuestions).toHaveBeenCalledTimes(3);
+});
+
+it('while pushes flow, reads the page on its own short pace and a row only on the backstop', async () => {
+  vi.useFakeTimers();
+  vi.mocked(listThreadQuestions).mockResolvedValue(pending);
+  setAgentPushLive(true);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+  );
+  const { rerender } = renderHook(
+    ({ open }: { open: boolean }) => ({
+      row: useNativeQuestions({
+        ...activeTurn,
+        intervalMs: QUESTION_BACKGROUND_POLL_MS,
+        pushedIntervalMs: PUSH_FALLBACK_POLL_MS,
+      }),
+      page: useNativeQuestions({ ...activeTurn, active: open }),
+    }),
+    { wrapper, initialProps: { open: true } },
+  );
+  await act(async () => {});
+  expect(listThreadQuestions).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(QUESTION_PUSHED_POLL_MS - 1));
+  expect(listThreadQuestions).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(listThreadQuestions).toHaveBeenCalledTimes(2);
+  rerender({ open: false });
+  await act(async () => vi.advanceTimersByTimeAsync(PUSH_FALLBACK_POLL_MS - 1));
   expect(listThreadQuestions).toHaveBeenCalledTimes(2);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(listThreadQuestions).toHaveBeenCalledTimes(3);
