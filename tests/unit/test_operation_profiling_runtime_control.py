@@ -233,13 +233,22 @@ def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
     assert "continuing without profiling" not in caplog.text
 
 
-def test_environment_mode_collects_for_its_static_run(monkeypatch):
-    """The descriptor is the experiment: nothing published it or can withdraw it."""
+def test_environment_mode_collects_for_its_static_run_not_the_published_one(monkeypatch):
+    """The descriptor is the experiment: nothing published it or can withdraw it.
+
+    In environment mode the descriptor is configuration, not one source of two,
+    so a published Admin snapshot neither selects work nor lends its version.
+    """
     _enable_environment(monkeypatch)
+    profiling.policy_store().publish(
+        _state(run=_run(run_id=RUN_A, operations=("terminal.open",)), revision=7)
+    )
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
     live = profiling.active_run()
     assert live is not None and live.run_id == ENV_RUN_ID
+    assert acting_control_state().config_version == 0
+    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
 
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     assert measurement is not None
@@ -260,22 +269,6 @@ def test_mode_disabled_vetoes_a_valid_switch_and_run(monkeypatch):
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
-def test_environment_mode_ignores_the_published_control_state(monkeypatch):
-    """In environment mode the descriptor is configuration, not one source of two."""
-    _enable_environment(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
-    forget_profiling()
-    profiling.policy_store().publish(
-        _state(run=_run(run_id=RUN_A, operations=("terminal.open",)), revision=7)
-    )
-
-    live = profiling.active_run()
-    assert live is not None and live.run_id == ENV_RUN_ID
-    assert acting_control_state().config_version == 0
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is not None
-
-
 def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
     """A leftover RUN must not resurrect an experiment after an Admin Stop."""
     _enable_environment(monkeypatch)
@@ -287,32 +280,18 @@ def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
-def test_an_unrecognised_mode_is_disabled_and_says_so(monkeypatch, caplog):
-    """A typo must refuse to collect and say so, not fall back to the old mode.
+def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, caplog):
+    """A typo must refuse to collect and say so -- once, not on every check.
 
-    Regression: ``_read_mode`` wrote the rejected value without a ``global``, so
+    It must not fall back to the old mode, so a valid static descriptor is set.
+    Regressions: ``_read_mode`` wrote the rejected value without a ``global``, so
     the operator saw a deployment that had quietly stopped collecting and no
-    line explaining why.
+    line explaining why; and ``profile_mode`` runs inside every ``active_run``
+    and ``start_operation`` -- every file and terminal request, every claim
+    poll, every policy poll -- while the refused value was never marked as
+    reported, so each of those wrote the same warning again.
     """
     _enable_environment(monkeypatch)
-    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, "Administrator")
-    forget_profiling()
-    caplog.set_level(logging.WARNING, logger=profiling.__name__)
-
-    assert profiling.profile_mode() == profiling.MODE_DISABLED
-    assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
-    assert "is not a profiling mode" in caplog.text
-
-
-def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, caplog):
-    """Every request asks for the mode, so the refusal must not be said on each.
-
-    ``profile_mode`` runs inside every ``active_run`` and ``start_operation`` --
-    every file and terminal request, every claim poll, every policy poll.
-    Regression: the refused value was never marked as reported, so each of those
-    wrote the same warning again.
-    """
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, "admn")
     forget_profiling()
     caplog.set_level(logging.WARNING, logger=profiling.__name__)
@@ -457,20 +436,8 @@ def test_the_store_refuses_a_run_that_does_not_describe_its_policy():
 # ---------------------------------------------------------------------------
 
 
-def test_a_stop_stops_selecting_new_operations(monkeypatch):
-    """The switch is about new work, and the deadline bounds the old."""
-    run = _run(run_id=RUN_A)
-    _admin(monkeypatch, _state(run=run, revision=1))
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-
-    profiling.policy_store().publish(_stopped(revision=2))
-
-    assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-
-
 def test_a_stop_does_not_end_a_measurement_that_already_started(monkeypatch, caplog):
-    """Work in flight finishes under the configuration that selected it.
+    """A Stop stops selecting new work; work in flight finishes as selected.
 
     This is the whole simplified Stop contract: disabling collection must not
     truncate a sample that a user's request is still producing, and must not
@@ -485,7 +452,10 @@ def test_a_stop_does_not_end_a_measurement_that_already_started(monkeypatch, cap
     with profiling.span(measurement, "serving"):
         profiling.policy_store().publish(_stopped(revision=2))
 
-    # Still live: the deadline is the experiment's, not the switch's.
+    # The switch is about new work...
+    assert profiling.active_run() is None
+    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    # ...and the old is still live: the deadline is the experiment's, not the switch's.
     assert measurement.past_deadline() is False
     assert profiling.measurement_context(measurement) is not None
     profiling.finish(measurement, outcome="completed")
@@ -523,19 +493,24 @@ def test_the_experiment_deadline_is_what_ends_an_open_measurement(monkeypatch, c
 
 
 def test_a_measurement_keeps_the_experiment_that_selected_it(monkeypatch, caplog):
-    """A record stored after a switch must not be filed under the new run."""
+    """A record stored after a switch must not be filed under the new run.
+
+    Nor under the new configuration version: a reader has to be able to tell
+    two versions of the switch apart.
+    """
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     run_a = _run(run_id=RUN_A, operations=("terminal.open",), target={"host": "host-a"})
     run_b = _run(run_id=RUN_B, operations=("files.list",), target={"host": "host-b"})
-    _admin(monkeypatch, _state(run=run_a, revision=1))
+    _admin(monkeypatch, _state(run=run_a, revision=9))
 
     measurement_a = profiling.start_operation(operation="terminal.open", host="host-a")
     assert measurement_a is not None
+    assert measurement_a.control_revision == 9
     assert profiling.bind(measurement_a, host="host-a") is True
     manifest_a = profiling.manifest_for_measurement(measurement_a)
     assert manifest_a is not None and manifest_a["run_id"] == RUN_A
 
-    profiling.policy_store().publish(_state(run=run_b, revision=2))
+    profiling.policy_store().publish(_state(run=run_b, revision=10))
     live = profiling.active_run()
     assert live is not None and live.run_id == RUN_B
 
@@ -547,26 +522,18 @@ def test_a_measurement_keeps_the_experiment_that_selected_it(monkeypatch, caplog
     assert manifest_a["expires_at"] == run_a.manifest.expires_at.isoformat()
 
     profiling.finish(measurement_a, outcome="completed")
-    assert _records(caplog)[0]["profiling_run_id"] == RUN_A
+    record = _records(caplog)[0]
+    assert record["profiling_run_id"] == RUN_A
+    assert record["control_revision"] == 9
 
     # A selection made after the switch belongs to the new experiment.
     fresh = profiling.start_operation(operation="files.list", host="host-b")
     assert fresh is not None
     assert fresh.run_id == RUN_B
+    assert fresh.control_revision == 10
     fresh_manifest = profiling.manifest_for_measurement(fresh)
     assert fresh_manifest is not None and fresh_manifest["run_id"] == RUN_B
     assert profiling.start_operation(operation="terminal.open", host="host-b") is None
-
-
-def test_a_record_states_the_configuration_version_that_selected_it(monkeypatch, caplog):
-    """A reader has to be able to tell two versions of the switch apart."""
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    _admin(monkeypatch, _state(run=_run(run_id=RUN_A), revision=9))
-    measurement = profiling.start_operation(operation="terminal.open", host="host-a")
-    assert measurement is not None
-    assert measurement.control_revision == 9
-    profiling.finish(measurement, outcome="completed")
-    assert _records(caplog)[0]["control_revision"] == 9
 
 
 # ---------------------------------------------------------------------------
@@ -652,7 +619,8 @@ def test_a_failed_sandbox_manager_push_is_offered_again(monkeypatch):
     The runner records the revision as applied as soon as it reads it, so a
     change-only push gave up permanently after two failed attempts: the
     experiment ran with the sandbox manager contributing nothing, which is worse than
-    not running it at all because the root record still looks like a sample.
+    not running it at all because the root record still looks like a sample. And
+    the sandbox manager's configuration lives in memory, so a restart empties it.
     """
     # Two attempts per pass, and four refusals: two whole passes fail before the
     # sandbox manager comes up, which is the case that used to be permanent.
@@ -673,14 +641,6 @@ def test_a_failed_sandbox_manager_push_is_offered_again(monkeypatch):
     assert sandbox_manager.delivered is not None
     assert sandbox_manager.delivered["run"]["run_id"] == RUN_A
     assert sync.state()["sandbox_manager_ok"] is True
-
-
-def test_a_restarted_sandbox_manager_is_given_the_configuration_again(monkeypatch):
-    """The sandbox manager's configuration lives in memory, so a restart empties it."""
-    sandbox_manager = _FlakySandboxManager()
-    sync = _sync_with_sandbox_manager(monkeypatch, sandbox_manager)
-    assert sync._sync_once() == 5.0
-    assert sandbox_manager.delivered is not None
 
     # The sandbox manager restarts: its applied state is gone and it will accept the same
     # revision again. Nothing tells the runner, so it has to keep offering.
@@ -999,10 +959,7 @@ def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
         remaining = deadline - time.monotonic()
         assert 0 < remaining <= 3, f"got {remaining} s, not the manifest's 2"
 
-
-def test_a_context_cannot_outlive_the_experiment_it_names(monkeypatch):
-    """The transport's bound is a ceiling too, even when the manifest is later."""
-    _measurement, context = _admin_context(monkeypatch)
+    # The transport's bound is a ceiling too, even when the manifest is later.
     short_leash = _retime(context, run_expires_in=300, transport_expires_in=2)
 
     child = profiling.attach_selection(short_leash)
@@ -1114,17 +1071,12 @@ def test_budget_state_names_its_scope_and_counts_what_was_spent(monkeypatch):
     assert exhausted["used"] == 2
     assert exhausted["exhausted"] is True
 
-
-def test_budget_state_for_an_unselected_run_invents_no_allowance(monkeypatch):
-    """A run this process never selected has no local count to report."""
-    _admin(monkeypatch, _state(run=_run(run_id=RUN_A), revision=1))
-
-    state = profiling.budget_state(RUN_B)
-
-    assert state["scope"] == "producer_instance"
-    assert state["max_operations"] is None
-    assert state["used"] == 0
-    assert state["exhausted"] is False
+    # A run this process never selected has no local count to report.
+    unselected = profiling.budget_state(RUN_B)
+    assert unselected["scope"] == "producer_instance"
+    assert unselected["max_operations"] is None
+    assert unselected["used"] == 0
+    assert unselected["exhausted"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -1249,8 +1201,12 @@ print(json.dumps({
 """
 
 
-@pytest.mark.parametrize("mode", [None, "", profiling.MODE_ADMIN])
-@pytest.mark.parametrize("continuous", [False, True])
+# Every way a child is put under Admin control, and both run kinds, once each:
+# mode resolution is independent of the run kind and is tested row by row above.
+@pytest.mark.parametrize(
+    ("mode", "continuous"),
+    [(None, False), ("", True), (profiling.MODE_ADMIN, True)],
+)
 def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path, mode, continuous):
     """The deployment path runs the child in a new interpreter, so this does too.
 

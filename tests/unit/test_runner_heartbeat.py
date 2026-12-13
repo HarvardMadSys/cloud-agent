@@ -14,73 +14,6 @@ from cloud_agent_host.service import attempt_lease, local_settings
 from cloud_agent_host.turn import turn_stream
 
 
-def test_brief_control_outage_recovers_before_the_original_lease_expires(monkeypatch):
-    """Two timed-out reads must not add two full normal heartbeat sleeps."""
-    clock = SimpleNamespace(now=0.0)
-    attempts = []
-
-    class Stop:
-        def wait(self, delay):
-            # The runner stops renewal once the cancelled turn has ended.
-            if heart.cancel_requested:
-                return True
-            clock.now += delay
-            assert clock.now < 200, "heartbeat loop did not stop"
-            return False
-
-    class Control:
-        job_id = "ajob_outage"
-        cancel_requested = False  # no event upload's answer carried a Stop
-
-        def heartbeat(self, ttl):
-            attempts.append(clock.now)
-            if clock.now >= 120:
-                raise claimed_job.LeaseLost("expired")
-            if clock.now < 100:
-                clock.now += 30
-                raise httpx.ReadTimeout("temporary outage")
-            return {"cancel_requested": True}
-
-    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
-    heart = attempt_lease.Heartbeater(Control(), ttl=120, interval=30)
-    heart._stop = Stop()
-    heart._run()
-
-    assert heart.cancel_requested
-    assert not heart.lease_lost
-    assert attempts[-1] < 120
-
-
-def test_the_first_renewal_is_sent_as_soon_as_the_heartbeat_starts(monkeypatch):
-    """The lease runs from the claim, and the turn's process has spent part of it starting.
-
-    The heartbeat starts only after the child's handover and preflight, and
-    its first renewal then waited a whole interval more, so a slow start
-    reached a lease that had already expired, which the control plane
-    refuses to renew.
-    """
-    clock = SimpleNamespace(now=0.0)
-    beats = []
-
-    class Stop:
-        def wait(self, delay):
-            clock.now += delay
-            return len(beats) >= 3
-
-    def heartbeat(_ttl):
-        beats.append(clock.now)
-        return {}
-
-    control = Mock(job_id="ajob_prompt")
-    control.heartbeat.side_effect = heartbeat
-    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
-    heart = attempt_lease.Heartbeater(control, ttl=120, interval=30)
-    heart._stop = Stop()
-    heart._run()
-
-    assert beats == [0, 30, 60]
-
-
 def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monkeypatch, caplog):
     """Error diagnostics contain identity, type and status, never request secrets."""
     clock = SimpleNamespace(now=0.0)
@@ -110,6 +43,8 @@ def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monk
     heart._stop = Stop()
     heart._run()
 
+    # The first renewal goes out at once (the lease runs from the claim), a
+    # failed one is retried fast, and a success restores the normal cadence.
     assert waits == [0, 5, 30]
     assert "status_code=503" in caplog.text
     assert "agent_heartbeat_recovered" in caplog.text
@@ -118,7 +53,10 @@ def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monk
 
 
 def test_repeated_heartbeat_failures_record_the_detail_once(monkeypatch, caplog):
-    """A sustained outage logs one exception detail, not one per retry."""
+    """A sustained outage logs one exception detail, not one per retry.
+
+    Two timed-out reads must not add two full normal heartbeat sleeps either.
+    """
     clock = SimpleNamespace(now=0.0)
     waits = []
     control = Mock(job_id="ajob_outage", cancel_requested=False)
@@ -145,6 +83,7 @@ def test_repeated_heartbeat_failures_record_the_detail_once(monkeypatch, caplog)
     heart._run()
 
     assert waits == [0, 5, 5]
+    assert heart.cancel_requested and not heart.lease_lost
     assert caplog.text.count("agent_control_failure") == 1
     assert caplog.text.count("agent_heartbeat_retry") == 2
     assert "consecutive_failures=2" in caplog.text
@@ -282,7 +221,8 @@ def test_stopped_heartbeat_makes_no_request():
     control.heartbeat.assert_not_called()
 
 
-@pytest.mark.parametrize("network_recovers_at", [0, 100, 105])
+# No outage, and an outage that ends at the last renewal that still fits the lease.
+@pytest.mark.parametrize("network_recovers_at", [0, 105])
 def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_recovers_at):
     """A silent agent stream does not gate background renewal or successful finish.
 

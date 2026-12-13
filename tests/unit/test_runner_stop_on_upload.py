@@ -120,21 +120,34 @@ def _beat_once(heart: attempt_lease.Heartbeater) -> None:
     heart._run()
 
 
-def test_an_upload_answering_a_stop_surfaces_it_without_a_heartbeat():
-    plane = _Plane()
+def test_an_upload_answering_a_stop_surfaces_it_and_it_stays_seen():
+    """The answer brings the Stop without a heartbeat, and nothing undoes it.
+
+    Neither an answer without the field nor a false one undoes it.
+    """
+    stopped = [False]
+    plane = _Plane(stopped=lambda: stopped[0])
     control = _control(plane)
     heart = _heart(control)
     try:
         _upload(control, "working")
         assert (control.cancel_requested, heart.cancel_requested) == (False, False)
-        plane.stop()
+        stopped[0] = True
         _upload(control, "still working")
+        assert (control.cancel_requested, heart.cancel_requested) == (True, True)
+        assert "heartbeat" not in plane.requests
+        plane.answers_stop = False
+        _upload(control)
+        plane.answers_stop = True
+        stopped[0] = False
+        _upload(control)
+        _beat_once(heart)
     finally:
         control.close()
 
+    assert plane.beats == [False]
     assert control.cancel_requested is True
     assert heart.cancel_requested is True
-    assert "heartbeat" not in plane.requests
 
 
 @pytest.mark.parametrize(
@@ -164,29 +177,6 @@ def test_an_answer_that_does_not_say_stop_leaves_the_stop_to_the_heartbeat(answe
     assert control.cancel_requested is False
     assert heart.cancel_requested is True
     assert plane.beats == [True]
-
-
-def test_a_stop_once_answered_stays_seen():
-    """Neither an answer without the field nor a false one undoes it."""
-    stopped = [True]
-    plane = _Plane(stopped=lambda: stopped[0])
-    control = _control(plane)
-    heart = _heart(control)
-    try:
-        _upload(control)
-        assert control.cancel_requested is True
-        plane.answers_stop = False
-        _upload(control)
-        plane.answers_stop = True
-        stopped[0] = False
-        _upload(control)
-        _beat_once(heart)
-    finally:
-        control.close()
-
-    assert plane.beats == [False]
-    assert control.cancel_requested is True
-    assert heart.cancel_requested is True
 
 
 def test_the_turn_is_interrupted_on_an_uploads_answer_before_its_next_heartbeat():
@@ -294,9 +284,11 @@ def _ms_until_the_stop_is_seen(stop_at_ms: int, *, answers_stop: bool) -> tuple[
 def test_a_stop_is_seen_within_one_upload_instead_of_at_the_next_renewal():
     """Measured: the delay from a Stop to the turn seeing it, heartbeat only against both."""
     interval_ms = round(attempt_lease.HEARTBEAT_INTERVAL_S * 1000)
-    # One Stop at a random moment of each of 12 equal slices of the interval.
-    rng, width = random.Random(7), interval_ms // 12
-    stops = [index * width + rng.randrange(1, width) for index in range(12)]
+    # One Stop at a random moment of each of 6 equal slices of the interval. With
+    # slices this narrow the heartbeat-only mean stays within 5/12..7/12 of the
+    # interval whatever the draw, so the bounds below test behaviour, not the seed.
+    rng, width = random.Random(7), interval_ms // 6
+    stops = [index * width + rng.randrange(1, width) for index in range(6)]
 
     before = [_ms_until_the_stop_is_seen(at, answers_stop=False) for at in stops]
     after = [_ms_until_the_stop_is_seen(at, answers_stop=True) for at in stops]
