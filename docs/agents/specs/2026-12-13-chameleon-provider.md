@@ -1,0 +1,105 @@
+# Chameleon Cloud bare-metal servers
+
+- **Date**: 2026-12-13.
+- **Status**: Implemented for the bare-metal sites CHI@TACC and CHI@UC:
+  servers an administrator adds or attaches, renewal, node replacement and
+  autoscaling. Not yet exercised against a live Chameleon project.
+- **Builds on**: the compute provider port
+  ([operations](../../developer/operations-compute.md)), CloudLab's first-boot
+  host-key registration, and CloudLab autoscaling.
+
+## Decision
+
+Chameleon is a second testbed provider next to CloudLab, `chameleon` in the
+compute registry. A Chameleon server is one bare-metal node: a Blazar lease
+with one `physical:host` reservation and one reserved floating IP, and one Nova
+instance booted on that reservation. The control plane creates, extends and
+releases the lease; the node registers its SSH host keys at first boot, as a
+CloudLab node does, and then deploys like any other server.
+
+**Bare metal only.** KVM@TACC and the edge site are OpenStack clouds without
+the reservation flow, and serve different workloads. They are left out rather
+than half-supported.
+
+**Application credentials, not passwords.** A Chameleon account is a Keystone
+v3 application credential: its site's auth URL, its ID and its secret. The
+secret is a compute secret; the auth URL and ID are its non-secret
+configuration. The credential must be created **Unrestricted**, because
+Blazar creates trusts on the user's behalf and Keystone refuses that to a
+restricted credential. The control plane caches the issued token per
+credential until five minutes before it expires, and accepts only catalog
+endpoints on the auth URL's site domain, over HTTPS, with no redirects.
+
+**One lease per server, one node per lease.** A lease carries the server's
+whole lifetime: Chameleon releases the node, its instance and its floating IP
+when the lease ends or is deleted. Multi-node leases would make one server's
+failure another's release.
+
+## Acquisition
+
+Acquisition takes several provider round trips with waits between them, so the
+port gains an optional step, `advance`, which a provider declares with
+`can_advance`. The acquisition worker calls it on each poll of a pending,
+managed, provisioned acquisition before it waits again, after checkpointing
+the step `advancing`. A provider without the capability, CloudLab included,
+sees no change.
+
+1. **acquire** resolves the image, flavor, network and floating-IP network
+   names to IDs, then creates the lease: `min = max = 1` host with
+   `resource_properties = ["=", "$node_type", <type>]`, plus one
+   `virtual:floatingip` on the public network. It tries each node type in the
+   configured order; a refusal for lack of hosts (Blazar answers HTTP 500
+   "Not enough hosts available", creating nothing) moves to the next type.
+   The receipt saves the lease ID, its reservation IDs and the resolved IDs.
+2. **advance**, once the lease is `ACTIVE` and has no instance, mints the
+   one-time registration token and boots the instance with the host
+   reservation as its scheduler hint, cloud-init user data that installs the
+   deployment key and the registration script, and the lease ID in its
+   metadata. The token is minted last, so a refused boot leaves none unused.
+3. **advance**, once the instance is `ACTIVE`, associates the reserved
+   floating IP with its port.
+4. **inspect** reports the node once the instance exists and its SSH address
+   once the floating IP is on it; registration and deployment then proceed as
+   for CloudLab.
+
+**Recovery never repeats a create blindly.** Lease names are not unique in
+Blazar. A create whose outcome is unknown is recovered by listing leases with
+the saved name: exactly one is adopted, and none or several leave the outcome
+unknown for an administrator, who confirms through the existing
+**Nothing was created** flow. The control plane never reports "not created" on
+its own.
+
+**Errors.** Capacity refusals are `capacity_unavailable` and retryable;
+lease-duration refusals (HTTP 403 naming the duration) are configuration
+errors; other 401 and 403 answers are credential or permission errors; a 5xx
+answer to a write is `result_unknown`; 429 is a rate limit.
+
+## Renewal, replacement and release
+
+Extension moves the lease's end date and is confirmed by reading it back.
+Chameleon allows it only within 48 hours of the end, up to seven days, so a
+refused extension starts replacement where it is on. Replacement is
+capability-gated and needs no Chameleon code beyond the candidate's
+configuration: the candidate keeps the source's settings, drops its own
+resource IDs and takes the next node type. Release deletes the lease;
+Chameleon answers 200 with an empty body, upstream Blazar 204.
+
+## Autoscaling
+
+The singleton autoscaling policy gains `provider_id`, `cloudlab` or
+`chameleon` (`0153_autoscaling_provider`). One provider grows the pool at a
+time, and it changes only while the pool has no live member
+(`autoscaling_provider_in_use`). A Chameleon pool's scale-up queues a lease
+with the policy's node types in order and the registry's defaults for the
+rest; it has no profile parameter that pins a type. The tables, routes and
+audit action keep their `cloudlab` names: renaming them would touch about fifty
+files for no change in behaviour.
+
+## Risks accepted
+
+- The registration token reaches the node in its user data, which members of
+  the Chameleon project can read through the API. They can already reach every
+  project node, as CloudLab project members can; keep project membership small.
+- The adapter is tested against a recorded model of Keystone, Blazar, Nova and
+  Neutron, not a live site. The Blazar catalog URL is handled with and without
+  its `/v1` suffix because sites differ.

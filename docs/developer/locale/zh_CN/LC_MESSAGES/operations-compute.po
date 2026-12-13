@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 15:02+0000\n"
+"POT-Creation-Date: 2026-12-13 04:26+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -872,9 +872,10 @@ msgid ""
 "its own."
 msgstr ""
 "需要等待的更新（例如控制平面无法连接到 Host 的 sandbox manager）会在 30 "
-"秒后重试；此后每次因同一原因失败，等待时间都会翻倍，最长每 10 分钟一次。每出现一个新原因，"
-"`compute_operation_needs_attention` 只记录一次。如果更新的控制平面版本取代了排入这次更新的版本，"
-"这次更新会以已取消结束（步骤为 `superseded`），并保留它此前等待的原因，由新版本排入自己的更新。"
+"秒后重试；此后每次因同一原因失败，等待时间都会翻倍，最长每 10 "
+"分钟一次。每出现一个新原因，`compute_operation_needs_attention` "
+"只记录一次。如果更新的控制平面版本取代了排入这次更新的版本，这次更新会以已取消结束（步骤为 "
+"`superseded`），并保留它此前等待的原因，由新版本排入自己的更新。"
 
 #: ../developer/operations-compute.md:303
 msgid ""
@@ -1354,10 +1355,89 @@ msgstr ""
 "api/-/blob/master/openapi.json)。"
 
 #: ../developer/operations-compute.md:538
+msgid "Chameleon bare-metal servers"
+msgstr "Chameleon 裸金属服务器"
+
+#: ../developer/operations-compute.md:540
+msgid ""
+"Chameleon Cloud's bare-metal sites, CHI@TACC and CHI@UC, are a second "
+"testbed next to CloudLab. KVM@TACC and the edge site are not supported. "
+"Each Chameleon server is one node: a lease with one host reservation and "
+"one reserved floating IP, and one instance booted on that reservation. "
+"The design record is [`2026-12-13-chameleon-"
+"provider.md`](../agents/specs/2026-12-13-chameleon-provider.md)."
+msgstr "Chameleon Cloud 的裸金属站点 CHI@TACC 和 CHI@UC 是 CloudLab 之外的第二个测试床；KVM@TACC 和边缘站点不受支持。每台 Chameleon 服务器就是一个节点：一份租约，含一个主机预留和一个预留的浮动 IP，再加上在这个预留上启动的一个实例。设计记录见 [`2026-12-13-chameleon-provider.md`](../agents/specs/2026-12-13-chameleon-provider.md)。"
+
+#: ../developer/operations-compute.md:546
+msgid ""
+"In Chameleon, open the site's **Identity → Application Credentials**, "
+"create a credential with **Unrestricted** checked and an expiry after the"
+" servers' last lease, and keep its ID and secret. A restricted credential"
+" cannot create leases, because the reservation service creates trusts for"
+" you."
+msgstr "在 Chameleon 中打开该站点的 **Identity → Application Credentials**，创建一个勾选 **Unrestricted**、过期时间晚于服务器最后一份租约的凭据，并记下它的 ID 和 secret。受限的凭据无法创建租约，因为预留服务要以你的身份创建 trust。"
+
+#: ../developer/operations-compute.md:550
+msgid ""
+"Under a server's **Accounts & SSH keys**, add a Chameleon account: its "
+"site, the credential ID and the secret, then press **Check**. Validation "
+"lists the project's leases and accepts only the site's own HTTPS "
+"endpoints."
+msgstr "在服务器的 **Accounts & SSH keys** 下添加 Chameleon 账号：填写站点、凭据 ID 和 secret，然后点 **Check**。校验会列出项目的租约，并且只接受该站点自己的 HTTPS 端点。"
+
+#: ../developer/operations-compute.md:553
+msgid ""
+"Provide a public HTTPS control-plane address, as for [CloudLab "
+"registration](#cloudlab-nodes-that-register-their-own-host-keys). The "
+"node posts its host keys to it at first boot."
+msgstr "像 [CloudLab 注册](#cloudlab-nodes-that-register-their-own-host-keys) 一样，提供一个公网 HTTPS 控制平面地址。节点首次启动时会把它的主机密钥提交到这个地址。"
+
+#: ../developer/operations-compute.md:556
+msgid ""
+"Add a server with the provider **Chameleon** and a verified SSH key. The "
+"control plane installs that key's public half for the user `cc`; an extra"
+" public key is optional. Node types are tried from top to bottom until "
+"one has a free node. The image `CC-Ubuntu24.04`, the flavor `baremetal`, "
+"the network `sharednet1` and the floating-IP network `public` are the "
+"defaults under Advanced."
+msgstr "添加服务器时选择提供方 **Chameleon** 和一个已验证的 SSH 密钥。控制平面会为用户 `cc` 安装这个密钥的公钥部分；额外的公钥可选。节点类型从上到下依次尝试，直到某个类型有空闲节点。Advanced 下的默认值是镜像 `CC-Ubuntu24.04`、flavor `baremetal`、网络 `sharednet1` 和浮动 IP 网络 `public`。"
+
+#: ../developer/operations-compute.md:563
+msgid ""
+"The server's operation moves through the lease (`pending`, then "
+"`active`), the instance boot and the floating-IP association before "
+"registration. A lease commonly takes a few minutes and a bare-metal boot "
+"ten or more. A lease may last at most seven days, and Chameleon extends "
+"it only within 48 hours of its end, so renewal and replacement work as "
+"for CloudLab within those limits. **Retire/release** deletes the lease, "
+"which removes the instance and the floating IP."
+msgstr "在注册之前，服务器的操作会依次经过租约（先 `pending`，再 `active`）、实例启动和浮动 IP 关联。租约通常要几分钟，裸金属启动要十分钟或更久。一份租约最长七天，而且 Chameleon 只在租约结束前 48 小时内允许延期，所以续期和替换在这些限制内与 CloudLab 一样工作。**Retire/release** 会删除租约，同时删掉实例和浮动 IP。"
+
+#: ../developer/operations-compute.md:571
+msgid ""
+"If a lease create times out, the control plane looks for exactly one "
+"lease with the saved name and adopts it. With none or several it leaves "
+"the outcome unknown: check the project's leases on the site, delete any "
+"stray one, and then use **Nothing was created**. To attach a node created"
+" outside the control plane, give its lease and instance UUIDs; an "
+"attached server keeps its own host-key setting."
+msgstr "如果创建租约超时，控制平面会按保存的名称查找，恰好找到一份租约时才接管它。一份都没有或有多份时，结果保持未知：请到站点上检查项目的租约，删掉多余的，再使用 **Nothing was created**。要接入在控制平面之外创建的节点，请提供它的租约 UUID 和实例 UUID；接入的服务器保留自己的主机密钥设置。"
+
+#: ../developer/operations-compute.md:578
+msgid ""
+"To grow the autoscaling pool with Chameleon leases, choose **Chameleon** "
+"as the **Provider** in the Servers page's **Auto-scaling** panel, with a "
+"verified Chameleon account. The pool uses one provider at a time and "
+"changes it only while it has no member: release every autoscaled server "
+"first. A Chameleon pool tries its node types in order and has no profile "
+"parameter that pins one."
+msgstr "要用 Chameleon 租约扩充自动扩缩容池，请在 Servers 页面的 **Auto-scaling** 面板中把 **Provider** 选为 **Chameleon**，并选择一个已验证的 Chameleon 账号。池同一时间只用一个提供方，而且只有在没有成员时才能更换：请先释放所有自动扩缩容创建的服务器。Chameleon 池按顺序尝试节点类型，没有用来固定某个类型的 profile 参数。"
+
+#: ../developer/operations-compute.md:584
 msgid "Day-to-day workflow"
 msgstr "日常操作流程"
 
-#: ../developer/operations-compute.md:540
+#: ../developer/operations-compute.md:586
 msgid ""
 "In **Admin → Settings → CloudLab**, set the project, initial duration, "
 "template project and name, SSH user, and the SSH public key installed for"
@@ -1368,13 +1448,13 @@ msgstr ""
 "在 **Admin → Settings → CloudLab** 中设置项目、初始时长、模板项目和名称、SSH 用户，以及为该用户安装的 SSH"
 " 公钥。这些是非 secret 的默认值，管理员可以针对单个分配修改；公钥留空则使用 CloudLab 账号上已有的密钥。"
 
-#: ../developer/operations-compute.md:545
+#: ../developer/operations-compute.md:591
 msgid ""
 "In **Admin → Servers**, choose **Add server**, then existing SSH or "
 "CloudLab."
 msgstr "在 **Admin → Servers** 中选择 **Add server**，再选择已有 SSH 机器或 CloudLab。"
 
-#: ../developer/operations-compute.md:547
+#: ../developer/operations-compute.md:593
 msgid ""
 "Create or select credentials. Existing SSH needs a private key and "
 "verified host keys. CloudLab needs an API token and a management SSH "
@@ -1390,7 +1470,7 @@ msgstr ""
 "](#cloudlab-nodes-that-register-their-own-host-keys)）。要接入已有实验，或在高级选项中选择 "
 "**Verified keys saved on the SSH key**，请把节点经过验证的主机密钥保存到 SSH 密钥上。"
 
-#: ../developer/operations-compute.md:555
+#: ../developer/operations-compute.md:601
 msgid ""
 "Enter the details: for existing SSH, an address, port and user; for "
 "CloudLab, an experiment UUID to attach, or a profile and project to "
@@ -1400,7 +1480,7 @@ msgstr ""
 "填写详细信息：已有 SSH 机器填地址、端口和用户；CloudLab 填要接入的实验 UUID，或者用于创建的 profile 和项目，再加上 "
 "SSH 用户。为该用户设置的公钥会加到新建的实验中。"
 
-#: ../developer/operations-compute.md:559
+#: ../developer/operations-compute.md:605
 msgid ""
 "Submit and follow the operation until it is ready. An existing SSH server"
 " is checked first and added only once it passes ([Preparing an existing "
@@ -1411,13 +1491,13 @@ msgstr ""
 "提交后跟踪操作，直到就绪。已有的 SSH 服务器会先接受检查，通过后才会添加（见[准备已有的 SSH 服务器](#preparing-an-"
 "existing-ssh-server)）。HTTP 202 只表示操作已记录；之后还有分配、安装、注册和就绪几个步骤。"
 
-#: ../developer/operations-compute.md:564
+#: ../developer/operations-compute.md:610
 msgid ""
 "Optionally select the ready Host as the **global sandbox location**. "
 "Readiness does not change the saved location."
 msgstr "需要的话，把就绪的 Host 选为**全局沙箱位置**。就绪本身不会改变已保存的位置。"
 
-#: ../developer/operations-compute.md:566
+#: ../developer/operations-compute.md:612
 msgid ""
 "Before enabling renewal, review the allocation's full scope. Attached or "
 "imported resources need explicit lifecycle adoption, a real reason and "
@@ -1425,7 +1505,7 @@ msgid ""
 "extensions from the observed expiry."
 msgstr "启用续期之前，先检查分配的完整范围。接入或导入的资源需要显式接管生命周期，并提供真实的理由和有序的提前量。保存策略并不会延长租期；请根据观察到的到期时间确认延期结果。"
 
-#: ../developer/operations-compute.md:571
+#: ../developer/operations-compute.md:617
 msgid ""
 "Observation-only imports record facts without installing anything. Once "
 "adopted they can support lease management, but observation does not prove"
@@ -1435,11 +1515,11 @@ msgstr ""
 "只观察的导入只记录事实，不安装任何东西。接管之后，它们可以参与租期管理，但观察并不能证明其中保留的状态可以丢弃：释放仍然需要活跃的 Host "
 "绑定和经过核实的清点。"
 
-#: ../developer/operations-compute.md:576
+#: ../developer/operations-compute.md:622
 msgid "Recovery and release boundaries"
 msgstr "恢复与释放的边界"
 
-#: ../developer/operations-compute.md:578
+#: ../developer/operations-compute.md:624
 msgid ""
 "An operation persists its request ID, parameters, step and resource ID, "
 "so retry the same operation after a browser disconnect or worker restart;"
@@ -1479,8 +1559,8 @@ msgid ""
 msgstr ""
 "消息会写明端点和原因。域名无法解析、连接被拒绝或 60 秒连接超时，说明问题出在 **CloudLab API "
 "URL**（`https://boss.emulab.net:43794`）或中间的防火墙；连接被重置通常意味着中间有代理；TLS 握手失败说明 "
-"URL 指向的端口不是 HTTPS。证书过期只能由 CloudLab 更换，请报告给他们。操作会在 30 秒后重试，此后每次失败等待时间翻倍，最长 10 分钟；对账号点 "
-"**Check**（`POST /admin/agent/compute-"
+"URL 指向的端口不是 HTTPS。证书过期只能由 CloudLab 更换，请报告给他们。操作会在 30 秒后重试，此后每次失败等待时间翻倍，最长"
+" 10 分钟；对账号点 **Check**（`POST /admin/agent/compute-"
 "connections/{connection_id}/validate`）会立即检查。"
 
 #: ../developer/operations-compute.md
@@ -1594,7 +1674,7 @@ msgid ""
 "cannot undo a release."
 msgstr "保持准入关闭，确认确切的资源 ID；取消无法撤销已提交的释放。"
 
-#: ../developer/operations-compute.md:596
+#: ../developer/operations-compute.md:642
 msgid ""
 "A CloudLab DELETE answering `204` confirms deletion of that experiment "
 "UUID, and so does a terminal experiment object with the same UUID and "
@@ -1715,7 +1795,7 @@ msgstr ""
 "`unknown` "
 "状态的操作会保留这些记录（见[移除服务器](operations.md#removing-a-server)）。对于服务商无法确认已不存在的机器，强制移除会依据管理员的说法结束这台服务器，不释放任何东西，然后删除其记录。"
 
-#: ../developer/operations-compute.md:621
+#: ../developer/operations-compute.md:667
 msgid ""
 "A Host held by a deployment drain shows `updating`; one drained through "
 "the `/drain` API shows `paused` and offers `Resume new work`. There is no"
@@ -1724,7 +1804,7 @@ msgstr ""
 "被部署排空占用的 Host 显示为 `updating`；通过 `/drain` API 排空的 Host 显示为 `paused`，并提供 "
 "`Resume new work`。没有单独的暂停操作。"
 
-#: ../developer/operations-compute.md:625
+#: ../developer/operations-compute.md:671
 msgid ""
 "Release requires complete scope, no global placement reference, no "
 "running, in-flight or retained dependencies, and a fresh inventory of the"
@@ -1739,7 +1819,7 @@ msgstr ""
 "和机器清点结果；没有强制选项。已停止或无法识别的容器、孤立的网络或卷、离线的 sandbox manager，以及 Host "
 "状态目录下除注册凭据、检查点回执和已确认移除回执之外的任何文件，都会阻止释放。只有从未完成主机密钥注册的 CloudLab 节点不需要清点。"
 
-#: ../developer/operations-compute.md:633
+#: ../developer/operations-compute.md:679
 msgid ""
 "Before the inventory, release removes the stopped containers left by "
 "groups that moved away (handed over through a checkpoint, restored "
@@ -1755,11 +1835,11 @@ msgstr ""
 "遗留的自检沙箱，并把发现的情况记录在 `inventory` 下；sandbox manager 保持运行。只有在无法读取 Docker "
 "且没有发现其他东西时才会重试；只要有任何发现，就停下来等待处理。"
 
-#: ../developer/operations-compute.md:641
+#: ../developer/operations-compute.md:687
 msgid "Moving sandboxes out before a lease ends"
 msgstr "租期结束前把沙箱迁出去"
 
-#: ../developer/operations-compute.md:643
+#: ../developer/operations-compute.md:689
 msgid ""
 "A Host whose allocation does not use automatic replacement moves its "
 "sandbox groups to other Hosts before its lease ends, one at a time, "
@@ -1775,19 +1855,19 @@ msgstr ""
 "servers before expiry** 决定：默认 120 分钟，设为 0 关闭。启用续期时，会在窗口开启前 15 "
 "分钟尝试延期，所以只有无法延期的租期才会触发迁移；窗口在延期期限之前 25 分钟结束。"
 
-#: ../developer/operations-compute.md:652
+#: ../developer/operations-compute.md:698
 msgid ""
 "Inside the window the Host gets a `move_out` admission hold only when its"
 " groups can move:"
 msgstr "在窗口内，只有当它的组确实可以迁移时，Host 才会获得 `move_out` 准入暂停："
 
-#: ../developer/operations-compute.md:655
+#: ../developer/operations-compute.md:701
 msgid ""
 "lifecycle archives and checkpoints are on, and every Host of the "
 "allocation has applied the current archive revision;"
 msgstr "生命周期归档和检查点都已开启，并且该分配的每台 Host 都已应用当前的归档版本；"
 
-#: ../developer/operations-compute.md:657
+#: ../developer/operations-compute.md:703
 msgid ""
 "another online Host that restores and archives on that revision would "
 "pass admission for new groups now. A Host under a `new_groups` hold, in "
@@ -1799,14 +1879,14 @@ msgstr ""
 "暂停、自身也在租期窗口内，或观察数据已过期的 Host 不算；两台 Host 同时进入窗口时，只有一台迁出。`untrusted-kata-v1`"
 " 的组还要求目标 Host 运行 Kata。"
 
-#: ../developer/operations-compute.md:663
+#: ../developer/operations-compute.md:709
 msgid ""
 "Without a target nothing changes, and the Host serves until its lease "
 "ends. A started move continues if its target goes away, and stops if "
 "checkpoints do."
 msgstr "没有目标时什么都不变，Host 一直服务到租期结束。已经开始的迁移在目标消失后继续，在检查点关闭后停止。"
 
-#: ../developer/operations-compute.md:666
+#: ../developer/operations-compute.md:712
 msgid ""
 "During the hold the Host claims nothing. Every 15 seconds the control "
 "plane stops each idle group as an administrator would; a group with a "
@@ -1821,18 +1901,15 @@ msgstr ""
 "状态，它的下一个轮次会在另一台 Host "
 "上恢复；用户只会觉得这条消息比平时多等了一会儿。归档之前删除失败的沙箱照常迁移；删除待处理或已校验的沙箱则留给删除流程完成。"
 
-#: ../developer/operations-compute.md:674
+#: ../developer/operations-compute.md:720
 msgid ""
-"In an autoscaled CloudLab pool, a moving-out member stops counting toward"
-" `min_hosts`, so its replacement is acquired while it still serves. It "
+"In an autoscaled pool, a moving-out member stops counting toward "
+"`min_hosts`, so its replacement is acquired while it still serves. It "
 "still counts toward `max_hosts`: keep `max_hosts` at least one above "
 "`min_hosts`, with a spare deployment profile, or the replacement waits. "
 "The Servers page shows the member as _moving out_, and it is released at "
 "its lease end."
-msgstr ""
-"在自动扩缩容的 CloudLab 池中，正在迁出的成员不再计入 `min_hosts`，所以它还在服务时就会获取替换节点。它仍然计入 "
-"`max_hosts`：请让 `max_hosts` 至少比 `min_hosts` "
-"大一，并准备一个备用部署配置，否则替换节点会一直等待。Servers 页面把这个成员显示为 _moving out_ ，它会在租期结束时被释放。"
+msgstr "在自动扩缩容池中，正在迁出的成员不再计入 `min_hosts`，所以它还在服务时就会获取替换节点。它仍然计入 `max_hosts`：请让 `max_hosts` 至少比 `min_hosts` 大一，并准备一个备用部署配置，否则替换节点会一直等待。Servers 页面把这个成员显示为 _moving out_ ，它会在租期结束时被释放。"
 
 #: ../developer/operations-compute.md
 msgid "Alert"
@@ -1885,11 +1962,11 @@ msgstr ""
 "分钟、且没有进行中的轮次、认领或 Fork 后，这些组及其对话变为 LOST，排队的轮次失败。正在无归档删除的组会直接删除。Host 记录保留，供"
 " **Remove from pool** 使用。"
 
-#: ../developer/operations-compute.md:686
+#: ../developer/operations-compute.md:732
 msgid "Automatic CloudLab node replacement"
 msgstr "CloudLab 节点自动替换"
 
-#: ../developer/operations-compute.md:688
+#: ../developer/operations-compute.md:734
 msgid ""
 "Replacement moves one whole Host, stopped sandboxes and native sessions "
 "included, keeping the Host name and sandbox namespace and enrolling a "
@@ -1897,7 +1974,7 @@ msgid ""
 "enabling it:"
 msgstr "替换会迁移整台 Host，包括已停止的沙箱和原生会话，保留 Host 名称和沙箱命名空间，并注册新的凭据。它不会根据对话记录重建上下文。启用之前："
 
-#: ../developer/operations-compute.md:692
+#: ../developer/operations-compute.md:738
 msgid ""
 "Use a **provisioned, managed** single-Host CloudLab allocation with "
 "`host_key_source=registration` and the private Cloud Agent profile."
@@ -1905,7 +1982,7 @@ msgstr ""
 "使用一个**新建的、受托管的**单 Host CloudLab 分配，设置 "
 "`host_key_source=registration`，并使用私有的 Cloud Agent profile。"
 
-#: ../developer/operations-compute.md:694
+#: ../developer/operations-compute.md:740
 msgid ""
 "Prepare two alternating deployment profiles with distinct tunnel keys and"
 " reverse sandbox manager ports, pinning the same `deployment_sha` and "
@@ -1918,7 +1995,7 @@ msgstr ""
 "`source_sha256`。替换永远不会选用其他版本的部署配置，主机滚动升级会同时推进这两个。保持 Docker 和 containerd "
 "的版本兼容，并把 `data_mount` 设为本地磁盘，例如 `/mydata`。"
 
-#: ../developer/operations-compute.md:699
+#: ../developer/operations-compute.md:745
 msgid ""
 "Enable renewal and replacement in Servers → renewal settings, with the "
 "renewal reason and hardware types in order. The defaults are a "
@@ -1928,7 +2005,7 @@ msgstr ""
 "在 Servers → renewal settings 中启用续期和替换，并按偏好顺序填写续期理由和硬件类型。默认值为 **180 "
 "分钟的替换提前量**和 **7 天的节点最长寿命**。保存策略不会立即开始迁移。"
 
-#: ../developer/operations-compute.md:703
+#: ../developer/operations-compute.md:749
 msgid ""
 "Set **Alert webhook URL** under **Admin → Settings → Operations** "
 "(initially `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, "
@@ -1937,7 +2014,7 @@ msgstr ""
 "要接收外部告警，在 **Admin → Settings → Operations** 中设置 **Alert webhook "
 "URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）；不设置的话，事件只留在日志和操作状态中。"
 
-#: ../developer/operations-compute.md:707
+#: ../developer/operations-compute.md:753
 msgid ""
 "In the renewal window, extension is tried first. A refused or unconfirmed"
 " extension starts replacement, and a node at maximum age moves instead of"
@@ -1951,7 +2028,7 @@ msgid ""
 " capacity refusals. Retry resumes the saved operation."
 msgstr "在续期窗口内，先尝试延期。延期被拒绝或无法确认时开始替换；达到最长寿命的节点只要迁移来得及，就迁移而不再延期。到了排空截止时间仍未完成的迁移，以及受阻、失败或被取消的迁移，会让旧节点继续延期。失败的候选节点会在尝试下一个类型之前释放。配置或凭据错误会立即停止，同一种失败在三个类型上出现时停止并告警。在命名任何资源之前就因容量不足被拒绝的创建，会立即释放候选，而不是等两小时的候选时限；限流和结果未知永远不算作容量拒绝。重试会从保存的步骤继续。"
 
-#: ../developer/operations-compute.md:718
+#: ../developer/operations-compute.md:764
 msgid ""
 "The candidate installs the host recipe and takes a live pre-copy without "
 "enrolling or claiming; the source then waits for an idle moment. At the "
@@ -1970,7 +2047,7 @@ msgstr ""
 " 先停止 runner，再停止 sandbox manager，最多等 10 "
 "分钟（它会干净地停止每个沙箱，开启了生命周期归档时还会保存最终归档），然后停止其余容器和守护进程。它复制最后的改动，转移数据库绑定，启动并验证替换节点。只有接管被记录下来之后，认领才会恢复。"
 
-#: ../developer/operations-compute.md:729
+#: ../developer/operations-compute.md:775
 msgid ""
 "Before the takeover, a failure restores the source. If the replacement "
 "cannot be confirmed stopped, claims stay paused and the operation blocks."
@@ -1987,24 +2064,24 @@ msgstr ""
 " "
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
-#: ../developer/operations-compute.md:738
+#: ../developer/operations-compute.md:784
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:740
+#: ../developer/operations-compute.md:786
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:744
+#: ../developer/operations-compute.md:790
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:746
+#: ../developer/operations-compute.md:792
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -2013,13 +2090,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:749
+#: ../developer/operations-compute.md:795
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:751
+#: ../developer/operations-compute.md:797
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -2027,13 +2104,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:755
+#: ../developer/operations-compute.md:801
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:758
+#: ../developer/operations-compute.md:804
 msgid ""
 "Losing the only source disk, or having no replacement capacity before "
 "expiry, can still lose sessions; keep off-node backups where required. "

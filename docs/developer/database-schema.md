@@ -347,7 +347,7 @@ holds. Provider credentials and setup inputs are encrypted under the
 | `agent_compute_nodes` | One machine of a server as the provider reports it, with its address and registered SSH host key. A host names the node it runs on. | `baseline/compute.py` |
 | `agent_compute_node_registrations` | One single-use registration a new machine completes to report its SSH host keys before the first connection to it, stored as the hash of its token and valid for 2 hours. | `baseline/compute.py` |
 | `agent_compute_operations` | One provider operation on a server (acquire, inspect, extend, retire, rotate, upgrade and so on), idempotent by its request id and leased to one worker at a time. | `baseline/compute.py` |
-| `agent_cloudlab_autoscaling_policy` | The CloudLab autoscaler's settings: the connections and setups it uses, the range of hosts, and how long load or idleness must last before it acts. | `baseline/compute.py` |
+| `agent_cloudlab_autoscaling_policy` | The autoscaler's settings: the provider that grows the pool (`provider_id`, `cloudlab` or `chameleon`), the connections and setups it uses, the range of hosts, and how long load or idleness must last before it acts. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_runtime` | The autoscaler's state: the load and idle windows it is measuring, its cooldown and its last decision, fenced by a generation. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_profile_reservations` | One setup reserved for the autoscaler: the snapshot its next server deploys from, and the server using it now. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_members` | One server the autoscaler created, from `provisioning` until it is `released`. | `baseline/compute.py` |
