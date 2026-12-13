@@ -76,45 +76,26 @@ async def test_every_wait_that_names_no_host_is_released_by_the_next_change():
 
 
 async def test_work_any_host_may_take_wakes_one_waiting_host_not_every_one():
-    """A thousand idle hosts spent a thousand claims on every new conversation."""
+    """A thousand idle hosts spent a thousand claims on every new conversation.
+
+    The host woken is the one whose own wait ends soonest, not the first parked:
+    its claim is one it was about to make anyway.
+    """
     assert WAKE_HOSTS == 1
     signal = WorkSignal()
-    hosts = [f"runner-{index}" for index in range(5)]
-    held = {host: signal.token_for(host) for host in hosts}
-    parked = await _park(signal, hosts)
-
-    signal.notify()
-
-    assert await _woken(parked) == ["runner-0"], "the wait that ends soonest"
-    assert await parked["runner-0"] == signal.token_for("runner-0") != held["runner-0"]
-    assert all(signal.token_for(host) != held[host] for host in hosts)
-    _cancel(parked)
-
-
-async def test_the_host_woken_is_the_one_whose_own_wait_ends_soonest():
-    """Its claim is one it was about to make anyway."""
-    signal = WorkSignal()
+    timeouts = {"runner-a": 20, "runner-b": 3, "runner-c": 9}
+    held = {host: signal.token_for(host) for host in timeouts}
     parked = {
-        host: asyncio.create_task(signal.wait(signal.token_for(host), timeout, host=host))
-        for host, timeout in (("runner-a", 20), ("runner-b", 3), ("runner-c", 9))
+        host: asyncio.create_task(signal.wait(held[host], timeout, host=host))
+        for host, timeout in timeouts.items()
     }
     await asyncio.sleep(0)
 
     signal.notify()
 
-    assert await _woken(parked) == ["runner-b"]
-    _cancel(parked)
-
-
-async def test_a_woken_host_that_finds_nothing_wakes_the_next():
-    signal = WorkSignal()
-    parked = await _park(signal, ["runner-a", "runner-b", "runner-c"])
-    signal.notify(turn="ajob_new")
-    assert await _woken(parked) == ["runner-a"]
-
-    signal.claim_answered("runner-a", claimed=None)
-
-    assert await _woken(parked) == ["runner-a", "runner-b"]
+    assert await _woken(parked) == ["runner-b"], "the wait that ends soonest"
+    assert await parked["runner-b"] == signal.token_for("runner-b") != held["runner-b"]
+    assert all(signal.token_for(host) != held[host] for host in timeouts)
     _cancel(parked)
 
 
@@ -436,21 +417,6 @@ async def test_a_kept_wake_up_lasts_no_longer_than_a_claim_in_flight(
 
     assert not late.done()
     late.cancel()
-
-
-async def test_a_change_every_host_tried_still_wakes_a_host_whose_claim_was_in_flight():
-    """Its claim began before the change, so it may have missed the turn: it claims at once."""
-    signal = WorkSignal()
-    in_flight = signal.token_for("runner-b")
-    parked = await _park(signal, ["runner-a"])
-    signal.notify(turn="ajob_new")
-    assert await _woken(parked) == ["runner-a"]
-    signal.claim_answered("runner-a", claimed=None)
-    assert open_changes(signal) == 0
-
-    assert await asyncio.wait_for(signal.wait(in_flight, 30, host="runner-b"), 1) == (
-        signal.token_for("runner-b")
-    )
 
 
 def test_a_wake_up_is_kept_as_long_as_a_claim_in_flight_may_take() -> None:

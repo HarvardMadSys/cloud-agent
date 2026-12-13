@@ -485,30 +485,6 @@ async def test_parallel_uses_only_its_header_and_normalizes_bounded_results(
     assert secret not in json.dumps(result)
 
 
-async def test_selected_provider_failure_never_falls_back(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _configure(
-        monkeypatch,
-        provider="parallel",
-        serper_key="serper-must-not-be-used",
-        brave_key="brave-must-not-be-used",
-        parallel_key="parallel-selected",
-    )
-    seen: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(str(request.url))
-        return httpx.Response(503, text="do not expose provider details")
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        with pytest.raises(web_search.WebSearchError) as caught:
-            await web_search.search({"query": "anything"}, client=client)
-
-    assert caught.value.kind == "provider_unavailable"
-    assert seen == [web_search.PARALLEL_API_URL]
-
-
 @pytest.mark.parametrize(
     ("provider", "secret", "url", "header"),
     [
@@ -710,8 +686,15 @@ async def test_parallel_provider_failures_are_safe(
     status: int,
     kind: str,
 ) -> None:
+    """The selected provider's failure never falls back to another configured one."""
     secret = "parallel-must-never-appear"
-    _configure(monkeypatch, provider="parallel", parallel_key=secret)
+    _configure(
+        monkeypatch,
+        provider="parallel",
+        serper_key="serper-must-not-be-used",
+        brave_key="brave-must-not-be-used",
+        parallel_key=secret,
+    )
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
