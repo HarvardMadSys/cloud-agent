@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
 from cloud_agent.application.compute_rotation import candidate_configuration
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.external.compute_provider import (
@@ -32,7 +33,7 @@ from cloud_agent.providers.compute.chameleon import (
     blazar_moment,
     user_data,
 )
-from cloud_agent.providers.compute.chameleon_api import same_site
+from cloud_agent.providers.compute.chameleon_api import operation_name, same_site
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.schemas.compute import RenewalPolicy
@@ -45,6 +46,7 @@ TOKEN = "gAAAA-keystone-token-value"
 PROJECT = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 IMAGE, FLAVOR, NETWORK, PUBLIC = (str(uuid4()) for _ in range(4))
 ALLOCATION = "5d0c5bde-7f39-4c47-9d6c-3a0f2c1e9b84"
+REQUEST = "0f3c8f4e-2b1a-4c5d-9e6f-7a8b9c0d1e2f"
 REGISTRATION_TOKEN = "t" * 43
 PRIVATE_KEY = (
     Ed25519PrivateKey.generate()
@@ -92,6 +94,8 @@ class Site:
         self.lose_server_reply = False
         self.revoked: set[str] = set()
         self.reject_every_token = False
+        #: A usage-enforcement refusal of lease creates and updates: status, text.
+        self.enforcement: tuple[int, str] | None = None
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -126,6 +130,13 @@ class Site:
             ids = {"sharednet1": NETWORK, "public": PUBLIC}
             name = query["name"][0]
             return httpx.Response(200, json={"networks": [self.named(ids[name], name)]})
+        if path.startswith("/v1/leases") and request.method in {"POST", "PUT"} and self.enforcement:
+            status, message = self.enforcement
+            return httpx.Response(
+                status,
+                headers={"x-openstack-request-id": f"req-{REQUEST}"},
+                json={"error_code": status, "error_message": message, "error_name": status},
+            )
         if path == "/v1/leases" and request.method == "POST":
             return self.create_lease(body)
         if path == "/v1/leases":
@@ -711,3 +722,118 @@ def test_a_replacement_reserves_its_own_lease():
         "node_type": "compute_skylake",
         "image": "CC-Ubuntu24.04",
     }
+
+
+# Chameleon's portal words each refusal; Blazar relays it with 400.
+@pytest.mark.parametrize(
+    ("status", "message", "code", "reason"),
+    [
+        (
+            400,
+            "Reservation for project CHI-123456 would spend 24.00 SUs, only 3.50 left",
+            "permission_denied",
+            "allocation_exhausted",
+        ),
+        (
+            400,
+            "Reservation for user alice would spend 24.00 SUs, only 3.50 left in user budget",
+            "permission_denied",
+            "allocation_exhausted",
+        ),
+        (
+            400,
+            "Cannot create a lease beyond Chameleon project expiration date. Please ask your "
+            "PI to request an allocation renewal. https://chameleoncloud.readthedocs.io/",
+            "permission_denied",
+            "allocation_expired",
+        ),
+        (
+            400,
+            "Lease duration of 1209599.0 seconds must be less than or equal to the maximum "
+            "lease duration of 604800 seconds",
+            "invalid_configuration",
+            "lease_too_long",
+        ),
+        (
+            403,
+            "Lease duration of 1209599 seconds must be less than or equal to the maximum "
+            "lease duration of 604800 seconds.",
+            "invalid_configuration",
+            "lease_too_long",
+        ),
+        (
+            403,
+            "Lease duration exceeds this site's limit of 604800 seconds",
+            "invalid_configuration",
+            "lease_too_long",
+        ),
+        (
+            400,
+            "Project CHI-123456 is not permitted to reserve GPU nodes",
+            "permission_denied",
+            "reservation_not_permitted",
+        ),
+    ],
+)
+async def test_usage_enforcement_refusals_are_named_in_fixed_words(
+    site, provider, status, message, code, reason
+):
+    site.enforcement = (status, message)
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    error = refused.value
+    assert (error.code, error.retryable) == (code, False)
+    leaks = ("CHI-123456", "alice", "24.00", "3.50", "1209599", "604800")
+    assert not [leak for leak in leaks if leak in str(error)]
+    assert site.leases == {}
+    public = provider_diagnostic_result(error, {"step": "acquiring"}, outcome="blocked")
+    assert {
+        key: public["provider_diagnostic"][key]
+        for key in ("provider_operation", "provider_reason_code", "http_status")
+    } == {
+        "provider_operation": "reservation.leases.post",
+        "provider_reason_code": reason,
+        "http_status": status,
+    }
+    assert public["provider_diagnostic"]["provider_request_id"] == REQUEST
+
+
+async def test_an_extension_before_the_window_names_the_window(site, provider):
+    ref = await acquired(provider)
+    site.enforcement = (
+        400,
+        "Lease can only be extended within 172800 seconds of the leases current end time.",
+    )
+    target = datetime.now(UTC) + timedelta(days=3)
+    with pytest.raises(ProviderError) as refused:
+        await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renewal"))
+    # The window opens as the lease nears its end, so renewal tries again.
+    assert (refused.value.code, refused.value.retryable) == ("invalid_configuration", True)
+    assert refused.value.diagnostics["provider_reason_code"] == "lease_extension_window"
+    assert "last 48 hours (2880 minutes), so renewal tries again until then." in str(refused.value)
+    assert "Set Request before expiry to no more than that." in str(refused.value)
+
+
+async def test_every_request_has_an_operation_name_diagnostics_keep(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint)
+    next(iter(site.servers.values()))["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint)
+    assert (await provider.inspect(ref)).state == "ready"
+    target = datetime.now(UTC) + timedelta(hours=30)
+    await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renewal"))
+    await provider.release(ref, intent())
+    services = {5000: "identity", 1234: "reservation", 8774: "compute", 9696: "network"}
+    names = {
+        operation_name(services.get(r.url.port, "image"), r.method, r.url.path)
+        for r in site.requests
+    }
+    assert len(names) == 13
+    for name in names:
+        error = ProviderError(
+            "request_rejected", "refused", diagnostics={"provider_operation": name}
+        )
+        public = provider_diagnostic_result(error, {}, outcome="blocked")
+        assert public["provider_diagnostic"].get("provider_operation") == name
