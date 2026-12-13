@@ -313,7 +313,14 @@ class ChameleonProvider(ComputeProvider):
         return json_object(response, service, "GET", path)
 
     async def _named_id(
-        self, session: Session, service: str, path: str, key: str, name: str, *, uuid: bool = True
+        self,
+        session: Session,
+        service: str,
+        path: str,
+        key: str,
+        name: str,
+        *,
+        canonical_uuid: bool = True,
     ) -> str:
         """The ID of the one active resource with this name, newest first for images.
 
@@ -334,7 +341,7 @@ class ChameleonProvider(ComputeProvider):
             )
         found: str = items[0]["id"]
         try:
-            if uuid:
+            if canonical_uuid:
                 return str(UUID(found))
             if re.fullmatch(_FLAVOR_ID, found):
                 return found
@@ -353,7 +360,12 @@ class ChameleonProvider(ComputeProvider):
                 config.image,
             ),
             "flavor_id": await self._named_id(
-                session, "compute", "/flavors/detail", "flavors", config.flavor, uuid=False
+                session,
+                "compute",
+                "/flavors/detail",
+                "flavors",
+                config.flavor,
+                canonical_uuid=False,
             ),
             "network_id": await self._named_id(
                 session,
