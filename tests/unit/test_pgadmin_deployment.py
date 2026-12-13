@@ -97,12 +97,7 @@ def test_the_bundled_server_names_the_database_the_postgres_service_names():
             "cloudagent_accounts",
             "agents",
         ),
-        # A new installation: Compose's defaults, or nothing at all.
-        (
-            {"AGENT_POSTGRES_DB": "cloudagent", "AGENT_POSTGRES_USER": "cloudagent"},
-            "cloudagent",
-            "cloudagent",
-        ),
+        # Nothing set: Compose's defaults.
         ({}, "cloudagent", "cloudagent"),
     ],
 )

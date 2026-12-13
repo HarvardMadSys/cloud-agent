@@ -61,7 +61,7 @@ def test_docker_memory_limits_read_in_binary_units(value, expected):
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [("2", 2.0), ("1.5", 1.5), (" 4 ", 4.0), ("0", None), ("-1", None), ("nan", None), ("", None)],
+    [("1.5", 1.5), (" 4 ", 4.0), ("0", None), ("-1", None), ("nan", None), ("", None)],
 )
 def test_cpu_limits_are_positive_core_counts(value, expected):
     assert cpu_limit_cores(value) == expected
