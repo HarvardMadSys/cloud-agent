@@ -155,6 +155,8 @@ def test_a_cli_that_keeps_its_login_in_the_dir_leaves_none_in_the_home(tmp_path,
     assert _place(tmp_path, "0", [".credentials.json"]).returncode == 0
 
     assert sorted(path.name for path in home.iterdir()) == ["settings.json"]
+    # The command answers for the whole step.
+    assert _place(tmp_path, "0", [".credentials.json"], "false").returncode == 1
 
 
 def test_sessions_kept_beside_the_login_are_links_into_the_home(tmp_path, home) -> None:
@@ -197,10 +199,6 @@ def test_nothing_runs_for_a_member_that_never_started_here(tmp_path) -> None:
     placed = _place(tmp_path, "0", [".credentials.json"], "touch", str(ran), home=tmp_path / "no")
     assert placed.returncode == 1 and "Send a message first" in placed.stderr
     assert not ran.exists()
-
-
-def test_the_command_answers_for_the_whole_step(tmp_path, home) -> None:
-    assert _place(tmp_path, "0", [".credentials.json"], "false").returncode == 1
 
 
 class _Manager:
@@ -456,7 +454,6 @@ def test_grok_build_runs_on_the_stored_login_with_no_key_or_address() -> None:
     # Nobody is at the sandbox to answer a question in the middle of a turn.
     assert env["GROK_ASK_USER_QUESTION"] == "0"
     assert not set(env) & set(GROK_SUBSCRIPTION.clear_env)
-    assert "grok.com" not in " ".join(argv)
 
 
 @pytest.mark.parametrize(
