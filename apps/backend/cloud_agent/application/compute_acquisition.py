@@ -446,10 +446,22 @@ class ComputeAcquisition:
         async def registration() -> NodeRegistration:
             return await self.open_registration(operation, allocation)
 
-        await provider.advance(
-            observation.ref,
-            registration=registration if registers_host_keys(allocation) else None,
-        )
+        recorded = operation.get("result", {}).get("advance_unconfirmed_at")
+        try:
+            await provider.advance(
+                observation.ref,
+                registration=registration if registers_host_keys(allocation) else None,
+                unconfirmed_since=datetime.fromisoformat(recorded) if recorded else None,
+            )
+        except ProviderError as exc:
+            if exc.code == "result_unknown":
+                # The request may still commit: the next polls must find it, not repeat it.
+                await self.reconciler._checkpoint(
+                    operation,
+                    "advancing",
+                    {"advance_unconfirmed_at": datetime.now(UTC).isoformat()},
+                )
+            raise
 
     async def open_registration(
         self, operation: dict[str, Any], allocation: dict[str, Any]

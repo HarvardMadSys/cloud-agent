@@ -8,7 +8,11 @@ import pytest
 from tests.unit.test_compute_reconcile import REF, harness, observed, registering
 
 from cloud_agent.domain.host_pool import hash_secret
-from cloud_agent.ports.external.compute_provider import ProviderCapabilities, ProviderReceipt
+from cloud_agent.ports.external.compute_provider import (
+    ProviderCapabilities,
+    ProviderError,
+    ProviderReceipt,
+)
 
 
 def _advancing(h) -> AsyncMock:
@@ -40,6 +44,7 @@ async def test_a_pending_provision_is_advanced_after_a_checkpoint(monkeypatch):
     assert advance.await_args.args[0] == REF
     # The node does not register, so no token is minted for it.
     assert advance.await_args.kwargs["registration"] is None
+    assert advance.await_args.kwargs["unconfirmed_since"] is None
     steps = [call.kwargs.get("step") for call in h.repository.checkpoint_operation.await_args_list]
     assert "advancing" in steps
     assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_resource")
@@ -89,7 +94,8 @@ async def test_a_registering_node_mints_its_token_only_when_the_provider_asks(mo
     h.provider.inspect.return_value = pending
     minted: list[str] = []
 
-    async def boots_a_server(_ref, *, registration):
+    async def boots_a_server(_ref, *, registration, unconfirmed_since):
+        assert unconfirmed_since is None
         minted.append((await registration()).token.get_secret_value())
         return True
 
@@ -102,3 +108,29 @@ async def test_a_registering_node_mints_its_token_only_when_the_provider_asks(mo
     stored = h.repository.create_node_registration.await_args.kwargs
     assert stored["token_hash"] == hash_secret(minted[-1])
     assert minted[-1] not in str(h.allocation) + str(h.operation)
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_step_is_remembered_so_the_next_poll_does_not_repeat_it(
+    monkeypatch,
+):
+    h = harness(monkeypatch)
+    advance = _advancing(h)
+    pending = observed(state="pending")
+    h.provider.acquire.return_value = ProviderReceipt(
+        outcome="pending", resource=REF, observation=pending
+    )
+    h.provider.inspect.return_value = pending
+    advance.side_effect = ProviderError("result_unknown", "Chameleon request outcome is unknown")
+
+    await h.reconciler.execute(h.operation)
+
+    recorded = h.operation["result"]["advance_unconfirmed_at"]
+    assert h.operation["state"] == "waiting"
+    advance.side_effect = None
+    advance.reset_mock()
+
+    await h.reconciler.execute(h.operation)
+
+    since = advance.await_args.kwargs["unconfirmed_since"]
+    assert since is not None and since.isoformat() == recorded

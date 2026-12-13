@@ -546,6 +546,45 @@ async def test_an_unanswered_boot_is_found_on_the_next_poll(site, provider):
     assert observed.raw_state == "server_build" and len(observed.nodes) == 1
 
 
+async def test_a_boot_still_unconfirmed_is_not_sent_again_until_it_settles(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    minted: list[NodeRegistration] = []
+
+    async def mint() -> NodeRegistration:
+        minted.append(registration())
+        return minted[-1]
+
+    # The earlier create went unanswered and is not visible yet: wait for it.
+    recent = datetime.now(UTC) - timedelta(minutes=2)
+    assert await provider.advance(ref, registration=mint, unconfirmed_since=recent) is False
+    assert _server_posts(site) == 0 and minted == []
+    # Long after, nothing appeared: the create did not commit, so boot.
+    settled = datetime.now(UTC) - timedelta(minutes=11)
+    assert await provider.advance(ref, registration=mint, unconfirmed_since=settled) is True
+    assert _server_posts(site) == 1 and len(minted) == 1
+
+
+async def test_only_a_one_host_lease_can_be_attached(site, provider):
+    ref = await acquired(provider)
+    lease = site.leases[ref.external_id]
+    lease["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    server = next(iter(site.servers.values()))
+    lease["reservations"][0]["max"] = 3
+    config = {
+        "credential_ref": "account",
+        "external_id": ref.external_id,
+        "server_id": server["id"],
+    }
+    attach = AcquireRequest(mode="attach", config=config)
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(attach, intent(attach))
+    assert refused.value.code == "invalid_configuration"
+    # Its other instances were never inventoried, so the scope is never complete.
+    assert (await provider.inspect(ref)).scope_complete is False
+
+
 async def test_a_revoked_token_is_replaced_once(site, provider):
     await provider.validate_connection("account")
     site.revoked.add(site.token())

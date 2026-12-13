@@ -74,6 +74,8 @@ _RESOURCE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
 _BLAZAR_DATE = "%Y-%m-%d %H:%M"
 #: Where the node's metadata records the lease it was booted for.
 _LEASE_METADATA = "cloud_agent_lease"
+#: How long an unanswered instance create is given to appear before another is sent.
+_BOOT_SETTLE = timedelta(minutes=10)
 
 
 class ChameleonConfig(ComputeValue):
@@ -404,6 +406,13 @@ class ChameleonProvider(ComputeProvider):
         config = ChameleonConfig.model_validate(validated)
         session = await self._api.session(config.credential_ref)
         if request.mode == "attach":
+            lease = await self._lease(session, config, str(config.external_id))
+            if lease is not None and not self._single_host(lease):
+                # Release deletes the whole lease, so it may hold nothing else.
+                raise ProviderError(
+                    "invalid_configuration",
+                    "Only a Chameleon lease that reserves exactly one host can be attached",
+                )
             observation = await self.inspect(
                 ResourceRef(
                     external_id=str(config.external_id),
@@ -445,6 +454,21 @@ class ChameleonProvider(ComputeProvider):
         if not isinstance(lease, dict) or not isinstance(lease.get("id"), str):
             raise ProviderError("invalid_response", "Chameleon returned no lease")
         return lease
+
+    @staticmethod
+    def _single_host(lease: dict[str, Any]) -> bool:
+        """Whether the lease reserves one bare-metal host, so it holds one instance."""
+        hosts = [
+            reservation
+            for reservation in lease.get("reservations") or []
+            if isinstance(reservation, dict) and reservation.get("resource_type") == "physical:host"
+        ]
+        if len(hosts) != 1:
+            return False
+        try:
+            return int(hosts[0].get("min", 0)) <= 1 and int(hosts[0].get("max", 0)) == 1
+        except (TypeError, ValueError):
+            return False
 
     @staticmethod
     def _reservation_ids(lease: dict[str, Any]) -> dict[str, str]:
@@ -688,7 +712,10 @@ class ChameleonProvider(ComputeProvider):
             expires_at=expires,
             lease_known=expires is not None,
             nodes=tuple(nodes),
-            scope_complete=lease_status == "ACTIVE" and server is not None,
+            # One host holds one instance, so that instance is the lease's whole scope.
+            scope_complete=lease_status == "ACTIVE"
+            and server is not None
+            and self._single_host(lease),
         )
 
     @staticmethod
@@ -758,8 +785,15 @@ class ChameleonProvider(ComputeProvider):
         ref: ResourceRef,
         *,
         registration: Callable[[], Awaitable[NodeRegistration]] | None = None,
+        unconfirmed_since: datetime | None = None,
     ) -> bool:
-        """Boot the instance once the lease starts, then give it the lease's floating IP."""
+        """Boot the instance once the lease starts, then give it the lease's floating IP.
+
+        An instance create that went unanswered may still commit and appear
+        later. Booting again would mint a new token, which voids the first
+        node's, and put a second instance on the reservation, so no instance is
+        booted until ``_BOOT_SETTLE`` has passed without one appearing.
+        """
         config = ChameleonConfig.model_validate(ref.config)
         external_id = str(UUID(ref.external_id))
         if config.server_id or not config.host_reservation_id:
@@ -770,6 +804,8 @@ class ChameleonProvider(ComputeProvider):
             return False
         server = await self._server(session, config, external_id)
         if server is None:
+            if unconfirmed_since and datetime.now(UTC) - unconfirmed_since < _BOOT_SETTLE:
+                return False
             await self._boot(session, config, external_id, registration)
             return True
         if str(server.get("status") or "").upper() != "ACTIVE":
