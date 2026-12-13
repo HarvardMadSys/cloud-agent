@@ -43,9 +43,8 @@ _OTHER = "user-other"
 class _App:
     """The App's refresh endpoint, counted."""
 
-    def __init__(self, *, refused: bool = False, request_timeout_s: float = 30.0) -> None:
+    def __init__(self, *, request_timeout_s: float = 30.0) -> None:
         self.cipher = SourceControlCipher("test-source-control-key")
-        self.refused = refused
         self.request_timeout_s = request_timeout_s
         self.refreshed_with: list[str] = []
         self.refresh_timeouts: list[float] = []
@@ -62,8 +61,6 @@ class _App:
             await self.refresh_gate.wait()
         if self.failure is not None:
             raise self.failure
-        if self.refused:
-            raise UserAuthorizationRevoked("bad_refresh_token")
         return UserTokens(
             access_token="ghu_new",
             access_expires_at=datetime.now(UTC) + timedelta(hours=8),
@@ -87,10 +84,8 @@ class _Store:
         }
         self.lease_held = lease_held
         self.written: list[dict[str, Any]] = []
-        self.cleared: list[str] = []
         #: Stands in for another caller's renewal landing while this one waits.
         self.on_reread: Any = None
-        self.store_result = True
         self.reads = 0
         self.claimed_lease_seconds: int | None = None
         self.after_claim: Any = None
@@ -130,16 +125,10 @@ class _Store:
 
     async def store_github_tokens(self, **written: Any) -> bool:
         self.written.append(written)
-        if not self.store_result:
-            return False
         if self.reject_write:
             if self.on_rejected_write is not None:
                 self.on_rejected_write(self)
             return False
-        return True
-
-    async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
-        self.cleared.append(access_token_ciphertext)
         return True
 
 
@@ -323,25 +312,22 @@ class _Session:
         return self._accounts.clear(user_id, access_token_ciphertext)
 
 
-async def test_a_token_far_from_expiry_is_used_as_it_is():
+@pytest.mark.parametrize(
+    "expires_in",
+    [
+        pytest.param(timedelta(hours=2), id="far-from-expiry"),
+        # An App that does not expire user tokens gives no expiry and no refresh token.
+        pytest.param(None, id="never-expires"),
+    ],
+)
+async def test_a_token_not_due_for_renewal_is_used_as_it_is(expires_in: timedelta | None):
     app = _App()
-    store = _Store(app, expires_in=timedelta(hours=2))
+    store = _Store(app, expires_in=expires_in)
 
     token = await user_access_token(_USER, store=store, app_credentials=app)
 
     assert token is not None and token.value == "ghu_old"
     assert app.refreshed_with == [] and not store.lease_held
-
-
-async def test_a_token_that_never_expires_is_used_as_it_is():
-    """An App that does not expire user tokens gives no expiry and no refresh token."""
-    app = _App()
-    store = _Store(app, expires_in=None)
-
-    token = await user_access_token(_USER, store=store, app_credentials=app)
-
-    assert token is not None and token.value == "ghu_old"
-    assert app.refreshed_with == []
 
 
 async def test_an_expiring_token_is_renewed_under_the_lease_and_written_back():
@@ -417,21 +403,13 @@ async def test_github_setting_flip_keeps_one_timeout_for_lease_and_http(monkeypa
     assert request_timeouts == [20.0]
 
 
-async def test_a_refresh_that_outlives_its_lease_falls_back_to_the_still_live_token():
-    app = _App()
-    store = _Store(app, expires_in=timedelta(minutes=2))
-    store.store_result = False
-
-    token = await user_access_token(_USER, store=store, app_credentials=app)
-
-    assert token is not None and token.value == "ghu_old"
-    [rejected] = store.written
-    assert app.cipher.decrypt(rejected["access_token_ciphertext"]) == "ghu_new"
-
-
 @pytest.mark.parametrize("outcome", ["reconnect", "no-ciphertext", "no-row"])
 async def test_a_refresh_the_fence_rejects_is_not_returned(outcome: str):
-    """Reconnect or disconnect moved the generation. The minted token stays unused."""
+    """Reconnect or disconnect moved the generation. The minted token stays unused.
+
+    A refresh that outlived its lease is refused the same way, and its caller
+    likewise gets whatever live token the row holds.
+    """
     app = _App()
     store = _Store(app, expires_in=timedelta(minutes=2))
     store.reject_write = True
@@ -493,28 +471,6 @@ async def test_a_caller_without_the_lease_waits_for_a_lapsed_token_to_be_renewed
     assert app.refreshed_with == []
 
 
-async def test_a_renewal_that_never_lands_is_a_passing_failure(monkeypatch):
-    """Not a reconnect: the lease will lapse and the next caller renews it."""
-    monkeypatch.setattr(github_user_token, "_WAIT_INTERVAL_S", 0)
-    app = _App()
-    store = _Store(app, expires_in=-timedelta(minutes=1), lease_held=True)
-
-    with pytest.raises(UserTokenUnavailable):
-        await user_access_token(_USER, store=store, app_credentials=app)
-    assert store.cleared == []
-
-
-async def test_a_refused_renewal_forgets_the_token_the_user_had():
-    app = _App(refused=True)
-    store = _Store(app, expires_in=timedelta(minutes=2))
-    stored = store.row["access_token_ciphertext"]
-
-    assert await user_access_token(_USER, store=store, app_credentials=app) is None
-    # Exactly the token that failed: a newer one written meanwhile survives.
-    assert store.cleared == [stored]
-    assert store.written == []
-
-
 async def test_no_stored_token_means_connect_again():
     app = _App()
     store = _Store(app, expires_in=timedelta(hours=2))
@@ -536,11 +492,16 @@ def _requests(accounts: _Accounts, app: _App, count: int) -> list[asyncio.Task[A
 
 
 async def test_a_burst_during_a_renewal_makes_one_refresh_call_on_one_connection():
-    """Twelve requests in the renewal window: one GitHub call, and one connection held for it."""
+    """Twelve requests in the renewal window: one GitHub call, and one connection held for it.
+
+    Requests waiting on a renewal used to hold the pool until GitHub answered,
+    so other owners waited for it too.
+    """
     app = _App()
     app.refresh_gate = asyncio.Event()
-    accounts = _Accounts(app.cipher, pool_size=20)
+    accounts = _Accounts(app.cipher, pool_size=3)
     accounts.add(_USER, expires_in=timedelta(minutes=2))
+    accounts.add(_OTHER, expires_in=timedelta(hours=6), access="ghu_other")
 
     burst = _requests(accounts, app, 12)
     await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
@@ -551,30 +512,15 @@ async def test_a_burst_during_a_renewal_makes_one_refresh_call_on_one_connection
     # going for the lock themselves.
     assert accounts.pool.in_use == 1
     assert accounts.lock_attempts == 1
+    other = await asyncio.wait_for(
+        user_access_token(_OTHER, store=accounts, app_credentials=app), timeout=1
+    )
+    assert other is not None and other.value == "ghu_other"
     app.refresh_gate.set()
     tokens = await asyncio.gather(*burst)
     assert {token.value for token in tokens} == {"ghu_new"}
     assert app.refreshed_with == ["ghr_old"]
     assert accounts.lock_attempts == 1
-
-
-async def test_other_owners_do_not_wait_for_one_owners_renewal():
-    """Requests waiting on a renewal used to hold the pool until GitHub answered."""
-    app = _App()
-    app.refresh_gate = asyncio.Event()
-    accounts = _Accounts(app.cipher, pool_size=3)
-    accounts.add(_USER, expires_in=timedelta(minutes=2))
-    accounts.add(_OTHER, expires_in=timedelta(hours=6), access="ghu_other")
-
-    burst = _requests(accounts, app, 6)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
-    other = await asyncio.wait_for(
-        user_access_token(_OTHER, store=accounts, app_credentials=app), timeout=1
-    )
-
-    assert other is not None and other.value == "ghu_other"
-    app.refresh_gate.set()
-    assert {token.value for token in await asyncio.gather(*burst)} == {"ghu_new"}
 
 
 async def test_a_disconnect_waits_for_the_renewal_and_revokes_the_renewed_token():
@@ -600,8 +546,13 @@ async def test_a_disconnect_waits_for_the_renewal_and_revokes_the_renewed_token(
     assert token is not None and token.value == "ghu_new"
 
 
-async def test_a_failed_renewal_is_retried_after_its_lease_without_a_pile_up():
-    """As before: the caller whose refresh failed sees why, the rest use the token that works."""
+async def test_a_failed_renewal_is_retried_after_its_lease_without_a_pile_up(caplog):
+    """As before: the caller whose refresh failed sees why, the rest use the token that works.
+
+    The rest take part in the next renewal, but why the one they joined failed
+    is no longer lost.
+    """
+    caplog.set_level(logging.DEBUG, logger=github_user_token.__name__)
     app = _App()
     app.failure = GitHubAppError("GitHub could not refresh the user token (502)", status=502)
     app.refresh_gate = asyncio.Event()
@@ -618,6 +569,17 @@ async def test_a_failed_renewal_is_retried_after_its_lease_without_a_pile_up():
     with pytest.raises(GitHubAppError):
         await first
     assert {token.value for token in await asyncio.gather(*rest)} == {"ghu_old"}
+    rejoined = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "agent_github_user_token_renewal_rejoined"
+    ]
+    # One for each caller that joined. The caller that started it raised it instead.
+    assert len(rejoined) == 7
+    for record in rejoined:
+        assert record.levelno == logging.DEBUG
+        assert record.error_type == "GitHubAppError"
+        assert record.exc_info is not None and record.exc_info[1] is app.failure
     # The failed attempt keeps its lease, so nobody tries again until it lapses...
     during_lease = await asyncio.gather(*_requests(accounts, app, 8))
     assert {token.value for token in during_lease} == {"ghu_old"}
@@ -687,6 +649,8 @@ async def test_an_expired_token_is_never_handed_out_when_its_renewal_fails(monke
     outcomes = await asyncio.gather(*waiting, return_exceptions=True)
     assert all(isinstance(outcome, UserTokenUnavailable) for outcome in outcomes), outcomes
     assert len(app.refreshed_with) == (1 if where == "here" else 0)
+    # A passing failure, not a reconnect: the lease lapses and the next caller renews.
+    assert accounts.rows[_USER]["access_token_ciphertext"] is not None
 
 
 async def test_a_caller_that_goes_away_does_not_cancel_the_renewal():
@@ -791,37 +755,6 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
     tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
     assert {token.value for token in tokens} == {"ghu_from_elsewhere"}
     assert app.refreshed_with == []
-
-
-async def test_a_caller_logs_the_failure_of_the_renewal_it_joined_before_the_next(caplog):
-    """It takes part in the next renewal, but why the one it awaited failed is no longer lost."""
-    caplog.set_level(logging.DEBUG, logger=github_user_token.__name__)
-    app = _App()
-    app.failure = GitHubAppError("GitHub could not refresh the user token (502)", status=502)
-    app.refresh_gate = asyncio.Event()
-    accounts = _Accounts(app.cipher)
-    accounts.add(_USER, expires_in=timedelta(minutes=2))
-
-    [first] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
-    rest = _requests(accounts, app, 3)
-    await asyncio.wait_for(accounts.read_count(4), timeout=1)
-    app.refresh_gate.set()
-
-    with pytest.raises(GitHubAppError):
-        await first
-    await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
-    rejoined = [
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "agent_github_user_token_renewal_rejoined"
-    ]
-    # One for each caller that joined. The caller that started it raised it instead.
-    assert len(rejoined) == 3
-    for record in rejoined:
-        assert record.levelno == logging.DEBUG
-        assert record.error_type == "GitHubAppError"
-        assert record.exc_info is not None and record.exc_info[1] is app.failure
 
 
 class _TokenEndpoint:

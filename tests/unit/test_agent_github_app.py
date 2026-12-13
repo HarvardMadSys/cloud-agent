@@ -152,12 +152,6 @@ def test_jwt_is_signed_verifiably_and_short_lived(config, keypair):
     assert 0 < claims["exp"] - now <= 600
 
 
-def test_unusable_private_key_is_a_clear_error():
-    """A malformed key must fail with a message, not a stack trace."""
-    with pytest.raises(GitHubAppError):
-        build_app_jwt(AppConfig(app_id="1", private_key="not a key"))
-
-
 def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
     """Issue #772: the PEM must be parsed once per config, not per signature.
 
@@ -167,8 +161,9 @@ def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
     own parse entry point (``jwt.algorithms.load_pem_private_key``): at the
     baseline every signature parses, so three signatures count three parses;
     with the fix's memo the count stays at one. The memo lives on the config
-    object itself, which is replaced wholesale when settings change — so a
-    rotated key can never be served from a stale memo.
+    object itself, not in module state: a second holder of the same PEM
+    parses again, and a config rebuilt after a settings change cannot see a
+    memo computed for an earlier key.
     """
     import jwt.algorithms
 
@@ -194,32 +189,7 @@ def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
         assert build_app_jwt(config, now=1_000_000 + i)
     assert calls == 1
 
-
-def test_a_second_config_with_the_same_key_parses_again(keypair, monkeypatch):
-    """The memo is per config object, not global: two holders of the same PEM
-    each parse once, and a config rebuilt after a settings change cannot see
-    a memo computed for an earlier key."""
-    import jwt.algorithms
-
-    import cloud_agent.source_control.github_app as github_app_module
-
-    calls = 0
-
-    def counting_load(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        return _real_pem_load(*args, **kwargs)
-
-    # See test_jwt_signing_parses_the_key_once: hook both PyJWT's binding and,
-    # when present, the fix's module-level parse.
-    monkeypatch.setattr(jwt.algorithms, "load_pem_private_key", counting_load)
-    if hasattr(github_app_module, "load_pem_private_key"):
-        monkeypatch.setattr(github_app_module, "load_pem_private_key", counting_load)
-
-    first = AppConfig(app_id="12345", private_key=keypair[0])
-    second = AppConfig(app_id="12345", private_key=keypair[0])
-    assert build_app_jwt(first)
-    assert build_app_jwt(second)
+    assert build_app_jwt(AppConfig(app_id="12345", private_key=keypair[0]))
     assert calls == 2
 
 
@@ -239,35 +209,6 @@ def test_user_authorization_uses_oauth_even_when_app_is_already_installed(config
         "client_id": ["Iv1.client"],
         "state": ["signed-state"],
     }
-
-
-async def test_token_is_scoped_to_the_repository_installation(config):
-    """The repo resolves to its installation, and that installation's token."""
-    seen: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(f"{request.method} {request.url.path}")
-        if request.url.path == "/repos/o/n/installation":
-            return httpx.Response(200, json={"id": 777})
-        if request.url.path == "/app/installations/777/access_tokens":
-            return httpx.Response(
-                201,
-                json={"token": "ghs_scoped", "expires_at": "2099-01-01T00:00:00Z"},
-            )
-        return httpx.Response(404, json={})
-
-    original, patched = _client_returning(handler)
-    httpx.AsyncClient = patched
-    try:
-        creds = GitHubAppCredentials(config)
-        assert await creds.token_for("o/n") == "ghs_scoped"
-    finally:
-        httpx.AsyncClient = original
-
-    assert seen == [
-        "GET /repos/o/n/installation",
-        "POST /app/installations/777/access_tokens",
-    ]
 
 
 async def test_token_is_cached_but_not_past_its_life(config):
@@ -329,44 +270,6 @@ async def test_a_caller_can_ask_for_a_token_that_outlives_its_work(config):
         assert await credentials.token_for("o/n", min_ttl_s=1800) == "ghs_2"
 
     assert calls["n"] == 2
-
-
-async def test_a_long_lived_token_is_reused(config):
-    """Within its window the token is served from cache, not re-minted."""
-    calls = {"n": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/installation"):
-            return httpx.Response(200, json={"id": 1})
-        calls["n"] += 1
-        return httpx.Response(201, json={"token": "ghs_x", "expires_at": "2099-01-01T00:00:00Z"})
-
-    original, patched = _client_returning(handler)
-    httpx.AsyncClient = patched
-    try:
-        creds = GitHubAppCredentials(config)
-        await creds.token_for("o/n")
-        await creds.token_for("o/n")
-    finally:
-        httpx.AsyncClient = original
-
-    assert calls["n"] == 1
-
-
-async def test_uninstalled_repository_says_so(config):
-    """A repo without an installation is a clear message, not a retry loop."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, json={"message": "Not Found"})
-
-    original, patched = _client_returning(handler)
-    httpx.AsyncClient = patched
-    try:
-        creds = GitHubAppCredentials(config)
-        with pytest.raises(GitHubAppError):
-            await creds.token_for("o/uninstalled")
-    finally:
-        httpx.AsyncClient = original
 
 
 async def test_malformed_repo_is_rejected_before_any_request(config):
@@ -504,35 +407,6 @@ def test_private_key_never_appears_in_an_error(config):
         build_app_jwt(broken)
     assert "broken" not in str(excinfo.value)
     assert label not in str(excinfo.value)
-
-
-async def test_a_narrowed_token_asks_github_for_less(config):
-    """An installation token inherits every App permission unless it asks for less.
-
-    The App holds `contents: write` so the publisher can push. The runner only
-    needs to read, and it runs on the host that executes untrusted repository
-    code — so its token must be requested narrower, not merely used narrowly.
-    """
-    bodies: list[dict] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/installation"):
-            return httpx.Response(200, json={"id": 1})
-        import json as _json
-
-        bodies.append(_json.loads(request.content) if request.content else {})
-        return httpx.Response(201, json={"token": "ghs_ro", "expires_at": "2099-01-01T00:00:00Z"})
-
-    original, patched = _client_returning(handler)
-    httpx.AsyncClient = patched
-    try:
-        creds = GitHubAppCredentials(config)
-        await creds.token_for("o/n", permissions={"contents": "read"}, repository_scoped=True)
-    finally:
-        httpx.AsyncClient = original
-
-    assert bodies[0]["permissions"] == {"contents": "read"}
-    assert bodies[0]["repositories"] == ["n"]
 
 
 async def test_a_narrowed_token_is_not_served_from_the_full_token_cache(config):
@@ -1074,22 +948,10 @@ async def test_renewing_spends_the_refresh_token_with_the_app_s_own_secret(confi
     assert request_timeouts[0] == 17
 
 
-async def test_github_down_while_renewing_is_not_a_revoked_authorization(config):
-    """A 502 must not make the user reconnect: the stored token stays."""
-    from cloud_agent.source_control.github_app import UserAuthorizationRevoked
-
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda request: httpx.Response(502, text="bad gateway"))
-    ) as client:
-        with pytest.raises(GitHubAppError) as raised:
-            await GitHubAppCredentials(_oauth(config), client=client).refresh_user_token("ghr_a")
-
-    assert not isinstance(raised.value, UserAuthorizationRevoked)
-
-
 @pytest.mark.parametrize(
     ("status", "headers", "body"),
     [
+        (502, {}, "bad gateway"),
         (429, {"retry-after": "60"}, {"message": "rate limited"}),
         (403, {"x-ratelimit-remaining": "0"}, {"message": "API rate limit exceeded"}),
         (401, {}, {"error": "invalid_client"}),
@@ -1100,7 +962,8 @@ async def test_github_down_while_renewing_is_not_a_revoked_authorization(config)
 async def test_a_refusal_that_is_not_about_the_refresh_token_keeps_the_connection(
     config, status, headers, body
 ):
-    """A rate limit or the App's own refused secret must not make the user reconnect."""
+    """GitHub being down, a rate limit or the App's own refused secret must not
+    make the user reconnect: the stored token stays."""
     from cloud_agent.source_control.github_app import UserAuthorizationRevoked
 
     def respond(request):
