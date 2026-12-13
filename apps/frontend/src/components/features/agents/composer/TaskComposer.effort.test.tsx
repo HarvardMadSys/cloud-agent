@@ -220,7 +220,11 @@ describe('TaskComposer reasoning levels', () => {
     });
   });
 
-  it('says when the provider declares nothing and offers Auto alone', async () => {
+  it('says when the provider declares nothing and offers Auto alone, leaving a provided model to its administrator', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue({
+      ...config(),
+      provided_sources: [providedSource(['house-model'], {}, ['codex'])],
+    });
     render(<TaskComposer />);
     await chooseRepository();
     choose('Agent', 'Codex');
@@ -230,16 +234,7 @@ describe('TaskComposer reasoning levels', () => {
     expect(screen.getByText(/does not declare which reasoning levels/)).toHaveTextContent(
       'Refresh its reasoning levels in Settings',
     );
-  });
-
-  it('leaves the undeclared levels of a provided model to its administrator', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue({
-      ...config(),
-      provided_sources: [providedSource(['house-model'], {}, ['codex'])],
-    });
-    render(<TaskComposer />);
-    await chooseRepository();
-    choose('Agent', 'Codex');
+    // A provided model's undeclared levels are its administrator's to refresh.
     choose('Model', 'house-model');
     expect(reasoningOptions()).toEqual(['Auto']);
     const note = screen.getByText(/does not declare which reasoning levels/);

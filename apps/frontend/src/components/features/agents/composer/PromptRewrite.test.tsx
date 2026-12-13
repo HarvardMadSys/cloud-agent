@@ -37,16 +37,18 @@ async function ask() {
 beforeEach(() => rewrite.mockReset());
 afterEach(cleanup);
 
-it('rewrites directly by default and applies the prompt without submitting the composer', async () => {
+it('rewrites directly by default, applies the prompt without submitting the composer and keeps the success notice until the draft is edited', async () => {
   const onApply = vi.fn();
   const onSubmit = vi.fn((event) => event.preventDefault());
   const onActiveChange = vi.fn();
-  rewrite.mockResolvedValue({ kind: 'prompt', prompt: 'Build a dashboard for weekly revenue.' });
-  render(
+  const result = 'Build a dashboard for weekly revenue.';
+  rewrite.mockResolvedValue({ kind: 'prompt', prompt: result });
+  const composer = (value: string) => (
     <form onSubmit={onSubmit}>
-      <PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />
-    </form>,
+      <PromptRewrite {...initial} value={value} onApply={onApply} onActiveChange={onActiveChange} />
+    </form>
   );
+  const view = render(composer(initial.value));
   expect(screen.getByRole('checkbox')).not.toBeChecked();
   await act(async () => start());
   expect(rewrite).toHaveBeenCalledWith(
@@ -58,9 +60,16 @@ it('rewrites directly by default and applies the prompt without submitting the c
     },
     expect.any(AbortSignal),
   );
-  expect(onApply).toHaveBeenCalledWith('Build a dashboard for weekly revenue.');
+  expect(onApply).toHaveBeenCalledWith(result);
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onActiveChange.mock.calls.map(([active]) => active)).toEqual([false, true, false]);
+  // The parent applies the prompt: the notice stays until the draft is edited.
+  view.rerender(composer(result));
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Prompt rewritten. Review it before sending.',
+  );
+  view.rerender(composer(`${result} Edited.`));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('collects every clarification answer before generating and applying a comprehensive prompt', async () => {
@@ -138,20 +147,6 @@ it('cancels clarification questions without changing the draft', async () => {
   expect(onApply).not.toHaveBeenCalled();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveFocus();
-});
-
-it('keeps the success notice when the parent applies the prompt and clears it after editing', async () => {
-  const onApply = vi.fn();
-  const result = 'Build a dashboard for weekly revenue';
-  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: result });
-  const view = render(<PromptRewrite {...initial} onApply={onApply} />);
-  await act(async () => start());
-  view.rerender(<PromptRewrite {...initial} value={result} onApply={onApply} />);
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Prompt rewritten. Review it before sending.',
-  );
-  view.rerender(<PromptRewrite {...initial} value={`${result}.`} onApply={onApply} />);
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it.each([

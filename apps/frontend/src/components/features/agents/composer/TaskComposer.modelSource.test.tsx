@@ -165,6 +165,8 @@ describe('TaskComposer model sources', () => {
   it('offers a connection only to the agents that speak its protocol', async () => {
     render(<TaskComposer />);
     await chooseRepository();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on my key' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
     fireEvent.click(screen.getByLabelText('Model'));
     // `shared` is listed by both connections, so it names the one it is on.
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -173,6 +175,11 @@ describe('TaskComposer model sources', () => {
     ]);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     choose('Agent', 'Codex');
+    // Switched to an agent its connection cannot serve, the pick is marked and holds Run.
+    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription(
+      'shared · Other provider (unavailable)',
+    );
+    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Model'));
     // The remembered pick stays in view, marked, rather than becoming its namesake.
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -246,12 +253,15 @@ describe('TaskComposer model sources', () => {
     );
     render(<TaskComposer />);
     await chooseRepository();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on my key' } });
     // Claude Code is the first agent, and no connection serves it.
     expect(screen.getByLabelText('Agent')).toHaveValue('claude-code');
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('mine (unavailable)');
     expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
     choose('Agent', 'Codex');
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('mine');
+    // Only the model held Run: with a task typed, Codex on it can run.
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
   });
 
   it('restores a personal pick from the GitHub return receipt', async () => {
@@ -312,29 +322,6 @@ describe('TaskComposer model sources', () => {
       model_connection_id: messages,
     });
     expect(body).not.toHaveProperty('reasoning_effort');
-  });
-
-  it('marks a Messages pick unavailable once the agent is switched to one it cannot serve', async () => {
-    const messages = 'mconn_fedcba9876543210fedcba9876543210';
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({
-        model_connections: [
-          {
-            id: messages,
-            name: 'Claude gateway',
-            models: ['shared'],
-            model_runtimes: { shared: ['claude-code'] },
-            model_efforts: undeclaredEfforts({ shared: ['claude-code'] }),
-          },
-        ],
-      }),
-    );
-    render(<TaskComposer />);
-    await chooseRepository();
-    choose('Model', 'shared');
-    choose('Agent', 'Codex');
-    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('shared (unavailable)');
-    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
   });
 
   it('runs Codex on a model verified only for Chat, without saying how it is reached', async () => {
