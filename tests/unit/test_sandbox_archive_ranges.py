@@ -218,6 +218,15 @@ def test_an_object_that_is_not_the_receipts_is_refused_without_retrying(
     tmp_path, overrides, message
 ):
     client = _RangedS3()
+    bodies: list[io.BytesIO] = []
+    original_get = client.get_object
+
+    def recorded(**kwargs: Any) -> dict[str, Any]:
+        answer = original_get(**kwargs)
+        bodies.append(answer["Body"])
+        return answer
+
+    client.get_object = recorded  # type: ignore[method-assign]
 
     with (
         (tmp_path / "spool").open("w+b") as output,
@@ -226,6 +235,8 @@ def test_an_object_that_is_not_the_receipts_is_refused_without_retrying(
         _download(client, output, **overrides)
 
     assert len(client.requests) == len(_ranges(client)), "no range was fetched twice"
+    # Even a range refused on its headers closes its body.
+    assert bodies and all(body.closed for body in bodies)
 
 
 def test_a_range_stopped_by_a_later_ones_mismatch_does_not_hide_it(tmp_path):
@@ -289,27 +300,6 @@ def test_a_first_range_that_cannot_be_read_back_stops_the_others(tmp_path, monke
         )
 
     assert len(_ranges(client)) < 32, "the ranges still queued were never fetched"
-
-
-def test_a_range_refused_on_its_headers_still_closes_its_body(tmp_path):
-    client = _RangedS3()
-    bodies: list[io.BytesIO] = []
-    original_get = client.get_object
-
-    def recorded(**kwargs: Any) -> dict[str, Any]:
-        answer = original_get(**kwargs)
-        bodies.append(answer["Body"])
-        return answer
-
-    client.get_object = recorded  # type: ignore[method-assign]
-
-    with (
-        (tmp_path / "spool").open("w+b") as output,
-        pytest.raises(SandboxArchiveDownloadError, match="not the size its receipt names"),
-    ):
-        _download(client, output, size=len(_BODY) - 1)
-
-    assert bodies and all(body.closed for body in bodies)
 
 
 @pytest.mark.parametrize("mode", ["a+b", "wb"])

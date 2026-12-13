@@ -731,33 +731,12 @@ def test_final_marker_response_loss_reuses_the_known_receipt_without_reupload() 
 )
 def test_initial_recovery_uses_marker_policy_before_current_policy(current_policy) -> None:
     manager = _MarkerManager()
-    manager.initial_marker = _initial_marker(_policy(1))
+    manager.initial_marker = _initial_marker(_policy(1), preparation_id="ajob_abandoned")
     controller, services = _controller(manager)
     controller.start()
     controller.apply(current_policy)
 
-    status = controller.probe_initial(
-        _initial_backend(),
-        expected_container_id="container",
-        preparation_id="ajob",
-        members=(),
-    )
-
-    recovered = next(service for service in services if service.initial_probe_calls)
-    assert status["stored"] is True
-    assert recovered.config.revision == 1
-    assert recovered.config.kms_key_arn == _KMS_KEY
-    assert recovered.config.max_archive_bytes == 2 * 1024 * 1024 * 1024
-    controller.close()
-
-
-def test_new_first_turn_recovers_the_abandoned_jobs_prepared_marker() -> None:
-    manager = _MarkerManager()
-    manager.initial_marker = _initial_marker(_policy(1), preparation_id="ajob_abandoned")
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(_policy(2))
-
+    # A new first turn recovers the abandoned job's prepared marker.
     status = controller.probe_initial(
         _initial_backend(),
         expected_container_id="container",
@@ -767,6 +746,9 @@ def test_new_first_turn_recovers_the_abandoned_jobs_prepared_marker() -> None:
 
     recovered = next(service for service in services if service.initial_probe_calls)
     assert status["stored"] is True
+    assert recovered.config.revision == 1
+    assert recovered.config.kms_key_arn == _KMS_KEY
+    assert recovered.config.max_archive_bytes == 2 * 1024 * 1024 * 1024
     assert recovered.initial_probe_preparation_ids == ["ajob_abandoned"]
     controller.close()
 
