@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import quote, urlencode
@@ -70,6 +71,10 @@ if TYPE_CHECKING:
 
 NodeType = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
 _RESOURCE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+#: A Nova flavor ID, which Nova's own schema allows to be any such string, not
+#: only a UUID: CHI@TACC's bare-metal flavor ID is ``baremetal``. It is sent
+#: only in a request body, never in a path.
+_FLAVOR_ID = r"^[A-Za-z0-9._-](?:[A-Za-z0-9. _-]{0,253}[A-Za-z0-9._-])?$"
 #: Blazar's lease date format; it keeps whole minutes, in UTC.
 _BLAZAR_DATE = "%Y-%m-%d %H:%M"
 #: Where the node's metadata records the lease it was booted for.
@@ -100,7 +105,7 @@ class ChameleonConfig(ComputeValue):
     host_reservation_id: str | None = None
     floatingip_reservation_id: str | None = None
     image_id: str | None = None
-    flavor_id: str | None = None
+    flavor_id: str | None = Field(default=None, pattern=_FLAVOR_ID)
     network_id: str | None = None
     #: The project the lease belongs to. A 404 answered with a token of that
     #: project proves the lease is gone; any other project's answer does not.
@@ -133,7 +138,6 @@ class ChameleonConfig(ComputeValue):
         "host_reservation_id",
         "floatingip_reservation_id",
         "image_id",
-        "flavor_id",
         "network_id",
     )
     @classmethod
@@ -309,9 +313,13 @@ class ChameleonProvider(ComputeProvider):
         return json_object(response, service, "GET", path)
 
     async def _named_id(
-        self, session: Session, service: str, path: str, key: str, name: str
+        self, session: Session, service: str, path: str, key: str, name: str, *, uuid: bool = True
     ) -> str:
-        """The UUID of the one active resource with this name, newest first for images."""
+        """The ID of the one active resource with this name, newest first for images.
+
+        Glance and Neutron IDs are UUIDs, returned canonical. A Nova flavor ID
+        is a string of Nova's own and is returned as Nova gave it.
+        """
         items = [
             item
             for item in _list(await self._get(session, service, path), key)
@@ -319,12 +327,20 @@ class ChameleonProvider(ComputeProvider):
             and str(item.get("status", "active")).lower() in {"active", "available"}
         ]
         items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        kind = key.rstrip("s")
         if not items or not isinstance(items[0].get("id"), str):
             raise ProviderError(
-                "invalid_configuration",
-                f"This Chameleon site has no {key.rstrip('s')} named {name}.",
+                "invalid_configuration", f"This Chameleon site has no {kind} named {name}."
             )
-        return str(UUID(items[0]["id"]))
+        found: str = items[0]["id"]
+        try:
+            if uuid:
+                return str(UUID(found))
+            if re.fullmatch(_FLAVOR_ID, found):
+                return found
+        except ValueError:
+            pass
+        raise ProviderError("invalid_response", f"Chameleon returned an invalid {kind} ID")
 
     async def _resolve_names(self, session: Session, config: ChameleonConfig) -> dict[str, str]:
         """Find the image, flavor and networks once, before anything is reserved."""
@@ -337,7 +353,7 @@ class ChameleonProvider(ComputeProvider):
                 config.image,
             ),
             "flavor_id": await self._named_id(
-                session, "compute", "/flavors/detail", "flavors", config.flavor
+                session, "compute", "/flavors/detail", "flavors", config.flavor, uuid=False
             ),
             "network_id": await self._named_id(
                 session,

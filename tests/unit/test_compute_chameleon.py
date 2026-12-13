@@ -85,6 +85,7 @@ class Site:
         self.floating = {"id": str(uuid4()), "port_id": None, "floating_ip_address": "129.114.1.5"}
         self.port = str(uuid4())
         self.refuse_types: set[str] = set()
+        self.image_id, self.flavor_id = IMAGE, FLAVOR
         self.catalog_host = SITE
         self.tokens_issued = 0
         self.delete_status = 200
@@ -115,9 +116,12 @@ class Site:
             return httpx.Response(401, json={"error": {"message": "token revoked"}})
         assert request.headers["x-auth-token"] == self.token()
         if path == "/v2/images":
-            return httpx.Response(200, json={"images": [self.named(IMAGE, query["name"][0])]})
+            return httpx.Response(
+                200, json={"images": [self.named(self.image_id, query["name"][0])]}
+            )
         if path == "/v2.1/flavors/detail":
-            return httpx.Response(200, json={"flavors": [{"id": FLAVOR, "name": "baremetal"}]})
+            flavor = {"id": self.flavor_id, "name": "baremetal"}
+            return httpx.Response(200, json={"flavors": [flavor]})
         if path == "/v2.0/networks":
             ids = {"sharednet1": NETWORK, "public": PUBLIC}
             name = query["name"][0]
@@ -388,6 +392,27 @@ async def test_every_type_refused_is_a_retryable_capacity_refusal(site, provider
     with pytest.raises(ProviderError) as refused:
         await provider.acquire(request, intent(request))
     assert (refused.value.code, refused.value.retryable) == ("capacity_unavailable", True)
+    assert site.leases == {}
+
+
+async def test_a_flavor_id_is_novas_own_string(site, provider):
+    # CHI@TACC's bare-metal flavor ID is "baremetal" (CHI@UC's is a UUID).
+    site.flavor_id = "baremetal"
+    ref = await acquired(provider)
+    assert ref.config["flavor_id"] == "baremetal"
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    server = next(iter(site.servers.values()))
+    assert server["request"]["server"]["flavorRef"] == "baremetal"
+
+
+@pytest.mark.parametrize(("field", "value"), [("image_id", "baremetal"), ("flavor_id", "a/b")])
+async def test_a_malformed_resource_id_reserves_nothing(site, provider, field, value):
+    setattr(site, field, value)
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert refused.value.code == "invalid_response"
     assert site.leases == {}
 
 
