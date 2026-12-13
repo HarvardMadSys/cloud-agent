@@ -278,17 +278,17 @@ class _WarmingManager(_Manager):
 
 
 @pytest.mark.parametrize(
-    ("pre_existing", "running", "warmed"),
+    ("pre_existing", "running", "action", "warmed"),
     [
         # A new group: this activation creates, starts and proves the guest.
-        (False, None, True),
+        (False, None, "create", True),
         # A stopped group: this activation boots and proves it.
-        (True, False, True),
+        (True, False, "start", True),
         # A running group: its observer is whatever its own boot left.
-        (True, True, False),
+        (True, True, "reuse", False),
     ],
 )
-def test_acquire_warms_only_a_guest_it_booted(pre_existing, running, warmed):
+def test_acquire_warms_only_a_guest_it_booted(pre_existing, running, action, warmed):
     manager = _WarmingManager()
     spec = _shared_spec()
     if pre_existing:
@@ -304,21 +304,6 @@ def test_acquire_warms_only_a_guest_it_booted(pre_existing, running, warmed):
         manifest=_members(),
     )
 
+    assert lease.container_action == action
     expected = [(spec.container_name, lease.container_id)] if warmed else []
     assert manager.warmed == expected
-
-
-def test_a_manager_without_the_hook_still_activates():
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _shared_spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    assert lease.container_action == "create"

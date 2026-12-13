@@ -113,8 +113,8 @@ async def _open(queries: Queries, signal: JobEventSignal | None) -> Any:
 
 
 async def _settle() -> None:
-    """Let the stream reach its wait."""
-    await asyncio.sleep(0.05)
+    """Let the stream reach its wait: nothing it awaits before then leaves the loop."""
+    await asyncio.sleep(0.01)
 
 
 @pytest.fixture

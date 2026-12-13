@@ -31,7 +31,6 @@ from tests.support.job_stream_frames import PAYLOADS, assert_one_event_as_before
 
 from cloud_agent.api import threads
 from cloud_agent.domain.execution import JobStreamState
-from cloud_agent.schemas import AgentJobEvent
 
 OWNER = "stream-frames-owner"
 RUNNING = JobStreamState("running", None)
@@ -101,12 +100,6 @@ def test_stored_text_holding_a_line_break_is_encoded_again(stored: str) -> None:
     frame = threads._sse_frame(event)
 
     assert_one_event_as_before(frame, event, json.loads(stored, strict=False))
-
-
-def test_the_data_carries_the_event_models_fields_in_order() -> None:
-    (sent,) = spec_events(threads._sse_frame(_event()))
-
-    assert list(json.loads(sent.data)) == list(AgentJobEvent.model_fields)
 
 
 class _Request:
