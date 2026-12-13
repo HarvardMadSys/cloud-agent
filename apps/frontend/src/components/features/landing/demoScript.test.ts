@@ -26,30 +26,28 @@ function askingFrames(index: number): DemoFrame[] {
 
 describe('the home page demo script', () => {
   it.each(EXAMPLES.map((example) => [example.title, example] as const))(
-    '%s starts a new conversation on the agent last used',
+    '%s plays from a new conversation on the agent last used through every step to a pull request shown only after Create PR',
     (_, example) => {
+      // It starts a new conversation on the agent last used.
       const start = frameAfter(example, -1, 'kilo');
       expect(start).toEqual(initialFrame('kilo'));
       expect(start.sent).toBe(false);
       expect(start.status).toBe('none');
-    },
-  );
 
-  it.each(EXAMPLES.map((example) => [example.title, example] as const))(
-    '%s picks its agent and types the whole prompt before sending',
-    (_, example) => {
+      // It picks its agent and types the whole prompt before sending.
       const asked = frameAfter(example, 0, 'kilo');
       expect(asked.agent).toBe(example.agent);
       expect(asked.highlight).toBe(example.agent);
       expect(asked.picker).toBe(false);
       expect(asked.typed).toBe(example.prompt);
       expect(asked.sent).toBe(false);
-    },
-  );
 
-  it.each(EXAMPLES.map((example) => [example.title, example] as const))(
-    '%s finishes every step, and its clock ends on the time the answer reports',
-    (_, example) => {
+      // It finishes every step, its clock counting up, never down, to the time the answer reports.
+      const clocks = stageBeats(example, 1)
+        .map((beat) => beat.patch.clock)
+        .filter((clock): clock is number => clock !== undefined);
+      expect(clocks).toEqual([...clocks].sort((a, b) => a - b));
+      expect(clocks.at(-1)).toBe(example.seconds);
       const worked = frameAfter(example, 1, 'kilo');
       expect(worked).toMatchObject({
         sent: true,
@@ -66,13 +64,9 @@ describe('the home page demo script', () => {
       expect(visibleTerminal(example, worked)).toEqual(
         example.steps.flatMap((step) => step.terminal ?? []),
       );
-    },
-  );
 
-  it.each(EXAMPLES.map((example) => [example.title, example] as const))(
-    '%s only shows a pull request after Create PR was pressed',
-    (_, example) => {
-      let frame = frameAfter(example, 1, 'kilo');
+      // It only shows a pull request after Create PR was pressed.
+      let frame = worked;
       for (const beat of stageBeats(example, 2)) {
         frame = { ...frame, ...beat.patch };
         // The card may say "draft pull request" only once the row says it opened.
@@ -83,16 +77,6 @@ describe('the home page demo script', () => {
       expect(frame.checksPassed).toBe(true);
     },
   );
-
-  it('counts the clock up, never down, while the agent works', () => {
-    for (const example of EXAMPLES) {
-      const clocks = stageBeats(example, 1)
-        .map((beat) => beat.patch.clock)
-        .filter((clock): clock is number => clock !== undefined);
-      expect(clocks).toEqual([...clocks].sort((a, b) => a - b));
-      expect(clocks.at(-1)).toBe(example.seconds);
-    }
-  });
 
   it('prints a step’s command when it starts and its result when it ends', () => {
     const example = EXAMPLES[0];
