@@ -92,20 +92,27 @@ class ComputeSecretStore:
         except (CredentialCipherError, ValueError, TypeError):
             raise ComputeSecretError("compute credential cannot be decrypted") from None
 
+    #: Non-secret connection settings an adapter may read by reference: the
+    #: verified host-key list, and where an OpenStack application credential
+    #: authenticates and which credential its secret belongs to.
+    CONFIGURATION_FIELDS = frozenset({"known_hosts", "auth_url", "application_credential_id"})
+
     async def resolve(self, reference: str) -> str:
-        """Resolve a private key, API token, or explicitly verified host-key list."""
+        """Resolve a private key, API token, or one of a connection's verified settings."""
         connection_id, separator, field = reference.partition(":")
-        if separator and field != "known_hosts":
+        if separator and field not in self.CONFIGURATION_FIELDS:
             raise ComputeSecretError("unsupported compute credential reference")
         record = await self._connections.get_connection(connection_id)
         if record is None:
             raise ComputeSecretError("compute connection no longer exists")
-        if field == "known_hosts":
+        if field:
             configuration = record.get("configuration") or {}
-            known_hosts = configuration.get("known_hosts")
-            if not isinstance(known_hosts, str) or not known_hosts.strip():
-                raise ComputeSecretError("verified SSH host keys have not been configured")
-            return known_hosts
+            value = configuration.get(field)
+            if not isinstance(value, str) or not value.strip():
+                if field == "known_hosts":
+                    raise ComputeSecretError("verified SSH host keys have not been configured")
+                raise ComputeSecretError("compute connection setting has not been configured")
+            return value
         return self.decrypt(connection_id, record["provider_id"], record["secret_ciphertext"])
 
     def _require_cipher(self) -> CredentialCipher:

@@ -156,7 +156,7 @@ class ServerQueries:
         ]
         configuration = row.get("configuration") or {}
         ssh_host_key_policy: str | None = None
-        if row["provider_id"] == "cloudlab":
+        if row["provider_id"] in {"cloudlab", "chameleon"}:
             if configuration.get("host_key_source") == "registration":
                 ssh_host_key_policy = "registration"
             else:

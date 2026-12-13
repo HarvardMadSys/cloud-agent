@@ -200,7 +200,7 @@ class AddComputeConnection(ComputeRequest):
     """Create a named, write-only credential in the control plane."""
 
     name: str = Field(min_length=1, max_length=120)
-    provider_id: Literal["existing_ssh", "cloudlab"]
+    provider_id: Literal["existing_ssh", "cloudlab", "chameleon"]
     configuration: dict[str, Any] = Field(default_factory=dict)
     secret: SecretStr = Field(min_length=1, max_length=65536)
 
@@ -319,7 +319,7 @@ class AddServerRequest(ComputeRequest):
 
     request_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
-    provider_id: Literal["existing_ssh", "cloudlab"]
+    provider_id: Literal["existing_ssh", "cloudlab", "chameleon"]
     mode: Literal["attach", "provision"]
     connection_id: str = Field(min_length=1, max_length=128)
     ssh_connection_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -360,7 +360,7 @@ class ImportComputeRequest(ComputeRequest):
 
     request_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
-    provider_id: Literal["cloudlab"]
+    provider_id: Literal["cloudlab", "chameleon"]
     connection_id: str = Field(min_length=1, max_length=128)
     configuration: dict[str, Any] = Field(default_factory=dict)
 

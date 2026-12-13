@@ -114,7 +114,10 @@ def picks_node_type(allocation: dict[str, Any]) -> bool:
     """
     configuration = allocation.get("configuration") or {}
     return (
-        allocation.get("mode") == "provision"
+        # CloudLab accepts an experiment before placing it; other providers
+        # refuse a type they cannot place when it is requested.
+        allocation.get("provider_id") == "cloudlab"
+        and allocation.get("mode") == "provision"
         and allocation.get("management_mode") == "manage"
         and bool(configuration.get("node_types"))
         and chosen_node_type(configuration) is None
@@ -209,6 +212,7 @@ class ComputeAcquisition:
                 diagnostics=diagnostics,
             )
         if observation.state != "ready":
+            await self.advance(operation, allocation, observation)
             await self.reconciler._finish(
                 operation,
                 "waiting",
@@ -411,6 +415,40 @@ class ComputeAcquisition:
             "ready",
             "Server is ready. It can now be selected as the global sandbox location.",
             result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
+        )
+
+    async def advance(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> None:
+        """Let the provider take the next step of a pending server this control plane creates.
+
+        Only a managed provision of this control plane's own is advanced; an
+        attached or imported resource is observed, never changed. The step is
+        checkpointed first, like every provider mutation, and the node's
+        registration token is minted only when the provider is about to hand
+        it to a new machine.
+        """
+        if (
+            observation.state != "pending"
+            or allocation.get("mode") != "provision"
+            or allocation.get("management_mode") != "manage"
+            or operation["kind"] != "acquire"
+        ):
+            return
+        provider = self.commands.registry.get(allocation["provider_id"]).provider
+        if not provider.capabilities().can_advance:
+            return
+        await self.reconciler._checkpoint(operation, "advancing", {"external_pending": True})
+
+        async def registration() -> NodeRegistration:
+            return await self.open_registration(operation, allocation)
+
+        await provider.advance(
+            observation.ref,
+            registration=registration if registers_host_keys(allocation) else None,
         )
 
     async def open_registration(

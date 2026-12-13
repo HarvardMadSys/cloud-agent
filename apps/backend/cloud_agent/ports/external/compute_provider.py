@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this annotation at runtime
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 # One OpenSSH public key: algorithm and base64 body, without a comment.
 HOST_KEY_PATTERN = r"^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$"
@@ -36,6 +39,8 @@ class ProviderCapabilities(ComputeValue):
     acquisition_modes: tuple[Literal["attach", "provision"], ...]
     can_extend: bool = False
     can_release: bool = False
+    #: A provision takes further steps after ``acquire``; see ``advance``.
+    can_advance: bool = False
 
 
 class NodeRegistration(ComputeValue):
@@ -207,6 +212,27 @@ class ComputeProvider(ABC):
     async def inspect(self, ref: ResourceRef) -> ResourceObservation:
         """Observe the exact resource identity and its full known node scope."""
         ...
+
+    async def advance(
+        self,
+        ref: ResourceRef,
+        *,
+        registration: Callable[[], Awaitable[NodeRegistration]] | None = None,
+    ) -> bool:
+        """Take the next step of a pending provision that only the provider can take.
+
+        Some clouds create a machine in several requests, each allowed only
+        once the previous resource is ready: a reservation, then the server on
+        it, then its public address. ``acquire`` sends the first; the
+        orchestrator calls this, after a checkpoint, on each poll that finds
+        the resource still pending. Every step must be idempotent: it looks
+        for what an earlier, possibly unanswered request created before
+        sending another. ``registration`` mints the node's one-time
+        registration token; call it only immediately before the request that
+        hands the token to a new machine. Return whether a request was sent.
+        Only adapters that declare ``can_advance`` are called.
+        """
+        return False
 
     async def extend(self, ref: ResourceRef, request: ExtendRequest) -> ProviderReceipt:
         """Request the fixed expiration target and preserve its actual observed result."""

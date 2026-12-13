@@ -145,13 +145,35 @@ def next_node_type(
     return None, "candidates_exhausted"
 
 
-def candidate_configuration(
-    source: dict[str, Any], policy: RenewalPolicy, node_type: str
-) -> dict[str, Any]:
-    """Derive a replacement's provider request from the node it replaces."""
-    configuration = {
-        key: value for key, value in source.items() if key not in {"external_id", "name"}
+#: What a server's configuration records about its own resources, which a
+#: replacement must never reuse: the identity, and for Chameleon the lease's
+#: reservations and the IDs resolved when it was created.
+_OWN_RESOURCE_KEYS = frozenset(
+    {
+        "external_id",
+        "name",
+        "server_id",
+        "host_reservation_id",
+        "floatingip_reservation_id",
+        "image_id",
+        "flavor_id",
+        "network_id",
     }
+)
+
+
+def candidate_configuration(
+    source: dict[str, Any], policy: RenewalPolicy, node_type: str, provider_id: str = "cloudlab"
+) -> dict[str, Any]:
+    """Derive a replacement's provider request from the node it replaces.
+
+    CloudLab selects hardware through a profile parameter; Chameleon reserves
+    the named node type directly.
+    """
+    configuration = {key: value for key, value in source.items() if key not in _OWN_RESOURCE_KEYS}
+    if provider_id == "chameleon":
+        configuration["node_type"] = node_type
+        return configuration
     configuration["bindings"] = {
         **(source.get("bindings") or {}),
         policy.node_type_binding: node_type,
@@ -342,7 +364,7 @@ class ComputeRotation:
                 operation,
                 None,
                 "autoscaling_managed",
-                "CloudLab autoscaling does not support node replacement.",
+                "Autoscaling does not support node replacement.",
             )
             return
         try:
@@ -615,7 +637,10 @@ class ComputeRotation:
             return None
         entry = self.commands.registry.get(allocation["provider_id"])
         configuration = entry.provider.validate_config(
-            "provision", candidate_configuration(allocation["configuration"], policy, node_type)
+            "provision",
+            candidate_configuration(
+                allocation["configuration"], policy, node_type, allocation["provider_id"]
+            ),
         )
         parameters = {
             "rotation_operation_id": operation["id"],
