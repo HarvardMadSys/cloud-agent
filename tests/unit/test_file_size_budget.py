@@ -24,22 +24,19 @@ TEST_LIMIT = 2000
 #: first behavior-focused splits. These entries become stale on any shrink, so
 #: they can only move downward.
 TEST_BASELINE = {
-    "tests/integration/servers/test_pending_message_queue.py": 2078,
-    "tests/integration/storage/test_agent_job_store.py": 4995,
-    "tests/integration/storage/test_compute_resources.py": 3830,
-    "tests/integration/storage/test_goal_store.py": 2114,
-    "tests/integration/storage/test_host_pool_store.py": 3063,
-    "tests/integration/storage/test_mcp_connection_store.py": 2711,
-    "tests/servers/test_admin_compute.py": 2013,
-    "tests/servers/test_agent_jobs_api.py": 5760,
-    "tests/unit/test_agent_runner.py": 2227,
-    "tests/unit/test_agent_sandbox_manager.py": 3128,
-    "tests/unit/test_chat_sandbox.py": 2829,
-    "tests/unit/test_host_pool_api.py": 3197,
-    "tests/unit/test_mcp_connections_api.py": 2797,
-    "tests/unit/test_retained_deploy.py": 2054,
-    "tests/unit/test_runner_host_service.py": 2587,
-    "tests/unit/test_shared_session_supervisor.py": 4604,
+    "tests/integration/servers/test_pending_message_queue.py": 2021,
+    "tests/integration/storage/test_agent_job_store.py": 4874,
+    "tests/integration/storage/test_compute_resources.py": 3788,
+    "tests/integration/storage/test_host_pool_store.py": 2694,
+    "tests/integration/storage/test_mcp_connection_store.py": 2524,
+    "tests/servers/test_agent_jobs_api.py": 5559,
+    "tests/unit/test_agent_runner.py": 2139,
+    "tests/unit/test_agent_sandbox_manager.py": 3114,
+    "tests/unit/test_chat_sandbox.py": 2735,
+    "tests/unit/test_host_pool_api.py": 3082,
+    "tests/unit/test_mcp_connections_api.py": 2698,
+    "tests/unit/test_runner_host_service.py": 2423,
+    "tests/unit/test_shared_session_supervisor.py": 4585,
 }
 
 

@@ -85,12 +85,12 @@
     "tests/unit/deploy/test_artifact_compose.py": 3,
     "tests/unit/deploy/test_publish_inputs.py": 3,
     "tests/unit/deploy/test_release_manifest.py": 2,
-    "tests/unit/test_agent_runtimes.py": 7,
+    "tests/unit/test_agent_runtimes.py": 5,
     "tests/unit/test_agent_sandbox.py": 5,
     "tests/unit/test_agent_sandbox_manager.py": 2,
     "tests/unit/test_chat_group_network.py": 6,
     "tests/unit/test_chat_group_network_prune.py": 2,
-    "tests/unit/test_chat_sandbox.py": 7,
+    "tests/unit/test_chat_sandbox.py": 3,
     "tests/unit/test_chat_sandbox_markers.py": 1,
     "tests/unit/test_cloud_agent_browser.py": 1,
     "tests/unit/test_cloud_agent_mcp.py": 1,
@@ -99,7 +99,7 @@
     "tests/unit/test_compute_host_bootstrap.py": 2,
     "tests/unit/test_context_snapshots.py": 1,
     "tests/unit/test_cross_artifact_contracts.py": 2,
-    "tests/unit/test_deploy_config.py": 20,
+    "tests/unit/test_deploy_config.py": 14,
     "tests/unit/test_env_scan.py": 1,
     "tests/unit/test_environment_snapshots.py": 2,
     "tests/unit/test_github_relay_trust.py": 1,
@@ -112,7 +112,7 @@
     "tests/unit/test_live_sessions.py": 2,
     "tests/unit/test_local_dev_script.py": 2,
     "tests/unit/test_member_preparation.py": 1,
-    "tests/unit/test_network_guard.py": 21,
+    "tests/unit/test_network_guard.py": 19,
     "tests/unit/test_other_runtime_plugins.py": 3,
     "tests/unit/test_platform_instructions.py": 4,
     "tests/unit/test_plugin_installation.py": 4,
@@ -123,7 +123,7 @@
     "tests/unit/test_sandbox_archive_s3.py": 7,
     "tests/unit/test_sandbox_archive_settings.py": 1,
     "tests/unit/test_sandbox_archives.py": 8,
-    "tests/unit/test_sandbox_checkpoints.py": 13,
+    "tests/unit/test_sandbox_checkpoints.py": 12,
     "tests/unit/test_sandbox_python_isolation.py": 2,
     "tests/unit/test_setup_kata_runtime.py": 6,
     "tests/unit/test_shared_session_supervisor.py": 2,
@@ -153,7 +153,7 @@
   },
   "deployment-branding": {
     "apps/frontend/src/app/(agents)/admin/hosts/page.test.tsx": 1,
-    "apps/frontend/src/app/(agents)/connected/page.test.tsx": 7,
+    "apps/frontend/src/app/(agents)/connected/page.test.tsx": 6,
     "apps/frontend/src/app/(agents)/layout.test.tsx": 1,
     "apps/frontend/src/components/features/agents/conversation/TurnFooter.test.tsx": 1,
     "apps/frontend/src/components/features/agents/sidebar/AccountMenu.test.tsx": 2,
@@ -169,6 +169,6 @@
     "tests/unit/test_runtime_downloads.py": 2,
     "tests/unit/test_sandbox_github_auth.py": 6,
     "tests/unit/test_sandbox_network.py": 4,
-    "tests/unit/test_sandbox_stack_project.py": 10
+    "tests/unit/test_sandbox_stack_project.py": 6
   }
 }
