@@ -116,10 +116,27 @@ def test_a_deferred_capture_returns_once_its_bundle_is_durable_and_marked(tmp_pa
     uploader = _Uploader(_config())
     spool = _spool(tmp_path)
     service = _service(manager, uploader, spool)
+    seen: list[list[str]] = []
+    write = manager.write_initial_archive_marker
+
+    def observed(spec, payload: bytes, **kwargs: Any) -> None:
+        [published] = [child for child in tmp_path.iterdir() if not child.name.startswith(".")]
+        seen.append(sorted(path.name for path in published.iterdir()))
+        write(spec, payload, **kwargs)
+
+    manager.write_initial_archive_marker = observed  # type: ignore[method-assign]
 
     receipt = _capture(service, manager, defer_upload=True)
 
+    # A marker never names bytes this host could still lose: it is written once the
+    # hand-off is published (bundle and marker on disk), before it is committed.
+    assert seen == [["bundle.tar.gz", "marker.json"]]
     [entry] = spool.entries()
+    assert sorted(path.name for path in entry.directory.iterdir()) == [
+        "bundle.tar.gz",
+        "committed",
+        "marker.json",
+    ]
     bundle = _bundle(entry)
     assert receipt == {
         "enabled": True,
@@ -149,33 +166,6 @@ def test_a_deferred_capture_returns_once_its_bundle_is_durable_and_marked(tmp_pa
     assert spool.entries() == []
     assert list(tmp_path.iterdir()) == []
     assert service.status()["phases"]["initial"] == {"pending": 0, "uploaded": 1, "failed": 0}
-    service.close()
-
-
-def test_the_marker_is_written_only_once_the_hand_off_is_published(tmp_path) -> None:
-    """A marker never names bytes this host could still lose."""
-    manager = _Manager(_spec(), running=True)
-    spool = _spool(tmp_path)
-    service = _service(manager, _Uploader(_config()), spool)
-    seen: list[list[str]] = []
-    write = manager.write_initial_archive_marker
-
-    def observed(spec, payload: bytes, **kwargs: Any) -> None:
-        [entry] = [child for child in tmp_path.iterdir() if not child.name.startswith(".")]
-        seen.append(sorted(path.name for path in entry.iterdir()))
-        write(spec, payload, **kwargs)
-
-    manager.write_initial_archive_marker = observed  # type: ignore[method-assign]
-    _capture(service, manager, defer_upload=True)
-
-    # Published (bundle and marker on disk), not yet committed.
-    assert seen == [["bundle.tar.gz", "marker.json"]]
-    [entry] = spool.entries()
-    assert sorted(path.name for path in entry.directory.iterdir()) == [
-        "bundle.tar.gz",
-        "committed",
-        "marker.json",
-    ]
     service.close()
 
 
@@ -223,6 +213,12 @@ def test_a_probe_after_the_prompt_ran_uploads_the_hand_off_not_the_workspace(tmp
     # One export: the capture's. Nothing was rebuilt from the changed workspace.
     assert [call["path"] for call in manager.export_calls] == ["/workspace"]
     assert spool.entries() == []
+
+    # The worker's view of the same entry, from before the probe removed it: not uploaded again.
+    assert service.upload_spooled_initial(entry) is None
+
+    assert len(uploader.calls) == 1
+    assert service.status()["phases"]["initial"] == {"pending": 0, "uploaded": 1, "failed": 0}
     service.close()
 
 
@@ -244,23 +240,6 @@ def test_a_hand_off_that_lost_its_bytes_is_dropped_and_the_probe_rebuilds(tmp_pa
     assert upload["payload"] == bundle
     assert [call["path"] for call in manager.export_calls] == ["/workspace", "/workspace"]
     assert spool.entries() == []
-    service.close()
-
-
-def test_a_hand_off_a_probe_already_stored_is_not_uploaded_again(tmp_path) -> None:
-    manager = _Manager(_spec(), running=True)
-    uploader = _Uploader(_config(), exists_outcomes=[False])
-    spool = _spool(tmp_path)
-    service = _service(manager, uploader, spool)
-    _capture(service, manager, defer_upload=True)
-    [entry] = spool.entries()
-    _probe(service, manager)
-
-    # The worker's view of the same entry, from before the probe removed it.
-    assert service.upload_spooled_initial(entry) is None
-
-    assert len(uploader.calls) == 1
-    assert service.status()["phases"]["initial"] == {"pending": 0, "uploaded": 1, "failed": 0}
     service.close()
 
 
@@ -335,7 +314,7 @@ def test_the_worker_cannot_take_an_entry_before_its_commit_is_durable(
             racers.append(racer)
             racer.start()
             # Unguarded, the worker uploads and removes the directory right here.
-            racer.join(timeout=0.5)
+            racer.join(timeout=0.1)
         sync(directory)
 
     monkeypatch.setattr(uploads_mod, "_sync_directory", worker_races_the_commit)

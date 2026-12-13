@@ -362,13 +362,16 @@ class _Supervisor:
     idle_timeout_s = 30.0
 
 
-def _routes() -> list[APIRoute]:
-    app = create_app(
+def _app() -> Any:
+    return create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=_Supervisor(),  # type: ignore[arg-type]
     )
-    return [route for route in app.routes if isinstance(route, APIRoute)]
+
+
+def _routes() -> list[APIRoute]:
+    return [route for route in _app().routes if isinstance(route, APIRoute)]
 
 
 def _body_model(route: APIRoute) -> str | None:
@@ -390,11 +393,29 @@ def _served(route: APIRoute) -> tuple[str, str, str, str, str | None, tuple[str,
     )
 
 
+def _pattern(path: str) -> re.Pattern[str]:
+    return re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$")
+
+
+def _sample(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "sample", path)
+
+
 def test_the_app_serves_exactly_the_frozen_routes() -> None:
     served = [_served(route) for route in _routes()]
 
     assert len(served) == len(set(served))
     assert set(served) == set(ROUTES)
+    # Patterns that can match one URL keep their order: Starlette answers a wrong
+    # method with the first partial match's ``Allow``.
+    order = [(method, path) for method, path, *_ in served]
+    frozen = [(method, path) for method, path, *_ in ROUTES]
+    for index, earlier in enumerate(frozen):
+        for later in frozen[index + 1 :]:
+            if _pattern(earlier[1]).match(_sample(later[1])) or _pattern(later[1]).match(
+                _sample(earlier[1])
+            ):
+                assert order.index(earlier) < order.index(later), (earlier, later)
 
 
 def test_every_route_checks_the_token_before_anything_else() -> None:
@@ -404,35 +425,10 @@ def test_every_route_checks_the_token_before_anything_else() -> None:
         assert [p.alias for p in dependencies[0].header_params] == ["x-agent-workspace-token"]
 
 
-def _pattern(path: str) -> re.Pattern[str]:
-    return re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$")
-
-
-def _sample(path: str) -> str:
-    return re.sub(r"\{[^}]+\}", "sample", path)
-
-
-def test_patterns_that_can_match_one_url_keep_their_order() -> None:
-    """Starlette answers a wrong method with the first partial match's ``Allow``."""
-    served = [(method, path) for method, path, *_ in map(_served, _routes())]
-    frozen = [(method, path) for method, path, *_ in ROUTES]
-    for index, earlier in enumerate(frozen):
-        for later in frozen[index + 1 :]:
-            if _pattern(earlier[1]).match(_sample(later[1])) or _pattern(later[1]).match(
-                _sample(earlier[1])
-            ):
-                assert served.index(earlier) < served.index(later), (earlier, later)
-
-
 @pytest.mark.asyncio
 async def test_a_caller_without_the_token_is_refused_on_every_route() -> None:
-    app = create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="sandbox-manager-secret",
-        shared_session_supervisor=_Supervisor(),  # type: ignore[arg-type]
-    )
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+        transport=ASGITransport(app=_app()), base_url="http://sandbox_manager"
     ) as client:
         for method, path, *_ in ROUTES:
             url = re.sub(r"\{[^}]+\}", "athr_source", path)
