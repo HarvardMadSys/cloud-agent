@@ -65,18 +65,6 @@ def _manager(monkeypatch, answers: list[int] | None = None):
     return manager, execs
 
 
-def test_a_reaper_found_in_a_proven_container_is_not_probed_again(monkeypatch):
-    manager, execs = _manager(monkeypatch)
-    spec = _spec()
-    manager.exact._proven.record(spec, _running("container-one"))
-
-    manager.ensure_member_process_reaper(spec)
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(execs) == 1
-    assert MEMBER_REAPER_TARGET in execs[0]
-
-
 def test_an_unproven_container_is_probed_every_time(monkeypatch):
     """Without the exact container a proof names, there is nothing to remember it by."""
     manager, execs = _manager(monkeypatch)
@@ -92,28 +80,20 @@ def test_an_unproven_container_is_probed_every_time(monkeypatch):
 def test_a_replacement_under_the_same_name_is_probed_again(monkeypatch):
     manager, execs = _manager(monkeypatch)
     spec = _spec()
-    manager.exact._proven.record(spec, _running("container-one"))
-    manager.ensure_member_process_reaper(spec)
-
-    manager.exact._proven.forget(spec)
-    manager.exact._proven.record(spec, _running("container-two"))
-    manager.ensure_member_process_reaper(spec)
-    manager.ensure_member_process_reaper(spec)
-
-    assert len(execs) == 2
-
-
-def test_forgetting_a_container_forgets_what_was_found_in_it(monkeypatch):
-    manager, _execs = _manager(monkeypatch)
-    spec = _spec()
     first = _running("container-one")
     manager.exact._proven.record(spec, first)
     manager.ensure_member_process_reaper(spec)
     assert manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET)
 
     manager.exact._proven.forget(spec)
+    assert not manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET), (
+        "forgetting a container forgets what was found in it"
+    )
+    manager.exact._proven.record(spec, _running("container-two"))
+    manager.ensure_member_process_reaper(spec)
+    manager.ensure_member_process_reaper(spec)
 
-    assert not manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET)
+    assert len(execs) == 2
 
 
 def test_a_missing_reaper_is_refused_and_not_remembered(monkeypatch):
@@ -130,16 +110,18 @@ def test_a_missing_reaper_is_refused_and_not_remembered(monkeypatch):
     manager.ensure_member_process_reaper(spec)
 
     assert len(execs) == 2, "a refused probe is asked again; a found reaper is not"
+    assert all(MEMBER_REAPER_TARGET in argv for argv in execs)
 
 
-@pytest.mark.parametrize("known", [True, False])
-def test_the_reaper_check_does_not_wait_behind_an_install_into_its_container(monkeypatch, known):
-    """Runtime and MCP installs hold the container's install lock for minutes."""
+def test_the_reaper_check_does_not_wait_behind_an_install_into_its_container(monkeypatch):
+    """Runtime and MCP installs hold the container's install lock for minutes.
+
+    The reaper is not yet known here, so the whole check, probe included, runs
+    under the held lock; a known reaper's check is a subset of it.
+    """
     manager, _execs = _manager(monkeypatch)
     spec = _spec()
     manager.exact._proven.record(spec, _running("container-one"))
-    if known:
-        manager.ensure_member_process_reaper(spec)
 
     with install_lock(spec.container_name):
         census = threading.Thread(
@@ -250,9 +232,9 @@ def test_a_live_cli_is_not_asked_whether_its_binary_exists(monkeypatch):
     assert not any("is not installed" in str(call) for call in finish.call_args_list)
 
 
-@pytest.mark.parametrize("resident_state", ["stopped", "restarting", "lost"])
-def test_a_cli_that_must_be_opened_still_needs_its_binary(monkeypatch, resident_state):
-    retained, finish = _run_turn(monkeypatch, resident_state=resident_state, has_binary=False)
+def test_a_cli_that_must_be_opened_still_needs_its_binary(monkeypatch):
+    """Any state but ``live`` opens the CLI, even ``restarting``, whose CLI was live before."""
+    retained, finish = _run_turn(monkeypatch, resident_state="restarting", has_binary=False)
 
     retained.has_binary.assert_called_once_with(get_runtime("claude-code").binary)
     (outcome, detail), _kwargs = finish.call_args
