@@ -208,7 +208,28 @@ describe('Settings → Compute', () => {
       port: 22,
       username: 'ops',
     });
+    // The account list beside it reads the new key, which nothing uses yet.
+    const accounts = screen
+      .getByRole('heading', { name: 'Accounts & SSH keys' })
+      .closest('section')!;
+    expect(
+      await within(accounts).findByRole('button', { name: 'Remove Control-plane key' }),
+    ).toBeInTheDocument();
 
+    // Once the setup is saved it uses the key, which can no longer be removed.
+    const control = { connection_id: 'new-key', address: 'control.example.org', port: 22 };
+    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      available: true,
+      deployment_sha: 'c'.repeat(40),
+      blocked_reasons: [],
+      defaults: {
+        control: { ...control, username: 'ops' },
+        chat_network_pool: '172.29.0.0/16',
+        dns_server: '1.1.1.1',
+        protected_cidrs: ['203.0.113.0/24'],
+        slots: 2,
+      },
+    });
     await act(async () => fireEvent.click(configure));
     expect(
       await screen.findByText(/Server setup is saved\. Add servers under/),
@@ -217,5 +238,9 @@ describe('Settings → Compute', () => {
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0].control).toMatchObject({
       connection_id: 'new-key',
     });
+    expect(await within(accounts).findByText('Used by Server setup.')).toBeInTheDocument();
+    expect(
+      within(accounts).queryByRole('button', { name: 'Remove Control-plane key' }),
+    ).not.toBeInTheDocument();
   });
 });

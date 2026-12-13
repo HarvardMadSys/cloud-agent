@@ -106,11 +106,17 @@ function addable(catalog: ComputeCatalog): { clouds: ComputeProvider[]; ssh?: Co
 export default function SavedConnections({
   catalog,
   adding: firstAdding = null,
+  revision = 0,
   onChanged,
 }: {
   catalog: ComputeCatalog;
   /** A provider whose add form opens at once, as Add server's link asks. */
   adding?: string | null;
+  /**
+   * Changed when Server setup adds its key or saves a setup that uses one:
+   * the list reads the accounts and what uses them again.
+   */
+  revision?: number;
   /** After an account or key is added, changed, checked or removed. */
   onChanged?: () => void;
 }) {
@@ -158,6 +164,7 @@ export default function SavedConnections({
         heading={heading}
         adding={adding}
         clouds={clouds}
+        revision={revision}
         onAdding={setAdding}
         onChanged={onChanged}
       />
@@ -170,6 +177,7 @@ function ConnectionList({
   heading,
   adding,
   clouds,
+  revision,
   onAdding,
   onChanged,
 }: {
@@ -177,6 +185,7 @@ function ConnectionList({
   heading: RefObject<HTMLHeadingElement | null>;
   adding: string | null;
   clouds: ComputeProvider[];
+  revision: number;
   onAdding: (providerId: string | null) => void;
   onChanged?: () => void;
 }) {
@@ -188,13 +197,18 @@ function ConnectionList({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  // Read again at each revision; the list stays shown while it is read.
   useEffect(() => {
     const controller = new AbortController();
     readSaved(controller.signal)
-      .then((value) => controller.signal.aborted || setSaved(value))
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        setSaved(value);
+        setLoadError(null);
+      })
       .catch((cause) => controller.signal.aborted || setLoadError(getErrorMessage(cause)));
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
   // Once the row whose Remove was pressed is gone, focus moves to the next
   // row's Remove, else the one before, else the list's heading; after Cancel,
@@ -215,8 +229,8 @@ function ConnectionList({
     target?.focus();
   }, [heading, refocus]);
 
-  if (loadError) return <ErrorNotice error={loadError} />;
   if (!saved) {
+    if (loadError) return <ErrorNotice error={loadError} />;
     return (
       <p className="text-sm text-gray-500 dark:text-gray-400">Loading accounts and SSH keys…</p>
     );
@@ -297,6 +311,7 @@ function ConnectionList({
 
   return (
     <div ref={list} className="space-y-4">
+      <ErrorNotice error={loadError} />
       {adding !== null && (
         <AddConnectionForm
           key={adding}

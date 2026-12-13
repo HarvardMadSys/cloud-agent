@@ -121,6 +121,14 @@ export default function ComputeSettings({
     onAccessDenied,
   );
   const [setupSaved, setSetupSaved] = useState(false);
+  // Server setup can add a key and then use it. The account list reads both
+  // again, so it shows the key and stops offering Remove for it, which the
+  // control plane would allow.
+  const [accountsRevision, setAccountsRevision] = useState(0);
+  const accountsChanged = () => {
+    setAccountsRevision((current) => current + 1);
+    void reload();
+  };
   // A link from Admin → Servers names a section; it is drawn only once read.
   const loaded = catalog !== null;
   useEffect(() => {
@@ -149,10 +157,10 @@ export default function ComputeSettings({
             <ComputeSetup
               catalog={catalog}
               connections={connections}
-              onConnectionSaved={() => void reload()}
+              onConnectionSaved={accountsChanged}
               onSaved={() => {
                 setSetupSaved(true);
-                void reload();
+                accountsChanged();
               }}
             />
             {setupSaved && (
@@ -167,7 +175,12 @@ export default function ComputeSettings({
           </Section>
           <Section id={ACCOUNTS_SECTION}>
             {catalog ? (
-              <SavedConnections catalog={catalog} adding={adding} onChanged={() => void reload()} />
+              <SavedConnections
+                catalog={catalog}
+                adding={adding}
+                revision={accountsRevision}
+                onChanged={() => void reload()}
+              />
             ) : (
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 Loading accounts and SSH keys…
