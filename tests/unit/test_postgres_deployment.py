@@ -100,12 +100,10 @@ def _seconds(value: str) -> int:
 
 
 def test_postgres_runs_production_settings_by_default():
-    assert _settings(_postgres()["command"]) == EXPECTED
-
-
-def test_nothing_changes_durability():
-    """A commit is on disk when it returns, and a torn page can be repaired."""
     settings = _settings(_postgres()["command"])
+    assert settings == EXPECTED
+    # Nothing changes durability: a commit is on disk when it returns, and a
+    # torn page can be repaired.
     assert {"fsync", "synchronous_commit", "full_page_writes"}.isdisjoint(settings)
 
 
