@@ -927,27 +927,11 @@ def _run_once(supervisor: SharedChatSessionSupervisor, *, start_seq: int | None)
     supervisor.operation_closed("athr_source", token)
 
 
-def test_a_run_is_labelled_only_with_requests_it_admitted() -> None:
-    """A request registered but not yet here cannot lend its fence to another's run.
-
-    Two workspace requests took fences 1 and 2; only the first reached the
-    group before it stopped. Its checkpoint used to name 2, the fence the
-    control plane holds, and so covered the group without the second's work.
-    """
-    manager, supervisor, labels = _fenced_supervisor()
-
-    _run_once(supervisor, start_seq=1)
-    assert supervisor.stop_if_idle("athr_source", generation=1)
-
-    assert labels == [1]
-    # The second request arrives later and starts its own run.
-    _run_once(supervisor, start_seq=2)
-    assert supervisor.start_seq_for("asbx_shared") == 2
-    assert manager.items[_spec().container_name].running
-
-
 def test_a_request_older_than_the_last_stop_cannot_start_the_group_again() -> None:
-    """Its fence is sealed: the checkpoint of that stop may be what the group moves with."""
+    """Its fence is sealed: the checkpoint of that stop may be what the group moves with.
+
+    That checkpoint is labelled only with fences of requests the run admitted.
+    """
     manager, supervisor, labels = _fenced_supervisor()
     _run_once(supervisor, start_seq=2)
     assert supervisor.stop_if_idle("athr_source", generation=1)
@@ -963,6 +947,7 @@ def test_a_request_older_than_the_last_stop_cannot_start_the_group_again() -> No
     # The refusal is no failed start: the control plane's next fence starts it.
     _run_once(supervisor, start_seq=3)
     assert supervisor.start_seq_for("asbx_shared") == 3
+    assert manager.items[_spec().container_name].running
 
 
 def test_requests_joining_a_running_group_raise_its_label_or_unlabel_it() -> None:
@@ -1871,14 +1856,7 @@ def test_a_turns_start_whose_lease_a_stop_cleared_starts_nothing():
         assert group.life.start is None
         assert group.life.last_start_failed is False
 
-
-def test_a_turns_start_under_its_lease_starts_the_stopped_group():
-    manager = _BridgeRecordingManager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=False)
-    supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.register_manifest(spec, _members())
-    group = supervisor.state.groups[spec.sandbox_id]
+    # A turn's start under its lease starts the stopped group.
     with supervisor.state.lock:
         group.members["athr_source"].lease_token = "lease"
 

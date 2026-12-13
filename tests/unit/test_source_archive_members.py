@@ -74,9 +74,15 @@ def _pathlib_reference(root: pathlib.Path) -> bytes:
 
 
 def test_each_member_carries_its_mtime_in_whole_seconds_without_a_pax_header(tmp_path):
+    """A fractional mtime cost every member a pax header too: two more blocks."""
     root = _checkout(tmp_path)
     for path in [root, *root.rglob("*")]:
         os.utime(path, ns=(_MTIME_NS, _MTIME_NS), follow_symlinks=False)
+    blocks = 0
+    for path in root.rglob("*"):
+        blocks += 1
+        if path.is_file() and not path.is_symlink():
+            blocks += -(-path.stat().st_size // tarfile.BLOCKSIZE)
 
     members = _members(_archive(root))
 
@@ -84,37 +90,10 @@ def test_each_member_carries_its_mtime_in_whole_seconds_without_a_pax_header(tmp
     for member in members.values():
         assert member.mtime == _MTIME_NS // 1_000_000_000, member.name
         assert member.pax_headers == {}, member.name
-
-
-def test_a_member_costs_one_header_block_besides_its_content(tmp_path):
-    """A fractional mtime cost every member a pax header too: two more blocks."""
-    root = _checkout(tmp_path)
-    blocks = 0
-    for path in root.rglob("*"):
-        blocks += 1
-        if path.is_file() and not path.is_symlink():
-            blocks += -(-path.stat().st_size // tarfile.BLOCKSIZE)
-
-    with tarfile.open(fileobj=io.BytesIO(_archive(root)), mode="r:") as archive:
-        last = archive.getmembers()[-1]
+    # A member costs one header block besides its content.
+    last = list(members.values())[-1]
     end = last.offset_data + -(-last.size // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
-
     assert end == blocks * tarfile.BLOCKSIZE
-
-
-def test_a_name_the_ustar_header_cannot_hold_still_gets_a_pax_header(tmp_path):
-    root = _checkout(tmp_path)
-    deep = root.joinpath(*["a-directory-with-a-long-name"] * 4)
-    deep.mkdir(parents=True)
-    (deep / "file.txt").write_text("deep\n")
-    (root / "unicodé.txt").write_text("not ascii\n")
-
-    members = _members(_archive(root))
-
-    long_name = deep.relative_to(root).as_posix() + "/file.txt"
-    assert len(long_name) > 100
-    assert members[long_name].pax_headers == {"path": long_name}
-    assert members["unicodé.txt"].pax_headers == {"path": "unicodé.txt"}
 
 
 def test_the_archive_is_the_pathlib_builders_but_for_its_mtimes(tmp_path):
@@ -122,7 +101,10 @@ def test_the_archive_is_the_pathlib_builders_but_for_its_mtimes(tmp_path):
     root = _checkout(tmp_path)
     deep = root.joinpath(*["nested-directory"] * 7)
     deep.mkdir(parents=True)
-    (deep / "a-file-name-long-enough-to-need-a-pax-path.txt").write_text("deep\n")
+    long_name = (
+        deep.relative_to(root).as_posix() + "/a-file-name-long-enough-to-need-a-pax-path.txt"
+    )
+    (root / long_name).write_text("deep\n")
     (root / "empty").touch()
     (root / "tool").write_text("#!/bin/sh\n")
     (root / "tool").chmod(0o6755)
@@ -135,7 +117,13 @@ def test_the_archive_is_the_pathlib_builders_but_for_its_mtimes(tmp_path):
         with open(os.path.join(os.fsencode(root), b"r\xe9sum\xe9.txt"), "wb") as handle:
             handle.write(b"latin-1\n")
 
-    assert _archive(root) == _pathlib_reference(root)
+    payload = _archive(root)
+    assert payload == _pathlib_reference(root)
+    # A name the ustar header cannot hold still gets a pax header.
+    members = _members(payload)
+    assert len(long_name) > 100
+    assert members[long_name].pax_headers == {"path": long_name}
+    assert members["unicodé.txt"].pax_headers == {"path": "unicodé.txt"}
 
 
 def test_setuid_and_setgid_never_cross_but_permissions_and_sticky_do(tmp_path):

@@ -149,61 +149,6 @@ def test_a_member_without_an_open_window_is_never_censused():
     assert [event for event in manager.events if event[0] == "member-window"] == []
 
 
-def test_a_checkpoint_is_produced_without_any_turn_event():
-    """Uploads must not wait for the agent to say something.
-
-    The sampler thread owns both the census and the upload cadence, so a turn
-    that spends its time inside one silent tool call still leaves a report
-    behind. This drives the tick directly and asserts a checkpoint appears with
-    no event stream involved. The checkpoint is parked for the turn's stream,
-    which is the only delivery there is: the sandbox manager builds its
-    supervisor with no observer of its own.
-    """
-    manager = _Manager()
-    manager.backend.runtime = KATA_RUNTIME
-    supervisor = SharedChatSessionSupervisor(
-        manager,
-        transport_factory=_TransportFactory(),
-        window_sample_interval_s=10.0,
-        checkpoint_interval_s=0.0,
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    supervisor._stop.set()
-    if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
-
-    turn = supervisor.start_turn(
-        "athr_source",
-        lease.token,
-        prompt="work",
-        model="glm-5.1",
-        reasoning_effort=None,
-    )
-    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
-
-    supervisor.sample_open_windows()
-
-    # A checkpoint was produced and is waiting for the turn stream to forward,
-    # without a single turn event having been read.
-    pending = supervisor.take_reported_checkpoint("athr_source", turn)
-    assert pending is not None and pending["state"] == "collecting"
-    assert pending["cpu"]["capacity_cores"] == 2.0
-    # Taking it is what makes forwarding happen once rather than repeatedly.
-    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
-
-
 def test_the_final_report_sequence_stays_above_every_checkpoint():
     """A checkpoint produced while the turn closes must not block the final.
 
@@ -211,6 +156,11 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     guest exec. A final report that derived its sequence from the census counter
     could come out below a checkpoint made in that window, and the store
     rejects a lower sequence -- leaving a completed turn stored as collecting.
+
+    Uploads must not wait for the agent to say something either: the sampler
+    owns the upload cadence, so a tick alone produces a checkpoint, with no
+    turn event read. It is parked for the turn's stream, the only delivery
+    there is: the sandbox manager builds its supervisor with no observer.
     """
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
@@ -247,8 +197,15 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     # A later configuration must never relabel an already-open measurement.
     group = supervisor.state.members["athr_source"]
     group.spec = replace(group.spec, cpu_limit="4")
-    sequences: list[int] = []
-    for _ in range(3):
+    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
+    supervisor.sample_open_windows()
+    pending = supervisor.take_reported_checkpoint("athr_source", turn)
+    assert pending is not None and pending["state"] == "collecting"
+    assert pending["cpu"]["capacity_cores"] == 0.5
+    # Taking it is what makes forwarding happen once rather than repeatedly.
+    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
+    sequences = [pending["report_seq"]]
+    for _ in range(2):
         supervisor.sample_open_windows()
         checkpoint = supervisor.take_reported_checkpoint("athr_source", turn)
         if checkpoint is not None:
@@ -256,7 +213,6 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
             assert checkpoint["cpu"]["capacity_cores"] == 0.5
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert sequences, "checkpoints should have been produced"
     assert telemetry.turn_resources is not None
     assert telemetry.turn_resources["report_seq"] > max(sequences)
 
@@ -280,8 +236,10 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     A group can outlive the sandbox manager that made it, and a container that was
     stopped and restarted looks exactly like one that never stopped once it is
     running again. So the action is reported by the code that performed it
-    rather than inferred later from the container's state.
+    rather than inferred later from the container's state. The action is a
+    fact, not a measurement: it is reported while this process is not profiling.
     """
+    assert operation_profiling.active_run() is None
     manager = _Manager()
     spec = _spec()
     if pre_existing:
@@ -298,44 +256,11 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     )
 
     assert lease.container_action == expected
-
-
-def test_a_container_created_then_started_is_still_reported_as_created():
-    """Creating a group also starts it; the stronger fact must survive."""
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    # The fake manager, like the real one, starts what it just created.
-    assert manager.starts == [_spec().container_name]
-    assert lease.container_action == "create"
-
-
-def test_container_action_is_reported_even_when_this_process_is_not_profiling():
-    """The action is a fact, not a measurement: it never depends on a switch."""
-    assert operation_profiling.active_run() is None
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    assert lease.container_action == "create"
     assert lease.stages == []
+    if expected == "create":
+        # The fake manager, like the real one, starts what it just created:
+        # the stronger fact must survive.
+        assert manager.starts == [spec.container_name]
 
 
 def test_ensure_resident_reports_a_reopened_native_session():
@@ -428,55 +353,6 @@ def test_ensure_resident_reports_reuse_for_a_hot_process():
     assert len(factory.opened) == 1
 
 
-def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
-    monkeypatch, tmp_path
-):
-    """With the sandbox manager's switch on, the container work comes back as durations."""
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(
-        ENV_PROFILING_RUN,
-        json.dumps(
-            {
-                "run_id": "sandbox-manager-stages-1",
-                "operations": ["attempt.startup"],
-                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
-                "max_operations": 10,
-            }
-        ),
-    )
-    forget_profiling()
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "sandbox-manager-stages-1",
-            "measurement_id": "msm_x",
-            "operation": "attempt.startup",
-            "call_id": "c7",
-            "expires_at": time.time() + 60,
-        },
-    )
-
-    # The answer says which call it belongs to and that this process collected.
-    assert lease.profiling_call_id == "c7"
-    assert lease.profiling_recorded is True
-    # The fake manager is instrumented like the real one: the container was
-    # created here and then found already running.
-    names = [item["name"] for item in lease.stages]
-    assert names == ["container_create", "service_hosts_sync"]
-    assert all(item["duration_us"] >= 0 for item in lease.stages)
-    # Only durations travel: the caller's timeline cannot place them.
-    assert all("start_offset_us" not in item for item in lease.stages)
-    assert lease.container_action == "create"
-
-
 def _enable_sandbox_manager_profiling(monkeypatch) -> None:
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
@@ -551,7 +427,7 @@ def test_a_selection_for_another_run_is_refused(monkeypatch):
 
 
 def test_a_live_selection_records_container_sub_stages(monkeypatch):
-    """With a matching, unexpired selection the sandbox manager reports its work."""
+    """With a matching, unexpired selection the container work comes back as durations."""
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
@@ -572,14 +448,20 @@ def test_a_live_selection_records_container_sub_stages(monkeypatch):
         },
     )
 
+    # The fake manager is instrumented like the real one: the container was
+    # created here and then found already running.
     assert [item["name"] for item in lease.stages] == [
         "container_create",
         "service_hosts_sync",
     ]
     assert all(item["duration_us"] >= 0 for item in lease.stages)
+    # Only durations travel: the caller's timeline cannot place them.
+    assert all("start_offset_us" not in item for item in lease.stages)
+    # The answer says which call it belongs to and that this process collected.
     assert lease.profiling_call_id == "c9"
     assert lease.profiling_recorded is True
     assert lease.profiling_truncated is False
+    assert lease.container_action == "create"
 
 
 def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):
