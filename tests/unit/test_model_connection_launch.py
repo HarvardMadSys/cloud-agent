@@ -194,12 +194,7 @@ def test_a_rotated_key_or_a_source_switch_never_borrows_the_live_process():
     assert not transport.compatible_with(
         replace(launch, inference_base_url="https://other.example/v1", credential=None)
     )
-
-
-def test_a_refused_borrow_names_the_fields_that_differ_and_never_their_values():
-    launch = _launch(credential=_KEY)
-    transport = ResidentTransport(launch=launch, session=SimpleNamespace())
-
+    # A refused borrow names the fields that differ, never their values.
     assert transport.incompatible_fields(replace(launch, credential=None)) == ()
     assert transport.incompatible_fields(
         replace(launch, credential=None, model="other-model", inference_source="other@1")
