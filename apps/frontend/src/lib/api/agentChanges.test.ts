@@ -119,43 +119,16 @@ describe('streamAgentChanges', () => {
     }
   });
 
-  it('releases each reconnect abort listener on timeout and abort', async () => {
+  it('waits a random part of a ceiling that doubles after each failure, releasing each abort listener', async () => {
     vi.useFakeTimers();
     try {
-      // Every wait at its ceiling: 1 s, 2 s, then 4 s.
-      drawReconnectsAt(1);
+      // Half of each ceiling: 500 ms, 1 s, then 2 s. The whole ceiling, the
+      // other end of the draw, is pinned in `reconnect.test.ts`.
+      drawReconnectsAt(0);
       vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
       const controller = new AbortController();
       const add = vi.spyOn(controller.signal, 'addEventListener');
       const remove = vi.spyOn(controller.signal, 'removeEventListener');
-      const opts = options(controller);
-      opts.onDisconnect = vi.fn();
-      const done = streamAgentChanges(opts);
-
-      await vi.advanceTimersByTimeAsync(7_000);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
-      // Each connection follows the signal until it is closed, and each wait
-      // listens for it: four of each, the last wait still listening.
-      expect(add).toHaveBeenCalledTimes(8);
-      expect(remove).toHaveBeenCalledTimes(7);
-      controller.abort();
-      await expect(done).resolves.toBe('aborted');
-      expect(remove.mock.calls.map((call) => call[1])).toEqual(
-        add.mock.calls.map((call) => call[1]),
-      );
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('waits a random part of a ceiling that doubles after each failure', async () => {
-    vi.useFakeTimers();
-    try {
-      // Half of each ceiling: 500 ms, 1 s, then 2 s.
-      drawReconnectsAt(0);
-      vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
-      const controller = new AbortController();
       const opts = options(controller);
       opts.onDisconnect = vi.fn();
       const done = streamAgentChanges(opts);
@@ -166,8 +139,16 @@ describe('streamAgentChanges', () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(fetchWithAuth).toHaveBeenCalledTimes(index + 2);
       }
+      // Each connection follows the signal until it is closed, and each wait
+      // listens for it: four of each, the last wait still listening.
+      expect(add).toHaveBeenCalledTimes(8);
+      expect(remove).toHaveBeenCalledTimes(7);
       controller.abort();
       await expect(done).resolves.toBe('aborted');
+      expect(remove.mock.calls.map((call) => call[1])).toEqual(
+        add.mock.calls.map((call) => call[1]),
+      );
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }

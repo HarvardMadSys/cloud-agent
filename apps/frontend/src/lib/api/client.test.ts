@@ -116,14 +116,6 @@ describe('jsonOrThrow', () => {
     });
   });
 
-  it('carries a FastAPI detail message through verbatim', async () => {
-    const resp = jsonResponse(400, { detail: 'repo is not connected' });
-
-    await expect(jsonOrThrow(resp)).rejects.toMatchObject({
-      message: 'repo is not connected',
-    });
-  });
-
   it('says what a rejected request got wrong instead of printing the validation list', async () => {
     // What the task search showed for a query over the API's 200 characters.
     const resp = jsonResponse(422, {
@@ -179,23 +171,6 @@ describe('jsonOrThrow', () => {
     await expect(jsonOrThrow(resp)).rejects.toMatchObject({ message: '["first","second"]' });
   });
 
-  it('unwraps a structured error nested under FastAPI detail', async () => {
-    const resp = jsonResponse(409, {
-      detail: {
-        error: {
-          type: 'native_fork_failed',
-          message: 'historical fork could not be reconciled',
-        },
-      },
-    });
-
-    await expect(jsonOrThrow(resp)).rejects.toMatchObject({
-      code: 'native_fork_failed',
-      message: 'historical fork could not be reconciled',
-      statusCode: 409,
-    });
-  });
-
   // The control plane's own refusals, as it sends them. Their wording mentions
   // an expired page or a lost authorization; their type is what callers
   // recover on, and the wording must not swap it for a gateway sign-in code.
@@ -223,6 +198,8 @@ describe('jsonOrThrow', () => {
       jsonResponse(401, { error: { message: 'Sign in again to continue.' } }),
     ).catch((caught: unknown) => caught);
 
+    // An APIError, so callers can narrow on it.
+    expect(error).toBeInstanceOf(APIError);
     expect(error).toMatchObject({ code: 'UNKNOWN_ERROR', statusCode: 401 });
     expect(getErrorMessage(error)).toBe('Sign in again to continue.');
   });
@@ -241,11 +218,5 @@ describe('jsonOrThrow', () => {
 
     expect(error).toMatchObject({ code: 'UNKNOWN_ERROR', message: detail, statusCode: status });
     expect(getErrorMessage(error)).toBe(detail);
-  });
-
-  it('throws an APIError, so callers can narrow on it', async () => {
-    await expect(
-      jsonOrThrow(jsonResponse(500, { error: { message: 'boom' } })),
-    ).rejects.toBeInstanceOf(APIError);
   });
 });

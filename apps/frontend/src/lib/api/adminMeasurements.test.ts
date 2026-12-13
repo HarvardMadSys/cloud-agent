@@ -131,31 +131,29 @@ describe('admin measurements client', () => {
     expect(url.searchParams.get('limit')).toBe('50');
   });
 
-  it('sends attempt_id=0 rather than treating a defined number as absent', async () => {
+  it('sends attempt_id=0 and collection_complete=false rather than dropping them', async () => {
     const fetch = stub();
-    await listMeasurements({ attempt_id: 0 });
+    await listMeasurements({ attempt_id: 0, collection_complete: false });
+    const url = urlOf(fetch);
     // Only `undefined` means "any attempt": a defined number is sent, so the
     // client cannot silently widen a selection it was handed.
-    expect(urlOf(fetch).searchParams.get('attempt_id')).toBe('0');
-  });
-
-  it('omits an empty interaction id instead of filtering for the empty string', async () => {
-    const fetch = stub();
-    await listMeasurements({ interaction_id: '' });
-    expect(urlOf(fetch).search).toBe('');
-  });
-
-  it('sends collection_complete=false rather than dropping it', async () => {
-    const fetch = stub();
-    await listMeasurements({ collection_complete: false });
+    expect(url.searchParams.get('attempt_id')).toBe('0');
     // Falsy is a selection here, not an absence: dropping it would answer with
     // complete and partial records together.
-    expect(urlOf(fetch).searchParams.get('collection_complete')).toBe('false');
+    expect(url.searchParams.get('collection_complete')).toBe('false');
   });
 
   it('omits an empty or absent filter instead of sending an empty selector', async () => {
     const fetch = stub();
-    await listMeasurements({ operation: [], request_kind: [''], outcome: '', job_id: undefined });
+    // An empty interaction id is omitted rather than filtered for, unlike a
+    // defined attempt_id.
+    await listMeasurements({
+      operation: [],
+      request_kind: [''],
+      outcome: '',
+      job_id: undefined,
+      interaction_id: '',
+    });
     const url = urlOf(fetch);
     expect(url.search).toBe('');
     expect(fetch.mock.calls[0][1]).toBe('/admin/agent/measurements');

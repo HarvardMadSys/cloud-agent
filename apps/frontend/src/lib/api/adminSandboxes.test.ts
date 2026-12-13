@@ -14,16 +14,12 @@ import * as client from './client';
 afterEach(() => vi.restoreAllMocks());
 
 describe('admin sandbox inventory client', () => {
-  it('filters the complete inventory by lifecycle state', async () => {
+  it('filters the complete inventory by lifecycle state, explicitly including removed rows for recovery', async () => {
     const fetch = vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(new Response('{}'));
-    await getAdminSandboxes({ state: 'all', limit: 200 });
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes?limit=200&state=all');
-  });
-
-  it('explicitly includes removed rows for inventory recovery', async () => {
-    const fetch = vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(new Response('{}'));
-    await getAdminSandboxes({ state: 'all', include_archived: true });
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes?state=all&include_archived=true');
+    await getAdminSandboxes({ state: 'all', limit: 200, include_archived: true });
+    expect(fetch.mock.calls[0][1]).toBe(
+      '/admin/agent/sandboxes?limit=200&state=all&include_archived=true',
+    );
   });
 
   it('reads member metadata with an encoded sandbox identity and abort support', async () => {
