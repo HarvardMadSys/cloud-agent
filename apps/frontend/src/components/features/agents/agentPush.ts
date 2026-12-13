@@ -150,7 +150,8 @@ export function setAgentPushLive(next: boolean): void {
   for (const listener of [...liveListeners]) listener();
 }
 
-function subscribeLive(listener: () => void): () => void {
+/** Call `listener` whenever `isAgentPushLive` changes. Returns the function that stops. */
+export function onAgentPushLiveChanged(listener: () => void): () => void {
   liveListeners.add(listener);
   return () => liveListeners.delete(listener);
 }
@@ -160,7 +161,7 @@ function subscribeLive(listener: () => void): () => void {
  * `PUSH_LIVE_GRACE_MS`; lists poll slowly while they are.
  */
 export function useAgentPushLive(): boolean {
-  return useSyncExternalStore(subscribeLive, isAgentPushLive, () => false);
+  return useSyncExternalStore(onAgentPushLiveChanged, isAgentPushLive, () => false);
 }
 
 export function onAgentRecordsChanged(listener: (change: AgentRecordsChange) => void): () => void {

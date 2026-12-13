@@ -29,9 +29,10 @@ import { QUESTION_BACKGROUND_POLL_MS } from './conversation/useNativeQuestions';
 import { APIError } from '@/lib/utils/errors';
 
 /**
- * How often a running conversation's questions are read for a notification.
- * It shares the tab's clock for that conversation, so one on screen is read
- * at the page's pace anyway.
+ * How often a running conversation's questions are read for a notification
+ * while pushes are down; while they flow, its hint reads it. It shares the
+ * tab's clock for that conversation, so one on screen is read at the page's
+ * pace anyway.
  */
 export const NOTIFICATION_QUESTION_POLL_MS = QUESTION_BACKGROUND_POLL_MS;
 export const NOTIFICATION_STATE_POLL_MS = 10_000;

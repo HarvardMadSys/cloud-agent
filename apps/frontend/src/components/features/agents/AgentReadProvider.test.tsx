@@ -8,11 +8,13 @@ import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions
 import { AgentReadProvider, useAgentReads, useQuestionReads } from './AgentReadProvider';
 import {
   PUSH_BATCH_MS,
+  PUSH_FALLBACK_POLL_MS,
   receiveHint,
   receiveJobChange,
   receiveSync,
   receiveThreadChange,
   resetAgentPush,
+  setAgentPushLive,
 } from './agentPush';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
@@ -156,5 +158,42 @@ describe('the shell read scope', () => {
     });
     expect(pending('thread-a')).toBe(false);
     expect(listThreadQuestions).toHaveBeenCalledTimes(7);
+  });
+
+  it('reads questions on the backstop while pushes flow, and every one again after a gap', async () => {
+    vi.useFakeTimers();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+    );
+    const questions = renderHook(() => useQuestionReads(), { wrapper }).result.current;
+    act(() => setAgentPushLive(true));
+    const page = vi.fn();
+    const row = vi.fn();
+    questions.watch('thread-a', { intervalMs: 2_000 }, page);
+    questions.watch('thread-b', { intervalMs: 12_000 }, row);
+    await act(() => vi.advanceTimersByTimeAsync(PUSH_FALLBACK_POLL_MS - 1));
+    expect(page).toHaveBeenCalledOnce();
+    expect(row).toHaveBeenCalledOnce();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(row).toHaveBeenCalledTimes(2);
+    // Only its own conversation's hint reads one at once.
+    act(() => {
+      receiveHint('question', 'thread-b');
+      vi.advanceTimersByTime(PUSH_BATCH_MS);
+    });
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(row).toHaveBeenCalledTimes(3);
+    // The stream said hello again after a gap, so a hint may have been lost.
+    act(() => {
+      receiveSync();
+      vi.advanceTimersByTime(PUSH_BATCH_MS);
+    });
+    expect(page).toHaveBeenCalledTimes(3);
+    expect(row).toHaveBeenCalledTimes(4);
+    // Pushes stopped: the page's own pace returns.
+    act(() => setAgentPushLive(false));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(page).toHaveBeenCalledTimes(4);
   });
 });

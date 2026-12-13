@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listThreadQuestions, type AgentQuestionsApi } from './questions';
-import { createQuestionReadScope, QUESTION_READ_TTL_MS } from './questionReadScope';
+import {
+  createQuestionReadScope,
+  QUESTION_READ_TTL_MS,
+  type QuestionPushes,
+} from './questionReadScope';
 
 vi.mock('./questions', () => ({ listThreadQuestions: vi.fn() }));
 
@@ -213,5 +217,89 @@ describe('one question clock per conversation', () => {
     expect(visibilityListeners(remove)).toHaveLength(0);
     leaveOther();
     expect(visibilityListeners(remove)).toEqual(visibilityListeners(add));
+  });
+});
+
+/** A change stream whose hints flow or stop when the test says. */
+function changeStream(flowing: boolean) {
+  const listeners = new Set<() => void>();
+  const pushes: QuestionPushes = {
+    live: () => flowing,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    backstopMs: 60_000,
+  };
+  const set = (next: boolean) => {
+    flowing = next;
+    for (const listener of [...listeners]) listener();
+  };
+  return { pushes, set, listeners };
+}
+
+describe('question clocks while hints flow', () => {
+  it('keep only the backstop while hints flow, and their own pace when they stop', async () => {
+    vi.useFakeTimers();
+    const stream = changeStream(true);
+    const reads = createQuestionReadScope(stream.pushes);
+    const page = vi.fn();
+    const leave = reads.watch('thread', { intervalMs: 2_000 }, page);
+    expect(page).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(page).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page).toHaveBeenCalledTimes(2);
+    // A hint still reads at once.
+    reads.invalidate('thread', true);
+    expect(page).toHaveBeenCalledTimes(3);
+    // Hints stop: the page's own pace returns at once.
+    stream.set(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page).toHaveBeenCalledTimes(4);
+    // Flowing again, the clock slows down to the backstop.
+    stream.set(true);
+    await vi.advanceTimersByTimeAsync(58_000);
+    expect(page).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page).toHaveBeenCalledTimes(5);
+    leave();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reads every watched conversation again after a gap, but not a hidden page', () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const reads = createQuestionReadScope(changeStream(true).pushes);
+    const page = vi.fn();
+    const row = vi.fn();
+    const notification = vi.fn();
+    reads.watch('open', { intervalMs: 2_000 }, page);
+    reads.watch('other', { intervalMs: 12_000 }, row);
+    reads.watch('other', { intervalMs: 12_000, whileHidden: true }, notification);
+    reads.invalidate(undefined, true);
+    expect(page).toHaveBeenLastCalledWith(true);
+    expect(row).toHaveBeenLastCalledWith(true);
+    expect(notification).toHaveBeenLastCalledWith(true);
+    visibility.mockReturnValue('hidden');
+    reads.invalidate(undefined, true);
+    expect(page).toHaveBeenCalledTimes(2);
+    expect(row).toHaveBeenCalledTimes(2);
+    expect(notification).toHaveBeenCalledTimes(3);
+    // Without `refresh`, nothing reads until its clock ticks.
+    reads.invalidate();
+    expect(notification).toHaveBeenCalledTimes(3);
+    visibility.mockRestore();
+  });
+
+  it('follow the change stream only while a clock runs', () => {
+    const stream = changeStream(false);
+    const reads = createQuestionReadScope(stream.pushes);
+    const leaveOne = reads.watch('one', { intervalMs: 2_000 }, () => {});
+    const leaveOther = reads.watch('other', { intervalMs: 12_000 }, () => {});
+    expect(stream.listeners.size).toBe(1);
+    leaveOne();
+    expect(stream.listeners.size).toBe(1);
+    leaveOther();
+    expect(stream.listeners.size).toBe(0);
   });
 });

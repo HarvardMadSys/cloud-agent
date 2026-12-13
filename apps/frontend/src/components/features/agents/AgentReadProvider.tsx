@@ -6,12 +6,30 @@ import { createAgentReadScope, type AgentReadScope } from '@/lib/api/agentReadSc
 import {
   createQuestionClocks,
   createQuestionReadScope,
+  type QuestionPushes,
   type QuestionReadScope,
 } from '@/lib/api/questionReadScope';
 import { listThreadQuestions } from '@/lib/api/questions';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { onAgentRecordsChanged, type AgentRecordsChange } from './agentPush';
+import {
+  isAgentPushLive,
+  onAgentPushLiveChanged,
+  onAgentRecordsChanged,
+  PUSH_FALLBACK_POLL_MS,
+  type AgentRecordsChange,
+} from './agentPush';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
+
+/**
+ * The change stream as the question clocks follow it. While it is live, the
+ * host's question hints read each conversation at once, so its clock keeps
+ * only the backstop every list keeps.
+ */
+const QUESTION_PUSHES: QuestionPushes = {
+  live: isAgentPushLive,
+  subscribe: onAgentPushLiveChanged,
+  backstopMs: PUSH_FALLBACK_POLL_MS,
+};
 
 const AgentReadContext = createContext<AgentReadScope>({
   getAgentJob: (jobId) => getAgentJob(jobId),
@@ -54,7 +72,10 @@ function staleQuestionThreads(change: AgentRecordsChange): string[] | null {
 /** The sidebar and page join reads within this owner's mounted shell. */
 export function AgentReadProvider({ userId, children }: { userId?: string; children: ReactNode }) {
   const reads = useMemo(() => ({ userId, scope: createAgentReadScope() }), [userId]).scope;
-  const questions = useMemo(() => ({ userId, scope: createQuestionReadScope() }), [userId]).scope;
+  const questions = useMemo(
+    () => ({ userId, scope: createQuestionReadScope(QUESTION_PUSHES) }),
+    [userId],
+  ).scope;
 
   useEffect(() => {
     const sessions = onAgentSessionsChanged((change) => {
@@ -66,7 +87,10 @@ export function AgentReadProvider({ userId, children }: { userId?: string; child
         reads.invalidate();
       }
       const threads = staleQuestionThreads(change);
-      if (threads === null) questions.invalidate();
+      // A gap may have lost a question hint, and the clocks are only a slow
+      // backstop while pushes flow: read every watched conversation again, as
+      // every list does after one.
+      if (threads === null) questions.invalidate(undefined, change.resync);
       else for (const threadId of new Set(threads)) questions.invalidate(threadId);
       for (const threadId of change.questionThreads) questions.invalidate(threadId, true);
     });

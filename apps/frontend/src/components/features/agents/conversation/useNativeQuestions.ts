@@ -11,11 +11,13 @@ import type { QuestionReadScope } from '@/lib/api/questionReadScope';
 import { useQuestionReads } from '../AgentReadProvider';
 
 /**
- * How often the conversation on screen reads its questions. Nothing pushes a
- * new question yet, and the owner is looking at this one.
+ * How often the conversation on screen reads its questions while the owner's
+ * change stream is not flowing: the owner is looking at this one. While it
+ * flows, the host's question hint reads the conversation at once, and every
+ * clock keeps only the backstop (`AgentReadProvider`).
  */
 export const QUESTION_POLL_MS = 2_000;
-/** How often a conversation that is not on screen does: a sidebar row, a notification. */
+/** The same for a conversation that is not on screen: a sidebar row, a notification. */
 export const QUESTION_BACKGROUND_POLL_MS = 12_000;
 /**
  * The error when the host no longer holds the question being answered. The
@@ -56,8 +58,9 @@ function sameView(shown: QuestionView, next: QuestionView): boolean {
 /**
  * Native request IDs are only meaningful inside the exact live turn that issued them.
  *
- * Reads on the tab's one clock for the conversation, every `intervalMs` at
- * most: the default is for the conversation on screen.
+ * Reads on the tab's one clock for the conversation: at once on a pushed
+ * hint, and otherwise every `intervalMs` at most while pushes are down (the
+ * default is for the conversation on screen).
  */
 export function useNativeQuestions({
   threadId,
