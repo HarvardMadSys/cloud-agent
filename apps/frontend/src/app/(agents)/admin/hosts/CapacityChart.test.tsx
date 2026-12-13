@@ -98,8 +98,12 @@ describe('CapacityChart', () => {
     expect(dots[0]).toHaveAttribute('cx', String(xOf(1)));
   });
 
-  it('spans the axis from since to until on a fixed 0-100 scale', () => {
+  it('spans the axis from since to until on a fixed 0-100 scale, and names and describes the curve', () => {
     const { container } = render(<CapacityChart {...props()} />);
+    // The curve is named, and described in text as well as in ink.
+    expect(screen.getByRole('img', { name: 'CPU usage (%)' })).toBeInTheDocument();
+    expect(screen.getByText(/6 of 6 minutes observed/)).toBeInTheDocument();
+    expect(screen.getByText(/Highest observed in range: 60.0%/)).toBeInTheDocument();
     const line = container.querySelector('polyline');
     const plotted = (line?.getAttribute('points') ?? '').split(' ');
     const first = plotted[0];
@@ -144,14 +148,6 @@ describe('CapacityChart', () => {
 
     render(<CapacityChart {...props({ points: [point(0, null)], stale: true })} />);
     expect(screen.getByText('No data in this range')).toBeInTheDocument();
-  });
-
-  it('names the curve and describes it in text as well as in ink', () => {
-    render(<CapacityChart {...props()} />);
-    const chart = screen.getByRole('img', { name: 'CPU usage (%)' });
-    expect(chart).toBeInTheDocument();
-    expect(screen.getByText(/6 of 6 minutes observed/)).toBeInTheDocument();
-    expect(screen.getByText(/Highest observed in range: 60.0%/)).toBeInTheDocument();
   });
 
   it('walks the observed points with the keyboard and announces each one', () => {

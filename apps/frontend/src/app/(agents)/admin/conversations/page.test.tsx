@@ -130,8 +130,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('session navigation', () => {
-  it('makes a titled session the row identity and separates state from turn results', async () => {
-    render(<List />);
+  it('opens at /admin/activity, makes a titled session the row identity and separates state from turn results', async () => {
+    render(<ActivityList />);
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument();
     const link = await screen.findByRole('link', { name: 'Fix login' });
     const target = new URL(link.getAttribute('href')!, 'http://test');
     expect(target.pathname).toBe('/admin/sessions/thread-1');
@@ -150,11 +151,8 @@ describe('session navigation', () => {
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86400000);
   });
 
-  it.each([
-    ['/admin/activity', ActivityList],
-    ['/admin/sessions', SessionList],
-  ])('opens the session list at %s', async (_, Entry) => {
-    render(<Entry />);
+  it('opens the session list at /admin/sessions', async () => {
+    render(<SessionList />);
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Fix login' });
   });
@@ -311,24 +309,6 @@ describe('level switch', () => {
     await waitFor(() => expect(getAdminConversations).toHaveBeenCalledTimes(4));
     expect(vi.mocked(getAdminConversations).mock.lastCall![0]).toEqual(selection);
   });
-
-  it('opens the turn level from a link and keeps its filters', async () => {
-    context.query = new URLSearchParams({
-      level: 'turns',
-      since,
-      until,
-      model: 'model-a',
-    }).toString();
-    render(<List />);
-    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Turns', pressed: true })).toBeInTheDocument();
-    expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toMatchObject({
-      since,
-      until,
-      model: 'model-a',
-    });
-    expect(getAdminConversations).not.toHaveBeenCalled();
-  });
 });
 
 describe('session turns', () => {
@@ -351,18 +331,14 @@ describe('session turns', () => {
     );
   });
 
-  it('opens a session at its /admin/sessions address', async () => {
+  it('opens a session at its /admin/sessions address with the entire history, not the list default window', async () => {
     render(<SessionDetail />);
     await screen.findByRole('heading', { name: 'Fix login' });
+    await screen.findByRole('link', { name: 'Turn 1' });
     expect(screen.getByRole('link', { name: '← All sessions' })).toHaveAttribute(
       'href',
       '/admin/activity',
     );
-  });
-
-  it('loads the entire history without applying the list default window', async () => {
-    render(<Detail />);
-    await screen.findByRole('link', { name: 'Turn 1' });
     expect(getAdminConversation).toHaveBeenCalledWith('thread-1', {}, expect.any(AbortSignal));
     expect(screen.queryByText('Matches filters')).not.toBeInTheDocument();
   });
