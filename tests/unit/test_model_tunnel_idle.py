@@ -16,7 +16,11 @@ HOST_COMPOSE = REPO / "deploy/host/docker-compose.sandbox.yml"
 
 def test_only_the_model_tunnel_may_wait_idle_without_a_destination() -> None:
     """Its service is on every host and used only by one that names the relay,
-    so it waits instead of restarting forever; every other tunnel still fails."""
+    so it waits instead of restarting forever; every other tunnel still fails.
+
+    Unset, its key and known_hosts are /dev/null, so Docker creates no stray
+    directory where a key would be on a host that never had one.
+    """
     services = yaml.safe_load(HOST_COMPOSE.read_text())["services"]
     optional = {
         name
@@ -25,6 +29,10 @@ def test_only_the_model_tunnel_may_wait_idle_without_a_destination() -> None:
     }
     assert optional == {"model-tunnel"}
     assert "profiles" not in services["model-tunnel"]
+    assert services["model-tunnel"]["volumes"] == [
+        "${AGENT_MODEL_TUNNEL_SSH_KEY:-/dev/null}:/etc/agent-tunnel/id:ro",
+        "${AGENT_MODEL_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/etc/agent-tunnel/known_hosts:ro",
+    ]
     env = {"PATH": os.environ["PATH"], "TUNNEL_SSH_DESTINATION": ""}
     refused = subprocess.run(
         ["sh", str(ENTRYPOINT)], env=env, capture_output=True, text=True, timeout=10
@@ -44,13 +52,3 @@ def test_only_the_model_tunnel_may_wait_idle_without_a_destination() -> None:
         assert idle.wait(timeout=10) == 0
     finally:
         idle.kill()
-
-
-def test_an_idle_model_tunnel_mounts_nothing_from_the_host() -> None:
-    """Unset, its key and known_hosts are /dev/null, so Docker creates no stray
-    directory where a key would be on a host that never had one."""
-    volumes = yaml.safe_load(HOST_COMPOSE.read_text())["services"]["model-tunnel"]["volumes"]
-    assert volumes == [
-        "${AGENT_MODEL_TUNNEL_SSH_KEY:-/dev/null}:/etc/agent-tunnel/id:ro",
-        "${AGENT_MODEL_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/etc/agent-tunnel/known_hosts:ro",
-    ]
