@@ -136,7 +136,7 @@ afterEach(() => {
 });
 
 describe('ContextInsights', () => {
-  it('lists each conversation’s profile and opens its Context view', async () => {
+  it('lists each conversation’s profile, opens its Context view and states the range-wide totals', async () => {
     show();
     const link = await screen.findByRole('link', { name: 'Conversation a' });
     expect(link).toHaveAttribute('href', '/a-latest?view=context');
@@ -149,15 +149,27 @@ describe('ContextInsights', () => {
     expect(getContextInsights).toHaveBeenCalledWith(
       expect.objectContaining({ range: 'all', sort: 'recent', limit: 25 }),
     );
-  });
 
-  it('keeps an unrecorded cache hit and window a dash or a label, never zero', async () => {
-    show();
-    const item = (await screen.findByRole('link', { name: 'Untitled chat' })).closest('li')!;
-    expect(within(item).getByText('Window not reported')).toBeInTheDocument();
-    expect(within(item).getAllByText('—')).toHaveLength(1);
-    expect(within(item).queryByText('$0')).not.toBeInTheDocument();
-    expect(within(item).queryByText('0%')).not.toBeInTheDocument();
+    // An unrecorded cache hit and window stay a dash or a label, never zero.
+    const untitled = (await screen.findByRole('link', { name: 'Untitled chat' })).closest('li')!;
+    expect(within(untitled).getByText('Window not reported')).toBeInTheDocument();
+    expect(within(untitled).getAllByText('—')).toHaveLength(1);
+    expect(within(untitled).queryByText('$0')).not.toBeInTheDocument();
+    expect(within(untitled).queryByText('0%')).not.toBeInTheDocument();
+
+    // The range-wide totals, and what is not listed.
+    expect(await screen.findByText('2 with request sizes recorded')).toBeInTheDocument();
+    expect(screen.getByText('+7 by subagents')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '4 turns in deleted conversations count in the usage above but are not listed.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /^Everything since Jan 2, 2023, the first UTC day with a run or container\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows no counts for a conversation whose requests were not recorded', async () => {
@@ -179,22 +191,6 @@ describe('ContextInsights', () => {
     expect(within(item).getByText('No request sizes recorded')).toBeInTheDocument();
     expect(within(item).getAllByText('—')).toHaveLength(2);
     expect(within(item).queryByText('0')).not.toBeInTheDocument();
-  });
-
-  it('states the range-wide totals and what is not listed', async () => {
-    show();
-    expect(await screen.findByText('2 with request sizes recorded')).toBeInTheDocument();
-    expect(screen.getByText('+7 by subagents')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        '4 turns in deleted conversations count in the usage above but are not listed.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /^Everything since Jan 2, 2023, the first UTC day with a run or container\./,
-      ),
-    ).toBeInTheDocument();
   });
 
   it('says the ranking is incomplete and asks again until it is', async () => {

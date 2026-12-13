@@ -495,18 +495,6 @@ describe('a saved connection', () => {
     expect(screen.getByRole('button', { name: 'Enable' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
-
-  it('reads in Chinese with one primary action and no API names', async () => {
-    renderSettings('zh-CN');
-    fireEvent.click(await screen.findByRole('button', { name: '添加连接' }));
-    expect(screen.getByLabelText('模型 ID')).toBeVisible();
-    expect(screen.getByRole('button', { name: '验证并保存' })).toBeVisible();
-    expect(screen.getByText(/服务商可能对此计费/)).toBeVisible();
-    const form = region().querySelector('form')!;
-    expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages/);
-    const card = screen.getByRole('article', { name: connection.name });
-    expect(within(card).getAllByText(`可用于 ${AGENT_NAMES}`)).toHaveLength(2);
-  });
 });
 
 it('reports malformed URL and model IDs beside the fields without calling the provider', async () => {
@@ -525,18 +513,26 @@ it('reports malformed URL and model IDs beside the fields without calling the pr
   expect(screen.getByLabelText('API key')).toHaveValue('private-provider-key');
 });
 
-it('shows a Chinese reason and readable agent names after a mixed verification refusal', async () => {
+it('reads in Chinese with no API names, and gives a Chinese reason after a mixed verification refusal', async () => {
   vi.mocked(api.createModelConnection).mockRejectedValue(
     refusal(ready('good-model'), refused('bad-model')),
   );
   renderSettings('zh-CN');
   fireEvent.click(await screen.findByRole('button', { name: '添加连接' }));
+  const input = screen.getByLabelText('模型 ID');
+  expect(input).toBeVisible();
+  expect(screen.getByRole('button', { name: '验证并保存' })).toBeVisible();
+  expect(screen.getByText(/服务商可能对此计费/)).toBeVisible();
+  const form = region().querySelector('form')!;
+  expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages/);
+  const card = screen.getByRole('article', { name: connection.name });
+  expect(within(card).getAllByText(`可用于 ${AGENT_NAMES}`)).toHaveLength(2);
+
   fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '我的服务' } });
   fireEvent.change(screen.getByLabelText('Base URL'), {
     target: { value: 'https://provider.example/v1' },
   });
   fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'fixture-key' } });
-  const input = screen.getByLabelText('模型 ID');
   fireEvent.change(input, { target: { value: 'good-model' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   fireEvent.change(input, { target: { value: 'bad-model' } });
@@ -560,22 +556,6 @@ describe('reasoning levels', () => {
   // The server stamps every refresh it commits, so its answer is a newer
   // version of the connection and the page draws that card anew.
   const refreshedAt = '2026-11-30T00:00:00Z';
-
-  it('says what the provider declares, and that a model verified earlier is unknown', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(
-      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
-    );
-    renderSettings();
-    expect(
-      await within(region()).findByText('Reasoning levels the provider declares: high, max'),
-    ).toBeVisible();
-    // Never read: unknown, which is not the same as "none".
-    expect(
-      within(region()).getByText(
-        'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
-      ),
-    ).toBeVisible();
-  });
 
   it('refreshes a saved connection and shows the answer', async () => {
     vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
@@ -650,7 +630,7 @@ describe('reasoning levels', () => {
     // The next action starts afresh: a failed refresh says only that it failed.
     await refresh();
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
-      'Could not refresh the reasoning levels.',
+      'Could not refresh the reasoning levels. Nothing was changed; try again later.',
     );
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
 
@@ -769,17 +749,6 @@ describe('reasoning levels', () => {
     ).toBeVisible();
   });
 
-  it('keeps the card as it was when a refresh fails', async () => {
-    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(new Error('limit'));
-    renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
-    expect(await within(region()).findByRole('alert')).toHaveTextContent(
-      'Could not refresh the reasoning levels. Nothing was changed; try again later.',
-    );
-  });
-
   // The server refuses a refresh that could read neither listing (a 503, a
   // timeout), and keeps the levels it had; when the provider refused the key,
   // or neither list can be read at this Base URL at all, it says so instead,
@@ -807,6 +776,12 @@ describe('reasoning levels', () => {
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
     expect(
       within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+    // A model verified earlier was never read: unknown, which is not the same as "none".
+    expect(
+      within(region()).getByText(
+        'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
+      ),
     ).toBeVisible();
   });
 
