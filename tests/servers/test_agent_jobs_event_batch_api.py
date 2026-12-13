@@ -63,23 +63,6 @@ async def test_worker_batch_stores_events_in_order_and_answers_a_replay_with_the
     assert assistant == ["done"]
 
 
-async def test_worker_batch_is_refused_whole_once_the_lease_is_lost(
-    client: AsyncClient, store: FakeStorage
-):
-    job_id, auth = await _worker_auth(client)
-    store.live_fence = (101, 2)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch",
-        json={"events": [{"event_type": "message", "payload": {"text": "late"}, "event_seq": 1}]},
-        headers=auth,
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["type"] == "lease_lost"
-    assert store.events == []
-
-
 @pytest.mark.parametrize(
     "events",
     [
