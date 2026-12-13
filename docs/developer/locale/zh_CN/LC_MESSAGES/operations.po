@@ -476,12 +476,11 @@ msgstr "确认页面给出的站点地址；账号邮件中的链接都指向它
 
 #: ../developer/operations.md:152
 msgid ""
-"On **Admin → Servers**, add the first server with **Add server**, which "
-"writes the host's configuration ([Compute resources](operations-"
-"compute.md))."
-msgstr ""
-"在 **Admin → Servers** 中用 **Add server** 添加第一台服务器，它会写入该主机的配置（[计算资源"
-"](operations-compute.md)）。"
+"In **Admin → Settings → Compute**, configure **Server setup** and add the "
+"SSH key or cloud account the first server uses. Then, on **Admin → "
+"Servers**, add the server with **Add server**, which writes the host's "
+"configuration ([Compute resources](operations-compute.md))."
+msgstr "在 **Admin → Settings → Compute** 中配置 **Server setup**，并添加第一台服务器要用的 SSH 密钥或云账号。然后在 **Admin → Servers** 中用 **Add server** 添加这台服务器，它会写入该主机的配置（[计算资源](operations-compute.md)）。"
 
 #: ../developer/operations.md:154
 msgid "Run the usual deployment command."
@@ -5638,18 +5637,14 @@ msgstr "在远端机器上授权隧道"
 
 #: ../developer/operations.md:2586
 msgid ""
-"Prefer **Admin → Servers → Server setup → Automatic setup** ([compute "
-"runbook](operations-compute.md#automatic-setup)). It creates the accounts"
-" below, writes and reads back their sshd policy, refuses an existing "
-"policy that would widen it, and keeps the reverse sandbox manager ports "
-"on the Docker bridge with a firewall table of its own. Authorize a tunnel"
-" by hand only when that is not available, and then reproduce exactly what"
-" it generates."
-msgstr ""
-"优先使用 **Admin → Servers → Server setup → Automatic setup**（见[计算资源手册"
-"](operations-compute.md#automatic-setup)）。它会创建下面这些账号，写入并读回它们的 sshd "
-"策略；如果已有的策略会把权限放宽，它会拒绝。它还会用一张自己专用的防火墙表，把反向 sandbox manager 端口限制在 Docker "
-"网桥上。只有在用不了它的时候，才手动授权隧道，并且要和它生成的配置一模一样。"
+"Prefer **Admin → Settings → Compute → Server setup → Automatic setup** "
+"([compute runbook](operations-compute.md#automatic-setup)). It creates the "
+"accounts below, writes and reads back their sshd policy, refuses an "
+"existing policy that would widen it, and keeps the reverse sandbox manager "
+"ports on the Docker bridge with a firewall table of its own. Authorize a "
+"tunnel by hand only when that is not available, and then reproduce exactly "
+"what it generates."
+msgstr "优先使用 **Admin → Settings → Compute → Server setup → Automatic setup**（见[计算资源手册](operations-compute.md#automatic-setup)）。它会创建下面这些账号，写入并读回它们的 sshd 策略；如果已有的策略会把权限放宽，它会拒绝。它还会用一张自己专用的防火墙表，把反向 sandbox manager 端口限制在 Docker 网桥上。只有在用不了它的时候，才手动授权隧道，并且要和它生成的配置一模一样。"
 
 #: ../developer/operations.md:2593
 msgid ""

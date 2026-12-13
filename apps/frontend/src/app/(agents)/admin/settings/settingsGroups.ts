@@ -42,7 +42,7 @@ const GROUPS: GroupDefinition[] = [
     label: 'Integrations',
     members: [category('Source control'), category('MCP'), category('Web search'), 'models'],
   },
-  { id: 'sandbox', label: 'Sandbox servers', members: ['sandbox', 'versions', 'cloudlab'] },
+  { id: 'sandbox', label: 'Sandbox servers', members: ['sandbox', 'versions', 'compute'] },
   { id: 'system', label: 'System', members: [category('Security'), category('Operations')] },
 ];
 

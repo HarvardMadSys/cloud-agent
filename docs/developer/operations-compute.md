@@ -166,15 +166,15 @@ catalogs give no introduction year for them.
 Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
-Change the list in **Admin → Settings → CloudLab**, or override it for one
-server or autoscaling policy; each allocation saves the list it used. A list
-holds up to 40 types. Free counts are shown but do not reorder it. A confirmed
-capacity refusal moves to the next type, an uncertain answer pauses acquisition
-for review, and when every type lacks capacity the operation waits and retries
-from the top five minutes later. A nonempty
+Change the list under **CloudLab defaults** in **Admin → Settings → Compute**,
+or override it for one server or autoscaling policy; each allocation saves the
+list it used. A list holds up to 40 types. Free counts are shown but do not
+reorder it. A confirmed capacity refusal moves to the next type, an uncertain
+answer pauses acquisition for review, and when every type lacks capacity the
+operation waits and retries from the top five minutes later. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
-again. Profiles with a different hardware parameter can use
-`node_type_binding`; an empty list uses the profile's own choice.
+again. Profiles with a different hardware parameter can use `node_type_binding`;
+an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
 projects' reservations, and an experiment that needs one is accepted, then fails
@@ -230,7 +230,8 @@ the disk and bind mounts are present. A request that omits
 
 ### Automatic setup
 
-Open **Admin → Servers → Server setup** and use **Automatic setup**. The
+Open **Admin → Settings → Compute** and, under **Server setup**, use
+**Automatic setup**. The
 control-plane image carries the Host source bundle for its own release. The
 application supplies the revision, environment and sandbox manager token,
 generates two tunnel keys per setup slot, and discovers the control-plane
@@ -493,7 +494,8 @@ plane creates from the Cloud Agent profile:
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
 2. Provide a public HTTPS control-plane address as **Public API URL**
    (**Admin → Settings → General**) or **Compute node registration URL**
-   (**Admin → Settings → CloudLab**, under Advanced), initially
+   (**Admin → Settings → Compute**, under Advanced in **Compute services**),
+   initially
    `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
    control plane stores only its hash, and it expires after two hours. At first
@@ -547,9 +549,10 @@ floating IP, and one instance booted on that reservation. The design record is
    a credential with **Unrestricted** checked and an expiry after the servers'
    last lease, and keep its ID and secret. A restricted credential cannot
    create leases, because the reservation service creates trusts for you.
-2. Under a server's **Accounts & SSH keys**, add a Chameleon account: its site,
-   the credential ID and the secret, then press **Check**. Validation lists the
-   project's leases and accepts only the site's own HTTPS endpoints.
+2. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, choose
+   **Add account** and the provider **Chameleon**. Enter its site, the
+   credential ID and the secret, then press **Save and check**. Validation
+   lists the project's leases and accepts only the site's own HTTPS endpoints.
 3. Provide a public HTTPS control-plane address, as for
    [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
    The node posts its host keys to it at first boot.
@@ -577,28 +580,32 @@ plane, give its lease and instance UUIDs; an attached server keeps its own
 host-key setting.
 
 To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
-**Provider** in the Servers page's **Auto-scaling** panel, with a verified
-Chameleon account. The pool uses one provider at a time and changes it only
-while it has no member: release every autoscaled server first. A Chameleon pool
-tries its node types in order and has no profile parameter that pins one.
+**Provider** under **Auto-scaling** in **Admin → Settings → Compute**, with a
+verified Chameleon account. The pool uses one provider at a time and changes it
+only while it has no member: release every autoscaled server first. A Chameleon
+pool tries its node types in order and has no profile parameter that pins one.
 
 ## Day-to-day workflow
 
-In **Admin → Settings → CloudLab**, set the project, initial duration, template
-project and name, SSH user, and the SSH public key installed for that user.
-These are non-secret defaults an administrator can change per allocation; leave
-the key blank to use the keys already on the CloudLab account.
+Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
+initial duration, template project and name, SSH user, and the SSH public key
+installed for that user. These are non-secret defaults an administrator can
+change per allocation; leave the key blank to use the keys already on the
+CloudLab account.
 
-1. In **Admin → Servers**, choose **Add server**, then existing SSH or
-   CloudLab.
-2. Create or select credentials. Existing SSH needs a private key and verified
-   host keys. CloudLab needs an API token and a management SSH private key. A
-   new experiment registers its host key at first boot, which needs the Cloud
-   Agent profile as its template and a public HTTPS control-plane address
+1. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, add and
+   check what the server uses. Existing SSH needs an SSH key holding the
+   machine's verified host keys. CloudLab needs an account with an API token
+   and an SSH key with the management private key. A new experiment registers
+   its host key at first boot, which needs the Cloud Agent profile as its
+   template and a public HTTPS control-plane address
    ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
    connect an existing experiment, or to choose **Verified keys saved on the
    SSH key** in the advanced options, save the node's verified host keys on
    the SSH key.
+2. In **Admin → Servers**, choose **Add server**, then existing SSH or
+   CloudLab, and select the saved account and SSH key. Add server only chooses
+   among saved ones; its **Add an account in Settings** link opens the form.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
    provision, plus its SSH user. A public key set for that user is added to a

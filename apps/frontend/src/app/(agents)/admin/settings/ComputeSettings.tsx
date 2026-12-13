@@ -1,0 +1,200 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+import {
+  getComputeConnections,
+  getComputeProviders,
+  getComputeServers,
+  type ComputeCatalog,
+  type ComputeConnection,
+} from '@/lib/api/compute';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
+
+import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
+import ComputeSetup from '../hosts/ComputeSetup';
+import SavedConnections from '../hosts/SavedConnections';
+import { ErrorNotice } from '../hosts/compute-ui';
+import CloudLabSettings from './CloudLabSettings';
+import { ACCOUNTS_SECTION, SETUP_SECTION } from '../hosts/ComputeCredentials';
+
+interface ServerSetupData {
+  catalog: ComputeCatalog | null;
+  connections: ComputeConnection[];
+  activeHost: string | null;
+}
+
+const denied = (cause: unknown) =>
+  cause instanceof APIError && [401, 403].includes(cause.statusCode ?? 0);
+
+/** What every section of the tab chooses from, read once it is first shown. */
+function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) => void) {
+  const [data, setData] = useState<ServerSetupData>({
+    catalog: null,
+    connections: [],
+    activeHost: null,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const reload = useCallback(async () => {
+    const current = ++generation.current;
+    const [providers, connections, servers] = await Promise.allSettled([
+      getComputeProviders(),
+      getComputeConnections(),
+      getComputeServers(),
+    ]);
+    if (current !== generation.current) return;
+    const refused = [providers, connections, servers].find(
+      (result) => result.status === 'rejected' && denied(result.reason),
+    );
+    if (refused?.status === 'rejected') {
+      onAccessDenied(refused.reason);
+      return;
+    }
+    setData((before) => ({
+      catalog: providers.status === 'fulfilled' ? providers.value : before.catalog,
+      connections:
+        connections.status === 'fulfilled' ? connections.value.connections : before.connections,
+      activeHost: servers.status === 'fulfilled' ? servers.value.active_host : before.activeHost,
+    }));
+    const failed = [providers, connections].find((result) => result.status === 'rejected');
+    setError(failed?.status === 'rejected' ? getErrorMessage(failed.reason) : null);
+  }, [onAccessDenied]);
+  useEffect(() => {
+    if (visited) void reload();
+  }, [visited, reload]);
+  return { ...data, error, reload };
+}
+
+function Section({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title?: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} aria-label={title} className="ui-card mt-6 scroll-mt-6 space-y-4 p-4 sm:p-6">
+      {title && (
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
+          {description && (
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>
+          )}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Settings' Compute tab: everything servers need, set up in one place. Server
+ * setup, the cloud accounts and SSH keys, the compute services, CloudLab's
+ * defaults and auto-scaling are all here; Admin → Servers adds servers from
+ * them and never sets them up itself.
+ */
+export default function ComputeSettings({
+  selected,
+  hosted,
+  onAccessDenied,
+}: {
+  selected: boolean;
+  /** The application settings this tab hosts: the compute services. */
+  hosted: ReactNode;
+  onAccessDenied: (cause: unknown) => void;
+}) {
+  // Read only once the tab is shown, and kept while another tab is.
+  const [visited, setVisited] = useState(selected);
+  useEffect(() => {
+    if (selected) setVisited(true);
+  }, [selected]);
+  const adding = useSearchParams().get('add');
+  const { catalog, connections, activeHost, error, reload } = useServerSetupData(
+    visited,
+    onAccessDenied,
+  );
+  const [setupSaved, setSetupSaved] = useState(false);
+  // A link from Admin → Servers names a section; it is drawn only once read.
+  const loaded = catalog !== null;
+  useEffect(() => {
+    if (!loaded || !selected) return;
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, selected]);
+  return (
+    <>
+      <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">
+        Set up servers here, once: server setup, the cloud accounts and SSH keys servers use, the
+        compute services, CloudLab&apos;s defaults and auto-scaling.{' '}
+        <Link href="/admin/hosts" className="font-medium text-accent underline underline-offset-2">
+          Admin → Servers
+        </Link>{' '}
+        then adds each server from what is set up here.
+      </p>
+      {visited && (
+        <>
+          <ErrorNotice error={error} />
+          <Section
+            id={SETUP_SECTION}
+            title="Server setup"
+            description="The control-plane machine, the sandbox network and the tunnels every server connects through. Required before any server can run sandboxes."
+          >
+            <ComputeSetup
+              catalog={catalog}
+              connections={connections}
+              onConnectionSaved={() => void reload()}
+              onSaved={() => {
+                setSetupSaved(true);
+                void reload();
+              }}
+            />
+            {setupSaved && (
+              <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+                Server setup is saved. Add servers under{' '}
+                <Link href="/admin/hosts" className="underline underline-offset-2">
+                  Admin → Servers
+                </Link>
+                .
+              </p>
+            )}
+          </Section>
+          <Section id={ACCOUNTS_SECTION}>
+            {catalog ? (
+              <SavedConnections catalog={catalog} adding={adding} onChanged={() => void reload()} />
+            ) : (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Loading accounts and SSH keys…
+              </p>
+            )}
+          </Section>
+        </>
+      )}
+      {hosted}
+      {visited && (
+        <>
+          <CloudLabSettings onAccessDenied={onAccessDenied} />
+          {catalog && (
+            <Section
+              id="compute-setting-autoscaling"
+              title="Auto-scaling"
+              description="Grow and shrink a pool of cloud servers with demand, using a verified account and SSH key from Accounts & SSH keys."
+            >
+              <CloudLabAutoscaling
+                catalog={catalog}
+                connections={connections}
+                activeHost={activeHost}
+              />
+            </Section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

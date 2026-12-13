@@ -277,13 +277,13 @@
     {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 46]
+        "complexity": ["error", 39]
       }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
-        "complexity": ["error", 47]
+        "complexity": ["error", 41]
       }
     },
     {

@@ -409,8 +409,8 @@ export function ServerDefaultsNote() {
         agent versions
       </Link>{' '}
       and{' '}
-      <Link href="/admin/settings?tab=cloudlab" className={SETTINGS_LINK_CLASS}>
-        CloudLab defaults
+      <Link href="/admin/settings?tab=compute" className={SETTINGS_LINK_CLASS}>
+        compute setup
       </Link>
       . To override a sandbox setting on one server, open its Details below.
     </p>

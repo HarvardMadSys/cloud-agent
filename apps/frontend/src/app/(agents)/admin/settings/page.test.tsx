@@ -48,10 +48,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
 }));
-vi.mock('@/lib/api/compute', () => ({
-  getCloudLabDefaults: vi.fn(),
-  saveCloudLabDefaults: vi.fn(),
-}));
+vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')).computeApiMock());
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
   getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
   getRuntimeVersions: vi.fn(),
@@ -74,7 +71,7 @@ import {
   requestRuntimeUpgrade,
 } from '@/lib/api/adminRuntimeUpgrades';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
-import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
+import { getCloudLabDefaults, getComputeProviders, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
@@ -362,6 +359,7 @@ describe('admin Settings', () => {
     expect(getArchiveSettings).not.toHaveBeenCalled();
     expect(getAgentAdminSettings).not.toHaveBeenCalled();
     expect(getCloudLabDefaults).not.toHaveBeenCalled();
+    expect(getComputeProviders).not.toHaveBeenCalled();
   });
 
   it('admits a free account with admin permission and opens Application settings', async () => {
@@ -388,8 +386,8 @@ describe('admin Settings', () => {
   it('keeps tab selection in the URL and follows external navigation without losing drafts', async () => {
     window.history.replaceState(null, '', '/admin/settings?context=keep#details');
     renderSettings();
-    selectSettingsTab('CloudLab');
-    expect(window.location.search).toBe('?context=keep&tab=cloudlab');
+    selectSettingsTab('Compute');
+    expect(window.location.search).toBe('?context=keep&tab=compute');
     expect(window.location.hash).toBe('#details');
     const project = await screen.findByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'draft-project' } });
@@ -398,8 +396,8 @@ describe('admin Settings', () => {
       'aria-selected',
       'true',
     );
-    act(() => window.history.replaceState(null, '', '/admin/settings?tab=cloudlab'));
-    expect(screen.getByRole('tabpanel', { name: 'CloudLab' })).toBeVisible();
+    act(() => window.history.replaceState(null, '', '/admin/settings?tab=compute'));
+    expect(screen.getByRole('tabpanel', { name: 'Compute' })).toBeVisible();
     expect(screen.getByLabelText('CloudLab project')).toHaveValue('draft-project');
     selectSettingsTab('Application');
     expect(window.location.search).toBe('');
@@ -489,7 +487,7 @@ describe('application category tabs', () => {
       'Accounts',
       'Sandbox',
       'Agent versions',
-      'CloudLab',
+      'Compute',
       'Future / category ✓',
     ];
     expect(
@@ -529,7 +527,7 @@ describe('application category tabs', () => {
     expect(screen.getByLabelText('Application name')).toBeInTheDocument();
     expect(screen.getByLabelText('Registration enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Future limit')).toBeInTheDocument();
-    selectSettingsTab('CloudLab');
+    selectSettingsTab('Compute');
     expect(
       screen.getByRole('button', { name: 'Refresh settings', hidden: true }),
     ).not.toBeVisible();
@@ -551,7 +549,7 @@ describe('application category tabs', () => {
     move('End', 'Future / category ✓');
     move('ArrowRight', 'General');
     move('ArrowUp', 'Future / category ✓');
-    move('ArrowLeft', 'CloudLab');
+    move('ArrowLeft', 'Compute');
     move('Home', 'General');
   });
 
@@ -600,7 +598,7 @@ describe('application category tabs', () => {
     expect(category).toHaveAttribute('aria-selected', 'true');
     expect(category).toHaveFocus();
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Compute' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {
@@ -740,7 +738,7 @@ describe('application category tabs', () => {
       if (source === 'archives') getArchiveSettings.mockReturnValueOnce(protectedRead.promise);
       if (source === 'CloudLab')
         vi.mocked(getCloudLabDefaults).mockReturnValueOnce(protectedRead.promise);
-      renderSettings(source === 'CloudLab' ? 'CloudLab' : 'Application');
+      renderSettings(source === 'CloudLab' ? 'Compute' : 'Application');
       await vi.waitFor(() => expect(getAgentAdminSettings).toHaveBeenCalledTimes(1));
       const signal = vi.mocked(getAgentAdminSettings).mock.calls[0][0]!;
       expect(signal.aborted).toBe(false);
@@ -768,7 +766,7 @@ describe('application category tabs', () => {
     submit(name);
     const signal = vi.mocked(setAgentAdminSettings).mock.calls[0][2]!;
     expect(signal.aborted).toBe(false);
-    selectSettingsTab('CloudLab');
+    selectSettingsTab('Compute');
     await act(async () => protectedRead.reject(new APIError('FORBIDDEN', 'Forbidden', 403)));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(signal.aborted).toBe(true);
@@ -1132,10 +1130,10 @@ describe('settings search', () => {
     expect(getCloudLabDefaults).not.toHaveBeenCalled();
     fireEvent.click(
       within(results).getByRole('button', {
-        name: 'Open CloudLab SSH public key in CloudLab',
+        name: 'Open CloudLab SSH public key in Compute',
       }),
     );
-    expect(screen.getByRole('tabpanel', { name: 'CloudLab' })).toBeVisible();
+    expect(screen.getByRole('tabpanel', { name: 'Compute' })).toBeVisible();
     expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('CloudLab SSH public key')).not.toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('');
@@ -1154,7 +1152,7 @@ describe('settings search', () => {
     await screen.findByText('No application settings are available.');
     fireEvent.click(
       within(searchFor('cloudlab ssh public key')).getByRole('button', {
-        name: 'Open CloudLab SSH public key in CloudLab',
+        name: 'Open CloudLab SSH public key in Compute',
       }),
     );
     expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
@@ -1182,7 +1180,7 @@ describe('settings search', () => {
     await screen.findByText('No application settings are available.');
     fireEvent.click(
       within(searchFor('cloudlab ssh public key')).getByRole('button', {
-        name: 'Open CloudLab SSH public key in CloudLab',
+        name: 'Open CloudLab SSH public key in Compute',
       }),
     );
 
@@ -1194,7 +1192,7 @@ describe('settings search', () => {
     expect(sandboxTab).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
 
-    const cloudLabTab = screen.getByRole('tab', { name: 'CloudLab' });
+    const cloudLabTab = screen.getByRole('tab', { name: 'Compute' });
     act(() => cloudLabTab.focus());
     fireEvent.click(cloudLabTab);
     expect(cloudLabTab).toHaveFocus();

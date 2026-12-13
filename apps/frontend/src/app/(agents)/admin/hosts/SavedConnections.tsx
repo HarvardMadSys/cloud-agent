@@ -2,31 +2,56 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
+import { Select } from '@/components/ui/Select';
 import {
   getCloudLabAutoscaling,
   getComputeAutomaticSetup,
   getComputeConnections,
   getComputeServers,
   removeComputeConnection,
+  validateComputeConnection,
   type ComputeCatalog,
   type ComputeConnection,
+  type ComputeProvider,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { credentialLabel } from './ComputeCredentials';
-import { buttonClass, dangerClass, ErrorNotice, Panel } from './compute-ui';
+import ComputeConnectionForm from './ComputeConnectionForm';
+import {
+  credentialLabel,
+  CredentialFields,
+  initialCredential,
+  saveNewCredential,
+} from './ComputeCredentials';
+import {
+  buttonClass,
+  dangerClass,
+  ErrorNotice,
+  Field,
+  inputClass,
+  primaryClass,
+  Reasons,
+} from './compute-ui';
 
 // The `data-focus` of the list's heading, and of each Remove.
 const HEADING = 'heading';
 const removeOf = (id: string) => `remove:${id}`;
-// While a removal is sent its controls are aria-disabled, not disabled: a
+// While a request is sent its controls are aria-disabled, not disabled: a
 // browser takes focus from a disabled button, the one just pressed.
 const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+const SSH = 'existing_ssh';
 
 interface Saved {
   connections: ComputeConnection[];
   /** What uses each account or key, by connection ID. */
   users: Map<string, Set<string>>;
+}
+
+/** What the list last said: a check's answer, a save or a removal. */
+interface Notice {
+  text: string;
+  /** The connection a refusal belongs to: it is shown on that row as an alert. */
+  refused?: string;
 }
 
 /**
@@ -58,45 +83,110 @@ async function readSaved(signal: AbortSignal): Promise<Saved> {
   return { connections: connections.connections, users };
 }
 
-/** The servers toolbar's way to see every saved account and SSH key, and remove an unused one. */
+function statusText(connection: ComputeConnection): string {
+  if (connection.status === 'verified') return 'Verified';
+  if (connection.status === 'rejected') return 'Rejected';
+  return 'Not checked yet';
+}
+
+/** The providers whose accounts can be added here, and the SSH key provider. */
+function addable(catalog: ComputeCatalog): { clouds: ComputeProvider[]; ssh?: ComputeProvider } {
+  if (!catalog.secret_store_configured) return { clouds: [] };
+  return {
+    clouds: catalog.providers.filter((provider) => provider.id !== SSH),
+    ssh: catalog.providers.find((provider) => provider.id === SSH),
+  };
+}
+
+/**
+ * Every cloud account and SSH key, in one place: add one, check it, edit it,
+ * and remove one nothing uses. Add server, auto-scaling and Server setup only
+ * choose from these.
+ */
 export default function SavedConnections({
   catalog,
-  onRemoved,
+  adding: firstAdding = null,
+  onChanged,
 }: {
-  catalog: ComputeCatalog | null;
-  onRemoved: () => void;
+  catalog: ComputeCatalog;
+  /** A provider whose add form opens at once, as Add server's link asks. */
+  adding?: string | null;
+  /** After an account or key is added, changed, checked or removed. */
+  onChanged?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const { clouds, ssh } = addable(catalog);
+  const known = (id: string | null) =>
+    id !== null && (id === ssh?.id || clouds.some((provider) => provider.id === id));
+  const [adding, setAdding] = useState<string | null>(known(firstAdding) ? firstAdding : null);
   return (
-    <>
-      <button className={buttonClass} type="button" onClick={() => setOpen(true)}>
+    <div className="space-y-4">
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="ui-focus-ring rounded text-lg font-semibold text-gray-900 dark:text-gray-50"
+      >
         Accounts & SSH keys
-      </button>
-      {open && (
-        <Panel title="Accounts & SSH keys" titleRef={heading} onClose={() => setOpen(false)}>
-          <ConnectionList catalog={catalog} heading={heading} onRemoved={onRemoved} />
-        </Panel>
+      </h2>
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        Add each cloud account and SSH key once, and check it. Add server, auto-scaling and Server
+        setup then choose from these. One can be removed once no server, auto-scaling or Server
+        setup uses it; a server uses its accounts until it is removed from the inventory, even after
+        it has ended.
+      </p>
+      {!catalog.secret_store_configured && (
+        <p className="text-sm text-amber-800 dark:text-amber-300">
+          Configure the control plane secret store to add accounts and SSH keys.
+        </p>
       )}
-    </>
+      {adding === null && (clouds.length > 0 || ssh) && (
+        <div className="flex flex-wrap gap-2">
+          {clouds.length > 0 && (
+            <button className={buttonClass} type="button" onClick={() => setAdding(clouds[0].id)}>
+              Add account
+            </button>
+          )}
+          {ssh && (
+            <button className={buttonClass} type="button" onClick={() => setAdding(ssh.id)}>
+              Add SSH key
+            </button>
+          )}
+        </div>
+      )}
+      <ConnectionList
+        catalog={catalog}
+        heading={heading}
+        adding={adding}
+        clouds={clouds}
+        onAdding={setAdding}
+        onChanged={onChanged}
+      />
+    </div>
   );
 }
 
 function ConnectionList({
   catalog,
   heading,
-  onRemoved,
+  adding,
+  clouds,
+  onAdding,
+  onChanged,
 }: {
-  catalog: ComputeCatalog | null;
+  catalog: ComputeCatalog;
   heading: RefObject<HTMLHeadingElement | null>;
-  onRemoved: () => void;
+  adding: string | null;
+  clouds: ComputeProvider[];
+  onAdding: (providerId: string | null) => void;
+  onChanged?: () => void;
 }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -132,6 +222,45 @@ function ConnectionList({
     );
   }
   const removable = saved.connections.filter((item) => !saved.users.has(item.id));
+  const replace = (connection: ComputeConnection) =>
+    setSaved(
+      (current) =>
+        current && {
+          ...current,
+          connections: current.connections.some((item) => item.id === connection.id)
+            ? current.connections.map((item) => (item.id === connection.id ? connection : item))
+            : [connection, ...current.connections],
+        },
+    );
+
+  // Check an account or key with its provider. A save is always followed by
+  // one, so what was saved is known to work, or why not is shown at once. A
+  // check that passes verifies it; one the provider refuses is recorded on it.
+  const check = async (connection: ComputeConnection, afterSave = false) => {
+    setBusy(connection.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await validateComputeConnection(connection.id);
+      replace(result.connection);
+      setNotice({
+        text: `${connection.name} ${afterSave ? 'was saved and verified' : 'is verified'}.`,
+      });
+    } catch (cause) {
+      const after = afterSave ? ' was saved, but it' : '';
+      setNotice({
+        text: `${connection.name}${after} did not pass its check: ${getErrorMessage(cause)}`,
+        refused: connection.id,
+      });
+      const fresh = await getComputeConnections()
+        .then(({ connections }) => connections.find((item) => item.id === connection.id))
+        .catch(() => undefined);
+      if (fresh) replace(fresh);
+    } finally {
+      setBusy(null);
+      onChanged?.();
+    }
+  };
 
   const toggle = (id: string | null) => {
     if (busy) return;
@@ -143,7 +272,7 @@ function ConnectionList({
     if (busy) return;
     const index = removable.indexOf(connection);
     const next = removable[index + 1] ?? removable[index - 1];
-    setBusy(true);
+    setBusy(connection.id);
     setError(null);
     setNotice(null);
     try {
@@ -156,40 +285,59 @@ function ConnectionList({
           },
       );
       setConfirming(null);
-      setNotice(`${connection.name} was removed.`);
+      setNotice({ text: `${connection.name} was removed.` });
       setRefocus(next ? removeOf(next.id) : HEADING);
-      onRemoved();
+      onChanged?.();
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   return (
     <div ref={list} className="space-y-4">
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        An account or SSH key can be removed once no server, auto-scaling or Server setup uses it. A
-        server uses its accounts until it is removed from the inventory, even after it has ended.
-      </p>
+      {adding !== null && (
+        <AddConnectionForm
+          key={adding}
+          catalog={catalog}
+          providerId={adding}
+          clouds={clouds}
+          onProvider={onAdding}
+          onCancel={() => onAdding(null)}
+          onAdded={(connection) => {
+            onAdding(null);
+            replace(connection);
+            void check(connection, true);
+          }}
+        />
+      )}
       {saved.connections.length ? (
         <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10">
           {saved.connections.map((connection) => (
             <ConnectionRow
               key={connection.id}
+              catalog={catalog}
               connection={connection}
-              label={credentialLabel(
-                connection.provider_id,
-                catalog?.providers.find((provider) => provider.id === connection.provider_id)
-                  ?.label,
-              )}
               users={saved.users.get(connection.id)}
               confirming={confirming === connection.id}
+              editing={editing === connection.id}
               busy={busy}
               error={confirming === connection.id ? error : null}
+              refusal={notice?.refused === connection.id ? notice.text : null}
               onToggle={() => toggle(confirming === connection.id ? null : connection.id)}
               onConfirm={() => void remove(connection)}
               onCancel={() => toggle(null)}
+              onCheck={() => void check(connection)}
+              onEdit={(open) => {
+                setEditing(open ? connection.id : null);
+                setNotice(null);
+              }}
+              onSaved={(changed) => {
+                setEditing(null);
+                replace(changed);
+                void check(changed, true);
+              }}
             />
           ))}
         </ul>
@@ -198,61 +346,196 @@ function ConnectionList({
           No accounts or SSH keys are saved.
         </p>
       )}
-      {notice && (
+      {notice && !notice.refused && (
         <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
-          {notice}
+          {notice.text}
         </p>
       )}
     </div>
   );
 }
 
+/** Add one cloud account, or one SSH key; the list checks it once it is saved. */
+function AddConnectionForm({
+  catalog,
+  providerId,
+  clouds,
+  onProvider,
+  onCancel,
+  onAdded,
+}: {
+  catalog: ComputeCatalog;
+  providerId: string;
+  clouds: ComputeProvider[];
+  onProvider: (providerId: string) => void;
+  onCancel: () => void;
+  onAdded: (connection: ComputeConnection) => void;
+}) {
+  const provider = catalog.providers.find((item) => item.id === providerId)!;
+  const ssh = provider.id === SSH;
+  const title = ssh ? 'Add SSH key' : 'Add account';
+  const suggested = ssh ? 'SSH key' : `${provider.label} account`;
+  const [draft, setDraft] = useState(() => initialCredential(provider, []));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView?.({ block: 'nearest' });
+    form.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+  }, []);
+  return (
+    <form
+      ref={form}
+      aria-label={title}
+      className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-white/10"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+          onAdded(await saveNewCredential(provider, draft, suggested));
+        } catch (cause) {
+          setError(getErrorMessage(cause));
+          setBusy(false);
+        }
+      }}
+    >
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <fieldset disabled={busy} className="space-y-4">
+        {!ssh && clouds.length > 1 && (
+          <Field label="Provider">
+            <Select
+              className={inputClass}
+              value={provider.id}
+              onValueChange={onProvider}
+              options={clouds.map((item) => ({ value: item.id, label: item.label }))}
+            />
+          </Field>
+        )}
+        <CredentialFields
+          provider={provider}
+          value={draft}
+          onChange={setDraft}
+          suggestedName={suggested}
+        />
+        <ErrorNotice error={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className={primaryClass} type="submit">
+            {busy ? 'Saving…' : 'Save and check'}
+          </button>
+          <button className={buttonClass} type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 function ConnectionRow({
+  catalog,
   connection,
-  label,
   users,
   confirming,
+  editing,
   busy,
   error,
+  refusal,
   onToggle,
   onConfirm,
   onCancel,
+  onCheck,
+  onEdit,
+  onSaved,
 }: {
+  catalog: ComputeCatalog;
   connection: ComputeConnection;
-  label: string;
   users?: Set<string>;
   confirming: boolean;
-  busy: boolean;
+  editing: boolean;
+  busy: string | null;
   error: string | null;
+  refusal: string | null;
   onToggle: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  onCheck: () => void;
+  onEdit: (open: boolean) => void;
+  onSaved: (connection: ComputeConnection) => void;
 }) {
+  const label = credentialLabel(
+    connection.provider_id,
+    catalog.providers.find((provider) => provider.id === connection.provider_id)?.label,
+  );
+  const working = busy === connection.id;
+  const usable = catalog.secret_store_configured;
   return (
     <li className="space-y-2 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {label} · {statusText(connection)}
+          </p>
           <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
         </div>
-        {!users && (
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            data-focus={removeOf(connection.id)}
             className={`${buttonClass} ${BUSY}`}
-            aria-label={`Remove ${connection.name}`}
-            aria-expanded={confirming}
-            aria-disabled={busy}
-            onClick={onToggle}
+            aria-label={`Check ${connection.name}`}
+            aria-disabled={!usable || busy !== null}
+            onClick={() => usable && busy === null && onCheck()}
           >
-            Remove
+            {working && !confirming ? 'Checking…' : 'Check'}
           </button>
-        )}
+          <button
+            type="button"
+            className={`${buttonClass} ${BUSY}`}
+            aria-label={`Edit ${connection.name}`}
+            aria-expanded={editing}
+            aria-disabled={!usable || busy !== null}
+            onClick={() => usable && busy === null && onEdit(!editing)}
+          >
+            Edit
+          </button>
+          {!users && (
+            <button
+              type="button"
+              data-focus={removeOf(connection.id)}
+              className={`${buttonClass} ${BUSY}`}
+              aria-label={`Remove ${connection.name}`}
+              aria-expanded={confirming}
+              aria-disabled={busy !== null}
+              onClick={onToggle}
+            >
+              Remove
+            </button>
+          )}
+        </div>
       </div>
       {users && (
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Used by {new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.
         </p>
+      )}
+      <Reasons
+        reasons={connection.blocked_reasons.filter(
+          (reason) => reason.code !== 'connection_unverified',
+        )}
+      />
+      {refusal && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          {refusal}
+        </p>
+      )}
+      {editing && (
+        <ComputeConnectionForm
+          catalog={catalog}
+          connection={connection}
+          onSaved={onSaved}
+          onCancel={() => onEdit(false)}
+        />
       )}
       {confirming && (
         <div
@@ -268,15 +551,15 @@ function ConnectionRow({
             <button
               type="button"
               className={`${dangerClass} ${BUSY}`}
-              aria-disabled={busy}
+              aria-disabled={working}
               onClick={onConfirm}
             >
-              {busy ? 'Removing…' : 'Yes, remove'}
+              {working ? 'Removing…' : 'Yes, remove'}
             </button>
             <button
               type="button"
               className={`${buttonClass} ${BUSY}`}
-              aria-disabled={busy}
+              aria-disabled={working}
               onClick={onCancel}
             >
               Cancel

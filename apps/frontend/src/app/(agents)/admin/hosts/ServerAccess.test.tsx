@@ -135,7 +135,6 @@ describe('an account the provider rejects', () => {
         connections={[rejected, { ...account, id: 'other', name: 'agent26' }]}
         value={draft}
         onChange={() => undefined}
-        serverName="test"
       />,
     );
 
@@ -149,7 +148,6 @@ describe('an account the provider rejects', () => {
         connections={[rejected]}
         value={{ ...draft, selection: rejected.id }}
         onChange={() => undefined}
-        serverName="test"
       />,
     );
     expect(screen.getByText(/The provider rejected this credential/)).toBeInTheDocument();

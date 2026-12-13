@@ -58,10 +58,7 @@ vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
   getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
 }));
-vi.mock('@/lib/api/compute', () => ({
-  getCloudLabDefaults: vi.fn(() => new Promise(() => {})),
-  saveCloudLabDefaults: vi.fn(),
-}));
+vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')).computeApiMock());
 
 type Field = [key: string, category: string, label: string, kind?: 'boolean' | 'integer'];
 
@@ -165,7 +162,7 @@ describe('settings categories', () => {
       'Models',
       'Sandbox',
       'Agent versions',
-      'CloudLab',
+      'Compute',
       'Security',
       'Operations',
     ]);
@@ -173,7 +170,7 @@ describe('settings categories', () => {
       within(screen.getByRole('tablist', { name: 'Sandbox servers' }))
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['Sandbox', 'Agent versions', 'CloudLab']);
+    ).toEqual(['Sandbox', 'Agent versions', 'Compute']);
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     // Branding and the public addresses share the first tab.
     expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
@@ -188,7 +185,7 @@ describe('settings categories', () => {
       within(group)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['Sandbox', 'Agent versions', 'CloudLab']);
+    ).toEqual(['Sandbox', 'Agent versions', 'Compute']);
     const sections = screen.getByRole('navigation', { name: 'Settings sections' });
     expect(within(sections).getByRole('link', { name: 'Servers →' })).toHaveAttribute(
       'href',
@@ -201,7 +198,7 @@ describe('settings categories', () => {
 
     const guide = () => screen.queryByText(/apply to every sandbox server/);
     expect(guide()).not.toBeInTheDocument();
-    for (const name of ['Sandbox', 'Agent versions', 'CloudLab']) {
+    for (const name of ['Sandbox', 'Agent versions', 'Compute']) {
       fireEvent.click(screen.getByRole('tab', { name }));
       expect(guide()).toBeVisible();
       expect(within(guide()!).getByRole('link', { name: 'Servers' })).toHaveAttribute(
@@ -213,13 +210,14 @@ describe('settings categories', () => {
     expect(guide()).not.toBeInTheDocument();
   });
 
-  it('shows execution and compute services on the Sandbox and CloudLab tabs', async () => {
+  it('shows execution and compute services on the Sandbox and Compute tabs', async () => {
     open('/admin/settings?tab=sandbox');
     const execution = await screen.findByRole('region', { name: 'Sandbox execution' });
     expect(within(execution).getByLabelText('New session isolation policy')).toBeVisible();
-    expect(screen.queryByRole('tab', { name: 'Compute' })).not.toBeInTheDocument();
+    // The Compute category is hosted on the Compute tab, not given one of its own.
+    expect(screen.getAllByRole('tab', { name: 'Compute' })).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'CloudLab' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Compute' }));
     const compute = screen.getByRole('region', { name: 'Compute services' });
     expect(within(compute).getByLabelText('CloudLab API URL')).toBeVisible();
     expect(
@@ -291,8 +289,8 @@ describe('reaching a collapsed setting', () => {
     const input = await screen.findByLabelText('Compute scheduling interval (seconds)');
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveAttribute('aria-selected', 'true');
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('cloudlab');
+    expect(screen.getByRole('tab', { name: 'Compute' })).toHaveAttribute('aria-selected', 'true');
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('compute');
   });
 
   it('opens Advanced for a missing setting the setup notice links to', async () => {
