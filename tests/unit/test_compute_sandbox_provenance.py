@@ -118,7 +118,21 @@ def _bundle_host(behaviour: str) -> Callable[[httpx.Request], httpx.Response]:
 
 
 @pytest.mark.asyncio
-async def test_the_publish_workflow_on_dev_proves_the_digest_it_built(sigstore, tmp_path):
+async def test_the_publish_workflow_on_dev_proves_the_digest_it_built(
+    sigstore, tmp_path, monkeypatch
+):
+    decoded_on_a_loop: list[bool] = []
+
+    def decode(data: bytes, **limits: int) -> bytes:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            decoded_on_a_loop.append(False)
+        else:
+            decoded_on_a_loop.append(True)
+        return unsnappy(data, **limits)
+
+    monkeypatch.setattr(sandbox_provenance, "unsnappy", decode)
     provenance, seen = _provenance(sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]})
 
     await provenance.verify(_DIGEST, _COMMIT)
@@ -130,17 +144,8 @@ async def test_the_publish_workflow_on_dev_proves_the_digest_it_built(sigstore, 
     assert fetched.url.host == BUNDLE_HOST
     # Unencoded: the bytes the size limit counts are the bytes held.
     assert fetched.headers["accept-encoding"] == "identity"
-
-
-@pytest.mark.asyncio
-async def test_a_bundle_github_lists_inline_is_verified_the_same(sigstore, tmp_path):
-    provenance, seen = _provenance(
-        sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]}, inline=True
-    )
-
-    await provenance.verify(_DIGEST, _COMMIT)
-
-    assert len(seen) == 1
+    # Decoded where no event loop waits on it.
+    assert decoded_on_a_loop == [False]
 
 
 @pytest.mark.asyncio
@@ -175,13 +180,16 @@ async def test_one_attestation_that_holds_is_enough(sigstore, tmp_path):
 async def test_a_bundle_that_cannot_be_fetched_does_not_hide_one_that_proves(
     sigstore, tmp_path, behaviour
 ):
-    transport, _ = _github(
+    transport, seen = _github(
         [{"bundle_url": f"https://{BUNDLE_HOST}/gone"}, {"bundle": _attested(sigstore)}],
         _bundle_host(behaviour),
     )
     provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
 
     await provenance.verify(_DIGEST, _COMMIT)
+
+    # The listing and the bundle at an address: one GitHub lists inline is not fetched.
+    assert len(seen) == 2
 
 
 @pytest.mark.asyncio
@@ -281,29 +289,6 @@ async def test_the_trusted_root_is_loaded_again_once_it_is_old(sigstore, tmp_pat
     now[0] += 1
     await provenance.verify(_DIGEST, _OTHER_COMMIT)
     assert len(loads) == 2
-
-
-@pytest.mark.asyncio
-async def test_bundles_are_decoded_where_no_event_loop_waits_on_them(
-    sigstore, tmp_path, monkeypatch
-):
-    decoded_on_a_loop: list[bool] = []
-
-    def decode(data: bytes, **limits: int) -> bytes:
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            decoded_on_a_loop.append(False)
-        else:
-            decoded_on_a_loop.append(True)
-        return unsnappy(data, **limits)
-
-    monkeypatch.setattr(sandbox_provenance, "unsnappy", decode)
-    provenance, _ = _provenance(sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]})
-
-    await provenance.verify(_DIGEST, _COMMIT)
-
-    assert decoded_on_a_loop == [False]
 
 
 # ------------------------------------------------------------------- refused

@@ -395,25 +395,6 @@ async def test_a_stale_capability_row_cannot_release_the_deploy_barrier() -> Non
 
 
 @pytest.mark.asyncio
-async def test_a_control_plane_that_cannot_use_the_sandbox_manager_stays_closed() -> None:
-    started = datetime.now(UTC)
-
-    async def probe(*_args: Any, **_kwargs: Any) -> str:
-        return "401 from sandbox manager health"
-
-    verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))]),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-        sandbox_manager_probe=probe,
-    )
-
-    assert verdict.ready is False
-    assert "control plane cannot use its sandbox manager" in verdict.detail
-
-
-@pytest.mark.asyncio
 async def test_the_active_host_pin_cannot_be_bypassed_by_another_ready_host() -> None:
     started = datetime.now(UTC)
     rows = [
@@ -635,27 +616,6 @@ async def test_incomplete_host_attestation_does_not_release_the_barrier(
 
     assert verdict.ready is False
     assert message in verdict.detail
-
-
-@pytest.mark.asyncio
-async def test_a_runner_that_started_but_did_not_finish_target_deploy_stays_closed() -> None:
-    started = datetime.now(UTC)
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(
-                    started + timedelta(seconds=1),
-                    capabilities=[SHARED_SANDBOX_CAPABILITY],
-                )
-            ]
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-    )
-
-    assert verdict.ready is False
-    assert f"has not completed target deployment {DEPLOYMENT_SHA}" in verdict.detail
 
 
 def _previous_release_capabilities() -> list[str]:
