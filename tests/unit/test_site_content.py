@@ -33,8 +33,16 @@ def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_absent_directory_means_nothing_is_configured(tmp_path: Path) -> None:
-    assert site_content.site_content(tmp_path / "missing") == site_content.SiteContent()
+async def test_absent_directory_means_nothing_is_configured_or_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(site_content, "SITE_CONTENT_DIR", tmp_path / "missing")
+    assert site_content.site_content() == site_content.SiteContent()
+
+    published = (await site_config.site_config(Response()))["content"]
+
+    assert published["sourceUrl"] == ""
+    assert published["team"] == []
 
 
 def test_reads_terms_by_locale_and_the_team(site_dir: Path) -> None:
@@ -149,13 +157,6 @@ async def test_site_config_publishes_the_team_and_source(site_dir: Path) -> None
 
     assert published["sourceUrl"] == "https://github.com/example/cloud-agent"
     assert [member["name"] for member in published["team"]] == ["Ada Lovelace", "Grace Hopper"]
-
-
-async def test_site_config_without_files_publishes_no_team(site_dir: Path) -> None:
-    published = (await site_config.site_config(Response()))["content"]
-
-    assert published["sourceUrl"] == ""
-    assert published["team"] == []
 
 
 def test_terms_files_replace_the_admin_settings(site_dir: Path) -> None:

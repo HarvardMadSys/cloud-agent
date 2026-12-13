@@ -537,7 +537,12 @@ async def test_a_sign_in_finishes_only_in_the_browser_that_started_it(cipher_key
 
 
 async def test_a_link_finishes_only_for_the_account_that_started_it(cipher_key):
+    """The browser's own sign-in is tried first; not matching it does not end the search."""
     states = FakeStates()
+    # The browser still holds a sign-in it left before starting the link.
+    await flow.begin(
+        states, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
+    )
     url = await flow.begin(states, PROVIDER, callback=CALLBACK, flow="link", binding="account-1")
     state = _query(url)["state"]
     with pytest.raises(Refused):
@@ -546,19 +551,6 @@ async def test_a_link_finishes_only_for_the_account_that_started_it(cipher_key):
     assert kind == "link"
     assert await flow.links_started(states, "account-1") == 1
     assert await flow.links_started(states, "account-2") == 0
-
-
-async def test_a_link_finishes_in_a_browser_still_holding_a_sign_in_it_left(cipher_key):
-    """The browser's own sign-in is tried first; not matching it does not end the search."""
-    states = FakeStates()
-    await flow.begin(
-        states, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
-    )
-    url = await flow.begin(states, PROVIDER, callback=CALLBACK, flow="link", binding="account-1")
-    kind, _ = await flow.consume(
-        states, state=_query(url)["state"], browser_value="b1", account_id="account-1"
-    )
-    assert kind == "link"
 
 
 # ── Confirming the owner of an account without a password or phone ───────

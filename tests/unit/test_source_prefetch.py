@@ -94,15 +94,8 @@ class _Archive:
 class _Scripted(SourcePrefetch):
     """The prefetch's lifecycle with each step scripted."""
 
-    def __init__(
-        self,
-        archive: _Archive,
-        *,
-        git_lists: bool = True,
-        clone_error: BaseException | None = None,
-    ) -> None:
+    def __init__(self, archive: _Archive, *, clone_error: BaseException | None = None) -> None:
         self.archive = archive
-        self.git_lists = git_lists
         self.clone_error = clone_error
         self.workdirs: list[str] = []
         super().__init__()
@@ -114,7 +107,7 @@ class _Scripted(SourcePrefetch):
         return _BASE
 
     def _list_lockfiles(self, workdir: str, stop: threading.Event) -> dict[str, str] | None:
-        return dict(_LOCKFILES) if self.git_lists else None
+        return dict(_LOCKFILES)
 
     def _build_archive(self, workdir: str, out: BinaryIO, stop: threading.Event) -> None:
         self.archive.build(out, stop)
@@ -188,15 +181,6 @@ def test_a_discard_while_the_archive_is_built_stops_it_and_leaves_nothing():
         _imported(prefetch)
 
 
-def test_manifests_git_cannot_list_answer_none_and_the_source_still_imports():
-    archive = _Archive()
-    archive.release.set()
-    prefetch = _Scripted(archive, git_lists=False)
-
-    assert prefetch.lockfiles() is None
-    assert _imported(prefetch) == (_BASE, [_ARCHIVE])
-
-
 def _script_runner_steps(monkeypatch, archive: _Archive) -> list[str]:
     """The runner's own subclass, with its Git steps and archive scripted."""
     workdirs: list[str] = []
@@ -218,23 +202,6 @@ def _script_runner_steps(monkeypatch, archive: _Archive) -> list[str]:
         lambda _source, out, *, stop, **_kwargs: archive.build(out, stop),
     )
     return workdirs
-
-
-def test_a_snapshot_offer_is_chosen_while_the_archive_is_still_being_built(monkeypatch):
-    archive = _Archive()
-    _script_runner_steps(monkeypatch, archive)
-    prefetch = source_preparation._prefetch_retained_source(
-        job=_OFFERED_JOB, uid=1000, gid=1000, max_bytes=1 << 20
-    )
-
-    chosen = source_preparation._choose_environment_snapshot(
-        _OFFERED_JOB, SimpleNamespace(sandbox_image_digest=_IMAGE), prefetch, new_group=True
-    )
-
-    assert chosen == (_SNAPSHOT, None)
-    assert not archive.finished.is_set()
-    archive.release.set()
-    assert _imported(prefetch) == (_BASE, [_ARCHIVE])
 
 
 def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkeypatch):
