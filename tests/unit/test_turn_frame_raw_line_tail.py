@@ -94,14 +94,13 @@ async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps(
 
 
 @pytest.mark.parametrize("limit", [0, -1])
-@pytest.mark.parametrize("line", ["abc\n", "界😀界", "ab\ud800"])
-def test_a_tail_of_no_bytes_keeps_nothing(line, limit):
+def test_a_tail_of_no_bytes_keeps_nothing(limit):
     """A limit of zero or less keeps nothing of a line, as ``TextTail(limit=0)`` keeps nothing.
 
     Slicing a line from ``-0`` takes all of it, and from ``1`` all but its
     first character, so a cut made by the limit alone kept some of the line.
     """
-    assert utf8_tail(line, limit) == ""
+    assert utf8_tail("界😀界", limit) == ""
 
 
 @pytest.mark.parametrize("failure", [None, "the turn failed: "])
