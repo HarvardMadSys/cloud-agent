@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 
+from cloud_agent.domain.chameleon import (
+    CHAMELEON_SITES,
+    DEFAULT_CHAMELEON_DURATION,
+    DEFAULT_CHAMELEON_FLAVOR,
+    DEFAULT_CHAMELEON_IMAGE,
+    DEFAULT_CHAMELEON_NETWORK,
+    DEFAULT_CHAMELEON_NODE_TYPES,
+    DEFAULT_CHAMELEON_PUBLIC_NETWORK,
+    DEFAULT_CHAMELEON_SSH_USER,
+    MAX_CHAMELEON_DURATION,
+)
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.providers.compute.chameleon import ChameleonProvider
+from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import current_cloudlab_api_url
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
@@ -34,7 +48,9 @@ class ComputeProviderRegistration:
     ssh_credential_fields: tuple[str, str] | None = None
     connection_fields: tuple[dict[str, Any], ...] = ()
     secret_label: str = "API token"
-    credential_kind: Literal["ssh_key", "api_token"] = "api_token"
+    credential_kind: Literal["ssh_key", "api_token", "openstack_application_credential"] = (
+        "api_token"
+    )
     connection_probe: Callable[[str], Awaitable[None]] | None = None
     can_import: bool = False
     available: Callable[[], bool] | None = None
@@ -121,6 +137,8 @@ class ComputeProviderRegistration:
 
     def validate_secret(self, configuration: dict[str, Any], secret: str) -> dict[str, Any]:
         """Validate write-only material without logging or returning its contents."""
+        if self.credential_kind == "openstack_application_credential":
+            return _openstack_application_credential(configuration, secret)
         if self.credential_kind == "api_token":
             if configuration or not secret.strip() or any(ch in secret for ch in "\r\n"):
                 raise ComputeRefusal(
@@ -178,6 +196,42 @@ class ComputeProviderRegistration:
                 "Configure verified SSH host keys; target connectivity is checked by server preflight.",
                 status=422,
             )
+
+
+def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:
+    """Keep an OpenStack site and application credential ID beside the write-only secret.
+
+    The site's identity URL decides where the secret is sent, so it must be
+    one of the Chameleon sites the provider supports.
+    """
+    if set(configuration) != {"auth_url", "application_credential_id"}:
+        raise ComputeRefusal(
+            "invalid_configuration",
+            "Choose the site and enter the application credential ID.",
+            status=422,
+        )
+    auth_url = configuration["auth_url"]
+    credential_id = configuration["application_credential_id"]
+    if not isinstance(auth_url, str) or not chameleon_site_url(auth_url):
+        raise ComputeRefusal(
+            "invalid_configuration",
+            "Choose CHI@TACC or CHI@UC; other sites are not supported.",
+            status=422,
+        )
+    if not isinstance(credential_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9_-]{1,64}", credential_id.strip()
+    ):
+        raise ComputeRefusal(
+            "invalid_credential", "The application credential ID is invalid.", status=422
+        )
+    if not secret.strip() or len(secret) > 4096 or any(ch in secret for ch in "\r\n"):
+        raise ComputeRefusal(
+            "invalid_credential", "The application credential secret is invalid.", status=422
+        )
+    return {
+        "auth_url": chameleon_site_url(auth_url),
+        "application_credential_id": credential_id.strip(),
+    }
 
 
 class ComputeProviderRegistry:
@@ -402,4 +456,155 @@ def build_registry(
                 ),
             )
         )
+    entries.append(_chameleon_registration(resolver, client))
     return ComputeProviderRegistry(entries)
+
+
+def _chameleon_registration(
+    resolver: SecretResolver, client: httpx.AsyncClient | None
+) -> ComputeProviderRegistration:
+    """Chameleon needs no deployment setting: each account names its own site."""
+    chameleon = ChameleonProvider(resolver=resolver, client=client)
+    return ComputeProviderRegistration(
+        id="chameleon",
+        label="Chameleon",
+        provider=chameleon,
+        connection_probe=chameleon.validate_connection,
+        can_import=True,
+        secret_label="Application credential secret",
+        credential_kind="openstack_application_credential",
+        ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
+        connection_fields=(
+            {
+                "key": "auth_url",
+                "label": "Chameleon site",
+                "type": "select",
+                "required": True,
+                "default": CHAMELEON_SITES[0][1],
+                "options": [{"value": url, "label": site} for site, url in CHAMELEON_SITES],
+                "description": "The site where the application credential was created; it "
+                "authenticates only there.",
+            },
+            {
+                "key": "application_credential_id",
+                "label": "Application credential ID",
+                "type": "text",
+                "required": True,
+                "description": "Create one under Identity → Application Credentials at the site, with "
+                "Unrestricted checked: Blazar needs it to create leases.",
+            },
+        ),
+        fields=(
+            {
+                "key": "external_id",
+                "label": "Lease UUID",
+                "type": "text",
+                "required": True,
+                "modes": ["attach"],
+            },
+            {
+                "key": "server_id",
+                "label": "Instance UUID",
+                "type": "text",
+                "required": True,
+                "modes": ["attach"],
+            },
+            {
+                "key": "name",
+                "label": "Lease name",
+                "description": "Unique within the project. Generated automatically if left blank.",
+                "max_length": 64,
+                "type": "text",
+                "advanced": True,
+                "modes": ["provision"],
+            },
+            {
+                "key": "duration",
+                "label": "Initial duration (hours)",
+                "type": "number",
+                "default": DEFAULT_CHAMELEON_DURATION,
+                "min": 1,
+                "max": MAX_CHAMELEON_DURATION,
+                "modes": ["provision"],
+            },
+            {
+                "key": "node_types",
+                "label": "Preferred node types",
+                "type": "string_list",
+                "default": list(DEFAULT_CHAMELEON_NODE_TYPES),
+                "description": "Reserve the first type with a node free for the whole lease. "
+                "Leave empty to take any bare-metal node.",
+                "modes": ["provision"],
+            },
+            {
+                "key": "image",
+                "label": "Image",
+                "type": "text",
+                "default": DEFAULT_CHAMELEON_IMAGE,
+                "advanced": True,
+                "modes": ["provision"],
+            },
+            {
+                "key": "flavor",
+                "label": "Flavor",
+                "type": "text",
+                "default": DEFAULT_CHAMELEON_FLAVOR,
+                "advanced": True,
+                "modes": ["provision"],
+            },
+            {
+                "key": "network",
+                "label": "Network",
+                "type": "text",
+                "default": DEFAULT_CHAMELEON_NETWORK,
+                "advanced": True,
+                "modes": ["provision"],
+            },
+            {
+                "key": "public_network",
+                "label": "Public network",
+                "description": "The network the lease reserves a floating IP on.",
+                "type": "text",
+                "default": DEFAULT_CHAMELEON_PUBLIC_NETWORK,
+                "advanced": True,
+                "modes": ["provision"],
+            },
+            {
+                "key": "ssh_username",
+                "label": "SSH user",
+                "section": "access",
+                "type": "text",
+                "required": True,
+                "default": DEFAULT_CHAMELEON_SSH_USER,
+                "deployment_only": True,
+            },
+            {
+                "key": "ssh_public_key",
+                "label": "SSH public key",
+                "section": "access",
+                "type": "textarea",
+                "description": "An extra key for the SSH user on new nodes. The deployment SSH "
+                "key's public half is always installed.",
+                "deployment_only": True,
+                "modes": ["provision"],
+                "max_length": 8192,
+            },
+            {
+                "key": "host_key_source",
+                "label": "SSH host-key checking",
+                "section": "access",
+                "type": "select",
+                "default": "registration",
+                "options": [
+                    {"value": "registration", "label": "Registered by the node at first boot"},
+                    {"value": "known_hosts", "label": "Verified keys saved on the SSH key"},
+                ],
+                "description": "Registration needs a public HTTPS control-plane address and pins "
+                "each new node's key. Setup sends Host credentials over this connection, so the "
+                "check cannot be turned off.",
+                "advanced": True,
+                "deployment_only": True,
+                "modes": ["provision"],
+            },
+        ),
+    )

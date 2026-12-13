@@ -1708,7 +1708,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Access settings' }));
 
     expect(
-      within(dialog).getByText('This CloudLab server registers its SSH host key at first boot.'),
+      within(dialog).getByText('This server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByText('Validate this connection before deployment.'),

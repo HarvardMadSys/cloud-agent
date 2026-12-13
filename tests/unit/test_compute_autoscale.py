@@ -12,6 +12,7 @@ from cloud_agent.application.compute_autoscale import (
     CloudLabAutoscaler,
     desired_slots_v1,
 )
+from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 
@@ -306,6 +307,34 @@ async def test_below_minimum_queues_one_acquire_immediately() -> None:
     assert queued["allocation"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
     assert queued["parameters"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
     assert queued["parameters"]["configuration"]["node_type_binding"] == "phystype"
+    assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
+
+
+@pytest.mark.asyncio
+async def test_a_chameleon_policy_queues_a_chameleon_lease() -> None:
+    repository = Repository(
+        configured_policy=policy(
+            min_hosts=1,
+            provider_id="chameleon",
+            connection_id="chameleon-connection",
+            configuration={"duration": 24, "host_key_source": "registration"},
+        ),
+        configured_runtime=runtime(),
+        members=[],
+    )
+
+    await autoscaler(repository, HostPool()).reconcile()
+
+    assert len(repository.scale_ups) == 1
+    queued = repository.scale_ups[0]
+    assert queued["request_id"].startswith("autoscale:chameleon:up:")
+    for snapshot in (queued["allocation"], queued["parameters"]):
+        assert snapshot["provider_id"] == "chameleon"
+        assert snapshot["configuration"]["node_types"] == list(DEFAULT_CHAMELEON_NODE_TYPES)
+        # CloudLab's profile parameter means nothing to a Chameleon lease.
+        assert "node_type_binding" not in snapshot["configuration"]
+    assert queued["allocation"]["name"].startswith("Chameleon autoscale")
+    assert queued["allocation"]["configuration"]["credential_ref"] == "chameleon-connection"
     assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
 
 

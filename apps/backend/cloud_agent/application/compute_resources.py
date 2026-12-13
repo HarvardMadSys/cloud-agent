@@ -411,7 +411,7 @@ class ComputeCommands:
     async def set_cloudlab_autoscaling(
         self, request: UpdateCloudLabAutoscaling, *, actor: str
     ) -> dict[str, Any]:
-        """Validate CloudLab authority, immutable routes and automatic placement."""
+        """Validate the provider account, immutable routes and automatic placement."""
         policy = request.policy
         requested_policy = policy.model_dump(mode="json")
         current_policy = self._cloudlab_autoscaling_view(
@@ -435,21 +435,22 @@ class ComputeCommands:
         )
         canonical_configuration = dict(policy.configuration)
         if configured and not pause_existing:
+            label = self.registry.get(policy.provider_id).label
             if policy.connection_id is None or policy.ssh_connection_id is None:
                 raise ComputeRefusal(
                     "autoscaling_connections_required",
-                    "Select verified CloudLab and SSH connections.",
+                    f"Select verified {label} and SSH connections.",
                     status=422,
                 )
-            cloudlab = await self._connection(policy.connection_id, "cloudlab")
+            account = await self._connection(policy.connection_id, policy.provider_id)
             ssh = await self._connection(policy.ssh_connection_id, "existing_ssh")
-            if cloudlab.get("status") != "verified" or ssh.get("status") != "verified":
+            if account.get("status") != "verified" or ssh.get("status") != "verified":
                 raise ComputeRefusal(
                     "autoscaling_connection_unverified",
                     "Validate both connections before saving autoscaling.",
                 )
             entry, validated = await self._configuration(
-                "cloudlab",
+                policy.provider_id,
                 "provision",
                 policy.connection_id,
                 policy.ssh_connection_id,
@@ -459,13 +460,13 @@ class ComputeCommands:
             if validated.get("host_key_source") != "registration":
                 raise ComputeRefusal(
                     "autoscaling_registration_required",
-                    "Autoscaled CloudLab nodes must register and pin their host keys.",
+                    f"Autoscaled {label} nodes must register and pin their host keys.",
                     status=422,
                 )
-            if "name" in policy.configuration or "external_id" in policy.configuration:
+            if {"name", "external_id", "server_id"} & set(policy.configuration):
                 raise ComputeRefusal(
                     "invalid_configuration",
-                    "Autoscaling generates a unique experiment identity for every node.",
+                    "Autoscaling generates a unique identity for every node.",
                     status=422,
                 )
             allowed = {field["key"] for field in entry.fields}
@@ -1157,7 +1158,7 @@ class ComputeCommands:
                 if requested in reserved:
                     raise ComputeRefusal(
                         "deployment_profile_reserved",
-                        "The requested server setup is reserved for CloudLab autoscaling.",
+                        "The requested server setup is reserved for autoscaling.",
                     )
                 return profile
             raise ComputeRefusal(
@@ -1216,8 +1217,16 @@ class ComputeCommands:
         if ssh_connection_id:
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
-        if provider_id == "cloudlab":
-            defaults = await self.cloudlab_defaults()
+        if provider_id in {"cloudlab", "chameleon"}:
+            # CloudLab's defaults are an administrator's settings; Chameleon's
+            # are the ones its form offers.
+            defaults = (
+                await self.cloudlab_defaults()
+                if provider_id == "cloudlab"
+                else {
+                    field["key"]: field["default"] for field in entry.fields if "default" in field
+                }
+            )
             for field in entry.fields:
                 key = field["key"]
                 if field.get("modes") and mode not in field["modes"]:
@@ -1269,5 +1278,5 @@ class ComputeCommands:
         if row.get("autoscaling_owned"):
             raise ComputeRefusal(
                 "autoscaling_managed",
-                "This server's renewal policy and node replacement are managed by CloudLab autoscaling.",
+                "This server's renewal policy and node replacement are managed by autoscaling.",
             )

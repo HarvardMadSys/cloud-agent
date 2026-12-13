@@ -870,7 +870,7 @@ function HostsView() {
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (
                             <p className="mt-2 max-w-[15rem] text-[11px] text-gray-500 dark:text-gray-400">
-                              Slots are managed from fresh capacity by CloudLab auto-scaling.
+                              Slots are managed from fresh capacity by auto-scaling.
                             </p>
                           ) : (
                             <form

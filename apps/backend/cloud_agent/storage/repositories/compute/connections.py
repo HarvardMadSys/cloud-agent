@@ -104,7 +104,7 @@ class ConnectionsMixin(ComputeRepositoryBase):
         """Delete an account or SSH key nothing names, and its encrypted credential with it.
 
         A server names its accounts until its records are removed, whether or
-        not it has ended, and the CloudLab autoscaling policy names its two
+        not it has ended, and the autoscaling policy names its two
         whether or not it is enabled. Either keeps the account. The fence is
         the one new servers and autoscaling changes take to name an account.
         """

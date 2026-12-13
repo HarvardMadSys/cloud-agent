@@ -1,0 +1,667 @@
+"""The Chameleon adapter speaks OpenStack's wire contracts to a fake site."""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import SecretStr
+
+from cloud_agent.application.compute_rotation import candidate_configuration
+from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.ports.external.compute_provider import (
+    AcquireRequest,
+    ExtendRequest,
+    NodeRegistration,
+    OperationIntent,
+    ProviderError,
+    ResourceRef,
+)
+from cloud_agent.providers.compute.chameleon import (
+    ChameleonConfig,
+    ChameleonProvider,
+    blazar_moment,
+    user_data,
+)
+from cloud_agent.providers.compute.chameleon_api import same_site
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
+from cloud_agent.providers.compute.compute_registry import build_registry
+from cloud_agent.schemas.compute import RenewalPolicy
+
+AUTH = "https://chi.tacc.chameleoncloud.org:5000/v3"
+SITE = "https://chi.tacc.chameleoncloud.org"
+SECRET = "application-credential-secret-never-in-errors"
+CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
+TOKEN = "gAAAA-keystone-token-value"
+PROJECT = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+IMAGE, FLAVOR, NETWORK, PUBLIC = (str(uuid4()) for _ in range(4))
+ALLOCATION = "5d0c5bde-7f39-4c47-9d6c-3a0f2c1e9b84"
+REGISTRATION_TOKEN = "t" * 43
+PRIVATE_KEY = (
+    Ed25519PrivateKey.generate()
+    .private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.OpenSSH,
+        serialization.NoEncryption(),
+    )
+    .decode()
+)
+
+
+class Resolver:
+    """The account's site, credential ID and secret, and the deployment SSH key."""
+
+    def __init__(self) -> None:
+        self.values = {
+            "account": SECRET,
+            "account:auth_url": AUTH,
+            "account:application_credential_id": CREDENTIAL_ID,
+            "ssh": PRIVATE_KEY,
+        }
+
+    async def resolve(self, ref: str) -> str:
+        return self.values[ref]
+
+    async def bundle(self, ref: str) -> bytes:  # pragma: no cover - unused
+        raise AssertionError(ref)
+
+
+class Site:
+    """Keystone, Blazar, Nova, Neutron and Glance, with just enough state."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.leases: dict[str, dict[str, Any]] = {}
+        self.servers: dict[str, dict[str, Any]] = {}
+        self.floating = {"id": str(uuid4()), "port_id": None, "floating_ip_address": "129.114.1.5"}
+        self.port = str(uuid4())
+        self.refuse_types: set[str] = set()
+        self.catalog_host = SITE
+        self.tokens_issued = 0
+        self.delete_status = 200
+        self.lose_server_reply = False
+        self.revoked: set[str] = set()
+        self.reject_every_token = False
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        url = urlsplit(str(request.url))
+        path, query = url.path, parse_qs(url.query)
+        body = json.loads(request.content) if request.content else None
+        if path == "/v3/auth/tokens":
+            identity = body["auth"]["identity"]
+            assert identity["methods"] == ["application_credential"]
+            if identity["application_credential"] != {"id": CREDENTIAL_ID, "secret": SECRET}:
+                return httpx.Response(401, json={"error": {"message": f"bad {SECRET}"}})
+            self.tokens_issued += 1
+            return httpx.Response(
+                201,
+                headers={"X-Subject-Token": self.token()},
+                json={"token": self.token_body()},
+            )
+        if self.reject_every_token or request.headers["x-auth-token"] in self.revoked:
+            return httpx.Response(401, json={"error": {"message": "token revoked"}})
+        assert request.headers["x-auth-token"] == self.token()
+        if path == "/v2/images":
+            return httpx.Response(200, json={"images": [self.named(IMAGE, query["name"][0])]})
+        if path == "/v2.1/flavors/detail":
+            return httpx.Response(200, json={"flavors": [{"id": FLAVOR, "name": "baremetal"}]})
+        if path == "/v2.0/networks":
+            ids = {"sharednet1": NETWORK, "public": PUBLIC}
+            name = query["name"][0]
+            return httpx.Response(200, json={"networks": [self.named(ids[name], name)]})
+        if path == "/v1/leases" and request.method == "POST":
+            return self.create_lease(body)
+        if path == "/v1/leases":
+            named = [
+                lease
+                for lease in self.leases.values()
+                if lease["name"] in query.get("lease_name", [lease["name"]])
+            ]
+            return httpx.Response(200, json={"leases": named})
+        if path.startswith("/v1/leases/"):
+            lease_id = path.rsplit("/", 1)[1]
+            if lease_id not in self.leases:
+                return httpx.Response(404, json={"error_message": "not found"})
+            if request.method == "PUT":
+                end = datetime.strptime(body["end_date"], "%Y-%m-%d %H:%M")
+                self.leases[lease_id]["end_date"] = end.strftime("%Y-%m-%dT%H:%M:%S.%f")
+            if request.method == "DELETE":
+                del self.leases[lease_id]
+                return httpx.Response(
+                    self.delete_status, json={} if self.delete_status == 200 else None
+                )
+            return httpx.Response(200, json={"lease": self.leases[lease_id]})
+        if path == "/v2.1/servers/detail":
+            pattern = query["name"][0]
+            matching = [s for s in self.servers.values() if f"^{s['name']}$" == pattern]
+            return httpx.Response(200, json={"servers": matching})
+        if path.startswith("/v2.1/servers/") and path.rsplit("/", 1)[1] in self.servers:
+            return httpx.Response(200, json={"server": self.servers[path.rsplit("/", 1)[1]]})
+        if path == "/v2.1/servers" and request.method == "POST":
+            server = {
+                "id": str(uuid4()),
+                "name": body["server"]["name"],
+                "status": "BUILD",
+                "metadata": body["server"]["metadata"],
+                "request": body,
+            }
+            self.servers[server["id"]] = server
+            if self.lose_server_reply:
+                raise httpx.ReadError("connection reset after the instance was recorded")
+            return httpx.Response(202, json={"server": {"id": server["id"]}})
+        if path == "/v2.0/ports":
+            device = query["device_id"][0]
+            return httpx.Response(200, json={"ports": [{"id": self.port, "device_id": device}]})
+        if path == "/v2.0/floatingips":
+            return httpx.Response(200, json={"floatingips": [self.floating]})
+        if path.startswith("/v2.0/floatingips/") and request.method == "PUT":
+            self.floating["port_id"] = body["floatingip"]["port_id"]
+            return httpx.Response(200, json={"floatingip": self.floating})
+        raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    def token(self) -> str:
+        """The newest token; each one issued after a revocation is new."""
+        return f"{TOKEN}-{self.tokens_issued}"
+
+    def token_body(self) -> dict[str, Any]:
+        expires = (datetime.now(UTC) + timedelta(hours=8)).isoformat().replace("+00:00", "Z")
+
+        def entry(kind: str, port: int, suffix: str = "") -> dict[str, Any]:
+            url = f"{self.catalog_host}:{port}{suffix}"
+            return {"type": kind, "endpoints": [{"interface": "public", "url": url}]}
+
+        return {
+            "expires_at": expires,
+            "project": {"id": PROJECT},
+            "catalog": [
+                entry("reservation", 1234),
+                entry("compute", 8774, "/v2.1"),
+                entry("network", 9696),
+                entry("image", 9292),
+                entry("identity", 5000, "/v3"),
+            ],
+        }
+
+    @staticmethod
+    def named(resource_id: str, name: str) -> dict[str, Any]:
+        return {"id": resource_id, "name": name, "status": "active"}
+
+    def create_lease(self, body: dict[str, Any]) -> httpx.Response:
+        host = body["reservations"][0]
+        node_type = (
+            json.loads(host["resource_properties"])[2] if host["resource_properties"] else None
+        )
+        if node_type in self.refuse_types:
+            return httpx.Response(
+                500, json={"error_code": 500, "error_message": "Not enough hosts available"}
+            )
+        lease = {
+            "id": str(uuid4()),
+            "name": body["name"],
+            "project_id": PROJECT,
+            "status": "PENDING",
+            "end_date": datetime.strptime(body["end_date"], "%Y-%m-%d %H:%M").strftime(
+                "%Y-%m-%dT%H:%M:%S.%f"
+            ),
+            "reservations": [
+                {**host, "id": str(uuid4())},
+                {**body["reservations"][1], "id": str(uuid4())},
+            ],
+            "body": body,
+        }
+        self.leases[lease["id"]] = lease
+        return httpx.Response(201, json={"lease": lease})
+
+
+@pytest.fixture
+def site() -> Site:
+    return Site()
+
+
+@pytest.fixture
+async def provider(site: Site):
+    async with httpx.AsyncClient(transport=site.transport()) as client:
+        yield ChameleonProvider(resolver=Resolver(), client=client)
+
+
+def intent(acquisition: AcquireRequest | None = None) -> OperationIntent:
+    return OperationIntent(
+        operation_id=str(uuid4()),
+        allocation_id=ALLOCATION,
+        requested_at=datetime.now(UTC),
+        request_fingerprint="fingerprint",
+        acquisition=acquisition,
+    )
+
+
+PROVISION = {
+    "credential_ref": "account",
+    "node_types": ["compute_zen3", "compute_cascadelake_r"],
+    "ssh_username": "cc",
+    "ssh_credential_ref": "ssh",
+    "host_key_source": "registration",
+}
+
+
+def registration() -> NodeRegistration:
+    return NodeRegistration(
+        url="https://agent.example.org/v1/compute/node-registrations",
+        token=SecretStr(REGISTRATION_TOKEN),
+    )
+
+
+async def acquired(provider: ChameleonProvider) -> ResourceRef:
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    receipt = await provider.acquire(request, intent(request))
+    assert receipt.outcome == "pending" and receipt.resource is not None
+    return receipt.resource
+
+
+def test_modes_need_their_identities():
+    provider = ChameleonProvider(resolver=Resolver())
+    with pytest.raises(ProviderError, match="lease UUID and the instance UUID"):
+        provider.validate_config(
+            "attach", {"credential_ref": "account", "external_id": str(uuid4())}
+        )
+    with pytest.raises(ProviderError, match="existing instance"):
+        provider.validate_config(
+            "provision", {"credential_ref": "account", "server_id": str(uuid4())}
+        )
+    with pytest.raises(ProviderError, match="register"):
+        provider.validate_config(
+            "attach",
+            {
+                "credential_ref": "account",
+                "external_id": str(uuid4()),
+                "server_id": str(uuid4()),
+                "ssh_username": "cc",
+                "ssh_credential_ref": "ssh",
+                "host_key_source": "registration",
+            },
+        )
+    with pytest.raises(ProviderError, match="invalid"):
+        provider.validate_config("provision", {"credential_ref": "account", "image": "x; rm -rf /"})
+
+
+def test_registry_keeps_the_site_and_credential_id_beside_the_secret():
+    registry = build_registry(ComputeConfiguration(), resolver=Resolver(), transport=AsyncMock())
+    entry = registry.get("chameleon")
+    assert entry.catalog()["capabilities"] == {"extend": True, "release": True, "import": True}
+    configuration = {"auth_url": AUTH + "/", "application_credential_id": CREDENTIAL_ID}
+    assert entry.validate_secret(configuration, SECRET) == {
+        "auth_url": AUTH,
+        "application_credential_id": CREDENTIAL_ID,
+    }
+    for bad in (
+        {
+            "auth_url": "http://chi.tacc.chameleoncloud.org:5000/v3",
+            "application_credential_id": "x",
+        },
+        {"auth_url": "https://user:pw@chi.example.org/v3", "application_credential_id": "x"},
+        # Any HTTPS identity URL other than the supported sites would receive the secret.
+        {"auth_url": "https://keystone.example.org:5000/v3", "application_credential_id": "x"},
+        {
+            "auth_url": "https://kvm.tacc.chameleoncloud.org:5000/v3",
+            "application_credential_id": "x",
+        },
+        {"auth_url": AUTH, "application_credential_id": "not an id"},
+        {"auth_url": AUTH},
+    ):
+        with pytest.raises(ComputeRefusal):
+            entry.validate_secret(bad, SECRET)
+    with pytest.raises(ComputeRefusal):
+        entry.validate_secret(configuration, "two\nlines")
+
+
+def test_tokens_go_only_to_https_endpoints_of_the_same_site():
+    assert same_site("https://chi.tacc.chameleoncloud.org:8774/v2.1", AUTH)
+    assert same_site("https://dashboard.tacc.chameleoncloud.org", AUTH)
+    assert not same_site("http://chi.tacc.chameleoncloud.org:8774", AUTH)
+    assert not same_site("https://chi.uc.chameleoncloud.org:8774", AUTH)
+    assert not same_site("https://tacc.chameleoncloud.org.evil.example:8774", AUTH)
+
+
+async def test_an_off_site_catalog_is_refused_and_no_token_is_sent_there(site, provider):
+    site.catalog_host = "https://elsewhere.example.org"
+    with pytest.raises(ProviderError) as refused:
+        await provider.validate_connection("account")
+    assert refused.value.code == "provider_unavailable"
+    assert all(r.url.host == "chi.tacc.chameleoncloud.org" for r in site.requests)
+
+
+async def test_a_rejected_credential_never_echoes_the_secret(site, provider):
+    provider._api._resolver.values["account"] = "wrong-secret"
+    with pytest.raises(ProviderError) as refused:
+        await provider.validate_connection("account")
+    assert refused.value.code == "credential_invalid"
+    assert SECRET not in str(refused.value) + json.dumps(refused.value.diagnostics)
+    assert "wrong-secret" not in str(refused.value) + json.dumps(refused.value.diagnostics)
+
+
+async def test_validation_lists_leases_and_reuses_the_token(site, provider):
+    await provider.validate_connection("account")
+    await provider.validate_connection("account")
+    assert site.tokens_issued == 1
+    assert [r.url.path for r in site.requests].count("/v1/leases") == 2
+
+
+async def test_provision_reserves_the_first_free_type_and_a_floating_ip(site, provider):
+    site.refuse_types = {"compute_zen3"}
+    ref = await acquired(provider)
+    lease = site.leases[ref.external_id]
+    body = lease["body"]
+    assert body["name"] == "cloud-agent-5d0c5bde7f394c47"
+    assert body["start_date"] == "now"
+    datetime.strptime(body["end_date"], "%Y-%m-%d %H:%M")
+    host, floating = body["reservations"]
+    assert json.loads(host["resource_properties"]) == ["=", "$node_type", "compute_cascadelake_r"]
+    assert (host["min"], host["max"], host["before_end"]) == (1, 1, "")
+    assert floating == {"resource_type": "virtual:floatingip", "network_id": PUBLIC, "amount": 1}
+    assert ref.config["node_type"] == "compute_cascadelake_r"
+    assert ref.config["host_reservation_id"] == lease["reservations"][0]["id"]
+    assert ref.config["floatingip_reservation_id"] == lease["reservations"][1]["id"]
+    assert (ref.config["image_id"], ref.config["flavor_id"], ref.config["network_id"]) == (
+        IMAGE,
+        FLAVOR,
+        NETWORK,
+    )
+    # The token never left the request that hands it to the node.
+    assert REGISTRATION_TOKEN not in json.dumps(ref.config)
+
+
+async def test_every_type_refused_is_a_retryable_capacity_refusal(site, provider):
+    site.refuse_types = {"compute_zen3", "compute_cascadelake_r"}
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert (refused.value.code, refused.value.retryable) == ("capacity_unavailable", True)
+    assert site.leases == {}
+
+
+async def test_the_node_boots_on_the_reservation_then_gets_its_floating_ip(site, provider):
+    ref = await acquired(provider)
+    minted: list[NodeRegistration] = []
+
+    async def mint() -> NodeRegistration:
+        minted.append(registration())
+        return minted[-1]
+
+    assert (await provider.inspect(ref)).state == "pending"
+    assert await provider.advance(ref, registration=mint) is False  # lease not started
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=mint) is True
+    assert await provider.advance(ref, registration=mint) is False  # still building
+    assert len(minted) == 1 and len(site.servers) == 1
+    server = next(iter(site.servers.values()))
+    request = server["request"]
+    assert request["os:scheduler_hints"] == {"reservation": ref.config["host_reservation_id"]}
+    assert request["server"]["imageRef"] == IMAGE
+    assert request["server"]["networks"] == [{"uuid": NETWORK}]
+    document = base64.b64decode(request["server"]["user_data"]).decode()
+    assert document.startswith("#cloud-config\n")
+    cloud_config = json.loads(document.split("\n", 1)[1])
+    public = (
+        serialization.load_ssh_private_key(PRIVATE_KEY.encode(), None)
+        .public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
+    assert cloud_config["ssh_authorized_keys"] == [public]
+    unit = cloud_config["write_files"][1]
+    assert unit["permissions"] == "0600"
+    assert REGISTRATION_TOKEN in unit["content"]
+
+    observed = await provider.inspect(ref)
+    assert (observed.state, observed.raw_state, observed.scope_complete) == (
+        "pending",
+        "server_build",
+        True,
+    )
+    assert observed.nodes[0].connection is None
+    server["status"] = "ACTIVE"
+    assert (await provider.inspect(ref)).raw_state == "server_active_no_address"
+    assert await provider.advance(ref, registration=mint) is True
+    assert site.floating["port_id"] == site.port
+    assert await provider.advance(ref, registration=mint) is False
+    ready = await provider.inspect(ref)
+    assert ready.state == "ready" and ready.lease_known
+    node = ready.nodes[0]
+    assert node.instance_identity == f"{ref.external_id}:{server['id']}"
+    assert node.connection is not None
+    assert (node.connection.address, node.connection.username) == ("129.114.1.5", "cc")
+    assert node.connection.known_hosts_ref is None
+    assert len(minted) == 1
+
+
+async def test_a_failed_instance_fails_the_resource(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    next(iter(site.servers.values()))["status"] = "ERROR"
+    assert (await provider.inspect(ref)).state == "failed"
+
+
+async def _mint() -> NodeRegistration:
+    return registration()
+
+
+async def test_recovery_adopts_only_one_lease_with_the_allocations_name(site, provider):
+    request = AcquireRequest(mode="provision", config=PROVISION)
+    assert (await provider.recover_acquire(intent(request))).outcome == "unknown"
+    ref = await acquired(provider)
+    resolution = await provider.recover_acquire(intent(request))
+    assert resolution.outcome == "pending"
+    assert resolution.receipt is not None and resolution.receipt.resource is not None
+    assert resolution.receipt.resource.external_id == ref.external_id
+    assert (
+        resolution.receipt.resource.config["host_reservation_id"]
+        == ref.config["host_reservation_id"]
+    )
+    await acquired(provider)  # a second lease with the same name
+    assert (await provider.recover_acquire(intent(request))).outcome == "unknown"
+
+
+async def test_extension_moves_the_lease_end_to_the_requested_minute(site, provider):
+    ref = await acquired(provider)
+    target = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(hours=30)
+    receipt = await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renew"))
+    assert receipt.outcome == "confirmed"
+    put = next(r for r in site.requests if r.method == "PUT")
+    assert json.loads(put.content) == {"end_date": target.strftime("%Y-%m-%d %H:%M")}
+
+
+@pytest.mark.parametrize("status", [200, 204])
+async def test_release_deletes_the_lease_by_its_uuid(site, provider, status):
+    site.delete_status = status
+    ref = await acquired(provider)
+    assert ref.config["project_id"] == PROJECT
+    receipt = await provider.release(ref, intent())
+    assert receipt.outcome == "confirmed"
+    assert receipt.observation is not None and receipt.observation.state == "terminated"
+    # The lease's own project no longer finds it: the lease is gone.
+    replay = await provider.release(ref, intent())
+    assert replay.outcome == "confirmed"
+    assert replay.observation is not None and replay.observation.raw_state == "lease_absent"
+    assert (await provider.inspect(ref)).state == "terminated"
+
+
+async def test_a_404_from_another_project_proves_nothing(site, provider):
+    ref = await acquired(provider)
+    del site.leases[ref.external_id]
+    for elsewhere in (
+        ResourceRef(external_id=ref.external_id, config={**ref.config, "project_id": "other"}),
+        ResourceRef(
+            external_id=ref.external_id,
+            config={k: v for k, v in ref.config.items() if k != "project_id"},
+        ),
+    ):
+        assert (await provider.release(elsewhere, intent())).outcome == "unknown"
+        with pytest.raises(ProviderError) as unseen:
+            await provider.inspect(elsewhere)
+        assert unseen.value.code == "resource_visibility_unknown"
+
+
+async def test_an_administrators_lease_name_must_be_free(site, provider):
+    named = {**PROVISION, "name": "my-node"}
+    request = AcquireRequest(mode="provision", config=named, registration=registration())
+    first = await provider.acquire(request, intent(request))
+    assert first.outcome == "pending"
+    sent = len(site.leases)
+    with pytest.raises(ProviderError) as taken:
+        await provider.acquire(request, intent(request))
+    assert taken.value.code == "invalid_configuration"
+    assert "my-node" in str(taken.value)
+    assert len(site.leases) == sent  # nothing was created
+
+
+def _server_posts(site: Site) -> int:
+    return sum(1 for r in site.requests if r.method == "POST" and r.url.path == "/v2.1/servers")
+
+
+async def test_an_unanswered_boot_is_found_on_the_next_poll(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    site.lose_server_reply = True
+    with pytest.raises(ProviderError) as unknown:
+        await provider.advance(ref, registration=_mint)
+    assert unknown.value.code == "result_unknown"
+    site.lose_server_reply = False
+    assert _server_posts(site) == 1
+    assert await provider.advance(ref, registration=_mint) is False  # still building
+    assert _server_posts(site) == 1 and len(site.servers) == 1
+    observed = await provider.inspect(ref)
+    assert observed.raw_state == "server_build" and len(observed.nodes) == 1
+
+
+async def test_a_boot_still_unconfirmed_is_not_sent_again_until_it_settles(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    minted: list[NodeRegistration] = []
+
+    async def mint() -> NodeRegistration:
+        minted.append(registration())
+        return minted[-1]
+
+    # The earlier create went unanswered and is not visible yet: wait for it.
+    recent = datetime.now(UTC) - timedelta(minutes=2)
+    assert await provider.advance(ref, registration=mint, unconfirmed_since=recent) is False
+    assert _server_posts(site) == 0 and minted == []
+    # Long after, nothing appeared: the create did not commit, so boot.
+    settled = datetime.now(UTC) - timedelta(minutes=11)
+    assert await provider.advance(ref, registration=mint, unconfirmed_since=settled) is True
+    assert _server_posts(site) == 1 and len(minted) == 1
+
+
+async def test_only_a_one_host_lease_can_be_attached(site, provider):
+    ref = await acquired(provider)
+    lease = site.leases[ref.external_id]
+    lease["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    server = next(iter(site.servers.values()))
+    lease["reservations"][0]["max"] = 3
+    config = {
+        "credential_ref": "account",
+        "external_id": ref.external_id,
+        "server_id": server["id"],
+    }
+    attach = AcquireRequest(mode="attach", config=config)
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(attach, intent(attach))
+    assert refused.value.code == "invalid_configuration"
+    # Its other instances were never inventoried, so the scope is never complete.
+    assert (await provider.inspect(ref)).scope_complete is False
+
+
+async def test_a_revoked_token_is_replaced_once(site, provider):
+    await provider.validate_connection("account")
+    site.revoked.add(site.token())
+    await provider.validate_connection("account")
+    assert site.tokens_issued == 2
+    # When every token is refused, one fresh token is tried and the refusal stands.
+    site.reject_every_token = True
+    with pytest.raises(ProviderError) as refused:
+        await provider.validate_connection("account")
+    assert refused.value.code == "credential_invalid"
+    assert site.tokens_issued == 3
+    assert SECRET not in str(refused.value)
+
+
+async def test_attach_observes_an_existing_lease_without_changing_it(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    await provider.advance(ref, registration=_mint)
+    server = next(iter(site.servers.values()))
+    server["status"] = "ACTIVE"
+    site.floating["port_id"] = site.port
+    config = {
+        "credential_ref": "account",
+        "external_id": ref.external_id,
+        "server_id": server["id"],
+    }
+    attach = AcquireRequest(mode="attach", config=config)
+    sent = len(site.requests)
+    receipt = await provider.acquire(attach, intent(attach))
+    assert receipt.outcome == "confirmed"
+    assert receipt.observation is not None and receipt.observation.state == "ready"
+    assert all(r.method == "GET" for r in site.requests[sent:])
+    attached = ResourceRef(
+        external_id=ref.external_id, config=provider.validate_config("attach", config)
+    )
+    assert await provider.advance(attached) is False
+
+
+def test_user_data_refuses_a_token_that_could_reach_a_shell():
+    provider = ChameleonProvider(resolver=Resolver())
+    parsed = ChameleonConfig.model_validate(provider.validate_config("provision", PROVISION))
+    bad = NodeRegistration(
+        url="https://agent.example.org/v1/compute/node-registrations",
+        token=SecretStr("x" * 40 + "'; reboot"),
+    )
+    with pytest.raises(ProviderError):
+        user_data(parsed, bad)
+
+
+def test_blazar_dates_are_utc():
+    assert blazar_moment("2026-12-13T12:00:00.000000") == datetime(2026, 12, 13, 12, tzinfo=UTC)
+    assert blazar_moment("2026-12-13 12:00") == datetime(2026, 12, 13, 12, tzinfo=UTC)
+    assert blazar_moment("garbage") is None
+
+
+def test_a_replacement_reserves_its_own_lease():
+    source = {
+        "credential_ref": "account",
+        "external_id": str(uuid4()),
+        "name": "cloud-agent-x",
+        "node_type": "compute_zen3",
+        "host_reservation_id": str(uuid4()),
+        "floatingip_reservation_id": str(uuid4()),
+        "image_id": IMAGE,
+        "flavor_id": FLAVOR,
+        "network_id": NETWORK,
+        "image": "CC-Ubuntu24.04",
+    }
+    policy = RenewalPolicy(
+        enabled=True,
+        reason="replace",
+        rotation_enabled=True,
+        node_types=["compute_skylake"],
+    )
+    derived = candidate_configuration(source, policy, "compute_skylake", "chameleon")
+    assert derived == {
+        "credential_ref": "account",
+        "node_type": "compute_skylake",
+        "image": "CC-Ubuntu24.04",
+    }

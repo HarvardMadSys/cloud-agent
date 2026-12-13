@@ -41,7 +41,7 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ),
     ConflictCode.CONNECTION_IN_USE: (
         409,
-        "A server or CloudLab autoscaling still uses this account; remove the server, "
+        "A server or autoscaling still uses this account; remove the server, "
         "or choose another account for autoscaling, first.",
     ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: (
@@ -138,7 +138,7 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ),
     ConflictCode.DEPLOYMENT_PROFILE_RESERVED: (
         409,
-        "The deployment profile is reserved for CloudLab autoscaling.",
+        "The deployment profile is reserved for autoscaling.",
     ),
     ConflictCode.AUTOSCALING_PROFILE_IN_USE: (
         409,
@@ -147,6 +147,10 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE: (
         409,
         "No reserved deployment profile is available for another host.",
+    ),
+    ConflictCode.AUTOSCALING_PROVIDER_IN_USE: (
+        409,
+        "Release every autoscaled server before the pool grows with another provider.",
     ),
     ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED: (
         409,
@@ -164,7 +168,7 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         409,
         "Autoscaling state changed; the controller will retry from a fresh snapshot.",
     ),
-    ConflictCode.AUTOSCALING_DISABLED: (409, "CloudLab autoscaling is paused."),
+    ConflictCode.AUTOSCALING_DISABLED: (409, "Autoscaling is paused."),
     ConflictCode.AUTOSCALING_ACQUIRE_BLOCKED: (
         409,
         "A previous autoscaling acquisition needs administrator attention.",

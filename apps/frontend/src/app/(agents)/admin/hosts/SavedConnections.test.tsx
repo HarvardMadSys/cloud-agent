@@ -29,7 +29,7 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 const IN_USE =
-  'A server or CloudLab autoscaling still uses this account; remove the server, or choose another account for autoscaling, first.';
+  'A server or autoscaling still uses this account; remove the server, or choose another account for autoscaling, first.';
 
 const catalog: ComputeCatalog = {
   secret_store_configured: true,
@@ -175,8 +175,8 @@ describe('SavedConnections', () => {
     expect(rows[0]).toHaveTextContent('SSH key');
     expect(rows[1]).toHaveTextContent('Used by web-1 and web-2.');
     expect(rows[3]).toHaveTextContent('CloudLab account');
-    expect(rows[3]).toHaveTextContent('Used by web-2 and CloudLab auto-scaling.');
-    expect(rows[4]).toHaveTextContent('Used by CloudLab auto-scaling and Server setup.');
+    expect(rows[3]).toHaveTextContent('Used by web-2 and auto-scaling.');
+    expect(rows[4]).toHaveTextContent('Used by auto-scaling and Server setup.');
   });
 
   it('asks before removing, and Cancel sends nothing and returns to Remove', async () => {

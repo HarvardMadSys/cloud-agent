@@ -772,7 +772,7 @@ describe('capacity columns', () => {
     renderPage();
 
     const explanation = await screen.findByText(
-      'Slots are managed from fresh capacity by CloudLab auto-scaling.',
+      'Slots are managed from fresh capacity by auto-scaling.',
     );
     const row = screen.getByRole('rowheader', { name: 'runner-a' }).closest('tr')!;
     expect(within(row).getByText('1 / 4 in use')).toBeInTheDocument();

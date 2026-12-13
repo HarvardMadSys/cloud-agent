@@ -1,4 +1,4 @@
-"""CloudLab autoscaling: policy, runtime and slot targets."""
+"""Autoscaling of the CloudLab or Chameleon pool: policy, runtime and slot targets."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _in_move_out_window(member: dict[str, Any]) -> bool:
 
 
 class AutoscalingMixin(ComputeRepositoryBase):
-    """The CloudLab autoscaling policy, its runtime, and the operations it queues."""
+    """The autoscaling policy, its runtime, and the operations it queues."""
 
     @staticmethod
     def _autoscaling_policy_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -57,6 +57,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
             for key in (
                 "revision",
                 "enabled",
+                "provider_id",
                 "min_hosts",
                 "max_hosts",
                 "connection_id",
@@ -233,7 +234,37 @@ class AutoscalingMixin(ComputeRepositoryBase):
             )
         return [row["deployment_profile"] for row in rows]
 
-    async def update_cloudlab_autoscaling(  # noqa: PLR0912 complexity baseline, #771
+    @staticmethod
+    async def _require_verified_connections(
+        conn: Any, *pairs: tuple[str | None, str], allow_missing: bool = False
+    ) -> None:
+        """Refuse unless each named connection is a verified one of its provider."""
+        for connection_id, provider_id in pairs:
+            if connection_id is None and allow_missing:
+                continue
+            if connection_id is None or not await conn.fetchval(
+                """SELECT 1 FROM agent_compute_connections
+                   WHERE id=$1 AND provider_id=$2 AND status='verified'
+                   FOR SHARE""",
+                connection_id,
+                provider_id,
+            ):
+                raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
+
+    @staticmethod
+    async def _require_provider_switchable(
+        conn: Any, current: dict[str, Any], provider: str
+    ) -> None:
+        """Members keep their own provider, so the pool switches only once it is empty."""
+        if provider != current.get("provider_id", "cloudlab") and await conn.fetchval(
+            """SELECT 1 FROM agent_cloudlab_autoscaling_members m
+               JOIN agent_compute_allocations a ON a.id=m.allocation_id
+               WHERE m.state<>'released'
+                 AND a.observed_state NOT IN ('terminated','absent') LIMIT 1"""
+        ):
+            raise StorageConflict(ConflictCode.AUTOSCALING_PROVIDER_IN_USE)
+
+    async def update_cloudlab_autoscaling(
         self,
         *,
         expected_revision: int,
@@ -269,22 +300,15 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 "SELECT active_host FROM agent_runner_policy WHERE id"
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_PLACEMENT_PINNED)
-            for connection_id, provider_id in (
-                (policy.get("connection_id"), "cloudlab"),
-                (policy.get("ssh_connection_id"), "existing_ssh"),
-            ):
-                if pause_existing:
-                    break
-                if connection_id is None:
-                    continue
-                valid = await conn.fetchval(
-                    """SELECT 1 FROM agent_compute_connections
-                       WHERE id=$1 AND provider_id=$2 AND status='verified' FOR SHARE""",
-                    connection_id,
-                    provider_id,
+            provider = policy.get("provider_id", "cloudlab")
+            await self._require_provider_switchable(conn, current, provider)
+            if not pause_existing:
+                await self._require_verified_connections(
+                    conn,
+                    (policy.get("connection_id"), provider),
+                    (policy.get("ssh_connection_id"), "existing_ssh"),
+                    allow_missing=True,
                 )
-                if not valid:
-                    raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
             for profile_id in selected:
                 if pause_existing:
                     break
@@ -336,7 +360,8 @@ class AutoscalingMixin(ComputeRepositoryBase):
                    renewal_policy=$10::jsonb,slot_policy=$11::jsonb,
                    scale_up_sustain_seconds=$12,scale_down_idle_seconds=$13,
                    cooldown_seconds=$14,scale_down_enabled=$15,
-                   revision=revision+1,updated_by=$16,updated_at=NOW()
+                   revision=revision+1,updated_by=$16,updated_at=NOW(),
+                   provider_id=$17
                    WHERE id AND revision=$1 RETURNING *""",
                 expected_revision,
                 policy["enabled"],
@@ -354,6 +379,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 policy["cooldown_seconds"],
                 policy["scale_down_enabled"],
                 requested_by,
+                provider,
             )
             if updated is None:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
@@ -438,18 +464,11 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
             if not policy["enabled"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_DISABLED)
-            for connection_id, provider_id in (
-                (policy.get("connection_id"), "cloudlab"),
+            await self._require_verified_connections(
+                conn,
+                (policy.get("connection_id"), policy.get("provider_id", "cloudlab")),
                 (policy.get("ssh_connection_id"), "existing_ssh"),
-            ):
-                if connection_id is None or not await conn.fetchval(
-                    """SELECT 1 FROM agent_compute_connections
-                       WHERE id=$1 AND provider_id=$2 AND status='verified'
-                       FOR SHARE""",
-                    connection_id,
-                    provider_id,
-                ):
-                    raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
+            )
             await conn.execute(
                 """UPDATE agent_cloudlab_autoscaling_profile_reservations r
                    SET allocation_id=NULL,updated_at=NOW()
@@ -525,8 +544,8 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 profile["sandbox_storage_path"] = policy["sandbox_storage_path"]
             allocation_id = allocation.get("id") or str(uuid4())
             configuration = dict(policy.get("configuration") or {})
-            configuration.pop("external_id", None)
-            configuration.pop("name", None)
+            for own in ("external_id", "name", "server_id"):
+                configuration.pop(own, None)
             configuration.update(
                 {
                     "credential_ref": policy["connection_id"],
@@ -542,15 +561,16 @@ class AutoscalingMixin(ComputeRepositoryBase):
                    (id,name,provider_id,connection_id,ssh_connection_id,mode,
                     management_mode,configuration,deployment_profile,policy,
                     lease_managed,release_supported)
-                   VALUES ($1,$2,'cloudlab',$3,$4,'provision','manage',$5::jsonb,
+                   VALUES ($1,$2,$8,$3,$4,'provision','manage',$5::jsonb,
                            $6::jsonb,$7::jsonb,TRUE,TRUE)""",
                 allocation_id,
-                allocation.get("name") or f"Autoscaled CloudLab {allocation_id[:8]}",
+                allocation.get("name") or f"Autoscaled server {allocation_id[:8]}",
                 policy["connection_id"],
                 policy["ssh_connection_id"],
                 _json(configuration),
                 _json(profile),
                 _json(policy.get("renewal_policy") or {}),
+                policy.get("provider_id", "cloudlab"),
             )
             await conn.execute(
                 """INSERT INTO agent_cloudlab_autoscaling_members
@@ -596,7 +616,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
             await lock_compute_entry(conn)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
             allocation = await conn.fetchrow(
-                """SELECT a.connection_id,a.ssh_connection_id,a.desired_state,
+                """SELECT a.provider_id,a.connection_id,a.ssh_connection_id,a.desired_state,
                           a.release_committed_at,m.state AS member_state
                    FROM agent_cloudlab_autoscaling_members m
                    JOIN agent_compute_allocations a ON a.id=m.allocation_id
@@ -611,18 +631,11 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 or allocation["release_committed_at"] is not None
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_RETIRABLE)
-            for connection_id, provider_id in (
-                (allocation["connection_id"], "cloudlab"),
+            await self._require_verified_connections(
+                conn,
+                (allocation["connection_id"], allocation["provider_id"]),
                 (allocation["ssh_connection_id"], "existing_ssh"),
-            ):
-                if connection_id is None or not await conn.fetchval(
-                    """SELECT 1 FROM agent_compute_connections
-                       WHERE id=$1 AND provider_id=$2 AND status='verified'
-                       FOR SHARE""",
-                    connection_id,
-                    provider_id,
-                ):
-                    raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
+            )
 
     async def queue_autoscale_retire(
         self,

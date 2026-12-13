@@ -15,12 +15,15 @@ import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
 import { buttonClass, ErrorNotice, Reasons } from './compute-ui';
 
-function usesCloudLabHostKeyPolicy(
+/** Providers whose provisioned nodes register their SSH host key at first boot. */
+const REGISTERING_PROVIDERS = new Set(['cloudlab', 'chameleon']);
+
+function usesRegisteredHostKey(
   allocation: ComputeAllocation,
   connection: ComputeConnection,
 ): boolean {
   return (
-    allocation.provider_id === 'cloudlab' &&
+    REGISTERING_PROVIDERS.has(allocation.provider_id) &&
     allocation.ssh_connection_id === connection.id &&
     connection.provider_id === 'existing_ssh' &&
     allocation.ssh_host_key_policy === 'registration'
@@ -68,7 +71,7 @@ export default function ServerAccess({
             key={editor.id}
             catalog={catalog}
             connection={editor}
-            preserveConfiguration={usesCloudLabHostKeyPolicy(allocation, editor)}
+            preserveConfiguration={usesRegisteredHostKey(allocation, editor)}
             onSaved={(connection) => {
               onSaved(connection);
               setEditing(null);
@@ -105,7 +108,7 @@ export default function ServerAccess({
                   >
                     Edit {connection.provider_id === 'existing_ssh' ? 'SSH key' : 'account'}
                   </button>
-                  {!usesCloudLabHostKeyPolicy(allocation, connection) && (
+                  {!usesRegisteredHostKey(allocation, connection) && (
                     <button
                       className={buttonClass}
                       type="button"
@@ -142,15 +145,15 @@ export default function ServerAccess({
                   )}
                 </div>
               </div>
-              {usesCloudLabHostKeyPolicy(allocation, connection) && (
+              {usesRegisteredHostKey(allocation, connection) && (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  This CloudLab server registers its SSH host key at first boot.
+                  This server registers its SSH host key at first boot.
                 </p>
               )}
               <Reasons
                 reasons={connection.blocked_reasons.filter(
                   (reason) =>
-                    !usesCloudLabHostKeyPolicy(allocation, connection) ||
+                    !usesRegisteredHostKey(allocation, connection) ||
                     reason.code !== 'connection_unverified',
                 )}
               />
