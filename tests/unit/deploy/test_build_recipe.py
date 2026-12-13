@@ -40,17 +40,11 @@ def manifest() -> dict[str, Any]:
     return {"source_commit": "a" * 40, "artifacts": artifacts}
 
 
-def test_the_archive_carries_exactly_the_listed_files() -> None:
+def test_the_archive_carries_exactly_the_listed_files_and_no_source_or_credentials() -> None:
     payload = br.build(REPO_ROOT)
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         names = sorted(member.name for member in archive.getmembers())
     assert names == sorted(f"recipe/{name}" for name in br.RECIPE_FILES)
-
-
-def test_the_archive_has_no_source_and_no_credentials() -> None:
-    payload = br.build(REPO_ROOT)
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        names = [member.name for member in archive.getmembers()]
     assert not [name for name in names if "Dockerfile" in name], (
         "an image that can be built on the host can disagree with the digest the manifest pinned"
     )

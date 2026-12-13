@@ -70,29 +70,32 @@ def rendered(stack: str, variant: str | None) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(("stack", "variant"), CASES)
-def test_the_release_file_builds_nothing(stack: str, variant: str | None) -> None:
-    document = rendered(stack, variant)
-    still_building = [name for name, service in document["services"].items() if "build" in service]
+def test_nothing_but_the_build_and_the_image_changed(stack: str, variant: str | None) -> None:
+    """`build` is gone, each role's services run its manifest image, nothing else moved.
+
+    Structure is compared service by service, key by key. A generator that
+    dropped a mount, rewrote a healthcheck or lost a dependency would still
+    produce a file that starts — differently, on a host nobody is watching.
+    This is the assertion that keeps the generated file honest.
+    """
+    before = source(stack)
+    after = rendered(stack, variant)
+    images = ac.images_from_manifest(manifest(), variant)
+
+    still_building = [name for name, service in after["services"].items() if "build" in service]
     assert not still_building, (
         f"{still_building} still carry `build`, and a required build argument makes the whole "
         "file fail to interpolate on a host that has the images and no source"
     )
-    for name, service in document["services"].items():
+    for name, service in after["services"].items():
         assert service.get("image"), f"{name} has no image, so compose would try to build it"
+    for role, names in ac.STACKS[stack].items():
+        for name in names:
+            if role == "web" and variant is None:
+                continue
+            assert after["services"][name]["image"] == images[role], f"{name} != {role}"
 
-
-@pytest.mark.parametrize(("stack", "variant"), CASES)
-def test_nothing_but_the_build_and_the_image_changed(stack: str, variant: str | None) -> None:
-    """Structure is compared service by service, key by key.
-
-    A generator that dropped a mount, rewrote a healthcheck or lost a dependency
-    would still produce a file that starts — differently, on a host nobody is
-    watching. This is the assertion that keeps the generated file honest.
-    """
-    before = source(stack)
-    after = rendered(stack, variant)
     release_services = {name for names in ac.STACKS[stack].values() for name in names}
-
     assert set(after["services"]) == set(before["services"])
     for name, service in before["services"].items():
         moved = {"build", "image"} | (
@@ -117,17 +120,6 @@ def _follows_a_builder(document: dict[str, Any], name: str) -> bool:
         "build" in other and other.get("image") == service.get("image")
         for other in document["services"].values()
     )
-
-
-@pytest.mark.parametrize(("stack", "variant"), CASES)
-def test_each_role_supplies_the_services_that_run_it(stack: str, variant: str | None) -> None:
-    document = rendered(stack, variant)
-    images = ac.images_from_manifest(manifest(), variant)
-    for role, names in ac.STACKS[stack].items():
-        for name in names:
-            if role == "web" and variant is None:
-                continue
-            assert document["services"][name]["image"] == images[role], f"{name} != {role}"
 
 
 #: The services each stack runs from someone else's image. The host stack runs

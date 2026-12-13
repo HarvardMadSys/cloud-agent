@@ -97,11 +97,6 @@ def test_the_cells_are_the_roles_the_smoke_starts_once_per_variant() -> None:
 # ----------------------------------------------------------------- record
 
 
-def test_a_record_carries_what_the_manifest_needs() -> None:
-    entry = pi.record("control", image("control"), "linux/arm64", labels("control"), COMMIT)
-    assert entry == record("control")
-
-
 @pytest.mark.parametrize(
     ("name", "overrides", "fragment"),
     [

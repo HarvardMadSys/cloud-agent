@@ -52,7 +52,6 @@ def full_manifest() -> dict[str, Any]:
     full check at the entry point, so the CLI tests use a document that would
     pass one.
     """
-    platforms = {"control": "linux/arm64", "web": "linux/arm64"}
     artifacts = [
         {"role": "control", "image": image("control"), "platforms": ["linux/arm64"]},
         {
@@ -65,7 +64,6 @@ def full_manifest() -> dict[str, Any]:
     ]
     for role in ("runner", "sandbox", "tunnel"):
         artifacts.append({"role": role, "image": image(role), "platforms": ["linux/amd64"]})
-    del platforms
     return {
         "schema_version": 1,
         "source_repository": "HarvardMadSys/cloud-agent",
@@ -212,8 +210,13 @@ def test_the_control_stack_takes_images_and_the_commit_from_the_release() -> Non
     assert environment["AGENT_WEB_VARIANT"] == "root"
     assert "AGENT_WEB_BASE_PATH" not in environment
 
+    # An agreeing host is fine. Idempotence matters: a re-run sources the file it
+    # wrote last time.
+    ambient = {k: v.strip('"') for k, v in environment.items()}
+    assert re_.environment_for(manifest(), "control-plane", "root", ambient=ambient) == environment
 
-def test_the_host_stack_takes_the_sandbox_image_too() -> None:
+
+def test_the_host_fragment_is_shell_and_carries_nothing_but_the_release_s_images() -> None:
     environment = re_.environment_for(manifest(), "host", ambient={})
     assert environment["AGENT_RUNNER_IMAGE"] == image("runner")
     assert environment["AGENT_TUNNEL_IMAGE"] == image("tunnel")
@@ -221,6 +224,15 @@ def test_the_host_stack_takes_the_sandbox_image_too() -> None:
     # One sandbox network: there is no proxy image left to deploy.
     assert "AGENT_EGRESS_IMAGE" not in environment
     assert "AGENT_WEB_IMAGE" not in environment, "a host stack runs no console"
+
+    fragment = re_.render(environment)
+    for line in fragment.strip().splitlines():
+        prefix, _, line = line.partition(" ")
+        assert prefix == "export", "a plain assignment never reaches a child process"
+        key, _, value = line.partition("=")
+        assert key in {*re_.STACK_ROLES["host"].values(), "AGENT_DEPLOYMENT_SHA"}
+        assert value == value.strip(), "no stray whitespace for the shell to keep"
+    assert fragment.endswith("\n")
 
 
 @pytest.mark.parametrize(
@@ -274,13 +286,6 @@ def test_the_resolved_value_answers_the_check_not_the_ambient_one(
             "root",
             ambient={"AGENT_DEPLOYMENT_SHA": "b" * 40},
         )
-
-
-def test_an_agreeing_host_environment_is_fine() -> None:
-    """Idempotence matters: a re-run sources the file it wrote last time."""
-    first = re_.environment_for(manifest(), "control-plane", "root", ambient={})
-    ambient = {k: v.strip('"') for k, v in first.items()}
-    assert re_.environment_for(manifest(), "control-plane", "root", ambient=ambient) == first
 
 
 @pytest.mark.parametrize(
@@ -339,17 +344,6 @@ def test_a_manifest_that_cannot_configure_a_deployment_is_refused(
     mutate(document)
     with pytest.raises(re_.ReleaseEnvError):
         re_.environment_for(document, stack, variant, ambient={})
-
-
-def test_the_fragment_is_shell_and_carries_nothing_but_these_values() -> None:
-    fragment = re_.render(re_.environment_for(manifest(), "host", ambient={}))
-    for line in fragment.strip().splitlines():
-        prefix, _, line = line.partition(" ")
-        assert prefix == "export", "a plain assignment never reaches a child process"
-        key, _, value = line.partition("=")
-        assert key in {*re_.STACK_ROLES["host"].values(), "AGENT_DEPLOYMENT_SHA"}
-        assert value == value.strip(), "no stray whitespace for the shell to keep"
-    assert fragment.endswith("\n")
 
 
 def test_a_variant_and_a_base_path_must_agree() -> None:
