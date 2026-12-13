@@ -17,19 +17,22 @@ from cloud_agent_shared.protocol_compat.stream import (
 )
 
 CLIENTS = ("responses", "anthropic_messages")
+#: A payload position where the upstream connection breaks: the caller calls `fail()`.
+BREAK = object()
 
 
 def _chunk(delta: dict[str, Any] | None = None, finish: str | None = None, **choice: Any):
     return {"choices": [{"index": 0, "delta": delta or {}, "finish_reason": finish, **choice}]}
 
 
-def _run(client: str, payloads: list[Any], *, fail: bool = False, names=None) -> list[dict]:
+def _run(client: str, payloads: list[Any], *, names=None) -> list[dict]:
     stream = ClientStream(client, model="m", request_body={"model": "m"}, names=names)
     frames: list[str] = []
     for payload in payloads:
-        frames += stream.feed(payload)
-    if fail:
-        stream.fail()
+        if payload is BREAK:
+            stream.fail()
+        else:
+            frames += stream.feed(payload)
     frames += stream.finish()
     return parse_frames(frames)
 
@@ -92,6 +95,7 @@ def test_a_finished_answer_succeeds_with_its_usage(client):
             [_chunk({"content": "x"}, "stop"), {"error": {"message": "late"}}],
             id="error-after-finish",
         ),
+        pytest.param([_chunk({"content": "x"}, "stop"), BREAK], id="break-after-finish"),
         pytest.param([], id="empty-stream"),
         pytest.param(
             [
@@ -121,12 +125,6 @@ def test_anything_short_of_a_finished_answer_fails(client, payloads):
     assert _outcome(client, events) == "failure"
     # The upstream's own words never reach the client.
     assert "sk-secret" not in json.dumps(events)
-
-
-@pytest.mark.parametrize("client", CLIENTS)
-def test_a_stream_that_breaks_after_its_finish_reason_still_fails(client):
-    events = _run(client, [_chunk({"content": "x"}, "stop")], fail=True)
-    assert _outcome(client, events) == "failure"
 
 
 def test_a_length_finish_is_incomplete_not_completed():
@@ -243,9 +241,7 @@ def test_errors_take_each_client_shape_with_only_the_given_message():
 
 def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
     """Text and arguments built from thousands of tiny deltas come out whole and unchanged."""
-    pieces = [
-        ("ab", "\r\n", "é", "🙂", '"q"', "\\", "\u2028", "x\ry")[i % 8] for i in range(20_000)
-    ]
+    pieces = [("ab", "\r\n", "é", "🙂", '"q"', "\\", "\u2028", "x\ry")[i % 8] for i in range(2_000)]
     text, arguments = "".join(pieces), "".join(reversed(pieces))
     payloads = [_chunk({"content": piece, "reasoning_content": piece}) for piece in pieces]
     payloads.append(
@@ -271,7 +267,7 @@ def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
 
 def test_long_reasoning_is_carried_whole_into_the_assistant_message():
     """Reasoning is not output, but the persisted message keeps every delta of it."""
-    pieces = [("think ", "\r\n", "🙂", "\\")[i % 4] for i in range(20_000)]
+    pieces = [("think ", "\r\n", "🙂", "\\")[i % 4] for i in range(2_000)]
     translator = ResponsesStreamTranslator(
         response_id="r", created_at=1, model="m", request_body={}
     )

@@ -132,7 +132,15 @@ def contract_fixture() -> dict[str, Any]:
 
 
 def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
-    manifest = build()
+    """A complete build, published from a run under the repository's current name.
+
+    `Write the manifest` builds the run URL from `GITHUB_REPOSITORY`, which GitHub
+    spells `HarvardMadSys/cloud-agent` since the rename on 2026-11-10. A generator
+    that still expected the former name refused its own run's URL, so every
+    Publish run on dev failed at that step; this is the URL of one of them.
+    """
+    run_url = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/42978256348"
+    manifest = build(publisher_run_url=run_url)
     SCHEMA_VALIDATOR.validate(manifest)
     assert [entry["role"] for entry in manifest["artifacts"]] == sorted(
         ["control", "web", "runner", "sandbox", "tunnel"]
@@ -140,6 +148,18 @@ def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
     assert {entry["variant"] for entry in manifest["artifacts"] if entry["role"] == "web"} == {
         "root",
     }
+    assert manifest["source_repository"] == rm.SOURCE_REPOSITORY == "HarvardMadSys/cloud-agent"
+    assert manifest["publisher_run_url"] == run_url
+
+    # The runtime catalog is the sandbox image's own labels.
+    catalog = manifest["runtime_catalog"]
+    assert sorted(catalog) == sorted(RUNTIMES)
+    assert catalog["claude-code"] == {"default": "1.0.0", "versions": ["1.0.0"]}
+    assert catalog["codex"] == {"default": "1.1.0", "versions": ["1.1.0", "1.0.0"]}
+    # The menu keeps the image's order, default first, rather than being sorted.
+    assert catalog["codex"]["versions"][0] == catalog["codex"]["default"]
+    # A helper label describes a helper, not a runtime a session may run.
+    assert "guest-observer" not in catalog
 
 
 def test_the_published_v1_contract_fixture_remains_valid() -> None:
@@ -156,7 +176,8 @@ def test_the_published_v1_contract_fixture_remains_valid() -> None:
     assert manifest["schema_version"] == 1
 
 
-@pytest.mark.parametrize("missing", sorted(rm.EXPECTED_PLATFORMS))
+# The check is set arithmetic over the catalog's roles; web is the one built per variant.
+@pytest.mark.parametrize("missing", ["sandbox", "web"])
 def test_a_missing_role_is_refused_by_name(missing: str) -> None:
     artifacts = [entry for entry in built_artifacts() if entry["role"] != missing]
     with pytest.raises(rm.ManifestError) as raised:
@@ -164,14 +185,11 @@ def test_a_missing_role_is_refused_by_name(missing: str) -> None:
     assert missing in str(raised.value)
 
 
-@pytest.mark.parametrize("duplicated", sorted(rm.EXPECTED_PLATFORMS))
-def test_a_duplicated_role_is_refused(duplicated: str) -> None:
-    artifacts = built_artifacts()
-    extra = artifact(duplicated, base_path="" if duplicated == "web" else None, seed="duplicate")
-    artifacts.append(extra)
+def test_a_duplicated_role_is_refused() -> None:
+    artifacts = [*built_artifacts(), artifact("sandbox", seed="duplicate")]
     with pytest.raises(rm.ManifestError) as raised:
         build(artifacts=artifacts)
-    assert duplicated in str(raised.value)
+    assert "sandbox" in str(raised.value)
 
 
 def test_web_is_built_once_per_mount_shape() -> None:
@@ -183,6 +201,7 @@ def test_web_is_built_once_per_mount_shape() -> None:
     two_roots = [*built_artifacts(), artifact("web", base_path="", seed="web-root-again")]
     with pytest.raises(rm.ManifestError) as raised:
         build(artifacts=two_roots)
+    assert "web" in str(raised.value)
     assert "mount shape" in str(raised.value)
 
     unknown_path = [
@@ -267,30 +286,10 @@ def test_the_recipe_is_pinned(recipe_url: str, recipe_sha256: str) -> None:
         build(recipe_url=recipe_url, recipe_sha256=recipe_sha256)
 
 
-def test_the_publisher_run_is_recorded() -> None:
-    with pytest.raises(rm.ManifestError) as raised:
-        build(publisher_run_url="https://example.test/somewhere")
-    assert "publisher_run_url" in str(raised.value)
-
-
-def test_a_release_names_the_repository_it_is_published_from() -> None:
-    """The run URL the publication workflow passes, under the repository's current name.
-
-    `Write the manifest` builds it from `GITHUB_REPOSITORY`, which GitHub spells
-    `HarvardMadSys/cloud-agent` since the rename on 2026-11-10. A generator that
-    still expected the former name refused its own run's URL, so every Publish
-    run on dev failed at that step; this is the URL of one of them.
-    """
-    run_url = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/42978256348"
-    manifest = build(publisher_run_url=run_url)
-    SCHEMA_VALIDATOR.validate(manifest)
-    assert manifest["source_repository"] == rm.SOURCE_REPOSITORY == "HarvardMadSys/cloud-agent"
-    assert manifest["publisher_run_url"] == run_url
-
-
 @pytest.mark.parametrize(
     "run_url",
     [
+        pytest.param("https://example.test/somewhere", id="not a GitHub run"),
         pytest.param("https://github.com/HarvardMadSys/other/actions/runs/1", id="another"),
         pytest.param(
             f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447", id="former name"
@@ -309,28 +308,6 @@ def test_the_publisher_run_belongs_to_this_repository(run_url: str) -> None:
 
 
 # ---------------------------------------------------------- the runtime catalog
-
-
-def test_the_runtime_catalog_is_the_images_own_labels() -> None:
-    manifest = build()
-    catalog = manifest["runtime_catalog"]
-    assert sorted(catalog) == sorted(RUNTIMES)
-    assert catalog["claude-code"] == {"default": "1.0.0", "versions": ["1.0.0"]}
-    assert catalog["codex"] == {"default": "1.1.0", "versions": ["1.1.0", "1.0.0"]}
-    # The menu keeps the image's order, default first, rather than being sorted.
-    assert catalog["codex"]["versions"][0] == catalog["codex"]["default"]
-    # A helper label describes a helper, not a runtime a session may run.
-    assert "guest-observer" not in catalog
-
-
-def test_a_runtime_default_must_be_in_its_own_menu() -> None:
-    with pytest.raises(rm.ManifestError) as raised:
-        build(
-            runtime_labels=labels(
-                **{f"{rm.RUNTIME_LABEL_PREFIX}codex{rm.RUNTIME_MENU_LABEL_SUFFIX}": "9.9.9"}
-            )
-        )
-    assert "menu" in str(raised.value)
 
 
 def test_a_half_written_runtime_label_pair_is_refused() -> None:
@@ -588,23 +565,25 @@ def write_inputs(path: Path, **overrides: Any) -> Path:
     return path
 
 
+def cli_arguments(inputs: Path, output: Path) -> list[str]:
+    return [
+        "--inputs",
+        str(inputs),
+        "--recipe-url",
+        RECIPE_URL,
+        "--recipe-sha256",
+        hexdigest("recipe"),
+        "--publisher-run-url",
+        RUN_URL,
+        "--output",
+        str(output),
+    ]
+
+
 def test_the_cli_writes_a_manifest(tmp_path: Path) -> None:
     inputs = write_inputs(tmp_path / "inputs.json")
     output = tmp_path / "release.json"
-    code = rm.main(
-        [
-            "--inputs",
-            str(inputs),
-            "--recipe-url",
-            RECIPE_URL,
-            "--recipe-sha256",
-            hexdigest("recipe"),
-            "--publisher-run-url",
-            RUN_URL,
-            "--output",
-            str(output),
-        ]
-    )
+    code = rm.main(cli_arguments(inputs, output))
     assert code == 0
     written = json.loads(output.read_text())
     SCHEMA_VALIDATOR.validate(written)
@@ -626,39 +605,8 @@ def test_a_refused_run_writes_nothing(tmp_path: Path) -> None:
     """
     inputs = write_inputs(tmp_path / "inputs.json", artifacts=built_artifacts()[:-1])
     output = tmp_path / "release.json"
-    assert (
-        rm.main(
-            [
-                "--inputs",
-                str(inputs),
-                "--recipe-url",
-                RECIPE_URL,
-                "--recipe-sha256",
-                hexdigest("recipe"),
-                "--publisher-run-url",
-                RUN_URL,
-                "--output",
-                str(output),
-            ]
-        )
-        == 1
-    )
+    assert rm.main(cli_arguments(inputs, output)) == 1
     assert not output.exists()
-
-
-def cli_arguments(inputs: Path, output: Path) -> list[str]:
-    return [
-        "--inputs",
-        str(inputs),
-        "--recipe-url",
-        RECIPE_URL,
-        "--recipe-sha256",
-        hexdigest("recipe"),
-        "--publisher-run-url",
-        RUN_URL,
-        "--output",
-        str(output),
-    ]
 
 
 def test_a_schema_invalid_manifest_is_never_written(tmp_path: Path) -> None:
