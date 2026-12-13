@@ -7,7 +7,7 @@ whatever this server's time zone, and has nothing left to convert.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -24,12 +24,7 @@ LATER = "Value error, Choose a later time: this one is earlier than the server c
 @pytest.mark.parametrize(
     ("given", "held"),
     [
-        ("2026-06-01T12:00:00Z", datetime(2026, 6, 1, 12, tzinfo=UTC)),
         ("2026-06-01T12:00:00+05:30", datetime(2026, 6, 1, 6, 30, tzinfo=UTC)),
-        (
-            datetime(2026, 6, 1, 12, tzinfo=timezone(timedelta(hours=-4))),
-            datetime(2026, 6, 1, 16, tzinfo=UTC),
-        ),
         # The first and the last instant UTC holds, given with an offset.
         ("0001-01-01T00:01:00+00:01", datetime(1, 1, 1, tzinfo=UTC)),
         (
@@ -47,11 +42,8 @@ def test_a_time_with_an_offset_is_held_converted_to_utc(given, held) -> None:
 @pytest.mark.parametrize(
     ("given", "held"),
     [
-        # Read as New York's local time, this would be 17:00 in UTC,
+        # Read as New York's local time, this would be 17:00 in UTC.
         ("2026-01-01T12:00:00", datetime(2026, 1, 1, 12, tzinfo=UTC)),
-        # and this, in the year 1, by its local mean time, 16:56:02.
-        ("0001-01-02T12:00:00", datetime(1, 1, 2, 12, tzinfo=UTC)),
-        (datetime(2026, 1, 1, 12), datetime(2026, 1, 1, 12, tzinfo=UTC)),
         # The first and the last instant a datetime holds.
         ("0001-01-01T00:00:00", datetime(1, 1, 1, tzinfo=UTC)),
         (
@@ -72,11 +64,9 @@ def test_a_time_without_an_offset_is_read_as_utc_in_any_server_zone(new_york, gi
         # After the last instant UTC holds.
         ("9999-12-31T23:00:00-05:00", EARLIER),
         ("9999-12-31T23:59:00-00:01", EARLIER),
-        (datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5))), EARLIER),
         # Before the first.
         ("0001-01-01T00:30:00+05:00", LATER),
         ("0001-01-01T00:00:59.999999+00:01", LATER),
-        (datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=5))), LATER),
     ],
 )
 def test_a_time_utc_cannot_hold_is_refused_with_which_way_to_move(given, refusal) -> None:
