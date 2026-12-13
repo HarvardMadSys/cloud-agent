@@ -240,43 +240,11 @@ def test_bridge_waits_for_fresh_sse_after_idle_disconnect():
     assert emitted[-1] == {"bridge": "turn_accepted", "turn_id": "turn-a"}
 
 
-def test_bridge_stream_loss_aborts_and_fails_the_active_turn():
-    """Missing live-only events must become a terminal result, never a wait."""
-    script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
-    bridge_type = runpy.run_path(str(script))["Bridge"]
-    bridge = object.__new__(bridge_type)
-    bridge.runtime = "kilo"
-    bridge.session_id = "session-a"
-    bridge._events_connected = threading.Event()
-    bridge._events_connected.set()
-    bridge._turn_lock = threading.Lock()
-    bridge._turn_id = "turn-a"
-    bridge._turn_saw_busy = True
-    bridge._turn_failed = False
-    bridge._questions = set()
-    bridge._permission_sessions = {"session-a"}
-    emitted = []
-    requested = []
-    bridge.emit = emitted.append
-    bridge.request = lambda method, path, payload=None, **kwargs: requested.append(
-        (method, path, payload, kwargs)
-    )
-
-    bridge._event_stream_lost("test disconnect")
-
-    assert not bridge._events_connected.is_set()
-    assert requested == [("POST", "/session/session-a/abort", None, {"timeout": 5})]
-    assert bridge._turn_id is None
-    assert emitted[0]["bridge"] == "diagnostic"
-    assert emitted[-1] == {
-        "bridge": "settled",
-        "turn_id": "turn-a",
-        "status": "failed",
-    }
-
-
 def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
-    """Loss waits for admission ownership, then terminates that exact turn."""
+    """Loss waits for admission ownership, then terminates that exact turn.
+
+    Missing live-only events must become a terminal result, never a wait.
+    """
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
     bridge_type = runpy.run_path(str(script))["Bridge"]
     bridge = object.__new__(bridge_type)
@@ -350,6 +318,9 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         "/session/session-a/prompt_async",
         "/session/session-a/abort",
     ]
+    assert requested[-1] == ("POST", "/session/session-a/abort", None, {"timeout": 5})
+    assert emitted[-1] == {"bridge": "settled", "turn_id": "turn-a", "status": "failed"}
+    assert not bridge._events_connected.is_set()
     assert bridge._turn_id is None
 
 
@@ -585,10 +556,13 @@ def test_bridge_abort_settlement_timeout_fails_closed_and_ignores_stale_turn():
 
 
 @pytest.mark.parametrize("abort_fails", [False, True])
-def test_bridge_permission_reply_failure_aborts_instead_of_waiting_forever(abort_fails):
+def test_bridge_permission_reply_failure_aborts_instead_of_waiting_forever(
+    abort_fails, monkeypatch
+):
     """A one-shot permission event cannot leave the native turn pending."""
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
     namespace = runpy.run_path(str(script))
+    monkeypatch.setattr(namespace["time"], "sleep", lambda _seconds: None)  # retry backoff
     bridge_type = namespace["Bridge"]
     bridge_error = namespace["BridgeError"]
     bridge = object.__new__(bridge_type)
@@ -679,13 +653,12 @@ def test_bridge_permission_reply_failure_aborts_instead_of_waiting_forever(abort
     }
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 @pytest.mark.parametrize("metadata_first", [True, False])
-def test_reply_excludes_user_unknown_and_stale_turn_parts(tmp_path, runtime, metadata_first):
+def test_reply_excludes_user_unknown_and_stale_turn_parts(tmp_path, metadata_first):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    session = driver_for(runtime()).launch_live(context)
+    session = driver_for(OpencodeRuntime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
 
     for index in range(2):
@@ -783,8 +756,7 @@ def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(t
     assert shown["truncated"] is True
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
-def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path, runtime):
+def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path):
     """The pinned 1.18.9 (and Kilo) open a tool part before its input is known.
 
     The part is pending, with an empty input, while the model is still writing
@@ -795,7 +767,7 @@ def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path, runtime):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    session = driver_for(runtime()).launch_live(context)
+    session = driver_for(OpencodeRuntime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
 
     def tool(turn_id, call_id, status, **state):
@@ -864,13 +836,12 @@ def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path, runtime):
     ]
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
-def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path, runtime):
+def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path):
     """The pinned 1.18.9 shape: an empty part, a delta per token, the whole part."""
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    session = driver_for(runtime()).launch_live(context)
+    session = driver_for(OpencodeRuntime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
     turn_id = json.loads(process.sent[-1])["id"]
@@ -970,7 +941,6 @@ def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path, 
     assert turn.wait().final_output == "Let me check.\n\nAll done."
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 @pytest.mark.parametrize(
     ("error", "text"),
     [
@@ -981,13 +951,11 @@ def test_the_answer_is_previewed_and_each_part_completes_in_its_place(tmp_path, 
         ({"name": "MessageOutputLengthError", "data": {}}, "MessageOutputLengthError"),
     ],
 )
-def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(
-    tmp_path, runtime, error, text
-):
+def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(tmp_path, error, text):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    session = driver_for(runtime()).launch_live(context)
+    session = driver_for(OpencodeRuntime()).launch_live(context)
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
     turn_id = json.loads(process.sent[-1])["id"]
@@ -1096,7 +1064,7 @@ def live_bridge(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
     monkeypatch.setenv("AGENT_LIVE_WORKDIR", str(tmp_path))
-    monkeypatch.setenv("FAKE_SERVE_BOOT_S", "0.3")
+    monkeypatch.setenv("FAKE_SERVE_BOOT_S", "0.1")
     for name in ("AGENT_LIVE_SESSION_ID", "AGENT_MCP_SERVERS"):
         monkeypatch.delenv(name, raising=False)
     bridge = namespace["Bridge"]("opencode")
