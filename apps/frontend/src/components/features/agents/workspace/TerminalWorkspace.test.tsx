@@ -482,32 +482,34 @@ describe('TerminalWorkspace', () => {
     );
   });
 
-  it('hands a terminal its opened stream, and lets one go once its terminal or the panel is', async () => {
+  it('hands each new terminal its opened stream, and releases only one no pane took', async () => {
     vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
     const first = openedTerminal(terminal('term-1'));
     const second = openedTerminal(terminal('term-2', 'bash'));
+    const taken = vi.spyOn(first.stream, 'take');
     const released = [vi.spyOn(first.stream, 'release'), vi.spyOn(second.stream, 'release')];
     vi.mocked(openAgentTerminal).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     vi.mocked(deleteAgentTerminal).mockResolvedValue();
+    // The first terminal's pane takes its stream, as a pane does once xterm is up.
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, id, opts) => {
+      if (id === 'term-1') opts.opened?.take();
+    });
 
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     fireEvent.click(screen.getByRole('button', { name: 'Split terminal' }));
     await screen.findByRole('application', { name: 'Terminal 2 terminal' });
-    const handed = vi
-      .mocked(streamAgentTerminal)
-      .mock.calls.map(([, id, opts]) => [id, opts.opened]);
-    expect(handed).toEqual([
-      ['term-1', first.stream],
-      ['term-2', second.stream],
-    ]);
+    await waitFor(() => expect(streamAgentTerminal).toHaveBeenCalledTimes(2));
+    expect(taken).toHaveBeenCalledOnce();
 
+    // A stream a pane took is that pane's: neither closing its terminal nor
+    // closing the panel releases it here. One no pane took is released.
     fireEvent.click(screen.getByRole('button', { name: 'Kill Terminal 1' }));
-    await waitFor(() => expect(released[0]).toHaveBeenCalled());
-    expect(released[1]).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getAllByRole('application')).toHaveLength(1));
     view.unmount();
-    expect(released[1]).toHaveBeenCalled();
+    expect(released[0]).not.toHaveBeenCalled();
+    expect(released[1]).toHaveBeenCalledOnce();
   });
 
   it('cleans up a terminal created after navigating to another job', async () => {

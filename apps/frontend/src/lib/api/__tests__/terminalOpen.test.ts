@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openAgentTerminal, streamAgentTerminal } from '../agents';
+import { openAgentTerminal, streamAgentTerminal, TerminalAttachError } from '../agents';
 import * as client from '../client';
 import { APIError } from '@/lib/utils/errors';
 import { STREAM_IDLE_TIMEOUT_MS, StreamIdleError } from '../streamWatchdog';
@@ -23,6 +23,24 @@ const TERMINAL = {
 const SESSION = `event: session\ndata: ${JSON.stringify(TERMINAL)}\n\n`;
 const ATTACHED = 'event: attached\ndata: {"seq":0}\n\n';
 const KEEPALIVE = ': keepalive\n\n';
+const REFUSAL = {
+  detail: {
+    error: {
+      type: 'workspace_not_ready',
+      message: 'The workspace is temporarily locked while the agent prepares or saves it.',
+    },
+  },
+};
+const UNAVAILABLE = {
+  detail: {
+    error: {
+      type: 'workspace_unavailable',
+      message: 'The live workspace is temporarily unavailable.',
+    },
+  },
+};
+const MADE_HEADER = 'X-Agent-Terminal-Id';
+const MADE = { [MADE_HEADER]: 'term_7' };
 
 function output(seq: number): string {
   return `event: output\ndata: {"seq":${seq},"data":"YQ=="}\n\n`;
@@ -126,41 +144,51 @@ describe('openAgentTerminal', () => {
     expect(JSON.parse(String(sent[0].init.body))).toEqual({ rows: 24, cols: 80 });
   });
 
-  it('throws a refusal as a create throws it, and reads nothing', async () => {
-    const refusal = {
-      detail: {
-        error: {
-          type: 'workspace_not_ready',
-          message: 'The workspace is temporarily locked while the agent prepares or saves it.',
-        },
-      },
-    };
-    const answer = () =>
-      new Response(JSON.stringify(refusal), {
-        status: 409,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    vi.mocked(client.fetchWithAuth).mockResolvedValueOnce(answer());
-    const created = await client.jsonOrThrow(answer()).catch((cause: unknown) => cause);
+  it.each([
+    ['a refusal before its create', 409, REFUSAL, {}, undefined],
+    ['an attach that failed after its create', 503, UNAVAILABLE, MADE, 'term_7'],
+    [
+      'a failure naming no terminal id',
+      503,
+      UNAVAILABLE,
+      { [MADE_HEADER]: '../term_7' },
+      undefined,
+    ],
+  ])(
+    'throws %s as a create throws it, and reads nothing',
+    async (_case, status, body, headers, made) => {
+      const answer = () =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json', ...headers },
+        });
+      vi.mocked(client.fetchWithAuth).mockResolvedValueOnce(answer());
+      const created = await client.jsonOrThrow(answer()).catch((cause: unknown) => cause);
 
-    const opened = await openAgentTerminal('job-1').catch((cause: unknown) => cause);
+      const opened = await openAgentTerminal('job-1').catch((cause: unknown) => cause);
 
-    expect(opened).toBeInstanceOf(APIError);
-    expect(created).toBeInstanceOf(APIError);
-    const fields = (error: APIError) => [
-      error.code,
-      error.message,
-      error.statusCode,
-      error.details,
-    ];
-    expect(fields(opened as APIError)).toEqual(fields(created as APIError));
-    expect((opened as APIError).code).toBe('workspace_not_ready');
-    expect(client.fetchWithAuth).toHaveBeenCalledOnce();
-  });
+      expect(opened).toBeInstanceOf(APIError);
+      expect(created).toBeInstanceOf(APIError);
+      const fields = (error: APIError) => [
+        error.code,
+        error.message,
+        error.statusCode,
+        error.details,
+      ];
+      expect(fields(opened as APIError)).toEqual(fields(created as APIError));
+      expect((opened as APIError).code).toBe(body.detail.error.type);
+      // Only an attach that failed after its create names the terminal it made.
+      expect(opened instanceof TerminalAttachError).toBe(made !== undefined);
+      expect((opened as Partial<TerminalAttachError>).terminalId).toBe(made);
+      expect(client.fetchWithAuth).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each([
     ['ends before naming its terminal', [KEEPALIVE], /ended before naming its terminal/],
     ['begins with another event', [ATTACHED + SESSION], /began with "attached"/],
+    ['names its terminal unreadably', ['event: session\ndata: {"id":\n\n'], /could not be read/],
+    ['names no terminal', ['event: session\ndata: null\n\n'], /named no terminal\./],
   ])('lets go of a stream that %s', async (_case, chunks, error) => {
     const opening = openAgentTerminal('job-1');
     await vi.waitFor(() => expect(sent).toHaveLength(1));
@@ -171,6 +199,35 @@ describe('openAgentTerminal', () => {
     // Worded by the client, so a panel says its own words for a failed open.
     await expect(opening).rejects.toMatchObject({ code: 'SERVER_ERROR' });
     expect(sent[0].signal.aborted).toBe(true);
+  });
+
+  it('gives up an open whose stream names no terminal in time', async () => {
+    vi.useFakeTimers();
+    const opening = openAgentTerminal('job-1').catch((cause: unknown) => cause);
+    await vi.advanceTimersByTimeAsync(0);
+    // A comment is not the session: the deadline runs on.
+    sent[0].send(KEEPALIVE);
+    await vi.advanceTimersByTimeAsync(STREAM_IDLE_TIMEOUT_MS - 1);
+    expect(sent[0].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    const failed = await opening;
+    expect(failed).toBeInstanceOf(APIError);
+    expect(failed).toMatchObject({ code: 'SERVER_ERROR', message: /named no terminal in time/ });
+    expect(sent[0].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ['names its terminal', SESSION],
+    ['begins with another event', ATTACHED],
+  ])('drops the session deadline once the stream %s', async (_case, script) => {
+    vi.useFakeTimers();
+    scripts = [script];
+
+    await openAgentTerminal('job-1').catch(() => undefined);
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('closes a stream released before anyone took it', async () => {

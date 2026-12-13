@@ -269,6 +269,7 @@ export {
   resizeAgentTerminal,
   deleteAgentTerminal,
   streamAgentTerminal,
+  TerminalAttachError,
 } from './agents/terminals';
 
 export type {

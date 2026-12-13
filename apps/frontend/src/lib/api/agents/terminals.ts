@@ -1,5 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
-import { watchConnection, type WatchedConnection } from '../streamWatchdog';
+import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
 import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
 
@@ -124,6 +124,76 @@ function malformedOpen(diagnosis: string): APIError {
   return new APIError('SERVER_ERROR', diagnosis);
 }
 
+/** The shape the service gives a terminal's id. */
+const TERMINAL_ID = /^term_[A-Za-z0-9_-]{1,80}$/;
+
+/**
+ * An open whose create made its terminal but whose attach failed, so the
+ * terminal stays listed. It words as the create's error does; `terminalId`
+ * names the terminal.
+ */
+export class TerminalAttachError extends APIError {
+  constructor(
+    cause: APIError,
+    readonly terminalId: string,
+  ) {
+    super(cause.code, cause.message, cause.statusCode, cause.details);
+    this.wording = cause.wording;
+  }
+}
+
+/**
+ * Throw the refusal or failure an open answered, as a create's is thrown. One
+ * whose attach failed after its create also names the terminal it made.
+ */
+async function throwFailedOpen(resp: Response): Promise<never> {
+  const made = resp.headers.get('X-Agent-Terminal-Id');
+  try {
+    // A refusal or a failure: this throws the error a create's would.
+    return await jsonOrThrow<never>(resp);
+  } catch (cause) {
+    if (made && TERMINAL_ID.test(made) && cause instanceof APIError) {
+      throw new TerminalAttachError(cause, made);
+    }
+    throw cause;
+  }
+}
+
+/** The terminal a `session` frame names, or the malformed-open error. */
+function parseSession(data: string): AgentTerminalApi {
+  let session: unknown;
+  try {
+    session = JSON.parse(data);
+  } catch {
+    throw malformedOpen("The terminal stream's session could not be read.");
+  }
+  const id = (session as { id?: unknown } | null)?.id;
+  if (typeof id !== 'string' || !id) throw malformedOpen('The terminal stream named no terminal.');
+  return session as AgentTerminalApi;
+}
+
+/**
+ * `reading`, or the malformed-open error once `ms` pass first. The read is
+ * then abandoned: the caller aborts its request, which fails it.
+ */
+async function within<T>(reading: Promise<T>, ms: number): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_resolve, reject) => {
+    deadline = setTimeout(
+      () => reject(malformedOpen('The terminal stream named no terminal in time.')),
+      ms,
+    );
+  });
+  reading.catch(() => {
+    // Abandoned once the deadline passes; the caller's abort fails it.
+  });
+  try {
+    return await Promise.race([reading, stalled]);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 /** Read an opened terminal's stream up to its `session` frame. */
 async function readSession(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -136,7 +206,7 @@ async function readSession(
       const frame = parseFrame(buffer.slice(0, boundary.index));
       buffer = buffer.slice(boundary.index + boundary[0].length);
       if (frame?.event === 'session') {
-        return { terminal: JSON.parse(frame.data) as AgentTerminalApi, buffered: buffer };
+        return { terminal: parseSession(frame.data), buffered: buffer };
       }
       if (frame) throw malformedOpen(`The terminal's stream began with "${frame.event}".`);
       continue;
@@ -153,9 +223,11 @@ async function readSession(
  * chat's agent CLI's own login as the chat's agent, for a chat on its owner's
  * own subscription.
  *
- * A refusal or a failure is thrown as the error a create answers. The stream
- * is handed to `streamAgentTerminal` as `opened`; whoever holds it and does not
- * pass it on must `release()` it.
+ * A refusal or a failure is thrown as the error a create answers; one whose
+ * attach failed after its create is a `TerminalAttachError` naming the
+ * terminal. A stream that names no terminal within the stream watchdog's
+ * timeout is a failure too. The stream is handed to `streamAgentTerminal` as
+ * `opened`; whoever holds it and does not pass it on must `release()` it.
  */
 export async function openAgentTerminal(
   jobId: string,
@@ -174,12 +246,17 @@ export async function openAgentTerminal(
     },
   );
   // Nothing was sent before a refusal or a failure: it is an ordinary answer.
-  if (!resp.ok) await jsonOrThrow(resp);
+  if (!resp.ok) await throwFailedOpen(resp);
   if (!resp.body) throw malformedOpen('Terminal open response has no body');
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   try {
-    const { terminal, buffered } = await readSession(reader, decoder);
+    // The service sends its `session` frame first and at once: an
+    // intermediary that holds it back must not keep the click waiting.
+    const { terminal, buffered } = await within(
+      readSession(reader, decoder),
+      STREAM_IDLE_TIMEOUT_MS,
+    );
     const abort = (reason?: unknown) => request.abort(reason);
     return { terminal, stream: heldStream({ reader, decoder, buffered, abort }) };
   } catch (cause) {

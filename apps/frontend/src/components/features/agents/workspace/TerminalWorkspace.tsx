@@ -12,6 +12,7 @@ import {
   openAgentTerminal,
   type AgentTerminalApi,
   type OpenedTerminalStream,
+  type TerminalAttachError,
 } from '@/lib/api/agents';
 
 import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
@@ -71,6 +72,26 @@ interface OpenRequest {
   generation: number;
 }
 
+/**
+ * `stream`, held in `held` for the pane that will read it. Taking it also
+ * drops it from `held` while it is still the one held there, so the panel
+ * never releases a stream a pane is reading.
+ */
+function handedOver(
+  held: Map<string, OpenedTerminalStream>,
+  id: string,
+  stream: OpenedTerminalStream,
+): OpenedTerminalStream {
+  const handed: OpenedTerminalStream = {
+    take() {
+      if (held.get(id) === handed) held.delete(id);
+      return stream.take();
+    },
+    release: () => stream.release(),
+  };
+  return handed;
+}
+
 interface TerminalWorkspaceProps {
   jobId: string;
   /**
@@ -123,11 +144,6 @@ export function TerminalWorkspace({
   const [loadFailed, setLoadFailed] = useState(false);
   // The workspace whose listing has answered, so that its cap is known.
   const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
-  // The latest render's terminals and listing, for an answer that lands later.
-  const sessionsRef = useRef(sessions);
-  sessionsRef.current = sessions;
-  const listedWorkspaceRef = useRef(listedWorkspace);
-  listedWorkspaceRef.current = listedWorkspace;
   // Translated as it is shown, so the listing below needs no `t`, and a
   // change of language says a failure already on screen again.
   const [error, setError] = useState<Message | null>(null);
@@ -141,8 +157,8 @@ export function TerminalWorkspace({
   // The sign-in terminals opened here, until they exit.
   const signInIdsRef = useRef(new Set<string>());
   const handledSignInRef = useRef<number | undefined>(undefined);
-  // The stream each terminal opened here came with, for the first pane that
-  // shows it to read. Released, if no pane took it, once the terminal is gone
+  // The stream each terminal opened here came with, until the first pane that
+  // shows it takes it. Released, if no pane took it, once the terminal is gone
   // or this unmounts.
   const openedRef = useRef(new Map<string, OpenedTerminalStream>());
 
@@ -317,14 +333,14 @@ export function TerminalWorkspace({
   }
 
   /**
-   * After a failed open, look for the terminal it may have made anyway: an
-   * attach that fails after its create leaves the terminal listed. Exactly one
-   * terminal new to this panel is that one. It is shown as an opened terminal
-   * is, but attaches as a listed one does, and the failure is withdrawn.
-   * Otherwise what the listing adds joins the tabs, no pane moves, and the
-   * failure stands, as it does when the listing fails too.
+   * After a failed open, list the workspace's terminals. Those new to the panel
+   * join its tabs, no pane or focus moves, and the failure stands, as it does
+   * when the listing fails too. An open whose attach failed after its create
+   * names the terminal it made, which stays listed: that one is shown as an
+   * opened terminal is, but attaches as a listed one does, and the failure is
+   * withdrawn.
    */
-  async function recoverFailedOpen(request: OpenRequest, placement: Placement) {
+  async function recoverFailedOpen(cause: unknown, request: OpenRequest, placement: Placement) {
     let listed: AgentTerminalApi[];
     try {
       listed = (await listAgentTerminals(request.jobId)).terminals;
@@ -332,19 +348,17 @@ export function TerminalWorkspace({
       return;
     }
     if (!requestIsCurrent(request.workspace, request.generation)) return;
-    const known = new Set(sessionsRef.current.map((session) => session.id));
-    const added = listed.filter((terminal) => !known.has(terminal.id));
-    // Until this workspace's own listing has answered, a terminal new to the
-    // panel may be one that was there all along.
-    if (added.length === 1 && listedWorkspaceRef.current === request.workspace) {
-      setError(null);
-      show(added[0], placement);
-    } else if (added.length > 0) {
-      setSessions((current) => [
-        ...current,
-        ...added.filter((terminal) => !current.some((session) => session.id === terminal.id)),
-      ]);
-    }
+    // What a `TerminalAttachError` names: the terminal made before its attach failed.
+    const named = (cause as Partial<TerminalAttachError> | null)?.terminalId;
+    const made = listed.find((terminal) => terminal.id === named);
+    const others = listed.filter((terminal) => terminal !== made);
+    setSessions((current) => {
+      const fresh = others.filter((terminal) => !current.some(({ id }) => id === terminal.id));
+      return fresh.length ? [...current, ...fresh] : current;
+    });
+    if (!made) return;
+    setError(null);
+    show(made, placement);
   }
 
   async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
@@ -369,13 +383,13 @@ export function TerminalWorkspace({
         });
         return;
       }
-      openedRef.current.set(session.id, stream);
+      openedRef.current.set(session.id, handedOver(openedRef.current, session.id, stream));
       show(session, placement);
     } catch (cause: unknown) {
       if (isCurrent()) {
         setError(failure(cause, 'terminal.createFailed'));
         // The panel stays busy until it knows whether the terminal was made.
-        await recoverFailedOpen(request, placement);
+        await recoverFailedOpen(cause, request, placement);
       }
     } finally {
       if (isCurrent()) setBusy(false);

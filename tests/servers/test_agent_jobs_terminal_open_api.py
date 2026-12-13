@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -44,14 +44,20 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
 from tests.support.owners import account_record
 
 from cloud_agent.api import workspace as agent_workspace
+from cloud_agent.api.errors import typed_error
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas import AgentTerminalSessionCreateRequest
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 
+if TYPE_CHECKING:
+    from fastapi import HTTPException
+
 pytestmark = pytest.mark.asyncio
 
 _SIZE = {"rows": 30, "cols": 100}
+# The header a failed open names the terminal it made with, once its create succeeded.
+_MADE = "x-agent-terminal-id"
 
 
 def _use(monkeypatch: pytest.MonkeyPatch, sandbox_manager: Any) -> None:
@@ -135,6 +141,7 @@ async def test_a_failed_create_is_the_error_a_create_answers_and_nothing_streams
     assert opened.status_code >= 400
     assert opened.headers["content-type"] == "application/json"
     assert opened.json() == created.json()
+    assert _MADE not in opened.headers
     assert sandbox_manager.calls == [("create", workspace_id, 30, 100)] * 2
 
 
@@ -170,7 +177,8 @@ async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_s
 
     Nothing was sent, so the answer is the attach's own error, not a stream
     that breaks. The terminal is not killed: it is in the listing, as one
-    whose attach failed after its create always was.
+    whose attach failed after its create always was, and the answer names
+    it, so the client shows that terminal rather than guess which.
     """
     sandbox_manager = _AttachFails()
     _use(monkeypatch, sandbox_manager)
@@ -184,6 +192,8 @@ async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_s
     assert opened.status_code == attached.status_code == 503
     assert opened.headers["content-type"] == "application/json"
     assert opened.json() == attached.json()
+    assert opened.headers[_MADE] == "term_1"
+    assert _MADE not in attached.headers
     assert sandbox_manager.calls[:2] == [
         ("create", workspace_id, 30, 100),
         ("stream", workspace_id, "term_1", 0),
@@ -191,6 +201,25 @@ async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_s
     assert not [call for call in sandbox_manager.calls if call[0] == "delete"]
     assert listed.status_code == 200
     assert [terminal["id"] for terminal in listed.json()["terminals"]] == ["term_1"]
+
+
+async def test_a_failed_attach_keeps_its_own_headers_beside_the_terminals_id(
+    store: FakeStorage, monkeypatch
+):
+    def unavailable(exc: SandboxManagerError) -> HTTPException:
+        return typed_error(503, "workspace_unavailable", exc.message, **{"Retry-After": "5"})
+
+    monkeypatch.setattr(agent_workspace, "_terminal_sandbox_manager_http_error", unavailable)
+    _use(monkeypatch, _AttachFails())
+    async with _client(store) as client:
+        job_id = await _create_job(client)
+        _attach_shared_workspace(store, job_id)
+        opened = await _open(client, job_id)
+
+    assert opened.status_code == 503
+    assert opened.headers["retry-after"] == "5"
+    assert opened.headers[_MADE] == "term_1"
+    assert opened.json()["detail"]["error"]["type"] == "workspace_unavailable"
 
 
 # -- Refusals: whatever a create or an attach refuses, opening refuses -----------
@@ -251,6 +280,7 @@ async def test_opening_refuses_what_a_create_and_an_attach_refuse(
 
     assert opened.status_code == status
     assert opened.headers["content-type"] == "application/json"
+    assert _MADE not in opened.headers
     assert (opened.status_code, opened.json()) == (created.status_code, created.json())
     assert (opened.status_code, opened.json()) == (attached.status_code, attached.json())
     if refused_as is not None:
@@ -397,6 +427,7 @@ async def test_a_terminal_opened_as_its_owners_access_ended_is_killed_and_never_
 
     assert opened.status_code == 403
     assert opened.headers["content-type"] == "application/json"
+    assert _MADE not in opened.headers
     assert opened.json()["detail"] == "Agent access has not been granted for this account."
     assert reopened == [_OWNER]
     assert sandbox_manager.calls == [

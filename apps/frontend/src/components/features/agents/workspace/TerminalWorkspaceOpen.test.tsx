@@ -66,7 +66,8 @@ const ATTACHED = 'event: attached\ndata: {"seq":0}\n\n';
 const OUTPUT = 'event: output\ndata: {"seq":1,"data":"aGk="}\n\n';
 const LOCKED = 'The workspace is temporarily locked while the agent prepares or saves it.';
 const REFUSAL = { detail: { error: { type: 'workspace_not_ready', message: LOCKED } } };
-const UNAVAILABLE = { detail: 'Sandbox manager unavailable' };
+const GONE = 'The live workspace is temporarily unavailable.';
+const UNAVAILABLE = { detail: { error: { type: 'workspace_unavailable', message: GONE } } };
 const LIST = 'GET /v1/agent/jobs/job-1/terminals';
 
 /** A stream request, its SSE answer written by the test and ended only by it. */
@@ -82,17 +83,23 @@ let listing: AgentTerminalListApi;
 /** Answers to the next listings, in order; after them, each answers `listing`. */
 let listingAnswers: Array<Promise<Response>>;
 /**
- * How opens fail, if they do. `creates` is listed from then on, as the
- * terminal an attach that failed after its create leaves behind.
+ * How opens fail, if they do. An attach that fails after its create names the
+ * terminal it `made`, which is listed from then on unless `unlisted`: gone
+ * again by the time the panel lists.
  */
-let openFailure: { status: number; body: unknown; creates?: AgentTerminalApi } | null;
+let openFailure: {
+  status: number;
+  body: unknown;
+  made?: AgentTerminalApi;
+  unlisted?: boolean;
+} | null;
 /** What the answer to an open starts with. */
 let openScript: string;
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
@@ -135,9 +142,9 @@ beforeEach(() => {
     }
     if (/\/(resize|input)$/.test(path)) return new Response(null, { status: 204 });
     if (path.endsWith('/terminals/open') && openFailure) {
-      const { status, body, creates } = openFailure;
-      if (creates) listing = terminalListing([...listing.terminals, creates]);
-      return json(body, status);
+      const { status, body, made, unlisted } = openFailure;
+      if (made && !unlisted) listing = terminalListing([...listing.terminals, made]);
+      return json(body, status, made ? { 'X-Agent-Terminal-Id': made.id } : {});
     }
     const signal = init.signal;
     if (!signal) throw new Error('A stream request carries a signal');
@@ -166,13 +173,6 @@ afterEach(() => {
 async function openOne(view: ReactElement = <TerminalWorkspace jobId="job-1" active />) {
   render(view);
   fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
-}
-
-/** Open one once the workspace's listing has answered. */
-async function openListed() {
-  render(<TerminalWorkspace jobId="job-1" active />);
-  await screen.findByText('No open terminals');
-  fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
 }
 
 /** Wait until the open and the listing after it have both been answered. */
@@ -247,10 +247,10 @@ describe('an open that failed', () => {
     expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
   });
 
-  it('shows the terminal its create left behind, focused, attached with GET from its start', async () => {
-    openFailure = { status: 503, body: UNAVAILABLE, creates: OPENED };
+  it('shows the terminal its attach failed on, focused, attached with GET from its start', async () => {
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
 
-    await openListed();
+    await openOne();
 
     expect(
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
@@ -267,11 +267,68 @@ describe('an open that failed', () => {
     expect(opens()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
   });
 
-  it('keeps the failure and the panes when the listing after it adds more than one', async () => {
-    const [first, second, third] = ['term_a', 'term_b', 'term_c'].map((id) => terminal(id));
+  it('shows the terminal it names before the workspace has been listed', async () => {
+    const firstListing = deferred<Response>();
+    listingAnswers = [firstListing.promise];
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
+
+    await openOne();
+    await settled();
+
+    expect(screen.getByRole('application', { name: 'Terminal 1 terminal' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(focusCalls.count).toBe(1);
+    firstListing.resolve(json(terminalListing([OPENED])));
+  });
+
+  it('shows the terminal it names once, when the first listing brought it already', async () => {
+    const firstListing = deferred<Response>();
+    const relisted = deferred<Response>();
+    listingAnswers = [firstListing.promise, relisted.promise];
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
+
+    await openOne();
+    await waitFor(() => expect(listings()).toHaveLength(2));
+    firstListing.resolve(json(terminalListing([OPENED])));
+    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
+    relisted.resolve(json(terminalListing([OPENED])));
+    await settled();
+
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the terminal it names, and adds another one new to the tabs', async () => {
+    const elsewhere = terminal('term_x');
+    listingAnswers = [
+      Promise.resolve(json(terminalListing([]))),
+      Promise.resolve(json(terminalListing([elsewhere, OPENED]))),
+    ];
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
+
+    await openOne();
+    await settled();
+
+    const tabs = within(screen.getByRole('tablist', { name: 'Terminals in pane 1' }));
+    expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'true',
+    ]);
+    expect(tabs.getByRole('tab', { name: 'Terminal 2 · bash' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(focusCalls.count).toBe(1);
+    await waitFor(() => expect(streams()).toHaveLength(1));
+    expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0']);
+  });
+
+  it('only adds to the tabs what the listing after a failure that names none shows', async () => {
+    const [first, second] = ['term_a', 'term_b'].map((id) => terminal(id));
     listingAnswers = [
       Promise.resolve(json(terminalListing([first]))),
-      Promise.resolve(json(terminalListing([first, second, third]))),
+      Promise.resolve(json(terminalListing([first, second]))),
     ];
     openFailure = { status: 409, body: REFUSAL };
 
@@ -280,11 +337,11 @@ describe('an open that failed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
     await settled();
 
-    // Both join the tabs; the pane and its focus stay where they were.
+    // One new terminal, but not the open's: it joins the tabs, and the pane,
+    // its focus and the failure stay as they were.
     const tabs = within(screen.getByRole('tablist', { name: 'Terminals in pane 1' }));
     expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual([
       'true',
-      'false',
       'false',
     ]);
     expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
@@ -292,39 +349,29 @@ describe('an open that failed', () => {
     expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_a/stream?after=0']);
   });
 
+  it('keeps the failure when the terminal it names is not listed', async () => {
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED, unlisted: true };
+
+    await openOne();
+    await settled();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(GONE);
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
+    expect(streams()).toEqual([]);
+  });
+
   it('keeps the failure when the listing after it fails too', async () => {
     listingAnswers = [
       Promise.resolve(json(terminalListing([]))),
       Promise.resolve(json(UNAVAILABLE, 503)),
     ];
-    openFailure = { status: 409, body: REFUSAL };
-
-    await openListed();
-    await settled();
-
-    expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
-    expect(screen.queryByRole('application')).not.toBeInTheDocument();
-  });
-
-  it('takes no terminal for its own before the workspace has been listed', async () => {
-    // A terminal new to the panel may have been there all along, until the
-    // workspace's own listing says what was.
-    const firstListing = deferred<Response>();
-    listingAnswers = [
-      firstListing.promise,
-      Promise.resolve(json(terminalListing([terminal('term_9')]))),
-    ];
-    openFailure = { status: 409, body: REFUSAL };
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
 
     await openOne();
     await settled();
 
-    expect(
-      await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
-    expect(focusCalls.count).toBe(0);
-    firstListing.resolve(json(terminalListing([terminal('term_9')])));
+    expect(screen.getByRole('alert')).toHaveTextContent(GONE);
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
   });
 
   it('changes nothing once the workspace changed before the listing after it answered', async () => {
@@ -334,7 +381,7 @@ describe('an open that failed', () => {
       relisted.promise,
       Promise.resolve(json(terminalListing([]))),
     ];
-    openFailure = { status: 503, body: UNAVAILABLE, creates: OPENED };
+    openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
 
     const view = render(<TerminalWorkspace jobId="job-1" active />);
     await screen.findByText('No open terminals');

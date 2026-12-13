@@ -1006,6 +1006,23 @@ def _session_frame(session: dict[str, Any]) -> bytes:
     return f"event: session\ndata: {data}\n\n".encode()
 
 
+#: Names the terminal an open made when only its attach failed.
+_TERMINAL_ID_HEADER = "X-Agent-Terminal-Id"
+
+
+def _naming_terminal(exc: HTTPException, terminal_id: str) -> HTTPException:
+    """``exc``, answering an open whose attach failed after its create.
+
+    The same status, detail and headers, and the terminal the create made,
+    which stays listed: the client shows that one rather than guess which.
+    """
+    return HTTPException(
+        status_code=exc.status_code,
+        detail=exc.detail,
+        headers={**(exc.headers or {}), _TERMINAL_ID_HEADER: terminal_id},
+    )
+
+
 @router.post("/jobs/{job_id}/terminals/open")
 async def open_agent_job_terminal(
     job_id: str,
@@ -1021,13 +1038,17 @@ async def open_agent_job_terminal(
     the second waiting for the id the first returned. This does both and
     answers SSE: its first event, ``session``, carries exactly the body
     ``POST .../terminals`` answers, and the PTY's stream from its start
-    follows, as ``GET .../terminals/{terminal_id}/stream`` relays it.
+    follows, as ``GET .../terminals/{terminal_id}/stream`` relays it. The
+    answer's profiling headers are the attach's; the create's measurement
+    travels in the ``session`` frame's body, as the create route answers it.
 
     It is authorized once, as a create is, which checks everything an attach
     does. Both the create and the attach finish before anything is sent, so a
     refusal or a failure of either is an ordinary error response. An attach
     that fails after its create leaves the terminal in the listing, as a
-    failed attach after a create always has. Only a new terminal's first
+    failed attach after a create always has, and its error answer names that
+    terminal in an ``X-Agent-Terminal-Id`` header, so the client can show
+    it; an error before the create names none. Only a new terminal's first
     connection opens here: a reconnect names the terminal and resumes with
     ``GET .../stream?after=``, so it never creates another.
     """
@@ -1046,15 +1067,19 @@ async def open_agent_job_terminal(
         user=user,
         store=store,
     )
-    upstream, headers = await _attach_terminal_stream(
-        request=request,
-        job=job,
-        sandbox_manager=sandbox_manager,
-        terminal_id=str(session["id"]),
-        after=0,
-        store=store,
-        continuing=interaction or continuation(request.headers),
-    )
+    terminal_id = str(session["id"])
+    try:
+        upstream, headers = await _attach_terminal_stream(
+            request=request,
+            job=job,
+            sandbox_manager=sandbox_manager,
+            terminal_id=terminal_id,
+            after=0,
+            store=store,
+            continuing=interaction or continuation(request.headers),
+        )
+    except HTTPException as exc:
+        raise _naming_terminal(exc, terminal_id) from exc
     return StreamingResponse(
         _relay_terminal_stream(
             upstream,
