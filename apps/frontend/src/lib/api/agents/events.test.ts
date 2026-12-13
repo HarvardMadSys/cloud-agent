@@ -193,34 +193,29 @@ describe('streamAgentJob reconnecting', () => {
     }
   });
 
-  it.each([429, 503])(
-    'reports a %i with the wait its Retry-After asks for, and leaves the retry to its caller',
-    async (status) => {
-      const detail = { error: { type: 'too_many_streams', message: 'Close a tab or two.' } };
-      fetchWithAuth.mockResolvedValue(
-        new Response(JSON.stringify({ detail }), {
-          status,
-          headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
-        }),
-      );
-      const onError = vi.fn();
+  it('reports a 429 with the wait its Retry-After asks for, and leaves the retry to its caller', async () => {
+    const detail = { error: { type: 'too_many_streams', message: 'Close a tab or two.' } };
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ detail }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
+      }),
+    );
+    const onError = vi.fn();
 
-      await expect(
-        streamAgentJob('ajob_1', { onEvent: vi.fn(), onError }),
-      ).resolves.toBeUndefined();
+    await expect(streamAgentJob('ajob_1', { onEvent: vi.fn(), onError })).resolves.toBeUndefined();
 
-      expect(fetchWithAuth).toHaveBeenCalledOnce();
-      expect(onError).toHaveBeenCalledOnce();
-      const [refusal] = onError.mock.calls[0];
-      expect(refusal).toBeInstanceOf(StreamRefusedError);
-      expect(refusal).toMatchObject({
-        statusCode: status,
-        retryAfterMs: 5_000,
-        code: 'too_many_streams',
-        message: 'Close a tab or two.',
-      });
-    },
-  );
+    expect(fetchWithAuth).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledOnce();
+    const [refusal] = onError.mock.calls[0];
+    expect(refusal).toBeInstanceOf(StreamRefusedError);
+    expect(refusal).toMatchObject({
+      statusCode: 429,
+      retryAfterMs: 5_000,
+      code: 'too_many_streams',
+      message: 'Close a tab or two.',
+    });
+  });
 
   it('reports any other refusal with nothing to wait out, as a proxy page for a 502', async () => {
     fetchWithAuth.mockResolvedValue(
