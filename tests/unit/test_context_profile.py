@@ -104,19 +104,16 @@ def test_claude_subagent_requests_are_counted_apart_from_the_main_context():
     assert profile["subagent_peak"] == 50_000
 
 
-def test_claude_without_a_reported_window_has_none():
-    profile = _profile(_events(("message", _claude_usage("a", 10, 0, 0, 1))))
-    assert profile["summary"]["context_window"] is None
-    assert profile["requests"][0][8] is None
-
-
-def test_a_drop_without_a_reported_compaction_is_not_a_compaction():
+def test_claude_without_a_reported_window_or_compaction_has_neither():
     profile = _profile(
         _events(
             ("message", _claude_usage("a", 10, 90_000, 0, 1)),
             ("message", _claude_usage("b", 10, 1_000, 0, 1)),
         )
     )
+    assert profile["summary"]["context_window"] is None
+    assert [point[8] for point in profile["requests"]] == [None, None]
+    # A drop without a reported compaction is not a compaction.
     assert profile["summary"]["compactions"] == 0
     assert profile["compactions"] == []
 

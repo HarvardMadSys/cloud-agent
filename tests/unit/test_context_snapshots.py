@@ -398,7 +398,10 @@ class _FakeServer:
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        # Polled often, so ``close`` does not wait out the default half second.
+        threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        ).start()
 
     def close(self) -> None:
         self.list_gate.set()
@@ -449,8 +452,10 @@ def _until(predicate, timeout=3.0):
 
 def test_the_bridge_reads_the_first_requests_messages_while_the_turn_runs(bridge):
     bridge, server = bridge
+    server.unlisted_reads = 3  # listed only from the fourth read on: the read waits for it
     bridge.command({"id": "turn-1", "type": "turn", "prompt": "写测试 write tests"})
     _until(lambda: any(kind == "context" for kind, _turn in _kinds(bridge)))
+    assert sum(1 for path in server.requests if path.endswith("/message")) == 4
     _settle(bridge)
     assert _kinds(bridge) == [
         ("turn_accepted", "turn-1"),
@@ -511,18 +516,3 @@ def test_a_read_over_its_size_bound_or_never_listing_the_prompt_is_dropped(bridg
         "turn_accepted",
         "settled",
     ]
-
-
-def test_the_read_waits_for_the_prompt_to_be_listed(bridge):
-    bridge, server = bridge
-    server.unlisted_reads = 3  # listed only from the fourth read on
-    bridge.command({"id": "turn-1", "type": "turn", "prompt": "later"})
-    bridge._context_reader.join(5)
-    assert ("context", "turn-1") in _kinds(bridge)
-    assert sum(1 for path in server.requests if path.endswith("/message")) == 4
-
-
-def test_queued_process_helper_is_thread_safe():
-    process = _QueuedProcess()
-    threading.Thread(target=lambda: process.emit({"a": 1})).start()
-    assert next(process.lines()) == '{"a": 1}'
