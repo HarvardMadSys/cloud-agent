@@ -85,6 +85,7 @@ class Site:
         self.floating = {"id": str(uuid4()), "port_id": None, "floating_ip_address": "129.114.1.5"}
         self.port = str(uuid4())
         self.refuse_types: set[str] = set()
+        self.image_id, self.flavor_id = IMAGE, FLAVOR
         self.catalog_host = SITE
         self.tokens_issued = 0
         self.delete_status = 200
@@ -115,9 +116,12 @@ class Site:
             return httpx.Response(401, json={"error": {"message": "token revoked"}})
         assert request.headers["x-auth-token"] == self.token()
         if path == "/v2/images":
-            return httpx.Response(200, json={"images": [self.named(IMAGE, query["name"][0])]})
+            return httpx.Response(
+                200, json={"images": [self.named(self.image_id, query["name"][0])]}
+            )
         if path == "/v2.1/flavors/detail":
-            return httpx.Response(200, json={"flavors": [{"id": FLAVOR, "name": "baremetal"}]})
+            flavor = {"id": self.flavor_id, "name": "baremetal"}
+            return httpx.Response(200, json={"flavors": [flavor]})
         if path == "/v2.0/networks":
             ids = {"sharednet1": NETWORK, "public": PUBLIC}
             name = query["name"][0]
@@ -391,6 +395,36 @@ async def test_every_type_refused_is_a_retryable_capacity_refusal(site, provider
     assert site.leases == {}
 
 
+async def test_a_flavor_id_is_novas_own_string(site, provider):
+    # CHI@TACC's bare-metal flavor ID is "baremetal" (CHI@UC's is a UUID).
+    site.flavor_id = "baremetal"
+    ref = await acquired(provider)
+    assert ref.config["flavor_id"] == "baremetal"
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    server = next(iter(site.servers.values()))
+    assert server["request"]["server"]["flavorRef"] == "baremetal"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("image_id", "baremetal"),
+        ("flavor_id", "a/b"),
+        ("flavor_id", " baremetal"),
+        ("flavor_id", "baremetal "),
+        ("flavor_id", "b" * 256),
+    ],
+)
+async def test_a_malformed_resource_id_reserves_nothing(site, provider, field, value):
+    setattr(site, field, value)
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert refused.value.code == "invalid_response"
+    assert site.leases == {}
+
+
 async def test_the_node_boots_on_the_reservation_then_gets_its_floating_ip(site, provider):
     ref = await acquired(provider)
     minted: list[NodeRegistration] = []
@@ -472,6 +506,18 @@ async def test_recovery_adopts_only_one_lease_with_the_allocations_name(site, pr
     )
     await acquired(provider)  # a second lease with the same name
     assert (await provider.recover_acquire(intent(request))).outcome == "unknown"
+
+
+async def test_recovery_keeps_a_flavor_id_that_is_a_name(site, provider):
+    # Adoption resolves the flavor as a create does, so recovery works at CHI@TACC too.
+    site.flavor_id = "baremetal"
+    request = AcquireRequest(mode="provision", config=PROVISION)
+    ref = await acquired(provider)
+    resolution = await provider.recover_acquire(intent(request))
+    assert resolution.outcome == "pending"
+    assert resolution.receipt is not None and resolution.receipt.resource is not None
+    assert resolution.receipt.resource.external_id == ref.external_id
+    assert resolution.receipt.resource.config["flavor_id"] == "baremetal"
 
 
 async def test_extension_moves_the_lease_end_to_the_requested_minute(site, provider):
