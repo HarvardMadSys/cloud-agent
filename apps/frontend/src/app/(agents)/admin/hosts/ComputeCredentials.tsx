@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
@@ -35,11 +36,37 @@ export function initialCredential(
 ): CredentialDraft {
   const saved = connections.filter((item) => item.provider_id === provider?.id);
   return {
-    selection: saved.length === 1 ? saved[0].id : saved.length ? '' : NEW_CREDENTIAL,
+    selection: saved.length === 1 ? saved[0].id : '',
     name: '',
     values: initialFields(provider?.connection_fields ?? []),
     secret: '',
   };
+}
+
+/** Where every account and SSH key is added, checked and edited. */
+export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
+/** The Compute tab's sections, as its links and Settings search name them. */
+export const SETUP_SECTION = 'compute-setting-setup';
+export const ACCOUNTS_SECTION = 'compute-setting-accounts';
+
+/** Settings' Compute tab, opening its form to add an account or key of this provider. */
+export function credentialSetupHref(providerId: string): string {
+  return `${CREDENTIALS_SETUP}&add=${encodeURIComponent(providerId)}#${ACCOUNTS_SECTION}`;
+}
+
+/**
+ * The saved account or key a choice names. One saved is the choice until
+ * another is made, also when it was saved after the form opened.
+ */
+export function credentialChoice(selection: string, saved: ComputeConnection[]): string {
+  if (saved.some((item) => item.id === selection)) return selection;
+  return saved.length === 1 ? saved[0].id : '';
+}
+
+/** Whether a saved SSH key holds verified host keys. */
+export function hasHostKeys(connection: ComputeConnection | undefined): boolean {
+  const known = connection?.configuration.known_hosts;
+  return typeof known === 'string' && known.trim() !== '';
 }
 
 /** Save the account or SSH key a draft adds. The service keeps it unverified. */
@@ -116,22 +143,27 @@ export function CredentialFields({
   );
 }
 
+/**
+ * Choose one of a provider's saved accounts, or one of the saved SSH keys.
+ * Nothing is added here: Settings' Compute tab adds, checks and edits them.
+ */
 export function CredentialPicker({
   provider,
   connections,
   value,
   onChange,
-  serverName,
   error = null,
   suppressUnverified = false,
+  requireHostKeys = false,
 }: {
   provider: ComputeProvider;
   connections: ComputeConnection[];
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
-  serverName: string;
   error?: string | null;
   suppressUnverified?: boolean;
+  /** The server checks the host keys saved on this SSH key. */
+  requireHostKeys?: boolean;
 }) {
   const [editingSelection, setEditingSelection] = useState<string | null>(null);
   const fieldset = useRef<HTMLFieldSetElement>(null);
@@ -140,8 +172,10 @@ export function CredentialPicker({
   }, [error]);
   const saved = connections.filter((item) => item.provider_id === provider.id);
   const label = credentialLabel(provider.id, provider.label);
-  const selected = saved.find((item) => item.id === value.selection);
-  const choosing = !selected || editingSelection === value.selection;
+  const ssh = provider.id === 'existing_ssh';
+  const selection = credentialChoice(value.selection, saved);
+  const selected = saved.find((item) => item.id === selection);
+  const choosing = saved.length > 0 && (!selected || editingSelection === selection);
   const picker = useRef<HTMLButtonElement>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
   const wasChoosing = useRef(choosing);
@@ -159,6 +193,12 @@ export function CredentialPicker({
       className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-white/10"
     >
       <legend className="px-1 text-sm font-medium">{label}</legend>
+      {saved.length === 0 && (
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          No {ssh ? 'SSH key' : label} is saved yet. Add {ssh ? 'one' : 'it'} under Settings →
+          Compute, then choose it here.
+        </p>
+      )}
       {selected && !choosing && (
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm">{selected.name}</span>
@@ -167,19 +207,19 @@ export function CredentialPicker({
             ref={changeButton}
             aria-label={`Change ${label}`}
             className="text-sm text-crimson hover:underline dark:text-crimson-light"
-            onClick={() => setEditingSelection(value.selection)}
+            onClick={() => setEditingSelection(selection)}
           >
             Change
           </button>
         </div>
       )}
-      {saved.length > 0 && choosing && (
+      {choosing && (
         <Select
           ref={picker}
           aria-label={`Use ${label}`}
           className={inputClass}
           required
-          value={value.selection}
+          value={selection}
           onValueChange={(next) => {
             onChange({ ...value, selection: next, secret: '' });
             setEditingSelection(null);
@@ -190,10 +230,6 @@ export function CredentialPicker({
               value: item.id,
               label: item.status === 'rejected' ? `${item.name} (rejected)` : item.name,
             })),
-            {
-              value: NEW_CREDENTIAL,
-              label: `Add a new ${provider.id === 'existing_ssh' ? 'SSH key' : 'account'}…`,
-            },
           ]}
         />
       )}
@@ -206,22 +242,56 @@ export function CredentialPicker({
           Done
         </button>
       )}
-      {value.selection === NEW_CREDENTIAL && (
-        <CredentialFields
-          provider={provider}
-          value={value}
-          onChange={onChange}
-          suggestedName={`${serverName || 'Server'} ${provider.id === 'existing_ssh' ? 'key' : 'account'}`}
-        />
-      )}
+      <AddInSettings providerId={provider.id} another={saved.length > 0} />
       <ErrorNotice error={error} />
-      {selected?.blocked_reasons
+      <CredentialNotes
+        selected={selected}
+        requireHostKeys={requireHostKeys}
+        suppressUnverified={suppressUnverified}
+      />
+    </fieldset>
+  );
+}
+
+/** The link to Settings' Compute tab, where an account or key of this provider is added. */
+function AddInSettings({ providerId, another }: { providerId: string; another: boolean }) {
+  const what = providerId === 'existing_ssh' ? 'SSH key' : 'account';
+  return (
+    <Link
+      href={credentialSetupHref(providerId)}
+      className="inline-block text-sm text-crimson hover:underline dark:text-crimson-light"
+    >
+      {another ? `Add another ${what}` : `Add an ${what}`} in Settings
+    </Link>
+  );
+}
+
+/** What the chosen account or key still needs before this server can use it. */
+function CredentialNotes({
+  selected,
+  requireHostKeys,
+  suppressUnverified,
+}: {
+  selected: ComputeConnection | undefined;
+  requireHostKeys: boolean;
+  suppressUnverified: boolean;
+}) {
+  if (!selected) return null;
+  return (
+    <>
+      {requireHostKeys && !hasHostKeys(selected) && (
+        <p className="text-sm text-amber-700 dark:text-amber-300">
+          {selected.name} has no verified host keys, which this server checks. Add them to it under
+          Settings → Compute.
+        </p>
+      )}
+      {selected.blocked_reasons
         .filter((reason) => !suppressUnverified || reason.code !== 'connection_unverified')
         .map((reason) => (
           <p key={reason.code} className="text-sm text-amber-700 dark:text-amber-300">
             {reason.message}
           </p>
         ))}
-    </fieldset>
+    </>
   );
 }

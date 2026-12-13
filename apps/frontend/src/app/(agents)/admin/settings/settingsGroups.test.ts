@@ -10,7 +10,7 @@ const tab = (label: string, id = `application-${encodeURIComponent(label)}`): Se
 const FIXED = [
   tab('Sandbox', 'sandbox'),
   tab('Agent versions', 'versions'),
-  tab('CloudLab', 'cloudlab'),
+  tab('Compute', 'compute'),
   tab('Models', 'models'),
 ];
 
@@ -36,7 +36,7 @@ describe('groupSettingsTabs', () => {
     expect(summary([...FIXED, ...categories])).toEqual([
       ['Workspace', ['General', 'Accounts', 'Content']],
       ['Integrations', ['Source control', 'MCP', 'Web search', 'Models']],
-      ['Sandbox servers', ['Sandbox', 'Agent versions', 'CloudLab']],
+      ['Sandbox servers', ['Sandbox', 'Agent versions', 'Compute']],
       ['System', ['Security', 'Operations']],
     ]);
   });
@@ -45,7 +45,7 @@ describe('groupSettingsTabs', () => {
     expect(summary([tab('Future'), tab('General'), tab('Another'), ...FIXED])).toEqual([
       ['Workspace', ['General']],
       ['Integrations', ['Models']],
-      ['Sandbox servers', ['Sandbox', 'Agent versions', 'CloudLab']],
+      ['Sandbox servers', ['Sandbox', 'Agent versions', 'Compute']],
       ['Other', ['Future', 'Another']],
     ]);
   });
@@ -54,7 +54,7 @@ describe('groupSettingsTabs', () => {
     expect(summary([...FIXED, tab('Application', 'application')])).toEqual([
       ['Workspace', ['Application']],
       ['Integrations', ['Models']],
-      ['Sandbox servers', ['Sandbox', 'Agent versions', 'CloudLab']],
+      ['Sandbox servers', ['Sandbox', 'Agent versions', 'Compute']],
     ]);
   });
 

@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import Link from 'next/link';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import {
   checkComputeServer,
   createComputeServer,
   getComputeOperations,
   importComputeResource,
-  saveComputeConnection,
   type ComputeCatalog,
   type ComputeConnection,
   type ComputeOperation,
@@ -17,9 +17,11 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import {
+  credentialChoice,
   CredentialPicker,
+  CREDENTIALS_SETUP,
   initialCredential,
-  NEW_CREDENTIAL,
+  SETUP_SECTION,
   type CredentialDraft,
 } from './ComputeCredentials';
 import {
@@ -149,29 +151,20 @@ function submitLabel({
   return mode === 'provision' ? 'Create server' : 'Add server';
 }
 
+/**
+ * Add one server from what Settings' Compute tab has set up: a saved cloud
+ * account and SSH key are chosen here, never added.
+ */
 export default function AddComputeServer({
   catalog,
   connections,
   onOperation,
-  onConnectionSaved,
-  onConfigureSetup,
-  configureSetupButtonRef,
 }: {
   catalog: ComputeCatalog;
   connections: ComputeConnection[];
   onOperation: (operation: ComputeOperation, submitted: boolean) => void;
-  onConnectionSaved: (connection: ComputeConnection) => void;
-  onConfigureSetup?: () => void;
-  configureSetupButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [newConnections, setNewConnections] = useState<ComputeConnection[]>([]);
-  const availableConnections = [
-    ...newConnections,
-    ...connections.filter(
-      (connection) => !newConnections.some((saved) => saved.id === connection.id),
-    ),
-  ];
   const [providerId, setProviderId] = useState(catalog.providers[0]?.id ?? '');
   const provider = catalog.providers.find((item) => item.id === providerId);
   const [mode, setMode] = useState<'attach' | 'provision'>(provider?.modes[0] ?? 'attach');
@@ -215,8 +208,6 @@ export default function AddComputeServer({
   const registersHostKey =
     fields.some((field) => field.key === 'host_key_source') &&
     values.host_key_source === 'registration';
-  const deploymentSshProvider =
-    registersHostKey && sshProvider ? { ...sshProvider, connection_fields: [] } : sshProvider;
   const cloud = provider?.id !== 'existing_ssh';
   const needsSshKey = provider?.requires_ssh_connection;
   const canObserve = mode === 'attach' && provider?.capabilities.import;
@@ -234,32 +225,19 @@ export default function AddComputeServer({
     }
   }, [fieldErrors]);
 
-  async function saveCredential(
-    draft: CredentialDraft,
-    owner: ComputeProvider,
-    update: (draft: CredentialDraft) => void,
-  ): Promise<string> {
-    if (draft.selection !== NEW_CREDENTIAL) {
-      if (!draft.selection)
-        throw new Error(`Select a ${owner.id === 'existing_ssh' ? 'SSH key' : 'cloud account'}.`);
-      return draft.selection;
+  /** The saved account or SSH key chosen for this server. */
+  function chosen(draft: CredentialDraft, owner: ComputeProvider): string {
+    const saved = connections.filter((item) => item.provider_id === owner.id);
+    const id = credentialChoice(draft.selection, saved);
+    if (!id) {
+      const what = owner.id === 'existing_ssh' ? 'an SSH key' : `a ${owner.label} account`;
+      throw new Error(
+        saved.length
+          ? `Select ${what}.`
+          : `Add ${what} under Settings → Compute before adding this server.`,
+      );
     }
-    const { connection } = await saveComputeConnection({
-      name:
-        draft.name.trim() ||
-        `${name.trim() || 'Server'} ${owner.id === 'existing_ssh' ? 'key' : 'account'}`,
-      provider_id: owner.id,
-      configuration: parseFields(owner.connection_fields, draft.values),
-      secret: draft.secret,
-    });
-    // Keep each successful save across partial failures; never send a secret with a server request.
-    update({ ...draft, selection: connection.id, secret: '' });
-    setNewConnections((current) => [
-      connection,
-      ...current.filter((item) => item.id !== connection.id),
-    ]);
-    onConnectionSaved(connection);
-    return connection.id;
+    return id;
   }
 
   async function submit() {
@@ -281,15 +259,15 @@ export default function AddComputeServer({
       }
       const configuration = parseFields(fields, values);
       const storagePath = observeOnly ? undefined : parseSandboxStoragePath(sandboxStoragePath);
-      if (needsSshKey && !observeOnly && !deploymentSshProvider) {
+      if (needsSshKey && !observeOnly && !sshProvider) {
         throw new Error('SSH access is not configured.');
       }
       stage = 'account';
-      const connectionId = await saveCredential(account, provider, setAccount);
+      const connectionId = chosen(account, provider);
       let sshConnectionId: string | undefined;
       if (needsSshKey && !observeOnly) {
         stage = 'ssh';
-        sshConnectionId = await saveCredential(ssh, deploymentSshProvider!, setSsh);
+        sshConnectionId = chosen(ssh, sshProvider!);
       }
       const body: ServerRequest = {
         request_id: requestId,
@@ -368,8 +346,8 @@ export default function AddComputeServer({
                     setMode(item.modes.includes('provision') ? 'provision' : 'attach');
                     setObserveOnly(false);
                     setValues(initialFields(item.fields));
-                    setAccount(initialCredential(item, availableConnections));
-                    setSsh(initialCredential(sshProvider, availableConnections));
+                    setAccount(initialCredential(item, connections));
+                    setSsh(initialCredential(sshProvider, connections));
                   }}
                 />
                 <span className="block h-full rounded-xl border border-gray-200 p-4 peer-checked:border-crimson peer-checked:bg-crimson/5 peer-focus-visible:ring-2 peer-focus-visible:ring-crimson dark:border-white/15 dark:peer-checked:border-crimson-light">
@@ -424,10 +402,9 @@ export default function AddComputeServer({
           <CredentialPicker
             key={provider.id}
             provider={provider}
-            connections={availableConnections}
+            connections={connections}
             value={account}
             onChange={setAccount}
-            serverName={name}
             error={accountError}
           />
         )}
@@ -516,14 +493,14 @@ export default function AddComputeServer({
                 errors={fieldErrors}
               />
             </div>
-            {needsSshKey && deploymentSshProvider ? (
+            {needsSshKey && sshProvider ? (
               <CredentialPicker
-                provider={deploymentSshProvider}
-                connections={availableConnections}
+                provider={sshProvider}
+                connections={connections}
                 value={ssh}
                 onChange={setSsh}
                 suppressUnverified={registersHostKey}
-                serverName={name}
+                requireHostKeys={!registersHostKey}
                 error={sshError}
               />
             ) : !cloud ? (
@@ -535,10 +512,10 @@ export default function AddComputeServer({
                 </p>
                 <CredentialPicker
                   provider={provider}
-                  connections={availableConnections}
+                  connections={connections}
                   value={account}
                   onChange={setAccount}
-                  serverName={name}
+                  requireHostKeys
                   error={accountError}
                 />
               </>
@@ -573,16 +550,12 @@ export default function AddComputeServer({
             className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
           >
             <p>No server setup is configured. Configure it before this server can run sandboxes.</p>
-            {onConfigureSetup && (
-              <button
-                ref={configureSetupButtonRef}
-                className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`}
-                type="button"
-                onClick={onConfigureSetup}
-              >
-                Configure server setup
-              </button>
-            )}
+            <Link
+              className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`}
+              href={`${CREDENTIALS_SETUP}#${SETUP_SECTION}`}
+            >
+              Configure server setup
+            </Link>
           </div>
         )}
         <ServerCheckNotice failed={failedCheck} />

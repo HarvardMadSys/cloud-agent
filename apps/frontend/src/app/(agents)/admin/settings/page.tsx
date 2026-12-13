@@ -27,9 +27,9 @@ import {
   useApplicationSettings,
   type ApplicationSettingsState,
 } from './ApplicationSettings';
-import CloudLabSettings from './CloudLabSettings';
 import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import { ProvidedModelsPanel } from './ProvidedModels';
+import ComputeSettings from './ComputeSettings';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
@@ -50,7 +50,7 @@ import { runtimeMenu, serverInventory } from '../hosts/format';
 const OTHER_SETTINGS_TABS = [
   { id: 'sandbox', label: 'Sandbox' },
   { id: 'versions', label: 'Agent versions' },
-  { id: 'cloudlab', label: 'CloudLab' },
+  { id: 'compute', label: 'Compute' },
 ] as const;
 
 /** The tabs whose own settings this page saves. */
@@ -199,7 +199,6 @@ function SettingsView() {
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
-  const [cloudLabVisited, setCloudLabVisited] = useState(queryTab === 'cloudlab');
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const focusedTab = useRef<HTMLButtonElement | null>(null);
   const [pool, setPool] = useState<AgentRunnerHostPool | null>(null);
@@ -304,10 +303,6 @@ function SettingsView() {
       tabButtons.current[selectedTabIndex]?.focus();
     }
   });
-
-  useEffect(() => {
-    if (selectedTab === 'cloudlab') setCloudLabVisited(true);
-  }, [selectedTab]);
 
   const selectTab = (tab: string) => {
     setSearchTarget(null);
@@ -468,7 +463,7 @@ function SettingsView() {
       return true;
     };
     if (focusTarget()) return;
-    // CloudLab fields arrive after its first visit; retain the target while loading.
+    // The Compute tab's fields arrive after its first visit; retain the target while loading.
     const observer = new MutationObserver(() => {
       if (focusTarget()) observer.disconnect();
     });
@@ -707,19 +702,22 @@ function SettingsView() {
             </ProvidedModelsPanel>
             <div
               role="tabpanel"
-              id="admin-settings-panel-cloudlab"
-              aria-labelledby="admin-settings-tab-cloudlab"
-              hidden={selectedTab !== 'cloudlab'}
+              id="admin-settings-panel-compute"
+              aria-labelledby="admin-settings-tab-compute"
+              hidden={selectedTab !== 'compute'}
               tabIndex={0}
             >
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="cloudlab"
-                selected={selectedTab === 'cloudlab'}
+              <ComputeSettings
+                selected={selectedTab === 'compute'}
+                onAccessDenied={fail}
+                hosted={
+                  <HostedApplicationSettings
+                    settings={applicationSettings}
+                    tab="compute"
+                    selected={selectedTab === 'compute'}
+                  />
+                }
               />
-              {(cloudLabVisited || selectedTab === 'cloudlab') && (
-                <CloudLabSettings onAccessDenied={fail} />
-              )}
             </div>
           </div>
         </div>

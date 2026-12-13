@@ -91,8 +91,8 @@ without mail.
 The web server must reach the same control plane (`AGENT_CONTROL_PLANE_URL`);
 it reads `GET /v1/auth/config` and `GET /v1/auth/options` to learn what its
 sign-in pages offer. Hosts need nothing for accounts beyond their
-control-plane, MCP and model-relay tunnels. In **Admin → Servers → Server
-setup**, administrators select only the control-plane machine.
+control-plane, MCP and model-relay tunnels. In **Admin → Settings → Compute →
+Server setup**, administrators select only the control-plane machine.
 
 ### The first administrator
 

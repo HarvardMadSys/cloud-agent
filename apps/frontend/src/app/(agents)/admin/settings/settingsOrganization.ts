@@ -415,7 +415,7 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
     { tab: 'versions', section: 'Agent versions', title: 'Where agent versions come from' },
   ],
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
-  ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
+  ['CloudLab', { tab: 'compute', section: 'Compute', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
   [
     'Bring your own subscription',

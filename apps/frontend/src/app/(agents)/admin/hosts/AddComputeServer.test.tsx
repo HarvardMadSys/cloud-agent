@@ -88,12 +88,7 @@ afterEach(cleanup);
 
 function renderAdd(onOperation = vi.fn()) {
   render(
-    <AddComputeServer
-      catalog={catalog}
-      connections={connections}
-      onOperation={onOperation}
-      onConnectionSaved={vi.fn()}
-    />,
+    <AddComputeServer catalog={catalog} connections={connections} onOperation={onOperation} />,
   );
   return onOperation;
 }

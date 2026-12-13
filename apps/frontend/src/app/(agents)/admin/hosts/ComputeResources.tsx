@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -18,11 +19,9 @@ import {
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import AddComputeServer from './AddComputeServer';
-import CloudLabAutoscaling from './CloudLabAutoscaling';
-import ComputeSetup from './ComputeSetup';
+import { CREDENTIALS_SETUP } from './ComputeCredentials';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
-import SavedConnections from './SavedConnections';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
@@ -42,8 +41,6 @@ import {
 
 type OpenPanel =
   | { kind: 'add' }
-  | { kind: 'setup' }
-  | { kind: 'autoscaling' }
   | { kind: 'operations' }
   | { kind: 'resource'; id: string }
   | { kind: 'host'; hosts: string[]; name: string }
@@ -93,7 +90,6 @@ export default function ComputeResources({
   const [allocations, setAllocations] = useState<ComputeAllocation[]>([]);
   const [operations, setOperations] = useState<ComputeOperation[]>([]);
   const [panel, setPanel] = useState<OpenPanel>(null);
-  const [addSetupOpen, setAddSetupOpen] = useState(false);
   const [serverTab, setServerTab] = useState<
     'overview' | 'lease' | 'activity' | 'access' | 'retire' | 'remove'
   >('overview');
@@ -107,26 +103,11 @@ export default function ComputeResources({
   const [showAllOperations, setShowAllOperations] = useState(false);
   const generation = useRef(0);
   const mounted = useRef(true);
-  const addPanelTitle = useRef<HTMLHeadingElement>(null);
-  const configureSetupButton = useRef<HTMLButtonElement>(null);
-  const addReturnFocus = useRef<'configure' | 'title' | null>(null);
   const previousOperations = useRef<ComputeOperation[]>([]);
   const hostsChanged = useRef(onHostsChanged);
   hostsChanged.current = onHostsChanged;
   const inventoryChanged = useRef(onInventory);
   inventoryChanged.current = onInventory;
-
-  useEffect(() => {
-    const revealSetup = () => {
-      if (denied || window.location.hash !== '#compute-setup') return;
-      addReturnFocus.current = null;
-      setAddSetupOpen(false);
-      setPanel({ kind: 'setup' });
-    };
-    revealSetup();
-    window.addEventListener('hashchange', revealSetup);
-    return () => window.removeEventListener('hashchange', revealSetup);
-  }, [denied]);
 
   const refresh = useCallback(async () => {
     const current = ++generation.current;
@@ -195,18 +176,6 @@ export default function ComputeResources({
     };
   }, [refresh]);
 
-  useEffect(() => {
-    if (panel?.kind !== 'add') return;
-    if (addSetupOpen) {
-      addPanelTitle.current?.focus();
-      return;
-    }
-    const target = addReturnFocus.current;
-    addReturnFocus.current = null;
-    if (target === 'configure') configureSetupButton.current?.focus();
-    else if (target === 'title') addPanelTitle.current?.focus();
-  }, [addSetupOpen, panel]);
-
   const receiveOperation = (operation: ComputeOperation, submitted = true) => {
     generation.current += 1;
     setOperations((current) => [operation, ...current.filter((item) => item.id !== operation.id)]);
@@ -244,10 +213,6 @@ export default function ComputeResources({
   function partialRemoval() {
     hostsChanged.current();
     void refresh();
-  }
-  function returnFromAddSetup() {
-    addReturnFocus.current = 'configure';
-    setAddSetupOpen(false);
   }
   function openOperation(id: string) {
     setOperationOrigin(panel);
@@ -342,33 +307,14 @@ export default function ComputeResources({
     );
 
   return (
-    <section id="compute-setup" tabIndex={-1} className="mt-6" aria-label="Servers">
+    <section className="mt-6" aria-label="Servers">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Server inventory</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            className={buttonClass}
-            type="button"
-            onClick={() => {
-              addReturnFocus.current = null;
-              setAddSetupOpen(false);
-              setPanel({ kind: 'setup' });
-            }}
-          >
-            Server setup
-          </button>
-          <button
-            className={buttonClass}
-            type="button"
-            onClick={() => {
-              addReturnFocus.current = null;
-              setAddSetupOpen(false);
-              setPanel({ kind: 'autoscaling' });
-            }}
-          >
-            Auto-scaling
-          </button>
-          <SavedConnections catalog={catalog} onRemoved={() => void refresh()} />
+          {/* Server setup, accounts, SSH keys and auto-scaling are all set up in one place. */}
+          <Link className={buttonClass} href={CREDENTIALS_SETUP}>
+            Setup
+          </Link>
           <button
             className={buttonClass}
             type="button"
@@ -384,11 +330,7 @@ export default function ComputeResources({
           <button
             className={primaryClass}
             type="button"
-            onClick={() => {
-              addReturnFocus.current = null;
-              setAddSetupOpen(false);
-              setPanel({ kind: 'add' });
-            }}
+            onClick={() => setPanel({ kind: 'add' })}
             aria-label="Add server"
             disabled={!catalog?.providers.length || !catalog.secret_store_configured}
           >
@@ -470,74 +412,13 @@ export default function ComputeResources({
         </Panel>
       )}
 
-      {panel?.kind === 'autoscaling' && catalog && (
-        <Panel title="Auto-scaling" onClose={() => setPanel(null)}>
-          <CloudLabAutoscaling
-            catalog={catalog}
-            connections={connections}
-            activeHost={selectedHost}
-          />
-        </Panel>
-      )}
-
-      {panel?.kind === 'setup' && (
-        <Panel
-          title="Server setup"
-          onClose={() => {
-            setPanel(null);
-            if (window.location.hash === '#compute-setup') {
-              const { pathname, search } = window.location;
-              window.history.replaceState(window.history.state, '', `${pathname}${search}`);
-            }
-          }}
-        >
-          <ComputeSetup
-            catalog={catalog}
-            connections={connections}
-            onConnectionSaved={saveConnectionInList}
-            onSaved={() => {
-              addReturnFocus.current = 'title';
-              setAddSetupOpen(false);
-              setPanel({ kind: 'add' });
-              void refresh();
-            }}
-          />
-        </Panel>
-      )}
-
       {panel?.kind === 'add' && catalog && (
-        <Panel
-          title={addSetupOpen ? 'Server setup' : 'Add server'}
-          onClose={() => {
-            addReturnFocus.current = null;
-            setAddSetupOpen(false);
-            setPanel(null);
-          }}
-          onBack={addSetupOpen ? returnFromAddSetup : undefined}
-          titleRef={addPanelTitle}
-        >
-          <div hidden={addSetupOpen}>
-            <AddComputeServer
-              catalog={catalog}
-              connections={connections}
-              onOperation={receiveOperation}
-              onConnectionSaved={saveConnectionInList}
-              onConfigureSetup={() => setAddSetupOpen(true)}
-              configureSetupButtonRef={configureSetupButton}
-            />
-          </div>
-          {addSetupOpen && (
-            <ComputeSetup
-              catalog={catalog}
-              connections={connections}
-              onConnectionSaved={saveConnectionInList}
-              onSaved={() => {
-                addReturnFocus.current = 'title';
-                setAddSetupOpen(false);
-                void refresh();
-              }}
-            />
-          )}
+        <Panel title="Add server" onClose={() => setPanel(null)}>
+          <AddComputeServer
+            catalog={catalog}
+            connections={connections}
+            onOperation={receiveOperation}
+          />
         </Panel>
       )}
       {panel?.kind === 'host' && (
