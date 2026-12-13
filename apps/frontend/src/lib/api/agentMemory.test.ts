@@ -98,14 +98,14 @@ describe('agent memory API client', () => {
   });
 
   it("switches a repository's note import with its own setting", async () => {
-    answer({ repo: 'acme/app', enabled: true, native_import: true, memories: [], archived: [] });
-    const scope = await setNativeImport('acme/app', true);
+    answer({ repo: 'acme/app', enabled: true, native_import: false, memories: [], archived: [] });
+    const scope = await setNativeImport('acme/app', false);
     expect(lastCall()).toMatchObject({
       path: '/v1/agent/memories/settings/native-import',
       init: { method: 'PUT' },
-      body: { repo: 'acme/app', enabled: true },
+      body: { repo: 'acme/app', enabled: false },
     });
-    expect(scope.native_import).toBe(true);
+    expect(scope.native_import).toBe(false);
   });
 
   it('clears one scope at a time', async () => {

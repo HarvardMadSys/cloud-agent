@@ -180,7 +180,7 @@ async def set_native_import(
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's chats, or stop.
 
-    Off until the owner turns it on. Turning it off stops the imports; the
+    On until the owner turns it off. Turning it off stops the imports; the
     memories already imported stay until the owner removes them.
     """
     values = await require_store(store).agent_memory.set_native_import(

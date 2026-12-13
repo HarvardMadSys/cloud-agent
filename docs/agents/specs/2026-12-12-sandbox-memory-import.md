@@ -1,8 +1,9 @@
 # Importing the memory an agent keeps in its sandbox
 
 - **Date**: 2026-12-12.
-- **Status**: Implemented for Claude Code, off until a repository's owner
-  turns it on.
+- **Status**: Implemented for Claude Code, on for each repository until its
+  owner turns it off. It first shipped off until the owner turned it on;
+  `0152_native_import_default` made it on by default.
 - **Builds on**: durable memory ([web app](../../developer/web-app.md#memory)),
   which agents write with the platform's `memory_save`, `memory_update` and
   `memory_delete` tools.
@@ -17,21 +18,23 @@ platform's memory tools. Those notes stayed in the chat's sandbox: no other
 chat saw them, and the owner could not see or remove them.
 
 So, at the end of each settled turn of a Claude Code chat with a repository
-whose owner turned importing on, the host reads those notes and the control
-plane imports each one as a durable memory of that repository. An imported
+whose owner has not turned importing off, the host reads those notes and the
+control plane imports each one as a durable memory of that repository. An imported
 memory is an ordinary memory with the origin `native`: the owner sees it under
 **Settings > Memory**, later tasks in the repository receive it, and the usual
 limits, archiving and restoring apply.
 
-**Off until the owner turns it on.** Each repository has its own switch,
+**On until the owner turns it off.** Each repository has its own switch,
 **Import Claude Code notes** under **Settings > Memory**
 (`agent_memory_settings.native_import`, set with
-`PUT /v1/agent/memories/settings/native-import`), off by default: anything
-that runs in a chat's sandbox can write a note (see
-[Risks accepted](#risks-accepted)), so the owner chooses the repositories
-whose sandboxes they trust. The claim tells the host whether to read the notes
-at all (`native_memory_import`), and the import checks the switch again.
-Turning it off stops the import and keeps the memories already imported.
+`PUT /v1/agent/memories/settings/native-import`). It is on for every
+repository whose owner has not chosen (`NULL`, or no row), so the notes reach
+later chats without the owner first finding the switch. Anything that runs in
+a chat's sandbox can write a note (see [Risks accepted](#risks-accepted)), so
+the owner turns it off for a repository whose sandboxes they do not trust. The
+claim tells the host whether to read the notes at all
+(`native_memory_import`), and the import checks the switch again. Turning it
+off stops the import and keeps the memories already imported.
 
 **Only Claude Code.** It is the one pinned CLI that keeps a memory of its own
 by default. Codex's memories are off unless its configuration turns them on,
@@ -139,8 +142,8 @@ the memory.
 - **What runs in the sandbox writes the notes.** The agent, repository code,
   dependencies and anything else running as the member can write a note, and
   it becomes a memory that the owner's later tasks in that repository receive.
-  That is why importing is off until the owner turns it on, one repository at
-  a time. A repository already instructs its own tasks through `AGENTS.md` and
+  Importing is on by default all the same, and the owner turns it off for a
+  repository whose sandboxes they do not trust. A repository already instructs its own tasks through `AGENTS.md` and
   `CLAUDE.md`, so this reaches no task that the repository's own files do not;
   the import never writes the owner's user scope. Memories reach agents as
   JSON source data without system authority, and the owner sees each one,

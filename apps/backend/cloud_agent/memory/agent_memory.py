@@ -62,7 +62,7 @@ class AgentMemoryScopeView(BaseModel):
     repo: str | None
     enabled: bool
     #: Whether the repository's memory takes the notes its chats' CLI keeps in
-    #: the sandbox: off until the owner turns it on, and always off for the user.
+    #: the sandbox: on until the owner turns it off, and always off for the user.
     native_import: bool = False
     memories: list[AgentMemoryView] = Field(default_factory=list)
     archived: list[AgentMemoryView] = Field(default_factory=list)
@@ -188,8 +188,9 @@ async def claim_native_import(
     """Whether the turn's settlement gives the control plane its CLI's sandbox notes.
 
     Only for a runtime that keeps notes, in a chat with a repository whose
-    owner has its memory and importing on. Unavailable memory answers no and
-    never blocks the claim: the notes stay in the sandbox for a later turn.
+    owner has not turned its memory or importing off. Unavailable memory
+    answers no and never blocks the claim: the notes stay in the sandbox for a
+    later turn.
     """
     if repo is None or not keeps_native_memory(runtime):
         return False

@@ -81,7 +81,11 @@ async def _enabled(conn: Any, user_id: str, repo: str | None) -> bool:
 
 
 async def _imports_notes(conn: Any, user_id: str, repo: str | None) -> bool:
-    """Whether the repository takes its sandboxes' notes: off until its owner turns it on."""
+    """Whether the repository takes its sandboxes' notes: on until its owner turns it off.
+
+    No row, or a row whose ``native_import`` is ``NULL``, is a scope whose
+    owner has not chosen. The user scope never takes notes.
+    """
     if repo is None:
         return False
     native_import = await conn.fetchval(
@@ -89,7 +93,7 @@ async def _imports_notes(conn: Any, user_id: str, repo: str | None) -> bool:
         user_id,
         repo,
     )
-    return native_import is True
+    return native_import is not False
 
 
 async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Record]:
@@ -606,8 +610,9 @@ class PostgresAgentMemoryRepository:
                 user_id,
                 repo,
             )
-        # No row is memory on and importing off, as `_enabled` and `_imports_notes` read it.
-        return row is not None and row["enabled"] is not False and row["native_import"] is True
+        # No row, or no choice in it, is memory and importing on, as `_enabled`
+        # and `_imports_notes` read it.
+        return row is None or (row["enabled"] is not False and row["native_import"] is not False)
 
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
@@ -766,7 +771,7 @@ class PostgresAgentMemoryRepository:
     ) -> dict[str, Any] | None:
         """Import the memories a turn's sandbox notes make into the job's repository.
 
-        Only while its owner has importing on for that repository (a turn's
+        Unless its owner turned importing off for that repository (a turn's
         claim says whether to send notes, and the owner may switch it since).
         ``None`` when the attempt no longer holds the job's live lease. Each
         text imported into the repository once, under any name, is recorded

@@ -69,6 +69,7 @@ const old = memory({
 const scope: AgentMemoryScope = {
   repo: 'alice/api',
   enabled: true,
+  native_import: true,
   memories: [saved, written],
   archived: [old],
 };
@@ -168,20 +169,25 @@ describe('one scope of durable memories', () => {
     expect(setMemoryEnabled).toHaveBeenCalledWith('alice/api', false, expect.any(AbortSignal));
   });
 
-  it("imports a repository's Claude Code notes only once its owner turns that on", async () => {
-    vi.mocked(setNativeImport).mockResolvedValue({ ...scope, native_import: true });
+  it("imports a repository's Claude Code notes until its owner turns that off", async () => {
+    vi.mocked(setNativeImport).mockResolvedValueOnce({ ...scope, native_import: false });
     render(panel());
     const toggle = await screen.findByRole('switch', { name: 'Import Claude Code notes' });
-    expect(toggle).not.toBeChecked();
-    expect(toggle).toHaveAccessibleDescription(/Off by default.*repositories you trust/);
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/On by default.*a repository you do not trust/);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(setNativeImport).toHaveBeenCalledWith('alice/api', false, expect.any(AbortSignal));
+    expect(getMemories).toHaveBeenCalledTimes(1);
+
+    vi.mocked(setNativeImport).mockResolvedValueOnce({ ...scope, native_import: true });
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toBeChecked());
-    expect(setNativeImport).toHaveBeenCalledWith('alice/api', true, expect.any(AbortSignal));
-    expect(getMemories).toHaveBeenCalledTimes(1);
+    expect(setNativeImport).toHaveBeenLastCalledWith('alice/api', true, expect.any(AbortSignal));
   });
 
   it('offers no note import for the memories of every project', async () => {
-    vi.mocked(getMemories).mockResolvedValue({ ...scope, repo: null });
+    vi.mocked(getMemories).mockResolvedValue({ ...scope, repo: null, native_import: false });
     render(
       <LocaleProvider>
         <MemoryScopePanel repo={null} />
@@ -282,7 +288,7 @@ describe('one scope of durable memories', () => {
     const row = (await screen.findByText(saved.content)).closest('li')!;
     expect(within(row).getByText(/Agent 记下 · 上次使用/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: '启用记忆' })).toBeChecked();
-    expect(screen.getByRole('switch', { name: '导入 Claude Code 笔记' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: '导入 Claude Code 笔记' })).toBeChecked();
     expect(screen.getByText('已归档（1）')).toBeInTheDocument();
   });
 });

@@ -28244,7 +28244,7 @@
         "type": "object"
       },
       "WorkerNativeMemoriesResponse": {
-        "description": "What became of the notes.\n\n``state`` is ``imported``, or why nothing was: the chat has no repository\n(``no_repository``), its repository's memory is off (``memory_off``), its\nowner has not turned importing on for that repository (``import_off``),\nor the job was stopped or its chat deleted (``stopped``). Once imported, how\nmany notes made a new memory (``imported``), replaced their own earlier\nimport (``replaced``), matched an active memory (``linked``), were imported\nbefore (``known``), or found the repository's memory full of the owner's\nown (``full``). ``unusable`` notes made no memory.",
+        "description": "What became of the notes.\n\n``state`` is ``imported``, or why nothing was: the chat has no repository\n(``no_repository``), its repository's memory is off (``memory_off``), its\nowner turned importing off for that repository (``import_off``), or the\njob was stopped or its chat deleted (``stopped``). Once imported, how many\nnotes made a new memory (``imported``), replaced their own earlier import\n(``replaced``), matched an active memory (``linked``), were imported\nbefore (``known``), or found the repository's memory full of the owner's\nown (``full``). ``unusable`` notes made no memory.",
         "properties": {
           "full": {
             "default": 0,
@@ -44809,7 +44809,7 @@
     },
     "/v1/agent/memories/settings/native-import": {
       "put": {
-        "description": "Import the notes Claude Code keeps in this repository's chats, or stop.\n\nOff until the owner turns it on. Turning it off stops the imports; the\nmemories already imported stay until the owner removes them.",
+        "description": "Import the notes Claude Code keeps in this repository's chats, or stop.\n\nOn until the owner turns it off. Turning it off stops the imports; the\nmemories already imported stay until the owner removes them.",
         "operationId": "set_native_import_v1_agent_memories_settings_native_import_put",
         "parameters": [
           {
