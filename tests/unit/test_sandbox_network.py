@@ -49,11 +49,6 @@ def test_a_complete_environment_is_one_network() -> None:
     assert network.relay_hosts == ("agent-mcp",)
 
 
-def test_a_configuration_error_is_a_sandbox_error() -> None:
-    """Runner and sandbox manager startup already refuse on SandboxError; no new type."""
-    assert issubclass(SandboxNetworkError, SandboxError)
-
-
 def test_bridge_names_fit_the_kernel_and_carry_the_deployment_prefix() -> None:
     network = _network()
     name = network.bridge_name("freeinference-chat-net-" + "a" * 24)
@@ -92,8 +87,10 @@ def test_two_deployments_on_one_host_do_not_share_a_prefix_or_table() -> None:
     ],
 )
 def test_an_unsafe_or_incomplete_setting_is_refused(var: str, value: str) -> None:
-    with pytest.raises(SandboxNetworkError):
+    with pytest.raises(SandboxNetworkError) as refused:
         _network(**{var: value})
+    # Runner and sandbox manager startup already refuse on SandboxError; no new type.
+    assert isinstance(refused.value, SandboxError)
 
 
 @pytest.mark.parametrize(
@@ -197,6 +194,8 @@ def test_the_rules_never_touch_anything_but_this_deployment() -> None:
         assert f" {network.table}" in line, line
     flushed = [line.split()[-1] for line in text.splitlines() if line.startswith("flush set")]
     assert flushed == ["pool4", "protected4"], "relay exceptions must survive a reinstall"
+    # A reinstall renders the same transaction.
+    assert render_ruleset(_network()) == text
 
 
 def test_public_ports_and_only_the_named_resolver_are_opened() -> None:
@@ -265,10 +264,6 @@ def test_relay_updates_touch_only_the_relay_sets() -> None:
     assert sum(line.startswith("add element") for line in lines) == 2
     assert all(f'"{bridge}"' in line for line in lines)
     assert render_relay_update(network, remove={}, add=[]) == ""
-
-
-def test_rendering_is_deterministic() -> None:
-    assert render_ruleset(_network()) == render_ruleset(_network())
 
 
 def test_ssh_targets_sit_between_the_protected_set_and_the_public_ports() -> None:

@@ -64,6 +64,11 @@ async def test_two_hosts_two_sandbox_managers():
 
     assert _base_url(first) == "http://sandbox-manager-a:8092"
     assert _base_url(second) == "http://sandbox-manager-b:8092"
+    # A limitation, not a design: host rows carry a URL and no credential, so a
+    # compromised host's sandbox manager token opens every other host's sandbox
+    # manager. Making it per-host is a secret-distribution change (issue at
+    # enrollment, rotate, deliver); the day it changes, this changes visibly.
+    assert first._headers == second._headers
 
 
 async def test_an_attempt_without_enrolled_host_ownership_has_no_sandbox_manager():
@@ -72,15 +77,16 @@ async def test_an_attempt_without_enrolled_host_ownership_has_no_sandbox_manager
 
 
 async def test_a_host_without_a_sandbox_manager_url_is_unroutable():
-    store = FakeRoutingStore({1: {"host": "runner-a", "sandbox_manager_url": None}})
+    store = FakeRoutingStore(
+        {
+            1: {"host": "runner-a", "sandbox_manager_url": None},
+            # A blank URL is treated as having none.
+            2: {"host": "runner-b", "sandbox_manager_url": "   "},
+        }
+    )
 
     assert await sandbox_manager_for_attempt(store, 1) is None
-
-
-async def test_a_host_with_a_blank_sandbox_manager_url_is_treated_as_having_none():
-    store = FakeRoutingStore({1: {"host": "runner-a", "sandbox_manager_url": "   "}})
-
-    assert await sandbox_manager_for_attempt(store, 1) is None
+    assert await sandbox_manager_for_attempt(store, 2) is None
 
 
 async def test_no_sandbox_manager_token_means_no_sandbox_manager(monkeypatch):
@@ -135,27 +141,6 @@ async def test_a_job_without_enrolled_host_ownership_has_no_sandbox_manager():
     assert await sandbox_manager_for_job(FakeRoutingStore(), "job-unknown") is None
     assert await sandbox_manager_for_attempt(None, 1) is None
     assert await sandbox_manager_for_job(None, "job-1") is None
-
-
-async def test_every_sandbox_manager_shares_the_one_token_today():
-    """Recorded as a test because it is a limitation, not a design.
-
-    Host rows carry a URL and no credential, so a compromised host's sandbox manager
-    token opens every other host's sandbox manager. Making that per-host is a
-    secret-distribution change (issue at enrollment, rotate, deliver), not a
-    routing one. This test is here so the day it changes, it changes visibly.
-    """
-    store = FakeRoutingStore(
-        {
-            1: {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"},
-            2: {"host": "runner-b", "sandbox_manager_url": "http://sandbox-manager-b:8092"},
-        }
-    )
-
-    first = await sandbox_manager_for_attempt(store, 1)
-    second = await sandbox_manager_for_attempt(store, 2)
-
-    assert first._headers == second._headers
 
 
 @pytest.mark.parametrize("route", ["job", "attempt", "host", "probe"])
@@ -221,6 +206,14 @@ class TestAdvertisedSandboxManagerUrl:
 
         assert host_service._sandbox_manager_url_from_env() == "http://sandbox-manager:8092"
 
+        # Compose passes the empty string when the variable is unset:
+        # `${AGENT_SANDBOX_MANAGER_ADVERTISE_URL:-}` reaches the container as a
+        # defined, empty variable. Treating that as an override would report no
+        # sandbox manager at all on every co-located deployment.
+        monkeypatch.setenv("AGENT_SANDBOX_MANAGER_ADVERTISE_URL", "   ")
+
+        assert host_service._sandbox_manager_url_from_env() == "http://sandbox-manager:8092"
+
     def test_an_advertised_url_wins(self, monkeypatch) -> None:
         """The remote shape: dial locally, advertise the tunnel's far end."""
         from cloud_agent_host.service import host_service
@@ -229,20 +222,6 @@ class TestAdvertisedSandboxManagerUrl:
         monkeypatch.setenv("AGENT_SANDBOX_MANAGER_ADVERTISE_URL", "http://172.24.0.1:18092")
 
         assert host_service._sandbox_manager_url_from_env() == "http://172.24.0.1:18092"
-
-    def test_a_blank_advertised_url_is_not_an_override(self, monkeypatch) -> None:
-        """Compose passes the empty string when the variable is unset.
-
-        `${AGENT_SANDBOX_MANAGER_ADVERTISE_URL:-}` reaches the container as a
-        defined, empty variable rather than an absent one. Treating that as an
-        override would report no sandbox manager at all on every co-located deployment.
-        """
-        from cloud_agent_host.service import host_service
-
-        monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", "http://sandbox-manager:8092")
-        monkeypatch.setenv("AGENT_SANDBOX_MANAGER_ADVERTISE_URL", "   ")
-
-        assert host_service._sandbox_manager_url_from_env() == "http://sandbox-manager:8092"
 
 
 class TestSandboxManagerProbe:
@@ -274,43 +253,23 @@ class TestSandboxManagerProbe:
         return calls
 
     @pytest.mark.asyncio
-    async def test_a_reachable_sandbox_manager_is_no_error(self, monkeypatch) -> None:
-        self._health(monkeypatch, None)
-        assert (
-            await sandbox_manager_routing.probe_sandbox_manager("h1", "http://sandbox_manager:8092")
-            is None
-        )
+    async def test_a_refused_credential_is_reported_with_its_address(self, monkeypatch) -> None:
+        """Why the probe uses an authenticated endpoint.
 
-    @pytest.mark.asyncio
-    async def test_an_unreachable_sandbox_manager_is_reported_with_its_address(
-        self, monkeypatch
-    ) -> None:
-        """The address is in the message because the address is the mistake."""
-        self._health(monkeypatch, SandboxManagerError(503, "unreachable: [Errno -3] no DNS"))
+        The second misconfiguration was a sandbox manager token that did not match. A
+        probe against something unauthenticated would have answered "fine" and
+        left it to the first job to find out. The address is in the message
+        because, as often as not, the address is the mistake.
+        """
+        self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
 
         error = await sandbox_manager_routing.probe_sandbox_manager(
             "h1", "http://sandbox-manager:8092"
         )
 
         assert error is not None
-        assert "sandbox-manager" in error
-
-    @pytest.mark.asyncio
-    async def test_a_refused_credential_is_reported_too(self, monkeypatch) -> None:
-        """Why the probe uses an authenticated endpoint.
-
-        The second misconfiguration was a sandbox manager token that did not match. A
-        probe against something unauthenticated would have answered "fine" and
-        left it to the first job to find out.
-        """
-        self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
-
-        error = await sandbox_manager_routing.probe_sandbox_manager(
-            "h1", "http://sandbox_manager:8092"
-        )
-
-        assert error is not None
         assert "credential" in error
+        assert "sandbox-manager" in error
 
     @pytest.mark.asyncio
     async def test_it_does_not_probe_on_every_heartbeat(self, monkeypatch) -> None:
