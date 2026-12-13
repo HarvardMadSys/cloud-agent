@@ -7,7 +7,7 @@ forever. Each one is marked
 
     # COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>
 
-and the second test below fails once that date has passed: remove the shim,
+and the first test below fails once that date has passed: remove the shim,
 or move the date with the reason it must stay. Every text file under the
 scanned roots is read, whatever its name, and a line that says COMPAT in any
 case is taken for a marker, so one written any other way is reported rather
@@ -61,16 +61,14 @@ def _removal_date(line: str) -> date | None:
         return None
 
 
-def test_every_marker_names_a_date_and_a_condition() -> None:
-    malformed = [place for place, line in _marker_lines() if _removal_date(line) is None]
+def test_every_marker_names_a_condition_and_no_code_outlives_its_date() -> None:
+    markers = _marker_lines()
+    malformed = [place for place, line in markers if _removal_date(line) is None]
     assert not malformed, f"expected COMPAT(remove-after=YYYY-MM-DD): <condition> at {malformed}"
-
-
-def test_no_compatibility_code_outlives_its_date() -> None:
     today = datetime.now(UTC).date()
     expired = [
         f"{place}: {line}"
-        for place, line in _marker_lines()
+        for place, line in markers
         if (removal := _removal_date(line)) is not None and removal < today
     ]
     assert not expired, "past its removal date:\n" + "\n".join(expired)
