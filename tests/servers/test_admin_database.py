@@ -251,7 +251,11 @@ PGADMIN_ONLY = (
 
 @pytest.mark.parametrize("status", [200, 404, 500])
 async def test_pgadmin_pages_cannot_reach_the_rest_of_the_shared_origin(database_api, status):
-    """pgAdmin shares the Agent origin and its session; its pages stay on its path."""
+    """pgAdmin shares the Agent origin and its session; its pages stay on its path.
+
+    pgAdmin keeps its own script policy; the proxy adds what cannot break it, so
+    its pages cannot be framed elsewhere or sniffed.
+    """
     client, _, result, _, _, _ = database_api
     own = "default-src 'self' ws: http: data: blob:; script-src 'self' 'nonce-abc'"
     result["status"] = status
@@ -259,6 +263,8 @@ async def test_pgadmin_pages_cannot_reach_the_rest_of_the_shared_origin(database
         ("content-type", "text/html"),
         ("content-security-policy", own),
         ("cross-origin-opener-policy", "unsafe-none"),
+        ("x-frame-options", "ALLOWALL"),
+        ("x-content-type-options", "sniff-away"),
     ]
     response = await client.get(f"{ROOT}/browser/", headers=ADMIN)
     assert response.status_code == status
@@ -269,6 +275,8 @@ async def test_pgadmin_pages_cannot_reach_the_rest_of_the_shared_origin(database
         PGADMIN_ONLY,
     ]
     assert response.headers.get_list("cross-origin-opener-policy") == ["same-origin"]
+    assert response.headers.get_list("x-frame-options") == ["SAMEORIGIN"]
+    assert response.headers.get_list("x-content-type-options") == ["nosniff"]
 
 
 async def test_the_isolation_policy_follows_the_public_proxy_url(database_api, monkeypatch):
@@ -689,6 +697,7 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
         ("agent.settings.update", True),
         ("agent.database.pgadmin.setup", False),
     ]
+    # Saved without the slash, the connection is still the bootstrap service.
     status = await client.get("/admin/agent/database-tools", headers=ADMIN)
     assert status.json()["setup_required"] is True
 
@@ -698,37 +707,6 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     assert (volume / "email").read_text() == CREDENTIALS["email"]
     assert repository.update_settings.await_count == 1
     assert setup_actions(audit)[2:] == [("agent.database.pgadmin.setup", True)]
-
-
-async def test_a_saved_url_without_the_bootstrap_slash_is_the_same_service(
-    database_api, setup_volume, monkeypatch
-):
-    """A connection saved without the slash must not refuse setup as another service."""
-    client, _, _, _, _, _ = database_api
-    monkeypatch.setenv("AGENT_PGADMIN_BOOTSTRAP_URL", "http://pgadmin:5050/")
-    settings.apply_settings(1, {"pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC})
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
-    assert status.json()["setup_required"] is True
-    assert (await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)).status_code == 202
-    assert (setup_volume / "email").read_text() == CREDENTIALS["email"]
-
-
-async def test_proxied_pages_cannot_be_framed_elsewhere_or_sniffed(database_api):
-    """pgAdmin keeps its own script policy; the proxy adds what cannot break it."""
-    client, _, result, _, _, _ = database_api
-    pgadmin_policy = "default-src ws: http: data: blob: 'unsafe-inline' 'unsafe-eval';"
-    result["headers"] = [
-        ("content-type", "text/html"),
-        ("content-security-policy", pgadmin_policy),
-        ("x-frame-options", "ALLOWALL"),
-        ("x-content-type-options", "sniff-away"),
-    ]
-    response = await client.get(f"{ROOT}/browser/", headers=ADMIN)
-    policies = response.headers.get_list("content-security-policy")
-    assert pgadmin_policy in policies
-    assert "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" in policies
-    assert response.headers.get_list("x-frame-options") == ["SAMEORIGIN"]
-    assert response.headers.get_list("x-content-type-options") == ["nosniff"]
 
 
 async def test_the_first_request_of_a_pgadmin_session_is_audited_wherever_it_lands(
