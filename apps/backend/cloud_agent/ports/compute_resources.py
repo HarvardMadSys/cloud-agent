@@ -78,9 +78,9 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, connection_id: str | None = None
+        self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:
-        """Replace one provider's defaults; ones naming ``connection_id`` only while it exists."""
+        """Replace one provider's defaults; Server setup's only while its SSH key exists."""
         ...
 
     async def list_connections(self) -> list[dict[str, Any]]:

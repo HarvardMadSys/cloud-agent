@@ -550,7 +550,6 @@ class AutomaticComputeSetup:
             await self.repository.set_provider_defaults(
                 "automatic_setup",
                 {"request": _request_document(request), "source_commit": commit},
-                connection_id=request.control.connection_id,
             )
         except StorageConflict as exc:
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:

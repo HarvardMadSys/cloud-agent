@@ -63,10 +63,10 @@ class MemoryRepository:
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         return deepcopy(self.defaults.get(provider_id, {}))
 
-    async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, connection_id: str | None = None
-    ) -> None:
-        if connection_id is not None and connection_id not in self.connections:
+    async def set_provider_defaults(self, provider_id: str, defaults: dict[str, Any]) -> None:
+        # As the store does: Server setup's request only while its key exists.
+        named = defaults.get("request", {}).get("control", {}).get("connection_id")
+        if provider_id == "automatic_setup" and named and named not in self.connections:
             raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
         self.defaults[provider_id] = deepcopy(defaults)
 

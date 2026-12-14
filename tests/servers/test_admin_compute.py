@@ -110,7 +110,7 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults, *, connection_id=None):
+    async def set_provider_defaults(self, provider_id, defaults):
         self.defaults[provider_id] = defaults
         return defaults
 

@@ -179,11 +179,11 @@ async def test_server_setup_keeps_the_key_its_saved_request_names(host_pool_db, 
     repo = host_pool_store.compute_resources
     await _account(repo, "old", provider_id="existing_ssh")
     await _account(repo, "new", provider_id="existing_ssh")
-    await repo.set_provider_defaults("automatic_setup", _setup_request("old"), connection_id="old")
+    await repo.set_provider_defaults("automatic_setup", _setup_request("old"))
 
     assert await _refusal(_remove_account(repo, "old")) is ConflictCode.SETUP_CONNECTION_IN_USE
     # Configuring with another key lets the first go, and keeps the second.
-    await repo.set_provider_defaults("automatic_setup", _setup_request("new"), connection_id="new")
+    await repo.set_provider_defaults("automatic_setup", _setup_request("new"))
     await _remove_account(repo, "old")
     assert await _refusal(_remove_account(repo, "new")) is ConflictCode.SETUP_CONNECTION_IN_USE
     assert await repo.get_connection("new") is not None
@@ -196,9 +196,7 @@ async def test_server_setup_cannot_save_a_request_naming_a_removed_key(
     await _account(repo, "removed", provider_id="existing_ssh")
     await _remove_account(repo, "removed")
 
-    saved = repo.set_provider_defaults(
-        "automatic_setup", _setup_request("removed"), connection_id="removed"
-    )
+    saved = repo.set_provider_defaults("automatic_setup", _setup_request("removed"))
 
     assert await _refusal(saved) is ConflictCode.RECORD_NOT_FOUND
     assert await repo.provider_defaults("automatic_setup") == {}

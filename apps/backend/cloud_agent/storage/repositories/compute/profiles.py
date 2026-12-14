@@ -257,19 +257,22 @@ class ProfilesMixin(ComputeRepositoryBase):
         return dict(value) if isinstance(value, dict) else {}
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, connection_id: str | None = None
+        self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:
         """Replace one provider's defaults without disturbing other providers.
 
-        Defaults that name an SSH key (Server setup's) give it as
-        ``connection_id`` and are saved only while it exists. A removal holds
-        the runner policy shared while it checks that nothing names the key,
-        so it either finishes first and this refuses, or sees these defaults.
+        Server setup's saved request, which names the control-plane machine's
+        SSH key, is saved only while that key exists. A removal holds the
+        runner policy shared (through ``lock_compute_entry``) while it checks
+        that nothing names the key, so it either finishes first and this
+        refuses, or sees this request. The key is read from the request at the
+        path the removal checks, so no writer can leave the check out.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
-            if connection_id is not None and not await conn.fetchval(
-                "SELECT 1 FROM agent_compute_connections WHERE id=$1", connection_id
+            named = _setup_connection(provider_id, defaults)
+            if named is not None and not await conn.fetchval(
+                "SELECT 1 FROM agent_compute_connections WHERE id=$1", named
             ):
                 raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
             stored = await conn.fetchval(
@@ -283,6 +286,16 @@ class ProfilesMixin(ComputeRepositoryBase):
                 _json(current),
             )
         return dict(defaults)
+
+
+def _setup_connection(provider_id: str, defaults: dict[str, Any]) -> str | None:
+    """The SSH key Server setup's request names: ``request.control.connection_id``."""
+    if provider_id != "automatic_setup":
+        return None
+    request = defaults.get("request")
+    control = request.get("control") if isinstance(request, dict) else None
+    named = control.get("connection_id") if isinstance(control, dict) else None
+    return named if isinstance(named, str) else None
 
 
 async def _removal_refusal(conn: Any, profile: dict[str, Any]) -> ConflictCode | None:
