@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     import httpx
+    from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 
     from cloud_agent.ports.external.compute_provider import ComputeProvider, SecretResolver
     from cloud_agent.ports.external.host_bootstrap import SshTransport
@@ -136,7 +137,12 @@ class ComputeProviderRegistration:
         }
 
     def validate_secret(self, configuration: dict[str, Any], secret: str) -> dict[str, Any]:
-        """Validate write-only material without logging or returning its contents."""
+        """Validate write-only material without logging or returning its contents.
+
+        An SSH key's public half is not secret: it is derived from the private
+        key and kept beside it, so an administrator can install it on a machine.
+        One sent in is ignored.
+        """
         if self.credential_kind == "openstack_application_credential":
             return _openstack_application_credential(configuration, secret)
         if self.credential_kind == "api_token":
@@ -147,7 +153,7 @@ class ComputeProviderRegistration:
                     status=422,
                 )
             return {}
-        if set(configuration) - {"known_hosts"}:
+        if set(configuration) - {"known_hosts", "public_key"}:
             raise ComputeRefusal(
                 "invalid_configuration",
                 "Only verified SSH host keys belong in this connection.",
@@ -172,30 +178,35 @@ class ComputeProviderRegistration:
             ) from None
         try:
             try:
-                serialization.load_ssh_private_key(secret.encode(), password=None)
+                private_key: PrivateKeyTypes = serialization.load_ssh_private_key(
+                    secret.encode(), password=None
+                )
             except ValueError:
-                serialization.load_pem_private_key(secret.encode(), password=None)
+                private_key = serialization.load_pem_private_key(secret.encode(), password=None)
+            public_key = (
+                private_key.public_key()
+                .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+                .decode()
+            )
         except (ValueError, TypeError, UnsupportedAlgorithm):
             raise ComputeRefusal(
                 "invalid_ssh_key",
                 "Provide a supported private key without a passphrase.",
                 status=422,
             ) from None
-        return {"known_hosts": known}
+        return {"known_hosts": known, "public_key": public_key}
 
     async def validate_connection(self, reference: str, configuration: dict[str, Any]) -> None:
-        """Check API access or SSH key configuration without allocating a machine."""
+        """Check API access without allocating a machine.
+
+        An SSH key needs no probe: ``validate_secret`` has already loaded it.
+        Its host keys are optional here, because each use that connects with
+        them refuses a key without them: an existing server, Server setup, and a
+        node whose host keys are not registered. A node that registers its own
+        host keys at first boot needs none, as every auto-scaled node does.
+        """
         if self.connection_probe is not None:
             await self.connection_probe(reference)
-        elif (
-            self.credential_kind == "ssh_key"
-            and not str(configuration.get("known_hosts", "")).strip()
-        ):
-            raise ComputeRefusal(
-                "host_keys_required",
-                "Configure verified SSH host keys; target connectivity is checked by server preflight.",
-                status=422,
-            )
 
 
 def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:
@@ -308,7 +319,7 @@ def build_registry(
                     "key": "known_hosts",
                     "label": "Verified SSH host keys",
                     "type": "textarea",
-                    "description": "Known-hosts lines verified with the server owner. Required before SSH access; unknown keys are never accepted automatically.",
+                    "description": "Known-hosts lines verified with the server owner. Needed to reach a machine that does not register its own host key; unknown keys are never accepted automatically.",
                 },
             ),
         )

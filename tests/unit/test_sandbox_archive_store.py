@@ -295,9 +295,12 @@ async def test_the_policy_bucket_owner_is_asserted_on_its_own_bucket_only():
         ExpectedBucketOwner="123456789012",
     )
     client.head_object.reset_mock()
+    # A persisted receipt keeps the bucket and key it was written to, whatever
+    # the settings name now.
     old_key = "sandbox-archives/sandbox-one/request-one/archive.tar"
     receipt = await archives.verify_archive(f"s3://original-bucket/{old_key}", DIGEST, SIZE)
     client.head_object.assert_called_once_with(
         Bucket="original-bucket", Key=old_key, ChecksumMode="ENABLED"
     )
     assert receipt.archive_uri == f"s3://original-bucket/{old_key}"
+    assert receipt.bucket == "original-bucket"

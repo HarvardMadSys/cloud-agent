@@ -83,7 +83,9 @@ async def _group(pool: Any, sandbox_id: str) -> dict:
     return dict(row)
 
 
-async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(job_store: Storage):
+async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
+    job_pool, job_store: Storage
+):
     """Readiness closes while a turn prepares and captures, as the thread-wide fence does."""
     job, claim, sandbox = await _reserve_retained_chat(job_store)
     await job_store.host_pool.record_host_heartbeat(
@@ -142,6 +144,13 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(job_sto
     )
     assert settled.terminal_resume_pending is False
 
+    # A settled turn's pending terminal resume is reported.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET terminal_resume_pending = TRUE WHERE id = $1", job["id"]
+        )
+    assert (await _answers_as_the_reads_it_replaced(job_store, job)).terminal_resume_pending is True
+
 
 async def test_the_route_is_only_read_by_the_jobs_owner(job_pool, job_store: Storage):
     """Ownership is ``owns_job``'s: another owner, a missing job and a deleted chat read nothing."""
@@ -175,18 +184,6 @@ async def test_a_chat_without_a_group_is_routed_by_its_running_attempt(job_store
     assert route.host is not None and route.host["host"] == "runner-a"
 
 
-async def test_a_settled_turns_pending_terminal_resume_is_reported(job_pool, job_store: Storage):
-    job, _group_row = await _settled_stopped_group(job_pool, job_store)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET terminal_resume_pending = TRUE WHERE id = $1", job["id"]
-        )
-
-    route = await _answers_as_the_reads_it_replaced(job_store, job)
-
-    assert route.terminal_resume_pending is True
-
-
 async def test_reading_the_route_fences_nothing(job_pool, job_store: Storage):
     """A keystroke no longer counts a start, so the checkpoint keeps covering the group.
 
@@ -203,6 +200,11 @@ async def test_reading_the_route_fences_nothing(job_pool, job_store: Storage):
         assert (route.group_state, route.host_revoked) == ("stopped", False)
 
     assert await _group(job_pool, group["sandbox_id"]) == before
+
+    # The checkpoint still holds the group, so it is reported cold once its host leaves.
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    route = await _answers_as_the_reads_it_replaced(job_store, job)
+    assert (route.group_state, route.host_revoked) == ("cold", True)
 
 
 async def test_the_route_reads_past_a_group_row_another_transaction_holds(
@@ -253,15 +255,6 @@ async def test_a_moved_group_is_reached_on_its_new_host_from_an_earlier_turn(
         route = await _answers_as_the_reads_it_replaced(job_store, turn)
         assert route.host is not None and route.host["host"] == "runner-c"
         assert (route.group_state, route.host_revoked) == ("running", False)
-
-
-async def test_a_group_its_checkpoint_holds_is_reported_cold(job_pool, job_store: Storage):
-    job, _group_row = await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
-
-    route = await _answers_as_the_reads_it_replaced(job_store, job)
-
-    assert (route.group_state, route.host_revoked) == ("cold", True)
 
 
 async def test_a_group_on_a_removed_host_is_reported_without_being_handed_on(

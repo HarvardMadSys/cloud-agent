@@ -164,16 +164,13 @@ def test_no_override_builds_the_reviewed_image(tmp_path: Path) -> None:
     This is the shape every existing host is in, and it has to keep producing
     exactly the image it produced before the pins were configurable.
     """
-    build = _build_line(_up(tmp_path, _BASE_ENV))
+    invocations = _up(tmp_path, _BASE_ENV)
+    build = _build_line(invocations)
 
     assert "--build-arg" not in build, (
         f"an unconfigured host passed a build argument anyway: {build}"
     )
-
-
-def test_compose_receives_the_built_image(tmp_path: Path) -> None:
-    invocations = _up(tmp_path, _BASE_ENV)
-
+    # Compose receives the image that was just built.
     assert "compose-env image=cloud-agent-job:staging" in invocations
 
 

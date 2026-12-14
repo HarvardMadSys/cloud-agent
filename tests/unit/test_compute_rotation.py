@@ -322,6 +322,8 @@ async def test_an_old_node_is_extended_while_its_move_cannot_proceed(state):
     reconciler, commands = old_node_scheduler([move(state)], expires=EXPIRES)
     await reconciler.schedule()
     commands.extend.assert_awaited_once()
+    # A stuck move is not started again beside it.
+    commands.repository.create_operation.assert_not_awaited()
 
 
 async def test_an_old_node_whose_move_was_cancelled_is_extended():

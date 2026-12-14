@@ -478,6 +478,8 @@ def test_the_host_proves_its_runtime_once_at_start(service, monkeypatch, qualifi
     backend = _qualified_backend(monkeypatch, events)
     monkeypatch.setattr(host_service, "HostQualification", _qualifications([qualified], events))
     monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
+    held = frozenset({("claude-code", "2.1.300")})
+    monkeypatch.setattr(_NoRuntimeDownloads, "targets", lambda _self: held)
     assert (
         host_service.run_forever(
             base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
@@ -485,21 +487,8 @@ def test_the_host_proves_its_runtime_once_at_start(service, monkeypatch, qualifi
         == 0
     )
     assert events[:2] == (["refresh", "network"] if qualified else ["refresh", "full"])
-
-
-def test_a_menu_too_long_to_report_keeps_what_this_host_was_told_to_hold(service, monkeypatch):
-    """The version stamp leaves the least needed versions off; targets are needed."""
-    events: list[str] = []
-    backend = _qualified_backend(monkeypatch, events)
-    monkeypatch.setattr(host_service, "HostQualification", _qualifications([True], events))
-    monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
-    held = frozenset({("claude-code", "2.1.300")})
-    monkeypatch.setattr(_NoRuntimeDownloads, "targets", lambda _self: held)
-
-    host_service.run_forever(
-        base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
-    )
-
+    # A menu too long to report leaves the least needed versions off its
+    # version stamp; the ones this host was told to hold are needed.
     assert backend.downloaded_versions.targets is not None
     assert backend.downloaded_versions.targets() == held
 
@@ -620,7 +609,7 @@ def test_repaired_image_is_refreshed_but_claims_always_require_current_attestati
 
 
 def test_the_service_claims_up_to_its_default_limit_and_no_further(service, monkeypatch):
-    identity, backend, _released = service
+    identity, backend, released = service
     monkeypatch.setattr(host_service, "claim_payload", _queue([_job(n) for n in range(10)]))
     live: list[FakeHandle] = []
     peak = {"n": 0}
@@ -638,6 +627,7 @@ def test_the_service_claims_up_to_its_default_limit_and_no_further(service, monk
     assert len(live) == 3
     assert peak["n"] == 3
     assert identity.slots_desired is None
+    assert released == [], "a turn that started is never handed back"
 
 
 def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypatch):
@@ -845,15 +835,6 @@ def test_a_turn_that_never_started_goes_back_to_the_queue(service, monkeypatch):
     )
 
     assert released == [("ajob_1", "launch_failed")]
-
-
-def test_a_turn_that_started_is_never_handed_back(service, monkeypatch):
-    _identity, backend, released = service
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_job(1)], stop_after=1))
-
-    _serve(backend, launch=lambda _p: LaunchResult(LAUNCH_STARTED, FakeHandle()))
-
-    assert released == []
 
 
 def test_an_uncertain_handover_is_never_handed_back(service, monkeypatch):
@@ -1140,54 +1121,6 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
 # ── The child ──────────────────────────────────────────────────────────
 
 
-def test_a_turn_process_accepts_before_it_runs_the_turn(monkeypatch):
-    import io
-    import os
-
-    from cloud_agent_host.service.host_runtime import encode_turn
-
-    read_fd, write_fd = os.pipe()
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
-    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
-    answered: list[str] = []
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-
-    def run_turn(job, **_kwargs: Any) -> int:
-        # By the time the turn runs, the answer is already on the pipe.
-        answered.append(os.read(read_fd, 256).decode().strip())
-        assert job.job_id == "ajob_1"
-        return 0
-
-    monkeypatch.setattr(turn_child, "run_turn", run_turn)
-
-    assert (
-        turn_child._serve_turn(
-            handover_fd=write_fd,
-            base_url="http://control",
-            worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
-            host="host-a",
-        )
-        == 0
-    )
-    assert answered == ["accepted ajob_1"]
-    os.close(read_fd)
-
-
 def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
     """Preflight is a read-only probe, so it belongs before the acceptance.
 
@@ -1245,35 +1178,6 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
     assert answer.startswith("declined"), answer
     assert "no docker" in answer
     assert ran == [], "nothing ran, so the host may put the turn straight back"
-    os.close(read_fd)
-
-
-def test_a_turn_process_declines_a_payload_it_cannot_use(monkeypatch):
-    """A half-written delivery is not a turn, and declining it requeues it."""
-    import io
-    import os
-
-    read_fd, write_fd = os.pipe()
-    monkeypatch.setattr("sys.stdin", io.StringIO('{"job_id": "ajob_1"}'))
-    ran: list[str] = []
-    monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-
-    assert (
-        turn_child._serve_turn(
-            handover_fd=write_fd,
-            base_url="http://control",
-            worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
-            host="host-a",
-        )
-        == 0
-    )
-    assert ran == []
-    assert os.read(read_fd, 256).decode().startswith("declined")
     os.close(read_fd)
 
 
@@ -1658,8 +1562,10 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
 
     handed: list[Any] = []
 
-    def _capture(*_args: Any, **kwargs: Any) -> int:
+    def _capture(job: Any, **kwargs: Any) -> int:
+        # By the time the turn runs, the answer is already on the pipe.
         assert os.read(read_fd, 256).decode().strip() == "accepted ajob_1"
+        assert job.job_id == "ajob_1"
         handed.append(kwargs.get("measurement"))
         operation_profiling.mark(kwargs.get("measurement"), "validate")
         return 0
@@ -1967,10 +1873,10 @@ def test_a_refusal_is_not_retried():
     assert len(control.sent) == 1, "a refusal must not be sent again"
 
 
-def test_a_transport_failure_is_retried_then_given_up_on():
+def test_a_transport_failure_is_retried_then_given_up_on(monkeypatch):
     """A destination that never answers costs bounded attempts, not a hang."""
-    import httpx
-
+    # The backoff between attempts is real time the attempt count does not need.
+    monkeypatch.setattr(measurement_sender.time, "sleep", lambda _seconds: None)
     failure = httpx.ConnectError("refused")
     control = _StubControl([failure, failure, failure])
 

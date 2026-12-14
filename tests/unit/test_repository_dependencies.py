@@ -92,10 +92,6 @@ def test_repositories_do_not_import_peer_implementations_or_private_names() -> N
             "from cloud_agent.storage.repositories.jobs import insert_follow_up",
             [],
         ),
-        (
-            "from cloud_agent.storage.repositories.environments import lock_environment_snapshots",
-            [],
-        ),
     ],
 )
 def test_dependency_guard_targets_only_implementation_details(

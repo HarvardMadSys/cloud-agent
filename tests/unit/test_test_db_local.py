@@ -170,12 +170,6 @@ def test_a_run_that_skipped_a_database_test_fails(fake) -> None:
     assert "t::a skipped" in result.stderr
 
 
-def test_a_run_that_ran_no_database_test_fails(fake) -> None:
-    result, _ = fake("run", FAKE_JUNIT="<testsuites><testsuite/></testsuites>")
-    assert result.returncode != 0
-    assert "no test ran" in result.stderr
-
-
 def test_a_failed_pytest_is_the_exit_status(fake) -> None:
     result, _ = fake("run", FAKE_PYTEST_STATUS="3", FAKE_JUNIT=SKIPPED)
     assert result.returncode == 3

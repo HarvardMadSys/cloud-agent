@@ -105,23 +105,12 @@ async def test_the_pgadmin_public_origin_passes(client, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("origin", "status"),
-    [
-        ("https://agents.example.org", 200),
-        ("https://evil.example.org", 403),
-        ("https://agents.example.org.evil.example", 403),
-        ("null", 403),
-    ],
-)
-async def test_without_fetch_metadata_the_origin_decides(client, monkeypatch, origin, status):
-    monkeypatch.setenv("AGENT_WEB_BASE_URL", "https://web.example.org")
-    response = await client.post("/write", headers={**_session(), "Origin": origin})
-    assert response.status_code == status
-
-
-@pytest.mark.parametrize(
     ("secure", "origin", "status"),
     [
+        (None, "https://agents.example.org", 200),
+        (None, "https://evil.example.org", 403),
+        (None, "https://agents.example.org.evil.example", 403),
+        (None, "null", 403),
         (None, "http://agents.example.org", 403),
         (None, "https://agents.example.org:443", 200),
         (None, "https://agents.example.org:8443", 403),
@@ -129,10 +118,13 @@ async def test_without_fetch_metadata_the_origin_decides(client, monkeypatch, or
         ("false", "https://agents.example.org", 200),
     ],
 )
-async def test_without_fetch_metadata_the_scheme_and_port_count(
+async def test_without_fetch_metadata_the_origin_decides(
     client, monkeypatch, secure, origin, status
 ):
-    """An older browser treats http and https of one host as one site."""
+    """The request's own host passes; its scheme and port count.
+
+    An older browser treats http and https of one host as one site.
+    """
     monkeypatch.setenv("AGENT_WEB_BASE_URL", "https://web.example.org")
     if secure is None:
         monkeypatch.delenv("AGENT_SESSION_COOKIE_SECURE", raising=False)

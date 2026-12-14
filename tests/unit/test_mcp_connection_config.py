@@ -97,23 +97,12 @@ class TestNetPolicy:
 
     @pytest.mark.parametrize(
         "address",
-        ["127.0.0.1", "10.1.2.3", "::1", "fd00::1"],
-    )
-    def test_refuses_private_and_link_local_addresses(self, address: str) -> None:
-        """The metadata service and the platform's own network are not reachable."""
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy())
-
-    def test_refuses_an_ipv4_mapped_loopback(self) -> None:
-        """``::ffff:127.0.0.1`` is the classic way past an IPv4-only check."""
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.check_addresses(
-                "example.com", ["::ffff:127.0.0.1"], net_policy.EgressPolicy()
-            )
-
-    @pytest.mark.parametrize(
-        "address",
         [
+            "127.0.0.1",
+            "10.1.2.3",
+            "::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",  # IPv4-mapped: the classic way past an IPv4-only check
             "64:ff9b::7f00:1",  # NAT64, delivering to 127.0.0.1
             "::a01:203",  # IPv4-compatible, delivering to 10.1.2.3
             "64:ff9b:1::a01:203",  # local-use NAT64, whose layout is the operator's
@@ -124,10 +113,12 @@ class TestNetPolicy:
             "198.19.255.254",
         ],
     )
-    def test_refuses_private_space_an_address_carries_or_reserves(self, address: str) -> None:
-        """An IPv6 form that a translator or tunnel delivers to IPv4 is checked as that IPv4.
+    def test_refuses_private_and_link_local_addresses(self, address: str) -> None:
+        """The metadata service and the platform's own network are not reachable.
 
-        Reserved IPv4 ranges with no public server in them are private too.
+        An IPv6 form that a translator or tunnel delivers to IPv4 is checked as
+        that IPv4, and reserved IPv4 ranges with no public server in them are
+        private too.
         """
         with pytest.raises(net_policy.EndpointRejected):
             net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy())

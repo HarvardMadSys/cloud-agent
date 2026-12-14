@@ -45,9 +45,9 @@ class _SandboxManager:
         return {"applied": {**self.local, **settings}, "local": self.local}
 
 
-def test_with_no_admin_values_every_setting_is_the_hosts_own():
+def test_admin_values_win_for_the_next_turn_and_clearing_one_returns_the_hosts_own():
     settings = RuntimeSettings(LOCAL)
-
+    # With no admin values every setting is the host's own.
     assert settings.turn_settings() == LOCAL
     applied, local = settings.report()
     assert (
@@ -60,10 +60,6 @@ def test_with_no_admin_values_every_setting_is_the_hosts_own():
             "shared_resident_capacity": 8,
         }
     )
-
-
-def test_admin_values_win_for_the_next_turn_and_clearing_one_returns_the_hosts_own():
-    settings = RuntimeSettings(LOCAL)
 
     assert settings.apply({"agent_timeout_s": 900, "source_import_max_mib": 4096}) is True
     assert settings.turn_settings() == {

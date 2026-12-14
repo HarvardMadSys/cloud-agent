@@ -522,6 +522,29 @@ async def test_deletion_waits_for_verified_s3_object_and_committed_receipt(monke
         archive_version_id="version",
     )
     sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    stages = [
+        call.kwargs["stage"]
+        for call in store.sandbox.update_admin_sandbox_deletion_attempt_stage.await_args_list
+    ]
+    assert stages == [
+        "sandbox_manager_resolution",
+        "stop_verification",
+        "archive_prepare",
+        "upload_authorization",
+        "archive_upload",
+        "archive_verification",
+        "durable_receipt",
+        "container_removal",
+        "database_finalization",
+    ]
+    store.sandbox.complete_admin_sandbox_deletion.assert_awaited_once_with(
+        sandbox_id="group",
+        request_id="request",
+        claim_token="claim-token",
+        generation=4,
+        container_id="container-one",
+        attempt_correlation_id="00000000-0000-0000-0000-000000000001",
+    )
 
 
 @pytest.mark.asyncio
@@ -550,12 +573,10 @@ async def test_preflight_failure_never_starts_archive_preparation(
     archives.prepare_upload.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is retain_pending
-    attempt = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
-    assert attempt["failure_code"] == failure_code
-    assert attempt["sandbox_manager_status"] == status_code
-    assert attempt["retry_class"] == retry_class
-    assert attempt["retain_pending"] is retain_pending
-    assert attempt["cleanup_outcome"] == "not_required"
+    assert failure["failure_code"] == failure_code
+    assert failure["sandbox_manager_status"] == status_code
+    assert failure["retry_class"] == retry_class
+    assert failure["cleanup_outcome"] == "not_required"
     stages = [
         call.kwargs["stage"]
         for call in store.sandbox.update_admin_sandbox_deletion_attempt_stage.await_args_list
@@ -623,44 +644,14 @@ async def test_busy_host_preflight_never_starts_archive_preparation(monkeypatch)
     archives.prepare_upload.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is False
-    attempt = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
-    assert attempt["failure_code"] == "stop_verification_rejected"
-    assert attempt["retry_class"] == "operator_action"
-    assert attempt["retain_pending"] is False
-
-
-@pytest.mark.asyncio
-async def test_attempt_ledger_records_each_archive_stage(monkeypatch):
-    store, _sandbox_manager, archives, _events = setup(monkeypatch)
-    assert await run(store, archives)
-    stages = [
-        call.kwargs["stage"]
-        for call in store.sandbox.update_admin_sandbox_deletion_attempt_stage.await_args_list
-    ]
-    assert stages == [
-        "sandbox_manager_resolution",
-        "stop_verification",
-        "archive_prepare",
-        "upload_authorization",
-        "archive_upload",
-        "archive_verification",
-        "durable_receipt",
-        "container_removal",
-        "database_finalization",
-    ]
-    store.sandbox.complete_admin_sandbox_deletion.assert_awaited_once_with(
-        sandbox_id="group",
-        request_id="request",
-        claim_token="claim-token",
-        generation=4,
-        container_id="container-one",
-        attempt_correlation_id="00000000-0000-0000-0000-000000000001",
-    )
+    assert failure["failure_code"] == "stop_verification_rejected"
+    assert failure["retry_class"] == "operator_action"
 
 
 @pytest.mark.asyncio
 async def test_stalled_telemetry_is_bounded_and_does_not_gate_deletion(monkeypatch):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
+    monkeypatch.setattr(worker, "ATTEMPT_TELEMETRY_TIMEOUT_SECONDS", 0.01)
     stalled_stage = False
 
     async def update_stage(**_kwargs):
@@ -683,15 +674,31 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
         503, "private https://signed.invalid/token"
     )
+    store.sandbox.fail_admin_sandbox_deletion.return_value = DeletionFailureDecision(
+        recorded=True,
+        retry_scheduled=False,
+        retry_at=None,
+        terminal_reason="retry_budget_exhausted",
+    )
     assert await run(store, archives)
-    assert store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs["retain_pending"] is False
     result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert result["retain_pending"] is False
     assert result["failure_code"] == "sandbox_manager_unavailable"
     assert result["sandbox_manager_status"] == 503
     assert result["retry_class"] == "transient"
     assert result["cleanup_outcome"] == "acknowledged"
     assert result["attempt_correlation_id"] == "00000000-0000-0000-0000-000000000001"
     assert "signed.invalid" not in caplog.text
+    # The log reports the database's retry decision, not the transient class.
+    warning = next(
+        record
+        for record in caplog.records
+        if record.getMessage() == "Sandbox archive/delete request did not complete"
+    )
+    assert warning.retry_scheduled is False
+    assert warning.retry_at is None
+    assert warning.terminal_reason == "retry_budget_exhausted"
+    assert warning.failure_transition_recorded is True
 
 
 @pytest.mark.asyncio
@@ -706,32 +713,6 @@ async def test_unknown_failure_state_write_does_not_claim_lease_expired(monkeypa
 
     store.sandbox.fail_admin_sandbox_deletion.assert_awaited_once()
     store.sandbox.finish_admin_sandbox_deletion_attempt.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_failure_log_uses_database_retry_decision(monkeypatch, caplog):
-    store, sandbox_manager, archives, _events = setup(monkeypatch)
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
-        503, "sandbox manager unavailable"
-    )
-    store.sandbox.fail_admin_sandbox_deletion.return_value = DeletionFailureDecision(
-        recorded=True,
-        retry_scheduled=False,
-        retry_at=None,
-        terminal_reason="retry_budget_exhausted",
-    )
-
-    assert await run(store, archives)
-
-    warning = next(
-        record
-        for record in caplog.records
-        if record.getMessage() == "Sandbox archive/delete request did not complete"
-    )
-    assert warning.retry_scheduled is False
-    assert warning.retry_at is None
-    assert warning.terminal_reason == "retry_budget_exhausted"
-    assert warning.failure_transition_recorded is True
 
 
 @pytest.mark.asyncio
@@ -863,8 +844,6 @@ async def test_unconfigured_s3_refuses_all_host_actions(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cancellation_preserves_checkpoint_for_restart(monkeypatch):
-    import asyncio
-
     store, sandbox_manager, archives, _ = setup(monkeypatch, state="archived")
     sandbox_manager.commit_sandbox_deletion.side_effect = asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
@@ -875,8 +854,6 @@ async def test_cancellation_preserves_checkpoint_for_restart(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monkeypatch):
-    import asyncio
-
     swept_again = asyncio.Event()
     sweeps = 0
 

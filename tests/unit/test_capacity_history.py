@@ -131,6 +131,7 @@ async def test_a_pass_stops_at_its_deadline() -> None:
 async def test_a_failure_ends_the_pass_quietly_and_keeps_what_was_removed(
     caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
+    """A full disk, a lock conflict or a hung delete is contained, never raised."""
     store = BacklogStore(rows=10 * 10, broken_call=3, failure=failure)
 
     with caplog.at_level(logging.INFO, logger=_LOGGER):

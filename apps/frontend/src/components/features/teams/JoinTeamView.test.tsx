@@ -92,17 +92,6 @@ describe('JoinTeamView', () => {
     expect(claimInvitation).toHaveBeenCalledExactlyOnceWith(TOKEN);
   });
 
-  it('drops a dead link and says so', async () => {
-    vi.mocked(claimInvitation).mockRejectedValue(
-      new APIError('invitation_unavailable', 'Gone.', 410),
-    );
-    view();
-    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/no longer valid/);
-    expect(readInvitationToken()).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Ask to join' })).not.toBeInTheDocument();
-  });
-
   it.each([
     [
       'no_longer_member',
@@ -134,12 +123,6 @@ describe('JoinTeamView', () => {
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(readInvitationToken()).toBe(TOKEN);
     expect(screen.getByRole('button', { name: 'Ask to join' })).toBeEnabled();
-  });
-
-  it('explains what to do without a link', async () => {
-    window.history.replaceState(null, '', '/teams/join');
-    view();
-    expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
   });
 
   it('takes the link when it is then opened in this tab, as the page asks', async () => {
@@ -178,7 +161,7 @@ describe('JoinTeamView', () => {
     expect(readInvitationToken()).toBe(fresh);
   });
 
-  it('starts over with a new link opened after a refused one', async () => {
+  it('drops a dead link and says so, then starts over with a new link opened after it', async () => {
     const fresh = 'F'.repeat(43);
     vi.mocked(claimInvitation)
       .mockRejectedValueOnce(new APIError('invitation_unavailable', 'Gone.', 410))
@@ -186,6 +169,8 @@ describe('JoinTeamView', () => {
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/no longer valid/);
+    expect(readInvitationToken()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask to join' })).not.toBeInTheDocument();
 
     window.location.hash = `#token=${fresh}`;
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));

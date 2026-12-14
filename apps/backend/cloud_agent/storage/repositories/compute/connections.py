@@ -107,6 +107,10 @@ class ConnectionsMixin(ComputeRepositoryBase):
         not it has ended, and the autoscaling policy names its two
         whether or not it is enabled. Either keeps the account. The fence is
         the one new servers and autoscaling changes take to name an account.
+        Server setup's saved request names the control-plane machine's SSH key,
+        which a setup that has not finished needs to resume; that keeps the
+        key too. Saving the request takes the runner policy exclusively, so it
+        waits for this check, and this check for it.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
@@ -128,6 +132,12 @@ class ConnectionsMixin(ComputeRepositoryBase):
                 connection_id,
             ):
                 raise StorageConflict(ConflictCode.CONNECTION_IN_USE)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_runner_policy WHERE id
+                   AND compute_defaults #>> '{automatic_setup,request,control,connection_id}'=$1""",
+                connection_id,
+            ):
+                raise StorageConflict(ConflictCode.SETUP_CONNECTION_IN_USE)
             await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)
 
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:

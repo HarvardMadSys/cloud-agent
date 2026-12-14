@@ -135,6 +135,8 @@ def test_a_new_chat_adds_the_platforms_rules_to_its_system_prompt(tmp_path) -> N
     assert new["params"] == {"cwd": "/workspace", "mcpServers": [], "_meta": _META}
     # Not in a prompt: the system prompt carries them.
     assert _prompts(process) == [[_text("run the tests")], [_text("and again")]]
+    # A session already on the turn's model is left on it.
+    assert process.methods() == ["initialize", "session/new", "session/prompt", "session/prompt"]
 
 
 def test_a_resumed_session_is_given_the_rules_again(tmp_path) -> None:
@@ -173,15 +175,6 @@ def test_the_turns_model_is_selected_in_the_session(tmp_path) -> None:
     assert "--model" not in spawned[0][0]
     assert process.methods() == ["initialize", "session/new", "session/set_model", "session/prompt"]
     assert process.sent[2]["params"] == {"sessionId": "sess-1", "modelId": _MODEL}
-
-
-def test_a_session_already_on_the_turns_model_is_left_on_it(tmp_path) -> None:
-    process = _AcpProcess(*_opened(), _answer("prompt-3", {"stopReason": "end_turn"}))
-    session, _ = _session(process, tmp_path)
-
-    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
-
-    assert process.methods() == ["initialize", "session/new", "session/prompt"]
 
 
 def test_a_model_antigravity_refuses_fails_the_turn_with_its_reason(tmp_path) -> None:

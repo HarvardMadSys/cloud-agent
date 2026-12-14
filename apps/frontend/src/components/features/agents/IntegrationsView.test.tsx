@@ -418,20 +418,6 @@ describe('IntegrationsView', () => {
     expect(screen.getAllByText('Coming soon')).toHaveLength(1);
   });
 
-  // Issue #47: a GitHub App the service could not load reads as "temporarily
-  // unavailable". "Admin setup required" sent operators to check configuration
-  // that was already correct, when the service only had to read its key again.
-  it('says an App the service could not load is temporarily unavailable', async () => {
-    mockedGetIntegrations.mockResolvedValue({
-      providers: [unloadedGithub(), integrations.providers[1]],
-    });
-
-    render(<IntegrationsView />);
-
-    expect(await screen.findByText('Temporarily unavailable')).toBeInTheDocument();
-    expect(screen.queryByText('Admin setup required')).not.toBeInTheDocument();
-  });
-
   it('keeps a connected account on screen, and removable, while the App is unavailable', async () => {
     mockedGetIntegrations.mockResolvedValue({
       providers: [
@@ -458,7 +444,11 @@ describe('IntegrationsView', () => {
       await act(async () => {
         render(<IntegrationsView />);
       });
+      // Issue #47: a GitHub App the service could not load reads as "temporarily
+      // unavailable". "Admin setup required" sent operators to check configuration
+      // that was already correct, when the service only had to read its key again.
       expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument();
+      expect(screen.queryByText('Admin setup required')).not.toBeInTheDocument();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);

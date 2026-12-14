@@ -494,6 +494,8 @@ class TestHostRendering:
         big = "x" * (host.MAX_CONTENT_BYTES + 10)
         result = self._host().render_result({"content": [{"type": "text", "text": big}]})
         assert result.content[0].truncated
+        # Still a successful call: only ``isError`` makes one a failure.
+        assert not result.is_error
 
     def test_arguments_have_a_stable_digest(self) -> None:
         """The digest binds an approval to what the owner was shown."""

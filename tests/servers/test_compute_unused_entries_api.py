@@ -32,6 +32,9 @@ def _removable(repo) -> None:
             for server in repo.allocations.values()
         ):
             raise StorageConflict(ConflictCode.CONNECTION_IN_USE)
+        setup = repo.defaults.get("automatic_setup", {}).get("request", {})
+        if setup.get("control", {}).get("connection_id") == connection_id:
+            raise StorageConflict(ConflictCode.SETUP_CONNECTION_IN_USE)
         del repo.connections[connection_id]
 
     async def remove_deployment_profile(*, profile_id: str, expected_revision: int) -> dict:
@@ -130,6 +133,26 @@ async def test_an_account_a_server_names_is_kept_and_the_reason_given(compute_ap
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "connection_in_use"
     assert "remove the server" in response.json()["detail"]["message"]
+    assert connection_id in repo.connections
+    assert not _removals(repo)
+
+
+async def test_the_key_server_setup_names_is_kept_and_the_reason_given(compute_api):
+    client, repo, _app = compute_api
+    _removable(repo)
+    connection_id = await connection(client)
+    repo.defaults["automatic_setup"] = {"request": {"control": {"connection_id": connection_id}}}
+
+    response = await client.request(
+        "DELETE",
+        f"/admin/agent/compute-connections/{connection_id}",
+        headers=ADMIN,
+        json={"expected_revision": await _revision(client, connection_id)},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "setup_connection_in_use"
+    assert "Configure automatically" in response.json()["detail"]["message"]
     assert connection_id in repo.connections
     assert not _removals(repo)
 

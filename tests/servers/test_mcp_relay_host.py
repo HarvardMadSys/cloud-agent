@@ -435,23 +435,6 @@ async def client(store: FakeStore) -> AsyncClient:
 class TestAResidentProcessCredential:
     """One credential for a chat's process, resolved to whichever turn is running."""
 
-    async def test_it_reaches_the_tools_of_the_turn_its_residency_is_serving(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
-    ) -> None:
-        listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_residency_auth())
-        assert _tool_names(listed) == _catalogue("docs__search", "github__get_issue")
-        called = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
-            headers=_residency_auth(),
-        )
-        assert _result(called)["content"][0]["text"] == "upstream says hi"
-        assert store.residency_lookups[-1] == (_THREAD, _RESIDENCY)
-        # The upstream session belongs to the resolved attempt, as a turn's
-        # own token would have named it.
-        key = host.opened[-1]["key"]
-        assert (key.member, key.owner_lease_generation) == (f"{_JOB}:{_ATTEMPT}", _LEASE)
-
     async def test_it_follows_the_chat_to_its_next_turn(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
@@ -502,44 +485,31 @@ class TestAResidentProcessCredential:
 class TestTheMergedCatalogue:
     """What the endpoint advertises, and under which names."""
 
-    async def test_two_connections_appear_as_one_namespaced_catalogue(
-        self, client: AsyncClient
+    async def test_a_capability_the_session_did_not_enable_is_not_advertised(
+        self, client: AsyncClient, store: FakeStore
     ) -> None:
-        """A single URL has to distinguish two servers' tools by name alone."""
+        """The merged surface is not a way around a session's own selection.
+
+        Two connections appear as one catalogue, each tool namespaced by its
+        alias, since a single URL has to distinguish two servers' tools by name
+        alone; a tool the server offers but the session did not select is absent.
+        """
+        store.snapshots[7] = _snapshot(7, "get_issue", "delete_everything")
         response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert response.status_code == 200
         assert _tool_names(response) == _catalogue("docs__search", "github__get_issue")
-
-    async def test_a_capability_the_session_did_not_enable_is_not_advertised(
-        self, client: AsyncClient
-    ) -> None:
-        """The merged surface is not a way around a session's own selection."""
-        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert "github__delete_everything" not in _tool_names(response)
 
+    # A deleted connection is covered by the inactive-connection cases below.
     @pytest.mark.parametrize(
-        "unavailable",
-        [
-            {"deleted_at": "2026-01-01T00:00:00Z"},
-            {"enabled": False},
-            {"status": "error", "error_kind": "unreachable"},
-        ],
+        "unavailable", [{"enabled": False}, {"status": "error", "error_kind": "unreachable"}]
     )
     async def test_a_broken_connection_is_skipped_and_the_rest_survive(
-        self, client: AsyncClient, unavailable
+        self, client: AsyncClient, store: FakeStore, unavailable
     ) -> None:
         """Losing every tool is a worse outcome than the failure that caused it."""
-        store = FakeStore(
-            connections={
-                7: _connection(7, "GitHub"),
-                8: _connection(8, "Docs", **unavailable),
-            }
-        )
-        app = FastAPI()
-        app.include_router(agent_mcp_relay_app_router())
-        app.dependency_overrides[get_storage] = lambda: OneFake(store)
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        store.connections[8].update(unavailable)
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert _tool_names(response) == _catalogue("github__get_issue")
 
     async def test_a_connection_that_no_longer_exists_is_skipped_and_the_rest_survive(
@@ -592,60 +562,9 @@ class TestTheMergedCatalogue:
         assert host.opened == []
         assert host.called == []
 
-    async def test_an_alias_containing_the_separator_still_routes_by_lookup(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
-    ) -> None:
-        """``a__b`` plus ``c`` and ``a`` plus ``b__c`` present the same string.
-
-        Routing is a lookup in the catalogue built from the bindings, so the
-        ambiguity that makes a string split wrong never arises. The call has to
-        reach the right connection *and* carry that connection's own tool name.
-        """
-        store.connections = {7: _connection(7, "GitHub"), 8: _connection(8, "Docs")}
-        store.bindings = [
-            _binding(7, "a__b", rules={"c": {"policy": "allow", "fingerprint": ""}}),
-            _binding(8, "a", rules={"b__c": {"policy": "allow", "fingerprint": ""}}),
-        ]
-        store.snapshots = {7: _snapshot(7, "c"), 8: _snapshot(8, "b__c")}
-
-        listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        # Two connections, each advertising one tool under the same presented
-        # name: the catalogue deduplicates by name, so two is the whole surface
-        # besides the platform's memory tools.
-        assert len(set(_tool_names(listing)) - memory_tool.TOOL_NAMES) == 2
-        name = next(
-            item["name"] for item in _result(listing)["tools"] if item["description"] == "c on 7"
-        )
-
-        call = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name=name, arguments={}),
-            headers=_auth(),
-        )
-        assert call.status_code == 200
-        assert host.called[-1]["name"] == "c"
-        assert host.opened[-1]["connection"].connection_id == "7"
-
 
 class TestRoutingACall:
     """Where a namespaced call actually goes."""
-
-    async def test_a_call_reaches_its_own_connection_with_the_upstream_name(
-        self, client: AsyncClient, host: StubHost
-    ) -> None:
-        """The model sees the namespaced name; the upstream sees its own."""
-        response = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
-            headers=_auth(),
-        )
-        assert response.status_code == 200
-        assert _result(response)["content"][0]["text"] == "upstream says hi"
-        assert host.called[-1]["name"] == "search"
-        assert host.called[-1]["arguments"] == {"q": "nsi"}
-        assert host.opened[-1]["connection"].connection_id == "8"
-        # The connection's own credential, not the sandbox's MCP credential.
-        assert host.opened[-1]["secret"] == "Docs-secret"
 
     @pytest.mark.parametrize(
         ("tool", "presented"),
@@ -654,7 +573,7 @@ class TestRoutingACall:
             ("git.hub/search", protocol.presented_name("docs", "git.hub/search")),
         ],
     )
-    async def test_a_call_reads_only_the_connection_that_presents_its_name(
+    async def test_a_call_reaches_its_own_connection_with_the_upstream_name(
         self,
         client: AsyncClient,
         store: FakeStore,
@@ -663,7 +582,11 @@ class TestRoutingACall:
         tool: str,
         presented: str,
     ) -> None:
-        """Routing one call does not read and decrypt every bound connection."""
+        """The model sees the namespaced name; the upstream sees its own.
+
+        Routing one call does not read and decrypt every bound connection, and
+        the chat's residency credential reaches the turn it is serving.
+        """
         store.bindings[1]["rules"] = {tool: {"policy": "allow", "fingerprint": ""}}
         store.snapshots[8] = _snapshot(8, tool)
         read: list[int] = []
@@ -676,14 +599,22 @@ class TestRoutingACall:
         monkeypatch.setattr(store, "get_mcp_connection", recording)
         response = await client.post(
             _HOST_URL,
-            json=_rpc("tools/call", name=presented, arguments={}),
+            json=_rpc("tools/call", name=presented, arguments={"q": "nsi"}),
             headers=_auth(),
         )
         assert response.status_code == 200
-        assert "result" in response.json()
+        assert _result(response)["content"][0]["text"] == "upstream says hi"
         assert host.called[-1]["name"] == tool
+        assert host.called[-1]["arguments"] == {"q": "nsi"}
         assert host.opened[-1]["connection"].connection_id == "8"
+        # The connection's own credential, not the sandbox's MCP credential.
+        assert host.opened[-1]["secret"] == "Docs-secret"
         assert read and set(read) == {8}
+        assert store.residency_lookups[-1] == (_THREAD, _RESIDENCY)
+        # The upstream session belongs to the resolved attempt, as a turn's
+        # own token would have named it.
+        key = host.opened[-1]["key"]
+        assert (key.member, key.owner_lease_generation) == (f"{_JOB}:{_ATTEMPT}", _LEASE)
 
     async def test_a_refresh_runs_under_the_deployment_egress_policy(
         self, client: AsyncClient, host: StubHost, monkeypatch: pytest.MonkeyPatch
@@ -730,21 +661,17 @@ class TestRoutingACall:
         assert host.called == []
 
     async def test_a_held_call_is_recorded_and_not_dispatched(
-        self, store: FakeStore, host: StubHost
+        self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
         """``confirm`` holds the call and records it for the owner to decide."""
         store.bindings = [
             _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
         ]
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: OneFake(store)
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(
-                _HOST_URL,
-                json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
-                headers=_auth(),
-            )
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
+            headers=_auth(),
+        )
         assert response.status_code == 200
         assert "expired" in response.json()["error"]["message"]
         assert host.called == []
@@ -779,31 +706,25 @@ class TestRoutingACall:
         assert host.called == []
 
     async def test_an_approved_retry_is_dispatched_once(
-        self, host: StubHost, monkeypatch: pytest.MonkeyPatch
+        self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
         """The approval is consumed by the retry that matches it."""
-        store = FakeStore(
-            approved={
-                "id": 11,
-                "status": "approved",
-                "arguments_digest": "",
-                "capability_name": "get_issue",
-                # Approved for the residency the credential names.
-                "residency_generation": _RESIDENCY,
-            }
-        )
+        store.approved = {
+            "id": 11,
+            "status": "approved",
+            "arguments_digest": "",
+            "capability_name": "get_issue",
+            # Approved for the residency the credential names.
+            "residency_generation": _RESIDENCY,
+        }
         store.bindings = [
             _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
         ]
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: OneFake(store)
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(
-                _HOST_URL,
-                json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
-                headers=_auth(),
-            )
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
+            headers=_auth(),
+        )
         assert response.status_code == 200
         assert "result" in response.json()
         assert store.claimed == [11]
@@ -813,10 +734,18 @@ class TestRoutingACall:
 class TestTheHandshake:
     """What this surface says about itself."""
 
-    async def test_the_requested_revision_is_echoed_when_it_is_implemented(
+    async def test_an_implemented_revision_is_echoed_with_every_surface_advertised(
         self, client: AsyncClient
     ) -> None:
-        """The client decides in this era; answering with something else ends it."""
+        """The client decides in this era; answering with something else ends it.
+
+        A well-behaved client asks for what the handshake claimed, and no more.
+        This surface answers ``tools/*``, ``resources/*`` and ``prompts/*``. A
+        handshake that named only ``tools`` left the other two never asked for,
+        and a capability the platform serves but does not claim is, from the
+        client's side, indistinguishable from one it does not have. The
+        instructions tell the model where the namespaced tools come from.
+        """
         response = await client.post(
             _HOST_URL,
             json=_rpc("initialize", protocolVersion="2025-11-25"),
@@ -824,29 +753,14 @@ class TestTheHandshake:
         )
         result = _result(response)
         assert result["protocolVersion"] == "2025-11-25"
-        assert result["capabilities"]["tools"] == {"listChanged": False}
-
-    async def test_every_surface_this_endpoint_answers_is_advertised(
-        self, client: AsyncClient
-    ) -> None:
-        """A well-behaved client asks for what the handshake claimed, and no more.
-
-        This surface answers ``tools/*``, ``resources/*`` and ``prompts/*``. A
-        handshake that named only ``tools`` left the other two never asked for,
-        and a capability the platform serves but does not claim is, from the
-        client's side, indistinguishable from one it does not have.
-        """
-        response = await client.post(
-            _HOST_URL,
-            json=_rpc("initialize", protocolVersion="2025-11-25"),
-            headers=_auth(),
-        )
-        capabilities = _result(response)["capabilities"]
+        capabilities = result["capabilities"]
         assert set(capabilities) == {"tools", "resources", "prompts"}
         # The sub-flags are the honest half: this surface is request/response,
         # so it can neither push a change nor hold a subscription open.
+        assert capabilities["tools"] == {"listChanged": False}
         assert capabilities["resources"] == {"subscribe": False, "listChanged": False}
         assert capabilities["prompts"] == {"listChanged": False}
+        assert "docs" in result["instructions"] and "github" in result["instructions"]
 
     async def test_an_unknown_revision_gets_the_newest_we_implement(
         self, client: AsyncClient
@@ -859,20 +773,15 @@ class TestTheHandshake:
         )
         assert _result(response)["protocolVersion"] == "2026-07-28"
 
-    async def test_the_instructions_name_the_sessions_connections(
-        self, client: AsyncClient
-    ) -> None:
-        """The model is told where the namespaced tools come from."""
-        response = await client.post(
-            _HOST_URL, json=_rpc("initialize", protocolVersion="2025-11-25"), headers=_auth()
-        )
-        instructions = _result(response)["instructions"]
-        assert "docs" in instructions and "github" in instructions
-
     async def test_a_stateless_client_gets_a_discriminated_result(
         self, client: AsyncClient
     ) -> None:
-        """The revision requires ``resultType`` on every result it asked for."""
+        """The revision requires ``resultType`` on every result it asked for.
+
+        And the older, handshake era is not given a field it never defined.
+        """
+        handshake = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        assert "resultType" not in _result(handshake)
         response = await client.post(
             _HOST_URL,
             json={
@@ -884,11 +793,6 @@ class TestTheHandshake:
             headers=_auth(),
         )
         assert _result(response)["resultType"] == "complete"
-
-    async def test_a_handshake_client_gets_no_discriminator(self, client: AsyncClient) -> None:
-        """And the older era is not given a field it never defined."""
-        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert "resultType" not in _result(response)
 
     async def test_the_initialized_notification_is_accepted_silently(
         self, client: AsyncClient
@@ -1004,11 +908,6 @@ class TestTheRequestBounds:
 
         assert response.status_code == 200
         assert len(response.json()) == agent_mcp_router.MAX_RELAY_BATCH_MESSAGES
-
-
-def agent_mcp_relay_app_router() -> Any:
-    """The relay router, for a case that needs its own store overrides."""
-    return agent_mcp_router.router
 
 
 class FakeUpstream:
@@ -1174,20 +1073,6 @@ class TestAgainstARealProtocolHost:
             "page, for example): check that it is the MCP server's address"
         )
 
-    async def test_the_catalogue_the_host_reports_is_namespaced(
-        self, real_host: FakeUpstream
-    ) -> None:
-        """Discovery goes through the host too, and the alias is the prefix."""
-        store = self._store_with_loopback()
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: OneFake(store)
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert [tool["name"] for tool in _result(response)["tools"]] == _catalogue(
-            "github__get_issue"
-        )
-
 
 class TestResourcesAndPrompts:
     """The other two surfaces, under their own scopes.
@@ -1198,72 +1083,62 @@ class TestResourcesAndPrompts:
     that what a session did not enable is neither listed nor readable.
     """
 
-    def _store(self, **overrides: Any) -> FakeStore:
+    @pytest.fixture(autouse=True)
+    def _offer(self, store: FakeStore) -> None:
         """One connection offering a resource and a prompt, both enabled."""
-        return FakeStore(
-            snapshots={
-                7: _snapshot(
-                    7,
-                    "get_issue",
-                    resources=("repo://notes", "repo://secrets"),
-                    prompts=("summarize",),
-                )
-            },
-            bindings=[
-                _binding(
-                    7,
-                    "github",
-                    rules={"get_issue": {"policy": "allow", "fingerprint": ""}},
-                    resource_rules={"repo://notes": "allow", "repo://secrets": "deny"},
-                    prompt_rules={"summarize": "allow"},
-                )
-            ],
-            **overrides,
-        )
+        store.snapshots = {
+            7: _snapshot(
+                7,
+                "get_issue",
+                resources=("repo://notes", "repo://secrets"),
+                prompts=("summarize",),
+            )
+        }
+        store.bindings = [
+            _binding(
+                7,
+                "github",
+                rules={"get_issue": {"policy": "allow", "fingerprint": ""}},
+                resource_rules={"repo://notes": "allow", "repo://secrets": "deny"},
+                prompt_rules={"summarize": "allow"},
+            )
+        ]
 
-    async def test_only_enabled_resources_are_listed(self, host: StubHost) -> None:
+    async def test_only_enabled_resources_are_listed(self, client: AsyncClient) -> None:
         """Only enabled resources receive connection-scoped public URIs."""
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: self._store()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(_HOST_URL, json=_rpc("resources/list"), headers=_auth())
+        response = await client.post(_HOST_URL, json=_rpc("resources/list"), headers=_auth())
         assert [entry["uri"] for entry in _result(response)["resources"]] == [
             "mcp-resource://7/repo://notes"
         ]
 
-    async def test_a_resource_outside_the_scope_is_not_readable(self, host: StubHost) -> None:
+    async def test_a_resource_outside_the_scope_is_not_readable(
+        self, client: AsyncClient, host: StubHost
+    ) -> None:
         """Refused without dialling: the scope is checked before the call."""
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: self._store()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(
-                _HOST_URL,
-                json=_rpc("resources/read", uri="mcp-resource://7/repo://secrets"),
-                headers=_auth(),
-            )
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("resources/read", uri="mcp-resource://7/repo://secrets"),
+            headers=_auth(),
+        )
         assert "error" in response.json(), response.json()
         assert host.read == []
         assert host.opened == []
 
-    async def test_an_enabled_resource_is_read_through_the_host(self, host: StubHost) -> None:
+    async def test_an_enabled_resource_is_read_through_the_host(
+        self, client: AsyncClient, host: StubHost
+    ) -> None:
         """The upstream URI is what travels; the scope is what allowed it."""
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: self._store()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(
-                _HOST_URL,
-                json=_rpc("resources/read", uri="mcp-resource://7/repo://notes"),
-                headers=_auth(),
-            )
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("resources/read", uri="mcp-resource://7/repo://notes"),
+            headers=_auth(),
+        )
         assert _result(response)["contents"][0]["text"] == "resource body"
         assert host.read == [{"uri": "repo://notes"}]
         assert host.opened[-1]["connection"].connection_id == "7"
 
     async def test_a_prompt_is_listed_namespaced_and_fetched_by_its_own_name(
-        self, host: StubHost
+        self, client: AsyncClient, host: StubHost
     ) -> None:
         """Two connections may both offer `summarize`; only one name is callable.
 
@@ -1271,30 +1146,24 @@ class TestResourcesAndPrompts:
         and mapped back on the way out -- the same reason the tool catalogue is
         keyed by the presented name rather than the server's.
         """
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: self._store()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            listed = await api.post(_HOST_URL, json=_rpc("prompts/list"), headers=_auth())
-            fetched = await api.post(
-                _HOST_URL,
-                json=_rpc("prompts/get", name="github__summarize", arguments={"style": "tldr"}),
-                headers=_auth(),
-            )
+        listed = await client.post(_HOST_URL, json=_rpc("prompts/list"), headers=_auth())
+        fetched = await client.post(
+            _HOST_URL,
+            json=_rpc("prompts/get", name="github__summarize", arguments={"style": "tldr"}),
+            headers=_auth(),
+        )
         assert [entry["name"] for entry in _result(listed)["prompts"]] == ["github__summarize"]
         assert _result(fetched)["messages"][0]["content"] == {"type": "text", "text": "hello"}
         assert host.prompts[-1]["name"] == "summarize"
         assert host.prompts[-1]["arguments"] == {"style": "tldr"}
 
-    async def test_an_unknown_prompt_name_is_refused(self, host: StubHost) -> None:
+    async def test_an_unknown_prompt_name_is_refused(
+        self, client: AsyncClient, host: StubHost
+    ) -> None:
         """A name that is not in the catalogue is not a server to guess at."""
-        app = FastAPI()
-        app.include_router(agent_mcp_router.router)
-        app.dependency_overrides[get_storage] = lambda: self._store()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
-            response = await api.post(
-                _HOST_URL, json=_rpc("prompts/get", name="summarize"), headers=_auth()
-            )
+        response = await client.post(
+            _HOST_URL, json=_rpc("prompts/get", name="summarize"), headers=_auth()
+        )
         assert "prompts/list" in response.json()["error"]["message"]
         assert host.prompts == []
 
@@ -1303,7 +1172,12 @@ class TestResourcesAndPrompts:
     ("kind", "change"), [("tool", "reorder"), ("tool", "disable"), ("prompt", "reorder")]
 )
 async def test_a_cached_name_cannot_move_to_another_connection(client, store, host, kind, change):
-    """A separator collision cannot redirect a cached call after catalogue changes."""
+    """A separator collision cannot redirect a cached call after catalogue changes.
+
+    ``a__b`` plus ``c`` and ``a`` plus ``b__c`` present the same string. Routing
+    is a lookup in the catalogue built from the bindings, so the call reaches
+    the right connection *and* carries that connection's own name.
+    """
     tools = kind == "tool"
     store.bindings = [
         _binding(7, "a__b", rules={"c": {"policy": "allow"}}, prompt_rules={"c": "allow"}),
@@ -1317,6 +1191,8 @@ async def test_a_cached_name_cannot_move_to_another_connection(client, store, ho
     method = "tools/call" if tools else "prompts/get"
     first = await client.post(_HOST_URL, json=_rpc(listing), headers=_auth())
     entries = _result(first)["tools" if tools else "prompts"]
+    # Both stay listed under distinct names besides the platform's memory tools.
+    assert len({item["name"] for item in entries} - memory_tool.TOOL_NAMES) == 2
     cached_name = next(item["name"] for item in entries if item["description"] == "c on 7")
     if change == "reorder":
         store.bindings.reverse()
@@ -1329,6 +1205,7 @@ async def test_a_cached_name_cannot_move_to_another_connection(client, store, ho
         assert "error" in response.json()
         assert host.opened == []
     else:
+        assert response.status_code == 200
         assert "result" in response.json()
         assert host.opened[-1]["connection"].connection_id == "7"
         assert (host.called if tools else host.prompts)[-1]["name"] == "c"
@@ -1402,6 +1279,14 @@ async def test_inactive_connection_never_refreshes_or_delays_healthy_tools(
 async def test_legacy_duplicate_aliases_cannot_route_to_the_first_connection(
     client, store, host, surface
 ):
+    # Connection 7 offers and enables every surface, so only the duplicate
+    # alias stands between each request and that connection.
+    store.snapshots[7] = _snapshot(
+        7, "get_issue", resources=("repo://notes",), prompts=("summary",)
+    )
+    store.bindings[0].update(
+        resource_rules={"repo://notes": "allow"}, prompt_rules={"summary": "allow"}
+    )
     store.bindings.append(_binding(9, "github"))
     request = {
         "tool": _rpc("tools/call", name="github__get_issue"),

@@ -117,9 +117,8 @@ async function previewUpload(bytes: number[]) {
   fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
 }
 const utf8 = (text: string) => new TextEncoder().encode(text);
+// A binary file (no UTF-8, and NUL bytes among the rest) fails both checks below.
 it.each([
-  // A PNG's header: 0x89 is no UTF-8, and NUL bytes are among the rest.
-  ['a binary file', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48]],
   // "café" in Windows-1252, which `file.text()` read as "caf\uFFFD" and sent.
   ['a file in another encoding', [0x63, 0x61, 0x66, 0xe9]],
   // UTF-8 allows NUL; the API's body check does not.

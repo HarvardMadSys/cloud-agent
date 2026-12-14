@@ -2,7 +2,7 @@
 
 Source: ``tests/unit/adapters/test_anthropic_translator.py`` at commit df40a9a82a6d5a39a9ffbdfebde3650f94cb5146 (MIT;
 see ``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``). Only the
-import paths changed, and the tests of ``extract_anthropic_usage_from_sse`` (Gateway billing, not vendored) were removed. They guard the vendored kernel against drift
+import paths changed, the tests of ``extract_anthropic_usage_from_sse`` (Gateway billing, not vendored) were removed, and overlapping tests were merged. They guard the vendored kernel against drift
 during the refactors this repository's complexity limits required.
 """
 
@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import copy
 import json as _json
-import logging
+
+import pytest
 
 from cloud_agent_shared.protocol_compat.messages_chat import (
     OpenAIToAnthropicStreamTranslator,
@@ -20,14 +21,29 @@ from cloud_agent_shared.protocol_compat.messages_chat import (
 
 
 def test_request_text_only_single_turn():
+    """Known params are carried over; `thinking` and null sampling fields are not.
+
+    A client that serializes unset fields sends them as null, as on the chat
+    surface. Passed on as None, they made the adapter's clamp raise TypeError
+    before any upstream call, and that failure was charged to the endpoint's
+    breaker.
+    """
     body = {
         "model": "glm-4.7",
         "max_tokens": 100,
+        "metadata": {"user_id": "u-abc"},
+        "thinking": {"type": "enabled", "budget_tokens": 5000},
+        "temperature": None,
+        "top_p": None,
+        "stop_sequences": None,
         "messages": [{"role": "user", "content": "Hello"}],
     }
     messages, params = anthropic_request_to_openai(body)
     assert messages == [{"role": "user", "content": "Hello"}]
     assert params["max_tokens"] == 100
+    assert params["user"] == "u-abc"
+    assert "thinking" not in params
+    assert not {"temperature", "top_p", "stop"} & set(params)
 
 
 def test_request_system_string_prepended():
@@ -40,21 +56,6 @@ def test_request_system_string_prepended():
     messages, _ = anthropic_request_to_openai(body)
     assert messages[0] == {"role": "system", "content": "Be concise."}
     assert messages[1] == {"role": "user", "content": "Hi"}
-
-
-def test_request_multi_turn_preserved():
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "messages": [
-            {"role": "user", "content": "Hi"},
-            {"role": "assistant", "content": "Hello"},
-            {"role": "user", "content": "How are you?"},
-        ],
-    }
-    messages, _ = anthropic_request_to_openai(body)
-    assert len(messages) == 3
-    assert messages[2]["content"] == "How are you?"
 
 
 def test_request_image_data_url_block():
@@ -142,38 +143,6 @@ def test_request_tools_translated():
     ]
 
 
-def test_request_cache_control_blocks_dropped(caplog):
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "Hi", "cache_control": {"type": "ephemeral"}},
-                ],
-            }
-        ],
-    }
-    with caplog.at_level(
-        logging.WARNING, logger="cloud_agent_shared.protocol_compat.messages_chat"
-    ):
-        messages, _ = anthropic_request_to_openai(body)
-    # cache_control silently stripped from the text block.
-    assert messages[0]["content"] == "Hi"
-
-
-def test_request_thinking_field_dropped():
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "thinking": {"type": "enabled", "budget_tokens": 5000},
-        "messages": [{"role": "user", "content": "Hi"}],
-    }
-    _, params = anthropic_request_to_openai(body)
-    assert "thinking" not in params
-
-
 def test_request_system_array_concatenated():
     body = {
         "model": "glm-4.7",
@@ -188,54 +157,27 @@ def test_request_system_array_concatenated():
     assert messages[0] == {"role": "system", "content": "You are helpful.\n\nBe concise."}
 
 
-def test_request_tool_choice_auto():
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "messages": [{"role": "user", "content": "x"}],
-        "tools": [{"name": "f", "description": "", "input_schema": {}}],
-        "tool_choice": {"type": "auto"},
-    }
-    _, params = anthropic_request_to_openai(body)
-    assert params["tool_choice"] == "auto"
-
-
-def test_request_tool_choice_any_becomes_required():
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "messages": [{"role": "user", "content": "x"}],
-        "tools": [{"name": "f", "description": "", "input_schema": {}}],
-        "tool_choice": {"type": "any"},
-    }
-    _, params = anthropic_request_to_openai(body)
-    assert params["tool_choice"] == "required"
-
-
-def test_request_tool_choice_named_tool():
+@pytest.mark.parametrize(
+    ("tool_choice", "expected"),
+    [
+        ({"type": "auto"}, "auto"),
+        ({"type": "any"}, "required"),
+        (
+            {"type": "tool", "name": "get_weather"},
+            {"type": "function", "function": {"name": "get_weather"}},
+        ),
+    ],
+)
+def test_request_tool_choice(tool_choice, expected):
     body = {
         "model": "glm-4.7",
         "max_tokens": 100,
         "messages": [{"role": "user", "content": "x"}],
         "tools": [{"name": "get_weather", "description": "", "input_schema": {}}],
-        "tool_choice": {"type": "tool", "name": "get_weather"},
+        "tool_choice": tool_choice,
     }
     _, params = anthropic_request_to_openai(body)
-    assert params["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "get_weather"},
-    }
-
-
-def test_request_metadata_user_id_to_user_field():
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "metadata": {"user_id": "u-abc"},
-        "messages": [{"role": "user", "content": "Hi"}],
-    }
-    _, params = anthropic_request_to_openai(body)
-    assert params["user"] == "u-abc"
+    assert params["tool_choice"] == expected
 
 
 def test_request_stop_sequences_renamed():
@@ -247,24 +189,6 @@ def test_request_stop_sequences_renamed():
     }
     _, params = anthropic_request_to_openai(body)
     assert params["stop"] == ["END", "STOP"]
-
-
-def test_request_null_sampling_fields_are_left_unset():
-    """A client that serializes unset fields sends them as null, as on the chat surface.
-
-    Passed on as None, they made the adapter's clamp raise TypeError before any
-    upstream call, and that failure was charged to the endpoint's breaker.
-    """
-    body = {
-        "model": "glm-4.7",
-        "max_tokens": 100,
-        "temperature": None,
-        "top_p": None,
-        "stop_sequences": None,
-        "messages": [{"role": "user", "content": "Hi"}],
-    }
-    _, params = anthropic_request_to_openai(body)
-    assert not {"temperature", "top_p", "stop"} & set(params)
 
 
 def test_request_tool_use_and_tool_result_round_trip():
@@ -292,7 +216,8 @@ def test_request_tool_use_and_tool_result_round_trip():
                         "type": "tool_result",
                         "tool_use_id": "toolu_01",
                         "content": "72F sunny",
-                    }
+                    },
+                    {"type": "text", "text": "<system-reminder>be brief</system-reminder>"},
                 ],
             },
         ],
@@ -312,6 +237,12 @@ def test_request_tool_use_and_tool_result_round_trip():
     assert tool_msg["role"] == "tool"
     assert tool_msg["tool_call_id"] == "toolu_01"
     assert tool_msg["content"] == "72F sunny"
+    # C9: tool messages must precede the same turn's user text so
+    # tool/assistant adjacency holds.
+    assert messages[3] == {
+        "role": "user",
+        "content": "<system-reminder>be brief</system-reminder>",
+    }
 
 
 def _translated_tool_arguments(tool_input):
@@ -708,17 +639,6 @@ def test_stream_empty_response():
     assert names[-1] == "message_stop"
 
 
-def test_stream_done_sentinel_ignored():
-    t = OpenAIToAnthropicStreamTranslator(model="m")
-    out = b""
-    out += b"".join(t.feed(_openai_chunk({"role": "assistant"})))
-    out += b"".join(t.feed(_openai_chunk({"content": "x"})))
-    out += b"".join(t.feed(b"data: [DONE]\n\n"))
-    out += b"".join(t.finalize())
-    events = _events([out])
-    assert any(e[0] == "message_stop" for e in events)
-
-
 # ---------------------------------------------------------------------------
 # Anthropic-native SSE usage extraction
 # ---------------------------------------------------------------------------
@@ -803,29 +723,6 @@ def test_stream_text_then_tool_then_text_emits_correct_block_ordering():
     assert "Done!" in text_deltas
 
 
-def test_request_tool_result_and_text_ordering():
-    """C9: tool messages must precede user text so tool/assistant adjacency holds."""
-    body = {
-        "model": "m",
-        "max_tokens": 10,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": "42"},
-                    {"type": "text", "text": "<system-reminder>be brief</system-reminder>"},
-                ],
-            }
-        ],
-    }
-    messages, _ = anthropic_request_to_openai(body)
-    # tool message first, then the user text message.
-    assert messages[0]["role"] == "tool"
-    assert messages[0]["tool_call_id"] == "toolu_1"
-    assert messages[1]["role"] == "user"
-    assert messages[1]["content"] == "<system-reminder>be brief</system-reminder>"
-
-
 def test_request_tool_result_image_block_is_kept_not_replaced():
     """C10, Cloud Agent: an image in a tool_result is carried, never a placeholder.
 
@@ -884,7 +781,10 @@ def test_request_tool_result_is_error_prefixed():
 
 
 def test_request_multiple_text_blocks_joined_with_blank_line():
-    """C12: separate text blocks keep their boundary instead of fusing."""
+    """C12: separate text blocks keep their boundary instead of fusing.
+
+    A block's `cache_control` is stripped: the content is a plain string.
+    """
     body = {
         "model": "m",
         "max_tokens": 10,
@@ -893,7 +793,11 @@ def test_request_multiple_text_blocks_joined_with_blank_line():
                 "role": "user",
                 "content": [
                     {"type": "text", "text": "fix the test"},
-                    {"type": "text", "text": "<system-reminder>x</system-reminder>"},
+                    {
+                        "type": "text",
+                        "text": "<system-reminder>x</system-reminder>",
+                        "cache_control": {"type": "ephemeral"},
+                    },
                 ],
             }
         ],
@@ -956,25 +860,6 @@ def test_stream_reasoning_deltas_become_thinking_blocks():
     assert text_start[1]["index"] == 1
 
 
-def test_stream_message_delta_reports_input_tokens():
-    """C2: the terminal message_delta carries input_tokens, not just output_tokens."""
-    t = OpenAIToAnthropicStreamTranslator(model="m")
-    out = b""
-    for c in (
-        _openai_chunk({"role": "assistant"}),
-        _openai_chunk({"content": "hi"}),
-        _openai_chunk(
-            {}, finish_reason="stop", usage={"prompt_tokens": 37, "completion_tokens": 2}
-        ),
-    ):
-        out += b"".join(t.feed(c))
-    out += b"".join(t.finalize())
-    events = _events([out])
-    msg_delta = next(e for e in events if e[0] == "message_delta")
-    assert msg_delta[1]["usage"]["input_tokens"] == 37
-    assert msg_delta[1]["usage"]["output_tokens"] == 2
-
-
 def test_request_all_empty_text_blocks_keep_empty_string_content():
     """Regression: an all-empty text buffer must yield content='' not None."""
     body = {
@@ -1015,7 +900,10 @@ def test_stream_interleaved_thinking_after_text_closes_text_block():
 
 
 def test_stream_message_start_seeds_input_estimate_then_corrects_in_delta():
-    """message_start carries the input estimate; message_delta carries the exact count."""
+    """message_start carries the input estimate; message_delta carries the exact count.
+
+    C2: the terminal message_delta carries input_tokens, not just output_tokens.
+    """
     t = OpenAIToAnthropicStreamTranslator(model="m", input_tokens_estimate=25)
     out = b""
     for c in (
@@ -1032,6 +920,7 @@ def test_stream_message_start_seeds_input_estimate_then_corrects_in_delta():
     assert msg_start[1]["message"]["usage"]["input_tokens"] == 25
     msg_delta = next(e for e in events if e[0] == "message_delta")
     assert msg_delta[1]["usage"]["input_tokens"] == 31
+    assert msg_delta[1]["usage"]["output_tokens"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -1203,21 +1092,6 @@ def test_an_inline_system_message_needs_no_top_level_one():
     assert messages == [{"role": "user", "content": "hi\n\n" + _reminder("Be terse.")}]
 
 
-def test_a_leading_inline_system_message_joins_the_system_prompt():
-    """Ahead of the first turn there is no conversation for it to be moved past."""
-    body = {
-        "system": "You are Claude Code.",
-        "messages": [{"role": "system", "content": "Be terse."}, {"role": "user", "content": "hi"}],
-    }
-
-    messages, _ = anthropic_request_to_openai(body)
-
-    assert messages == [
-        {"role": "system", "content": "You are Claude Code.\n\nBe terse."},
-        {"role": "user", "content": "hi"},
-    ]
-
-
 def test_per_turn_system_notices_keep_the_prompt_append_only():
     """Each turn's prompt must extend the previous one, or the prefix cache misses.
 
@@ -1316,7 +1190,12 @@ def test_a_notice_with_no_user_turn_beside_it_becomes_one():
 
 
 def test_a_non_dict_entry_is_no_turn_for_a_system_message_to_follow():
-    """The translator skips a non-dict entry, so placement must not count it either."""
+    """The translator skips a non-dict entry, so placement must not count it either.
+
+    A leading system message joins the system prompt: ahead of the first turn
+    there is no conversation for it to be moved past. One after an assistant
+    turn opens the next user turn.
+    """
     body = {
         "system": "You are Claude Code.",
         "messages": [

@@ -111,14 +111,6 @@ describe('LocaleProvider', () => {
     await vi.waitFor(() => expect(chunk.requests).toBe(1));
   });
 
-  it('never fetches the Chinese for a reader of English', async () => {
-    await mount();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expectShown('en', 'en', 'My Settings', 'en');
-    expectSettling(false);
-    expect(chunk.requests).toBe(0);
-  });
-
   it('shows a stored Chinese only once its dictionary has loaded', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount();
@@ -149,7 +141,11 @@ describe('LocaleProvider', () => {
 
   it('stores a choice at once and shows it once its dictionary has loaded', async () => {
     const page = await mount();
+    // A reader of English never fetches the Chinese.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expectShown('en', 'en', 'My Settings', 'en');
+    expectSettling(false);
+    expect(chunk.requests).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');

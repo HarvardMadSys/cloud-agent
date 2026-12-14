@@ -7,6 +7,7 @@ runs provider mutations inline with an HTTP request.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -14,10 +15,15 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import SecretStr
+
 from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
+from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
@@ -40,7 +46,13 @@ from cloud_agent.ports.external.compute_provider import ProviderError, ResourceR
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
+from cloud_agent.schemas.compute import (
+    AddComputeConnection,
+    ChameleonDefaults,
+    CloudLabAutoscalingPolicy,
+    CloudLabDefaults,
+    RenewalPolicy,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -55,7 +67,6 @@ if TYPE_CHECKING:
     )
     from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
     from cloud_agent.schemas.compute import (
-        AddComputeConnection,
         AddDeploymentProfile,
         AddServerRequest,
         AutomaticDeploymentSetup,
@@ -176,8 +187,7 @@ class ComputeCommands:
         profiles = await self.deployment_profiles()
         providers = []
         for entry in self.registry.entries.values():
-            defaults = await self.cloudlab_defaults() if entry.id == "cloudlab" else {}
-            providers.append(entry.catalog(defaults))
+            providers.append(entry.catalog(await self.provider_defaults(entry.id)))
         return {
             "providers": providers,
             "deployment_profiles": [{"id": p.id, "label": p.label} for p in profiles.values()],
@@ -363,6 +373,27 @@ class ComputeCommands:
         )
         return {"removed": True, "control_plane": control_plane_leftovers(row)}
 
+    async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
+        """The saved defaults a provider's forms start from; none for one without."""
+        if provider_id == "cloudlab":
+            return await self.cloudlab_defaults()
+        if provider_id == "chameleon":
+            return await self.chameleon_defaults()
+        return {}
+
+    async def chameleon_defaults(self) -> dict[str, Any]:
+        """Return validated effective defaults for new Chameleon servers."""
+        self.registry.get("chameleon")
+        stored = await self.repository.provider_defaults("chameleon")
+        return ChameleonDefaults.model_validate(stored).model_dump(mode="json")
+
+    async def set_chameleon_defaults(self, defaults: ChameleonDefaults) -> dict[str, Any]:
+        """Replace the non-secret defaults new Chameleon servers start from."""
+        self.registry.get("chameleon")
+        return await self.repository.set_provider_defaults(
+            "chameleon", defaults.model_dump(mode="json")
+        )
+
     async def cloudlab_defaults(self) -> dict[str, Any]:
         """Return validated effective defaults for the configured CloudLab adapter."""
         self.registry.get("cloudlab")
@@ -531,6 +562,27 @@ class ComputeCommands:
         )
         return public_connection(row)
 
+    async def generate_ssh_key(self, name: str) -> dict[str, Any]:
+        """Save a new Ed25519 SSH key made here, for the nodes it will reach.
+
+        Its private half goes only to the encrypted store, as a pasted key's
+        does, and is never returned; the saved key carries its public half.
+        """
+        private_key = (
+            Ed25519PrivateKey.generate()
+            .private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.OpenSSH,
+                serialization.NoEncryption(),
+            )
+            .decode()
+        )
+        return await self.create_connection(
+            AddComputeConnection(
+                name=name, provider_id="existing_ssh", secret=SecretStr(private_key)
+            )
+        )
+
     async def update_connection(
         self, connection_id: str, request: UpdateComputeConnection
     ) -> dict[str, Any]:
@@ -583,15 +635,19 @@ class ComputeCommands:
         return public_connection(row)
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
-        """Check credential material; cloud adapters may additionally verify access."""
+        """Check credential material; cloud adapters may additionally verify access.
+
+        Check keeps the configuration the credential validates to, as a save
+        does, so an SSH key saved without its public half gains it.
+        """
         row = await self._connection(connection_id)
         entry = self.registry.get(row["provider_id"])
         secret = self.secrets.decrypt(connection_id, entry.id, row["secret_ciphertext"])
-        entry.validate_secret(row["configuration"], secret)
+        configuration = entry.validate_secret(row["configuration"], secret)
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
         try:
-            await entry.validate_connection(connection_id, row["configuration"])
+            await entry.validate_connection(connection_id, configuration)
         except ProviderError as exc:
             if exc.code == "credential_invalid":
                 await self._keep_refusal(connection_id, row["revision"])
@@ -600,7 +656,7 @@ class ComputeCommands:
             connection_id=connection_id,
             name=row["name"],
             provider_id=entry.id,
-            configuration=row["configuration"],
+            configuration=configuration,
             secret_ciphertext=row["secret_ciphertext"],
             masked_summary=row["masked_summary"],
             status="verified",
@@ -1148,6 +1204,26 @@ class ComputeCommands:
             )
         return row
 
+    async def _running_release(self) -> str | None:
+        """The commit this control plane deploys, when its Host bundle ships with it.
+
+        Read off the event loop through the reconciler's memoized loader. Only
+        Add server's preference rests on it, so a bundle that cannot be read,
+        for whatever reason, means no release rather than a failed request.
+        """
+        if self.automatic_setup is None:
+            return None
+        try:
+            release = await asyncio.to_thread(
+                load_control_plane_host_release, self.automatic_setup.release_directory
+            )
+        except Exception as exc:
+            logger.warning(
+                "compute_running_release_unreadable", extra={"error_type": type(exc).__name__}
+            )
+            return None
+        return None if release is None else release.sha
+
     async def _deployment_profile(self, requested: str | None) -> DeploymentProfile:
         """Choose configured setup capacity without sharing a live sandbox manager endpoint."""
         profiles = await self.deployment_profiles()
@@ -1176,11 +1252,33 @@ class ComputeCommands:
             for row in allocations
             if row.get("observed_state") not in {"terminated", "absent"}
         }
-        for profile in profiles.values():
-            if profile.id not in occupied and profile.id not in reserved:
-                # The repository rechecks occupancy under its allocation lock.
-                # Concurrent requests may safely refuse rather than share a route.
-                return profile
+        free = [
+            profile
+            for profile in profiles.values()
+            if profile.id not in occupied and profile.id not in reserved
+        ]
+        if free:
+            # A setup keeps the release it was made from until a server on it
+            # upgrades, so an idle one can fall many releases behind, to one
+            # whose sandbox image cannot be proven any more. One on the running
+            # release comes first, then the oldest. The repository rechecks
+            # occupancy under its allocation lock; concurrent requests may
+            # safely refuse rather than share a route.
+            running = await self._running_release()
+            chosen = next(
+                (profile for profile in free if profile.deployment_sha == running), free[0]
+            )
+            if running is not None and chosen.deployment_sha != running:
+                # Its sandbox image may be refused only after the node boots.
+                logger.warning(
+                    "compute_setup_not_on_running_release",
+                    extra={
+                        "deployment_profile": chosen.id,
+                        "deployment_sha": chosen.deployment_sha,
+                        "running_sha": running,
+                    },
+                )
+            return chosen
         raise ComputeRefusal(
             "profile_unavailable",
             "All configured server setups are in use. Configure another setup before adding a server.",
@@ -1218,15 +1316,18 @@ class ComputeCommands:
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
         if provider_id in {"cloudlab", "chameleon"}:
-            # CloudLab's defaults are an administrator's settings; Chameleon's
-            # are the ones its form offers.
-            defaults = (
-                await self.cloudlab_defaults()
-                if provider_id == "cloudlab"
-                else {
-                    field["key"]: field["default"] for field in entry.fields if "default" in field
+            # An administrator's saved defaults. Chameleon's leave its form's
+            # own for what they do not cover, such as host-key checking.
+            defaults = await self.provider_defaults(provider_id)
+            if provider_id == "chameleon":
+                defaults = {
+                    **{
+                        field["key"]: field["default"]
+                        for field in entry.fields
+                        if "default" in field
+                    },
+                    **defaults,
                 }
-            )
             for field in entry.fields:
                 key = field["key"]
                 if field.get("modes") and mode not in field["modes"]:

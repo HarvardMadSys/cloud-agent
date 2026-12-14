@@ -70,7 +70,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the list of provided connections', () => {
-  it('shows each connection with its key’s models, their listed prices, and whether it is on', async () => {
+  it('shows each connection with its key’s models, their listed prices, and whether it is on, with no warning while a server reaches the relay', async () => {
     vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
       providedList([
         providedConnection({
@@ -84,6 +84,8 @@ describe('the list of provided connections', () => {
     );
     render(<ProvidedModelsSettings />);
     const house = await card();
+    expect(screen.queryByText(/No server can run provided models yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/switched off on this deployment/)).not.toBeInTheDocument();
     expect(house).toHaveTextContent('https://api.example.com/v1');
     expect(within(house).getByText('Enabled')).toBeInTheDocument();
     // Each model's verification reads as on an owner's connection.
@@ -211,11 +213,14 @@ describe('adding a provided connection', () => {
     vi.mocked(api.listOperatorModelConnections).mockResolvedValue(providedList([]));
   });
 
-  it('asks only for a name, a Base URL and a key, and saves it disabled', async () => {
+  it('starts from none, asks only for a name, a Base URL and a key, and saves it disabled', async () => {
     const save = pending<api.OperatorModelConnection>();
     vi.mocked(api.createOperatorModelConnection).mockReturnValue(save.promise);
     render(<ProvidedModelsSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a provided connection' }));
+    expect(await screen.findByText('No provided connections yet.')).toBeInTheDocument();
+    const add = screen.getByRole('button', { name: 'Add a provided connection' });
+    expect(add).toBeEnabled();
+    fireEvent.click(add);
     const form = screen.getByRole('form', { name: 'New provided connection' });
     expect(within(form).getByLabelText('API key')).toHaveAttribute('type', 'password');
     expect(within(form).getByRole('button', { name: 'Verify and save' })).toBeDisabled();
@@ -304,32 +309,7 @@ describe('adding a provided connection', () => {
     expect(within(form).queryByText('house-fast')).toBeNull();
   });
 
-  it('says plainly when the key’s model list cannot be read, is empty or is too long', async () => {
-    vi.mocked(api.createOperatorModelConnection)
-      .mockRejectedValueOnce(refusal('operator_model_listing_failed', 'Could not read.', 422))
-      .mockRejectedValueOnce(refusal('operator_model_listing_empty', 'None.', 422))
-      .mockRejectedValueOnce(refusal('operator_model_listing_too_long', 'Too many.', 422));
-    render(<ProvidedModelsSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a provided connection' }));
-    fillNew();
-    const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
-
-    submit();
-    expect(
-      await screen.findByText(/The provider’s model list could not be read with this key/),
-    ).toBeInTheDocument();
-    submit();
-    expect(
-      await screen.findByText('The provider lists no model for this key.'),
-    ).toBeInTheDocument();
-    submit();
-    expect(
-      await screen.findByText(/Limit the key at the provider to the models this deployment/),
-    ).toBeInTheDocument();
-    expect(api.createOperatorModelConnection).toHaveBeenCalledTimes(3);
-  });
-
-  it('marks the fields the server named, and says a taken name or a timeout plainly', async () => {
+  it('marks the fields the server named, and says plainly a taken name, a timeout, or a key’s model list that cannot be read, is empty or is too long', async () => {
     vi.mocked(api.createOperatorModelConnection)
       .mockRejectedValueOnce(
         refusal('invalid_model_connection', 'Check the fields.', 422, {
@@ -337,7 +317,10 @@ describe('adding a provided connection', () => {
         }),
       )
       .mockRejectedValueOnce(refusal('operator_model_connection_name_taken', 'Taken.', 409))
-      .mockRejectedValueOnce(refusal('TIMEOUT_ERROR', 'HTTP 504', 504));
+      .mockRejectedValueOnce(refusal('TIMEOUT_ERROR', 'HTTP 504', 504))
+      .mockRejectedValueOnce(refusal('operator_model_listing_failed', 'Could not read.', 422))
+      .mockRejectedValueOnce(refusal('operator_model_listing_empty', 'None.', 422))
+      .mockRejectedValueOnce(refusal('operator_model_listing_too_long', 'Too many.', 422));
     render(<ProvidedModelsSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a provided connection' }));
     fillNew();
@@ -355,7 +338,19 @@ describe('adding a provided connection', () => {
     expect(
       await screen.findByText('Verification took too long. Nothing was saved; try again later.'),
     ).toBeInTheDocument();
-    expect(api.createOperatorModelConnection).toHaveBeenCalledTimes(3);
+    submit();
+    expect(
+      await screen.findByText(/The provider’s model list could not be read with this key/),
+    ).toBeInTheDocument();
+    submit();
+    expect(
+      await screen.findByText('The provider lists no model for this key.'),
+    ).toBeInTheDocument();
+    submit();
+    expect(
+      await screen.findByText(/Limit the key at the provider to the models this deployment/),
+    ).toBeInTheDocument();
+    expect(api.createOperatorModelConnection).toHaveBeenCalledTimes(6);
   });
 });
 

@@ -64,6 +64,11 @@ async def test_two_hosts_two_sandbox_managers():
 
     assert _base_url(first) == "http://sandbox-manager-a:8092"
     assert _base_url(second) == "http://sandbox-manager-b:8092"
+    # A limitation, not a design: host rows carry a URL and no credential, so a
+    # compromised host's sandbox manager token opens every other host's sandbox
+    # manager. Making it per-host is a secret-distribution change (issue at
+    # enrollment, rotate, deliver); the day it changes, this changes visibly.
+    assert first._headers == second._headers
 
 
 async def test_an_attempt_without_enrolled_host_ownership_has_no_sandbox_manager():
@@ -129,27 +134,6 @@ async def test_a_job_without_enrolled_host_ownership_has_no_sandbox_manager():
     assert await sandbox_manager_for_job(FakeRoutingStore(), "job-unknown") is None
     assert await sandbox_manager_for_attempt(None, 1) is None
     assert await sandbox_manager_for_job(None, "job-1") is None
-
-
-async def test_every_sandbox_manager_shares_the_one_token_today():
-    """Recorded as a test because it is a limitation, not a design.
-
-    Host rows carry a URL and no credential, so a compromised host's sandbox manager
-    token opens every other host's sandbox manager. Making that per-host is a
-    secret-distribution change (issue at enrollment, rotate, deliver), not a
-    routing one. This test is here so the day it changes, it changes visibly.
-    """
-    store = FakeRoutingStore(
-        {
-            1: {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"},
-            2: {"host": "runner-b", "sandbox_manager_url": "http://sandbox-manager-b:8092"},
-        }
-    )
-
-    first = await sandbox_manager_for_attempt(store, 1)
-    second = await sandbox_manager_for_attempt(store, 2)
-
-    assert first._headers == second._headers
 
 
 @pytest.mark.parametrize("route", ["job", "attempt", "host", "probe"])
@@ -254,43 +238,23 @@ class TestSandboxManagerProbe:
         return calls
 
     @pytest.mark.asyncio
-    async def test_a_reachable_sandbox_manager_is_no_error(self, monkeypatch) -> None:
-        self._health(monkeypatch, None)
-        assert (
-            await sandbox_manager_routing.probe_sandbox_manager("h1", "http://sandbox_manager:8092")
-            is None
-        )
+    async def test_a_refused_credential_is_reported_with_its_address(self, monkeypatch) -> None:
+        """Why the probe uses an authenticated endpoint.
 
-    @pytest.mark.asyncio
-    async def test_an_unreachable_sandbox_manager_is_reported_with_its_address(
-        self, monkeypatch
-    ) -> None:
-        """The address is in the message because the address is the mistake."""
-        self._health(monkeypatch, SandboxManagerError(503, "unreachable: [Errno -3] no DNS"))
+        The second misconfiguration was a sandbox manager token that did not match. A
+        probe against something unauthenticated would have answered "fine" and
+        left it to the first job to find out. The address is in the message
+        because, as often as not, the address is the mistake.
+        """
+        self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
 
         error = await sandbox_manager_routing.probe_sandbox_manager(
             "h1", "http://sandbox-manager:8092"
         )
 
         assert error is not None
-        assert "sandbox-manager" in error
-
-    @pytest.mark.asyncio
-    async def test_a_refused_credential_is_reported_too(self, monkeypatch) -> None:
-        """Why the probe uses an authenticated endpoint.
-
-        The second misconfiguration was a sandbox manager token that did not match. A
-        probe against something unauthenticated would have answered "fine" and
-        left it to the first job to find out.
-        """
-        self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
-
-        error = await sandbox_manager_routing.probe_sandbox_manager(
-            "h1", "http://sandbox_manager:8092"
-        )
-
-        assert error is not None
         assert "credential" in error
+        assert "sandbox-manager" in error
 
     @pytest.mark.asyncio
     async def test_it_does_not_probe_on_every_heartbeat(self, monkeypatch) -> None:

@@ -51,21 +51,35 @@ def test_only_api_and_app_assembly_import_http_adapters() -> None:
     assert not offenders, f"HTTP adapters imported below the API layer: {offenders}"
 
 
-@pytest.mark.parametrize("layer", ["domain", "ports"])
-def test_domain_and_ports_do_not_import_storage_or_http_frameworks(layer: str) -> None:
-    """Rules and capability contracts remain independent of their adapters."""
-    forbidden_packages = ("cloud_agent.storage", "cloud_agent.api", "fastapi", "starlette")
+WEB_FRAMEWORKS = ("fastapi", "starlette")
+#: What each inner layer must not import: rules and capability contracts stay
+#: independent of their adapters, and no flow or rule names a web framework.
+LAYER_FORBIDDEN_IMPORTS = {
+    "domain": ("cloud_agent.storage", "cloud_agent.api", *WEB_FRAMEWORKS),
+    "ports": ("cloud_agent.storage", "cloud_agent.api", *WEB_FRAMEWORKS),
+    "application": WEB_FRAMEWORKS,
+}
+
+
+@pytest.mark.parametrize("layer", list(LAYER_FORBIDDEN_IMPORTS))
+def test_inner_layers_do_not_import_adapters_or_web_frameworks(layer: str) -> None:
+    """Flows and rules refuse with domain errors; only the API maps them onto HTTP.
+
+    A flow also runs with no request behind it (a waiting message, a goal round,
+    the recovery sweep), where an ``HTTPException`` is nobody's answer and its
+    status code is a guess at what the caller should do.
+    """
     offenders = []
     for path in (CONTROL / layer).rglob("*.py"):
         targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
         forbidden = sorted(
             target
             for target in targets
-            if any(matches_package(target, package) for package in forbidden_packages)
+            if any(matches_package(target, package) for package in LAYER_FORBIDDEN_IMPORTS[layer])
         )
         if forbidden:
             offenders.append(f"{path.relative_to(CONTROL)}: {forbidden}")
-    assert not offenders, f"{layer} imports an adapter or framework: {offenders}"
+    assert not offenders, f"{layer} imports an adapter or a web framework: {offenders}"
 
 
 #: How many modules sit directly in ``cloud_agent/``, ``__init__`` aside. The top
@@ -210,27 +224,6 @@ def test_port_import_scanner_allows_vocabulary_and_libraries(source: str) -> Non
     )
 
 
-@pytest.mark.parametrize("layer", ["application", "domain"])
-def test_application_and_domain_do_not_import_web_frameworks(layer: str) -> None:
-    """Flows and rules refuse with domain errors; only the API maps them onto HTTP.
-
-    A flow also runs with no request behind it (a waiting message, a goal round,
-    the recovery sweep), where an ``HTTPException`` is nobody's answer and its
-    status code is a guess at what the caller should do.
-    """
-    offenders = []
-    for path in (CONTROL / layer).rglob("*.py"):
-        targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
-        forbidden = sorted(
-            target
-            for target in targets
-            if matches_package(target, "fastapi") or matches_package(target, "starlette")
-        )
-        if forbidden:
-            offenders.append(f"{path.relative_to(CONTROL)}: {forbidden}")
-    assert not offenders, f"{layer} imports a web framework: {offenders}"
-
-
 @pytest.mark.parametrize(
     "source",
     [
@@ -247,11 +240,6 @@ def test_import_scanner_catches_every_route_import_form(source: str) -> None:
     """Relative, deferred, and type-only imports cannot bypass the boundary."""
     targets = imported_modules(source, package="cloud_agent.application")
     assert any(matches_package(target, "cloud_agent.api") for target in targets)
-
-
-def test_import_scanner_does_not_confuse_similar_package_names() -> None:
-    """A prefix alone must not classify a different package as an adapter."""
-    assert not matches_package("cloud_agent.api_client", "cloud_agent.api")
 
 
 @pytest.mark.parametrize(

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
@@ -59,21 +60,43 @@ def _is_admin_path(path: str) -> bool:
     return path == "/admin" or path.startswith("/admin/")
 
 
-def _admin_routes(app: FastAPI | None = None) -> list[Any]:
+def _admin_routes(app: FastAPI) -> list[Any]:
     """Every served route whose path is under ``/admin``."""
-    if app is None:
-        from cloud_agent.app import create_app
-
-        app = create_app()
     return [route for route in _flatten(app.routes) if _is_admin_path(route.path)]
 
 
-def test_every_admin_route_authenticates_the_admin_gate():
-    """A route under ``/admin`` without the gate is a finding, not a style note."""
+@pytest.fixture(scope="module")
+def served_app():
+    """The application ``create_app`` serves, assembled once, without an admin token."""
+    from cloud_agent.app import create_app
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("ADMIN_TOKEN", raising=False)
+        yield create_app()
+
+
+def test_every_admin_route_authenticates_the_admin_gate(served_app):
+    """A route under ``/admin`` without the gate is a finding, not a style note.
+
+    The walk is not answering an empty question. A refactor that stopped
+    mounting the admin routers, or that changed how ``include_router`` wraps
+    them, would leave it passing over zero routes — the same silence as no
+    test. The surfaces listed are the ones the frontend's admin pages call
+    today; if one moves, the move is a frontend change too, and this names it.
+    """
+    routes = _admin_routes(served_app)
+    paths = {route.path for route in routes}
+    assert paths, "the /admin routers are not mounted, or the walk cannot see them"
+    for expected in (
+        "/admin/agent/runs",
+        "/admin/agent/runner-hosts",
+        "/admin/agent/audit-log",
+        "/admin/agent/usage",
+        "/admin/agent/conversations",
+    ):
+        assert expected in paths, f"{expected} is no longer served; the admin UI calls it"
     unguarded = [
-        f"{sorted(route.methods)} {route.path}"
-        for route in _admin_routes()
-        if not _has_admin_gate(route)
+        f"{sorted(route.methods)} {route.path}" for route in routes if not _has_admin_gate(route)
     ]
     assert not unguarded, (
         "these /admin routes do not authenticate verify_admin_access — add it "
@@ -91,11 +114,9 @@ def _included_routers(routes: list[Any]) -> list[Any]:
     return included
 
 
-def test_admin_routers_guard_future_routes():
+def test_admin_routers_guard_future_routes(served_app):
     """Existing per-handler guards cannot protect a new handler by default."""
-    from cloud_agent.app import create_app
-
-    included = _included_routers(create_app().routes)
+    included = _included_routers(served_app.routes)
     assert included, "the route walk cannot inspect included routers"
     unguarded = []
     for route in included:
@@ -111,28 +132,7 @@ def test_admin_routers_guard_future_routes():
     assert not unguarded, f"these admin surfaces need a router-level guard: {unguarded}"
 
 
-def test_the_admin_prefix_has_routes():
-    """The walk above is not answering an empty question.
-
-    A refactor that stopped mounting the admin routers, or that changed how
-    ``include_router`` wraps them, would leave the first test passing over
-    zero routes — the same silence as no test. The surfaces listed are the
-    ones the frontend's admin pages call today; if one moves, the move is a
-    frontend change too, and this names it.
-    """
-    paths = {route.path for route in _admin_routes()}
-    assert paths, "the /admin routers are not mounted, or the walk cannot see them"
-    for expected in (
-        "/admin/agent/runs",
-        "/admin/agent/runner-hosts",
-        "/admin/agent/audit-log",
-        "/admin/agent/usage",
-        "/admin/agent/conversations",
-    ):
-        assert expected in paths, f"{expected} is no longer served; the admin UI calls it"
-
-
-async def test_every_admin_refusal_is_kept_out_of_caches(monkeypatch):
+async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch):
     """A refusal from any admin route carries ``no-store``, not only a success.
 
     The routers' own dependency marks the responses they return; FastAPI
@@ -140,14 +140,13 @@ async def test_every_admin_refusal_is_kept_out_of_caches(monkeypatch):
     application's handlers covering the path. They covered a hand-kept list of
     prefixes, which every admin router added after it was missing from.
     """
-    from cloud_agent.app import create_app
-
     monkeypatch.delenv("ADMIN_TOKEN", raising=False)
-    app = create_app()
-    routes = _admin_routes(app)
+    routes = _admin_routes(served_app)
     assert routes
     cacheable = []
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=served_app), base_url="https://test"
+    ) as client:
         for route in routes:
             method = sorted(route.methods)[0]
             path = re.sub(r"\{[^}]+\}", "x", route.path)

@@ -9,10 +9,8 @@ fake:
   against a re-enrollment, not a check the caller performs;
 * an out-of-order replica must not overwrite a younger observation, which is a
   comparison inside the UPDATE;
-* one minute keeps exactly one observation per host, which is a primary key and
-  an ``ON CONFLICT DO NOTHING``;
-* and ``ALTER TABLE ... DEFAULT gen_random_uuid()`` must give every row that
-  predates the column *its own* epoch rather than one shared value.
+* and one minute keeps exactly one observation per host, which is a primary
+  key and an ``ON CONFLICT DO NOTHING``.
 """
 
 from __future__ import annotations
@@ -61,9 +59,6 @@ async def db():
     try:
         yield pool
     finally:
-        # One test walks the schema backwards; the shared per-worker database
-        # is expected at head by every other test whatever happened here.
-        apply_migrations(config)
         await _reset()
         await pool.close()
 
@@ -159,9 +154,12 @@ async def _beat(
 # ── Writing the latest observation ────────────────────────────────────
 
 
-async def test_a_block_round_trips_with_the_servers_own_timestamps(store):
+async def test_an_accepted_block_round_trips_into_the_row_and_the_history(
+    store, capacity: PostgresHostCapacityRepository
+):
+    """The request that takes the sample is what puts it in the chart, too."""
     digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=5000)
+    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=_ENDED_MINUTE_AGE_MS)
 
     (host,) = await store.host_pool.list_runner_hosts()
     assert host["capacity_epoch"] is not None
@@ -170,19 +168,45 @@ async def test_a_block_round_trips_with_the_servers_own_timestamps(store):
     # clock: the two come from one clock that cannot jump.
     assert host["capacity_received_at"] is not None
     age = (host["capacity_received_at"] - host["capacity_sampled_at"]).total_seconds()
-    assert age == pytest.approx(5.0, abs=0.5)
+    assert age == pytest.approx(_ENDED_MINUTE_AGE_MS / 1000, abs=0.5)
+
+    history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
+    assert history is not None
+    (point,) = history["rows"]
+    assert point["cpu_percent"] == pytest.approx(37.2)
+    assert point["memory_total_bytes"] == 128 * 1024**3
+    # The instant is the one the accepting write stamped the row with, not one
+    # derived a second time from the same age: the point and the current
+    # reading are the same observation, and they say so.
+    assert point["sampled_at"] == host["capacity_sampled_at"]
+    assert point["bucket_at"] == bucket_for(host["capacity_sampled_at"])
+
+    # A heartbeat without a block leaves the last one alone.
+    await _beat(store, "runner-a", digest)
+    (listed,) = await store.host_pool.list_runner_hosts()
+    assert listed["capacity_snapshot"] is not None
 
 
-async def test_a_replayed_sample_does_not_refresh_its_timestamps(store):
+async def test_a_replayed_sample_is_not_a_new_observation_in_either_place(
+    store, capacity: PostgresHostCapacityRepository
+):
+    """A retried heartbeat refreshes no timestamp and adds no second point.
+
+    The replay would derive a newer instant and so a later minute, which is
+    exactly the point: both follow what the write *accepted*, not what arrived.
+    """
     digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=1000)
+    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=_ENDED_MINUTE_AGE_MS)
     (first,) = await store.host_pool.list_runner_hosts()
 
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=1)
+    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=100)
     (second,) = await store.host_pool.list_runner_hosts()
 
     assert second["capacity_sampled_at"] == first["capacity_sampled_at"]
     assert second["capacity_received_at"] == first["capacity_received_at"]
+    history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
+    assert history is not None
+    assert len(history["rows"]) == 1
 
 
 async def test_an_older_observation_cannot_overwrite_a_younger_one(store):
@@ -234,16 +258,6 @@ async def test_a_late_write_from_a_replaced_credential_is_refused(store):
     assert listed["capacity_snapshot"] is not None
 
 
-async def test_a_heartbeat_without_a_block_leaves_the_last_one_alone(store):
-    digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=120)
-
-    await _beat(store, "runner-a", digest)
-
-    (listed,) = await store.host_pool.list_runner_hosts()
-    assert listed["capacity_snapshot"] is not None
-
-
 async def test_re_enrollment_clears_the_observation_and_rotates_the_epoch(store):
     digest = await _enrol(store)
     await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=120)
@@ -258,26 +272,6 @@ async def test_re_enrollment_clears_the_observation_and_rotates_the_epoch(store)
 
 
 # ── Keeping the history from the heartbeat ────────────────────────────
-
-
-async def test_an_accepted_observation_is_kept_in_the_history_too(
-    store, capacity: PostgresHostCapacityRepository
-):
-    """The request that takes the sample is what puts it in the chart."""
-    digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=_ENDED_MINUTE_AGE_MS)
-
-    history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
-    assert history is not None
-    (point,) = history["rows"]
-    assert point["cpu_percent"] == pytest.approx(37.2)
-    assert point["memory_total_bytes"] == 128 * 1024**3
-    # The instant is the one the accepting write stamped the row with, not one
-    # derived a second time from the same age: the point and the current
-    # reading are the same observation, and they say so.
-    (host,) = await store.host_pool.list_runner_hosts()
-    assert point["sampled_at"] == host["capacity_sampled_at"]
-    assert point["bucket_at"] == bucket_for(host["capacity_sampled_at"])
 
 
 async def test_every_reported_sample_lands_even_across_a_minute(
@@ -320,24 +314,6 @@ async def test_every_reported_sample_lands_even_across_a_minute(
     # when the clock ran, and that is not what this is about.
     assert len(buckets) == 2
     assert buckets[0] < buckets[1]
-
-
-async def test_a_replayed_sample_adds_no_second_point(
-    store, capacity: PostgresHostCapacityRepository
-):
-    """A retried heartbeat is not a new observation, in either place.
-
-    The replay would derive a newer instant and so a later minute, which is
-    exactly the point: the history follows what the write *accepted*, not what
-    arrived.
-    """
-    digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=60_000)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=100)
-
-    history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
-    assert history is not None
-    assert len(history["rows"]) == 1
 
 
 async def test_an_observation_too_old_for_a_curve_is_still_the_current_reading(

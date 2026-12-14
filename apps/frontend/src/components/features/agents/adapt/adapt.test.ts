@@ -620,7 +620,10 @@ describe('toDisplayJob', () => {
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
     expect(toDisplayJob(JOB, { patch: '' }).workspaceDiffAvailable).toBe(true);
-    expect(toDisplayJob(JOB, { patch: null }).workspaceDiffAvailable).toBe(false);
+    const unavailable = toDisplayJob(JOB, { patch: null });
+    expect(unavailable.workspaceDiffAvailable).toBe(false);
+    expect(unavailable.diffFiles).toEqual([]);
+    expect(unavailable.diffStat).toBeUndefined();
     expect(toDisplayJob(JOB).workspaceDiffAvailable).toBe(false);
   });
 
@@ -1270,12 +1273,6 @@ describe('patch parsing', () => {
       { marker: 'add', text: '+shared/config.yml' },
     ]);
     expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 1, del: 1 });
-  });
-
-  it('handles a job that produced no patch', () => {
-    const job = toDisplayJob(JOB, { patch: null });
-    expect(job.diffFiles).toEqual([]);
-    expect(job.diffStat).toBeUndefined();
   });
 });
 

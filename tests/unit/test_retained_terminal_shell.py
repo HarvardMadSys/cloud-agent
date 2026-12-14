@@ -189,7 +189,7 @@ def test_ctrl_z_cannot_freeze_the_terminal(terminal):
     shell = terminal()
     shell.ready()
 
-    shell.send("sleep 1; echo slept-$((6*7))\r")
+    shell.send("sleep 0.6; echo slept-$((6*7))\r")
     time.sleep(0.3)
     shell.send("\x1a")
 

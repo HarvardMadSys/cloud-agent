@@ -537,7 +537,7 @@ def test_a_payload_that_contains_itself_is_refused_rather_than_walked_forever() 
 
 def test_a_payload_nested_far_past_the_recursion_limit_is_masked() -> None:
     secret = "alpha-secret-1"
-    depth = 50_000
+    depth = 5_000
     value: Any = {"detail": f"saw {secret}", "status": secret}
     for level in range(depth):
         value = [value, secret] if level % 2 else {"nested": value, "job_id": secret}

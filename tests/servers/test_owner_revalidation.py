@@ -105,8 +105,12 @@ async def test_an_old_admin_session_cannot_bypass_a_denial(method):
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:
         response = await client.request(method, "/probe")
-    assert response.status_code == 403
-    assert directory.asked == [_OWNER]
+        assert response.status_code == 403
+        assert directory.asked == [_OWNER]
+        # Nor is the denial kept: a grant is used at once.
+        directory.permissions = ["agent.use"]
+        assert (await client.request(method, "/probe")).status_code == 200
+    assert directory.asked == [_OWNER, _OWNER]
 
 
 @pytest.mark.parametrize(
@@ -128,8 +132,11 @@ async def test_unavailable_policy_never_falls_back_to_session_role(
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:
-        response = await client.request(method, "/probe")
-    assert response.status_code == expected
+        first = await client.request(method, "/probe")
+        again = await client.request(method, "/probe")
+    assert (first.status_code, again.status_code) == (expected, expected)
+    # Nothing is kept: the directory is asked again and admits nothing.
+    assert directory.asked == [_OWNER, _OWNER]
 
 
 async def test_a_withdrawal_stops_the_very_next_request():
@@ -143,27 +150,6 @@ async def test_a_withdrawal_stops_the_very_next_request():
         assert (await client.get("/probe")).status_code == 403
         assert (await client.post("/probe")).status_code == 403
     assert directory.asked == [_OWNER, _OWNER, _OWNER]
-
-
-async def test_a_grant_is_used_at_once_after_a_denial():
-    directory = _Directory(permissions=[])
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(directory)), base_url="https://test"
-    ) as client:
-        assert (await client.get("/probe")).status_code == 403
-        directory.permissions = ["agent.use"]
-        assert (await client.get("/probe")).status_code == 200
-    assert directory.asked == [_OWNER, _OWNER]
-
-
-async def test_an_unavailable_directory_is_asked_again_and_admits_nothing():
-    directory = _Directory(error=503)
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(directory)), base_url="https://test"
-    ) as client:
-        assert (await client.get("/probe")).status_code == 503
-        assert (await client.get("/probe")).status_code == 503
-    assert directory.asked == [_OWNER, _OWNER]
 
 
 async def test_the_admin_surface_asks_the_directory_on_every_request(admin_env):

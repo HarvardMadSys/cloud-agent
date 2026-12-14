@@ -63,10 +63,21 @@ def test_the_deployment_selects_the_root_console() -> None:
 # --------------------------------------------------------------- environment
 
 
-def test_the_environment_satisfies_every_variable_the_stack_requires() -> None:
+def test_the_environment_is_a_new_root_deployment_the_stack_accepts() -> None:
     environment = ac.synthetic_environment(COMPOSE, "root", "p")
     missing = sorted(ac.required_variables(COMPOSE) - set(environment))
     assert not missing, f"the stack would refuse to interpolate: {missing}"
+
+    # A bare `postgresql://`: asyncpg refuses a SQLAlchemy-shaped scheme, and
+    # Alembic rewrites this same value.
+    password = environment["AGENT_POSTGRES_PASSWORD"]
+    assert environment["AGENT_DATABASE_URL"] == (
+        f"postgresql://cloudagent:{password}@postgres:5432/cloudagent"
+    )
+
+    # Accepted the way a deployment with no .env starts: `keys` makes these.
+    for name in ac.GENERATED_KEYS:
+        assert name not in environment
 
 
 def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None:
@@ -78,20 +89,23 @@ def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None
     assert "AGENT_DEPLOYMENT_SHA" not in ac.required_variables(COMPOSE)
 
 
-def test_the_database_url_matches_the_password_the_postgres_service_gets() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
-    password = environment["AGENT_POSTGRES_PASSWORD"]
-    assert environment["AGENT_DATABASE_URL"] == (
-        f"postgresql://cloudagent:{password}@postgres:5432/cloudagent"
-    )
-    assert environment["AGENT_DATABASE_URL"].startswith("postgresql://"), (
-        "asyncpg refuses a SQLAlchemy-shaped scheme, and Alembic rewrites this same value"
-    )
+def test_two_acceptances_on_one_machine_share_no_port_or_network() -> None:
+    """The stack's network is named, not project-scoped, so two stacks collide.
 
+    `${AGENT_NETWORK_NAME:-cloud-agent}` is deliberate — the gateway's console
+    resolves `web` and `control-plane` by name — but it means a second stack on
+    one machine joins the first's bridge and attaches a container under the
+    same `postgres` alias. Docker's DNS round-robins between them, so a
+    connection reaches whichever it likes: the second and third live
+    acceptances failed with `password authentication failed` against staging's
+    database, which had never been given the password they held.
 
-def test_two_acceptances_on_one_machine_do_not_share_a_port() -> None:
-    first = ac.synthetic_environment(COMPOSE, "root", "one")
-    second = ac.synthetic_environment(COMPOSE, "root", "two")
+    The password is what they do share. Random bought nothing here and cost a
+    run to find that out: the database is reachable only from the stack's own
+    network, holds synthetic data, and is removed with the project.
+    """
+    first = ac.synthetic_environment(COMPOSE, "root", "run-one")
+    second = ac.synthetic_environment(COMPOSE, "root", "run-two")
     ports = [
         value
         for environment in (first, second)
@@ -99,7 +113,20 @@ def test_two_acceptances_on_one_machine_do_not_share_a_port() -> None:
         if key.endswith("_PORT")
     ]
     assert len(set(ports)) == len(ports)
-    assert first["COMPOSE_PROJECT"] == "one" and second["COMPOSE_PROJECT"] == "two"
+    assert first["COMPOSE_PROJECT"] == "run-one" and second["COMPOSE_PROJECT"] == "run-two"
+
+    assert first["AGENT_NETWORK_NAME"] != second["AGENT_NETWORK_NAME"]
+    assert "run-one" in first["AGENT_NETWORK_NAME"]
+    assert first["AGENT_NETWORK_NAME"] != "cloud-agent", (
+        "the default is the shared one, which is what a staging deployment is already on"
+    )
+    assert "${AGENT_NETWORK_NAME:-cloud-agent}" in COMPOSE.read_text(), (
+        "if the stack stopped reading the variable, the isolation above would be silent"
+    )
+
+    assert first["AGENT_POSTGRES_PASSWORD"] == second["AGENT_POSTGRES_PASSWORD"]
+    assert first["AGENT_DATABASE_URL"] == second["AGENT_DATABASE_URL"]
+    assert ac.ACCEPTANCE_PASSWORD in first["AGENT_DATABASE_URL"]
 
 
 class _ProbeSocket:
@@ -133,7 +160,7 @@ def test_free_port_skips_a_port_it_has_already_handed_out(monkeypatch) -> None:
 
     This is the 2026-09-15 CI failure made reproducible. Six calls returned
     58361, 60585, 50619, 33503, 33503, 45119; the duplicate failed
-    `test_two_acceptances_on_one_machine_do_not_share_a_port` above, on a commit
+    `test_two_acceptances_on_one_machine_share_no_port_or_network` above, on a commit
     that changed nothing in this file. Asking the kernel to repeat itself is not
     something a test can do, so the repetition is supplied — and the assertion
     above is left exactly as it was, because it was right.
@@ -159,17 +186,15 @@ def test_free_port_reports_an_exhausted_search_instead_of_spinning(monkeypatch) 
         "Error starting userland proxy: listen tcp4 127.0.0.1:33503: bind: address already in use",
     ],
 )
-@pytest.mark.parametrize("operation", ["deploy", "compose"])
 def test_docker_port_conflicts_are_reported_from_both_startup_paths(
-    monkeypatch, tmp_path, message, operation
+    monkeypatch, tmp_path, message
 ) -> None:
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: result(message))
 
     with pytest.raises(ac.HostPortConflict, match="33503"):
-        if operation == "deploy":
-            ac.run_deploy(tmp_path, tmp_path, tmp_path / "manifest.json", fence_timeout=1)
-        else:
-            ac.compose("test", tmp_path / "compose.yml", tmp_path, "up", "-d", "web")
+        ac.run_deploy(tmp_path, tmp_path, tmp_path / "manifest.json", fence_timeout=1)
+    with pytest.raises(ac.HostPortConflict, match="33503"):
+        ac.compose("test", tmp_path / "compose.yml", tmp_path, "up", "-d", "web")
 
 
 @pytest.mark.parametrize(
@@ -424,19 +449,6 @@ def test_the_deploy_never_inherits_a_commit_or_a_source_checkout(
 # --------------------------------------------------------------- diagnosis
 
 
-def test_the_password_is_fixed_so_a_failure_can_be_reproduced() -> None:
-    """Random bought nothing here and cost a run to find that out.
-
-    The database is reachable only from the stack's own network, holds
-    synthetic data, and is removed with the project.
-    """
-    first = ac.synthetic_environment(COMPOSE, "root", "one")
-    second = ac.synthetic_environment(COMPOSE, "root", "two")
-    assert first["AGENT_POSTGRES_PASSWORD"] == second["AGENT_POSTGRES_PASSWORD"]
-    assert first["AGENT_DATABASE_URL"] == second["AGENT_DATABASE_URL"]
-    assert ac.ACCEPTANCE_PASSWORD in first["AGENT_DATABASE_URL"]
-
-
 def test_a_missing_stage_reports_the_whole_log() -> None:
     """The tail is where a deploy ends; the cause is usually further up.
 
@@ -513,13 +525,6 @@ def test_the_probe_reads_a_connection_the_environment_leaves_to_the_keys_volume(
     assert ("exec", "container-control-plane", "cat", f"{ac.KEYS_DIR}/AGENT_DATABASE_URL") in read
 
 
-def test_the_stack_generates_the_keys_a_new_installation_lacks() -> None:
-    """Accepted the way a deployment with no .env starts: `keys` makes these."""
-    environment = ac.synthetic_environment(COMPOSE, "root", "p")
-    for name in ac.GENERATED_KEYS:
-        assert name not in environment
-
-
 def test_the_probe_says_so_when_there_is_nothing_to_inspect(monkeypatch) -> None:
     monkeypatch.setattr(ac, "docker", lambda *a, **k: "")
     assert ac.database_credentials("p") == [
@@ -529,31 +534,6 @@ def test_the_probe_says_so_when_there_is_nothing_to_inspect(monkeypatch) -> None
 
 
 # ------------------------------------------------------------------ network
-
-
-def test_each_acceptance_gets_a_network_of_its_own() -> None:
-    """The stack's network is named, not project-scoped, so two stacks collide.
-
-    `${AGENT_NETWORK_NAME:-cloud-agent}` is deliberate — the gateway's console
-    resolves `web` and `control-plane` by name — but it means a second stack on
-    one machine joins the first's bridge and attaches a container under the
-    same `postgres` alias. Docker's DNS round-robins between them, so a
-    connection reaches whichever it likes: the second and third live
-    acceptances failed with `password authentication failed` against staging's
-    database, which had never been given the password they held.
-    """
-    first = ac.synthetic_environment(COMPOSE, "root", "run-one")
-    second = ac.synthetic_environment(COMPOSE, "root", "run-two")
-    assert first["AGENT_NETWORK_NAME"] != second["AGENT_NETWORK_NAME"]
-    assert "run-one" in first["AGENT_NETWORK_NAME"]
-    assert first["AGENT_NETWORK_NAME"] != "cloud-agent", (
-        "the default is the shared one, which is what a staging deployment is already on"
-    )
-
-
-def test_the_compose_file_still_takes_the_network_name_from_that_variable() -> None:
-    """If the stack stopped reading it, the isolation above would be silent."""
-    assert "${AGENT_NETWORK_NAME:-cloud-agent}" in COMPOSE.read_text()
 
 
 def test_teardown_removes_the_network_this_run_created(monkeypatch) -> None:

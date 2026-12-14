@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -44,7 +44,10 @@ beforeEach(() => {
   vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [account], total: 1 });
   auth.refreshUser.mockResolvedValue(undefined);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 describe('independent account review', () => {
   it('shows application context and sends the exact account version on approval', async () => {
     vi.mocked(api.updateAccount).mockResolvedValue({
@@ -226,12 +229,15 @@ describe('the people table', () => {
     expect(await screen.findByText('51–100 of 120')).toBeInTheDocument();
   });
   it('writes a search to the address bar once typing pauses', async () => {
+    // The clock still runs, but the pause need not be waited out.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [account], total: 1 });
     render(<AccountsPage />);
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Search accounts' }), {
       target: { value: ' user@ ' },
     });
     expect(window.location.search).toBe('');
+    await act(() => vi.advanceTimersByTimeAsync(300));
     await waitFor(() => expect(window.location.search).toBe('?q=user%40'));
     await waitFor(() =>
       expect(api.listAccounts).toHaveBeenLastCalledWith(
@@ -243,6 +249,7 @@ describe('the people table', () => {
     );
   });
   it('clears every filter, a search still settling included', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     window.history.replaceState(null, '', '/admin/users?status=pending&team=team-lab&q=lead');
     render(<AccountsPage />);
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Search accounts' }), {
@@ -260,7 +267,7 @@ describe('the people table', () => {
       }),
     );
     // The search typed before the clear does not land after it.
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await act(() => vi.advanceTimersByTimeAsync(400));
     expect(window.location.search).toBe('');
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });

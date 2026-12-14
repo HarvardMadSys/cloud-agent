@@ -580,22 +580,6 @@ def test_a_lost_race_with_the_guest_is_retried_on_a_sandbox_of_its_own(monkeypat
     assert created[0] != created[1]
 
 
-def test_a_host_that_keeps_losing_the_race_is_still_refused(monkeypatch):
-    """Retrying bounds the flake; it must not paper over a broken host."""
-    manager = _manager()
-    created = _probe_stubs(
-        monkeypatch,
-        manager,
-        cursor=SimpleNamespace(available=True, detail=None),
-        observations=[_observation(marks=())] * GUEST_OBSERVER_PROBE_ATTEMPTS,
-    )
-
-    with pytest.raises(SandboxError, match=f"after {GUEST_OBSERVER_PROBE_ATTEMPTS} attempts"):
-        manager.probe_guest_observer()
-
-    assert len(created) == GUEST_OBSERVER_PROBE_ATTEMPTS
-
-
 @pytest.mark.parametrize(
     ("observation", "expected"),
     [
@@ -610,18 +594,22 @@ def test_the_boundary_failure_says_which_half_failed(monkeypatch, observation, e
     That is why the 2026-09-13 rollout could not be diagnosed from its logs: an
     incomplete slice means the journal could not be read back, while a complete
     slice carrying the wrong marks means the boundaries never arrived. They want
-    opposite investigations.
+    opposite investigations. A host that keeps losing the race is still refused:
+    retrying bounds the flake; it must not paper over a broken host.
     """
     manager = _manager()
-    _probe_stubs(
+    created = _probe_stubs(
         monkeypatch,
         manager,
         cursor=SimpleNamespace(available=True, detail=None),
         observations=[observation] * GUEST_OBSERVER_PROBE_ATTEMPTS,
     )
 
-    with pytest.raises(SandboxError, match=expected):
+    with pytest.raises(SandboxError, match=expected) as raised:
         manager.probe_guest_observer()
+
+    assert f"after {GUEST_OBSERVER_PROBE_ATTEMPTS} attempts" in str(raised.value)
+    assert len(created) == GUEST_OBSERVER_PROBE_ATTEMPTS
 
 
 def test_an_unavailable_cursor_carries_the_reason_it_reported(monkeypatch):

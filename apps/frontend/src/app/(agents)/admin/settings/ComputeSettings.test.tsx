@@ -34,6 +34,8 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeAutomaticSetup: vi.fn(),
   getCloudLabAutoscaling: vi.fn(),
   getCloudLabDefaults: vi.fn(),
+  getChameleonDefaults: vi.fn(),
+  saveChameleonDefaults: vi.fn(),
   getCloudLabPreferredNodes: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
@@ -87,10 +89,11 @@ beforeEach(() => {
     deployment_sha: null,
     blocked_reasons: [],
   });
-  // Auto-scaling and CloudLab's defaults have their own tests. The account
+  // Auto-scaling and each provider's defaults have their own tests. The account
   // list names no auto-scaling use when its read fails.
   vi.mocked(api.getCloudLabAutoscaling).mockRejectedValue(new Error('Not read here.'));
   vi.mocked(api.getCloudLabDefaults).mockImplementation(pending);
+  vi.mocked(api.getChameleonDefaults).mockImplementation(pending);
   vi.mocked(api.getCloudLabPreferredNodes).mockImplementation(pending);
 });
 
@@ -127,6 +130,33 @@ describe('Settings → Compute', () => {
     show(false);
     show(true);
     expect(api.getComputeProviders).toHaveBeenCalledOnce();
+  });
+
+  it('reads the catalog again once Chameleon defaults are saved, for the forms that start from it', async () => {
+    const defaults = {
+      duration: 24,
+      node_types: ['compute_zen3'],
+      image: 'CC-Ubuntu24.04',
+      flavor: 'baremetal',
+      network: 'sharednet1',
+      public_network: 'public',
+      ssh_username: 'cc',
+      ssh_public_key: '',
+    };
+    vi.mocked(api.getChameleonDefaults).mockResolvedValue({ defaults });
+    vi.mocked(api.saveChameleonDefaults).mockImplementation(async (sent) => ({ defaults: sent }));
+    renderTab();
+    await screen.findByRole('heading', { name: 'Chameleon defaults' });
+    const section = within(document.getElementById('compute-setting-chameleon')!);
+    fireEvent.change(await section.findByDisplayValue('CC-Ubuntu24.04'), {
+      target: { value: 'CC-Ubuntu22.04' },
+    });
+    expect(api.getComputeProviders).toHaveBeenCalledOnce();
+
+    fireEvent.click(section.getByRole('button', { name: 'Save defaults' }));
+
+    // Auto-scaling's form takes a new pool's node types from the catalog.
+    await waitFor(() => expect(api.getComputeProviders).toHaveBeenCalledTimes(2));
   });
 
   it('opens the account form that an Add server link names', async () => {

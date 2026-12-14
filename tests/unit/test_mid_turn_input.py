@@ -363,42 +363,31 @@ def _sent_steer(process: _LiveProcess) -> dict:
     raise AssertionError("no turn/steer was written")
 
 
-def test_codex_steers_the_turn_it_saw_running_and_its_stream_reports_it_taken(tmp_path):
+def test_codex_steers_the_turn_it_saw_running_once_for_every_duplicate(tmp_path):
     process, turn = _codex_turn(tmp_path)
 
-    worker, outcome = _steer_in_background(turn, "also run the linter")
+    first, first_outcome = _steer_in_background(turn, "also run the linter")
     steer = _sent_steer(process)
     assert steer["params"] == {
         "threadId": "thread-a",
         "expectedTurnId": "turn-a",
         "input": [{"type": "text", "text": "also run the linter"}],
     }
+    second, second_outcome = _steer_in_background(turn, "also run the linter")
     # The answer arrives in the turn's own stdout: that is where the turn took
     # the message, and the stream says so.
     (answer,) = turn.events_for_line(
         json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}})
     )
-    worker.join(5)
+    first.join(5)
+    second.join(5)
+    # A replay after the receipt settled gets it without a second native steer.
+    replayed = turn.inject("also run the linter", message_id="apmsg_1")
 
     assert answer.event_type == USER_MESSAGE_EVENT
     assert answer.payload == {"text": "also run the linter", "pending_message_id": "apmsg_1"}
-    assert outcome == [InputOutcome(True)]
-
-
-def test_codex_replays_one_receipt_for_concurrent_duplicate_message_ids(tmp_path):
-    process, turn = _codex_turn(tmp_path)
-
-    first, first_outcome = _steer_in_background(turn, "also run the linter")
-    steer = _sent_steer(process)
-    second, second_outcome = _steer_in_background(turn, "also run the linter")
-    (answer,) = turn.events_for_line(
-        json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}})
-    )
-    first.join(5)
-    second.join(5)
-
-    assert answer.event_type == USER_MESSAGE_EVENT
     assert first_outcome == second_outcome == [InputOutcome(True)]
+    assert replayed == InputOutcome(True)
     assert sum(json.loads(line).get("method") == "turn/steer" for line in process.sent) == 1
 
 
@@ -449,21 +438,6 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
     assert all(isinstance(error, drivers.DriverError) for error in errors)
     assert [str(error) for error in errors] == ["native response lost"] * 2
     assert "apmsg_1" not in turn._input_receipts
-
-
-def test_codex_replays_settled_receipt_without_a_second_native_steer(tmp_path):
-    process, turn = _codex_turn(tmp_path)
-
-    first, first_outcome = _steer_in_background(turn, "also run the linter")
-    steer = _sent_steer(process)
-    turn.events_for_line(json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}}))
-    first.join(5)
-
-    replayed = turn.inject("also run the linter", message_id="apmsg_1")
-
-    assert first_outcome == [InputOutcome(True)]
-    assert replayed == InputOutcome(True)
-    assert sum(json.loads(line).get("method") == "turn/steer" for line in process.sent) == 1
 
 
 @pytest.mark.parametrize(

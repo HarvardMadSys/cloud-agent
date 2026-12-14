@@ -81,7 +81,16 @@ async def _resolve(connections, **changes: Any):
 
 
 async def test_any_admitted_owner_runs_on_it() -> None:
+    """Admission admits a listed model with no limit of its own, for every owner."""
     for user_id in ("owner", "somebody-else"):
+        await require_connection_source(
+            _connections(),
+            user_id=user_id,
+            connection_id=PROVIDED,
+            runtime="codex",
+            model="model-1",
+            reasoning_effort=None,
+        )
         row, plan = await _resolve(_connections(), user_id=user_id)
         assert row["id"] == PROVIDED and plan.client_protocol == "responses"
 
@@ -102,17 +111,6 @@ async def test_what_the_deployment_stopped_providing_reads_as_that(row, reason) 
         await _resolve(connections)
     assert refused.value.reason == reason
     assert "Enable it" not in str(refused.value) and "Settings" not in str(refused.value)
-
-
-async def test_admission_admits_a_listed_model_with_no_limit_of_its_own() -> None:
-    await require_connection_source(
-        _connections(),
-        user_id="owner",
-        connection_id=PROVIDED,
-        runtime="codex",
-        model="model-1",
-        reasoning_effort=None,
-    )
 
 
 async def test_the_master_switch_stops_provided_models_too(monkeypatch) -> None:
@@ -144,15 +142,6 @@ def _job(**changes: Any) -> dict[str, Any]:
     }
 
 
-async def test_the_claim_is_relayed_and_holds_no_key() -> None:
-    access = await access_for_job(_connections(), _job())
-    assert access is not None and access.relayed
-    assert access.api_key == ""
-    assert access.base_url == "https://provider.example/v1"
-    assert access.source == f"{PROVIDED}@1"
-    assert _KEY not in access.model_dump_json()
-
-
 async def test_a_translated_member_gets_its_own_token_without_the_owner_key_configured() -> None:
     row = _row()
     row["model_checks"]["model-1"]["protocols"] = {"chat_completions": {"status": "supported"}}
@@ -171,10 +160,14 @@ def _claim_store(connections) -> SimpleNamespace:
     )
 
 
-async def test_a_host_that_reaches_the_relay_is_handed_the_turn() -> None:
+async def test_a_host_that_reaches_the_relay_is_handed_the_turn_holding_no_key() -> None:
     store = _claim_store(_connections())
     access = await claim_model_connection(store, _job(), [MODEL_RELAY_CAPABILITY])
     assert access.relayed
+    assert access.api_key == ""
+    assert access.base_url == "https://provider.example/v1"
+    assert access.source == f"{PROVIDED}@1"
+    assert _KEY not in access.model_dump_json()
     store.attempt_commands.release_claim.assert_not_awaited()
 
 
@@ -234,11 +227,10 @@ async def test_a_connection_changed_while_the_turn_started_releases_the_residenc
 
 
 async def test_nothing_falls_back_between_the_two_kinds() -> None:
-    """A turn naming a provided connection never reads the owner's, and the reverse."""
-    connections = _connections()
-    connections.row = None
-    with pytest.raises(ModelConnectionUnusable):
-        await _resolve(connections)
+    """A turn naming an owner's connection never reads a provided one.
+
+    The reverse is the missing-row case above: ``_Connections`` refuses an owner read.
+    """
 
     class _OwnerOnly:
         async def get_model_connection(self, *, user_id, connection_id):

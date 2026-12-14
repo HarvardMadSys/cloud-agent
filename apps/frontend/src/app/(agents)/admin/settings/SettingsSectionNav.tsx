@@ -119,7 +119,8 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
     'compute',
     <>
       Everything servers need, set up once: server setup, the cloud accounts and SSH keys they use,
-      CloudLab and auto-scaling. Then add each server under {SERVERS_LINK}.
+      CloudLab&apos;s and Chameleon&apos;s defaults, and auto-scaling. Then add each server under{' '}
+      {SERVERS_LINK}.
     </>,
   ],
   [

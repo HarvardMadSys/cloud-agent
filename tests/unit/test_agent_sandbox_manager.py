@@ -205,7 +205,7 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
         # The runner reads the first frame, then its process dies while the
         # stream waits on the CLI for the next one.
         await first_frame.wait()
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.1)
         disconnected.set()
         return {"type": "http.disconnect"}
 

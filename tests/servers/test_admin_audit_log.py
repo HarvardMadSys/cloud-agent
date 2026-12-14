@@ -89,6 +89,7 @@ async def test_only_an_admin_reads_the_trail(audit_api) -> None:
 async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> None:
     client, trail, _ = audit_api
     trail.rows = [_row(5), _row(4), _row(3)]
+    trail.failures = (3, datetime(2026, 11, 5, 8, 0, tzinfo=UTC))
 
     response = await client.get("/admin/agent/audit-log?limit=2", headers=ADMIN)
 
@@ -100,6 +101,8 @@ async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> No
     # One more than the page, to learn whether an older page exists.
     assert trail.calls[0]["limit"] == 3
     assert trail.calls[0]["before_id"] is None
+    # Recent write failures are reported beside the page.
+    assert body["write_failures"] == {"count": 3, "latest_at": "2026-11-05T08:00:00Z"}
 
 
 @pytest.mark.asyncio
@@ -149,14 +152,6 @@ async def test_a_user_or_a_target_narrows_the_read(audit_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_target_needs_both_halves(audit_api) -> None:
-    client, trail, _ = audit_api
-    response = await client.get("/admin/agent/audit-log?target_type=host", headers=ADMIN)
-    assert response.status_code == 422
-    assert trail.calls == []
-
-
-@pytest.mark.asyncio
 async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
     """The question the page exists for: which administrator did what to which user."""
     client, trail, _ = audit_api
@@ -189,20 +184,17 @@ async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_recent_write_failures_are_reported(audit_api) -> None:
-    client, trail, _ = audit_api
-    latest = datetime(2026, 11, 5, 8, 0, tzinfo=UTC)
-    trail.failures = (3, latest)
-
-    body = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()
-
-    assert body["write_failures"] == {"count": 3, "latest_at": "2026-11-05T08:00:00Z"}
-
-
-@pytest.mark.asyncio
 async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
     client, trail, _ = audit_api
-    for query in ("category=nope", "actors=robots", "limit=0", "limit=101", "before=0"):
+    # A target needs both halves: a type alone is refused too.
+    for query in (
+        "category=nope",
+        "actors=robots",
+        "limit=0",
+        "limit=101",
+        "before=0",
+        "target_type=host",
+    ):
         response = await client.get(f"/admin/agent/audit-log?{query}", headers=ADMIN)
         assert response.status_code == 422, query
     assert trail.calls == []

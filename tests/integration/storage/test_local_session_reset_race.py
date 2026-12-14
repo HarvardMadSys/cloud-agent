@@ -151,14 +151,7 @@ async def test_old_password_cannot_open_a_session_while_reset_commits(
             == 0
         )
 
-
-async def test_new_password_can_open_a_session_after_reset(
-    host_pool_db: asyncpg.Pool, host_pool_store: Storage
-):
-    """Refusing a stale password must not refuse the newly committed password."""
-    accounts = await _verified_account(host_pool_store)
-    reset = await accounts.reset_password(token_hash=_RESET_TOKEN, password_hash=_NEW_HASH)
-    assert reset is not None and reset.account_id == _ACCOUNT_ID
+    # Refusing the stale password must not refuse the newly committed one.
     assert await _session(accounts, _RACING_SESSION, _OLD_HASH) is None
     opened = await _session(accounts, _NEW_SESSION, _NEW_HASH)
     assert opened is not None and opened.id == _ACCOUNT_ID

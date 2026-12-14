@@ -111,13 +111,6 @@ async def test_an_owner_with_no_connection_of_their_own_can_start_at_once() -> N
     assert "base_url" not in source and "api_key" not in str(config)
 
 
-async def test_provided_models_sit_beside_the_owners_own() -> None:
-    config = await _config(_Store())
-    assert [option["id"] for option in config["model_connections"]] == [CONNECTION_ID]
-    assert [source["id"] for source in config["provided_sources"]] == [PROVIDED]
-    assert config["model_connection_required"] is False
-
-
 async def test_a_new_task_starts_where_the_last_one_ran_whichever_kind_that_was() -> None:
     store = _Store()
 
@@ -163,8 +156,13 @@ async def test_a_model_the_owner_has_on_their_own_connection_is_listed_once_thei
     # Every model it provides is on the owner's own key: the source is not listed.
     store.own_models = (CONNECTION_MODEL, "glm-5.1", "kimi-x")
     assert (await _config(store))["provided_sources"] == []
-    # Another owner with no such connection still has the deployment's copy.
-    assert (await _config(_Store()))["provided_sources"][0]["models"] == ["glm-5.1", "kimi-x"]
+    # Another owner with no such connection still has the deployment's copy,
+    # beside their own connection.
+    config = await _config(_Store())
+    assert [option["id"] for option in config["model_connections"]] == [CONNECTION_ID]
+    assert [source["id"] for source in config["provided_sources"]] == [PROVIDED]
+    assert config["provided_sources"][0]["models"] == ["glm-5.1", "kimi-x"]
+    assert config["model_connection_required"] is False
 
 
 async def test_a_disabled_or_unusable_own_copy_leaves_the_provided_one_listed() -> None:

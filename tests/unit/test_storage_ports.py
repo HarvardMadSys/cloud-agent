@@ -19,8 +19,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PORTS_DIR = REPO_ROOT / "apps" / "backend" / "cloud_agent" / "ports"
 REPOSITORIES_DIR = REPO_ROOT / "apps" / "backend" / "cloud_agent" / "storage" / "repositories"
@@ -176,15 +174,18 @@ def test_every_admin_read_model_is_described_by_its_port() -> None:
     )
 
 
-@pytest.mark.parametrize("path", _port_files(), ids=lambda p: p.stem)
-def test_a_port_never_imports_storage(path: Path) -> None:
+def test_a_port_never_imports_storage() -> None:
     """The dependency points inward; a port that imports storage reverses it."""
-    tree = ast.parse(path.read_text())
     offenders = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            if node.module.startswith("cloud_agent.storage"):
-                offenders.append(node.module)
-        elif isinstance(node, ast.Import):
-            offenders += [a.name for a in node.names if a.name.startswith("cloud_agent.storage")]
-    assert not offenders, f"{path.name}: imports {offenders}"
+    for path in _port_files():
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                modules = [node.module]
+            elif isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            else:
+                continue
+            offenders += [
+                f"{path.name}: {m}" for m in modules if m.startswith("cloud_agent.storage")
+            ]
+    assert not offenders, f"ports import storage: {offenders}"

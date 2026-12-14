@@ -236,17 +236,6 @@ describe('ThreadStatsBar live totals', () => {
     vi.restoreAllMocks();
   });
 
-  it('makes no request while the running turn’s stream is open and quiet', async () => {
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
-    openStream();
-    render(<ThreadStatsBar job={running} />);
-
-    await tick(10 * 60_000);
-
-    expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   it('reads once a window, no more and no less, while events keep arriving', async () => {
     const times = readTimes();
     openStream();
@@ -279,7 +268,7 @@ describe('ThreadStatsBar live totals', () => {
     expect(times).toHaveLength(2);
   });
 
-  it('reads only for events of the turn it shows', async () => {
+  it('makes no request while its turn’s stream is open and quiet, reading only for events of the turn it shows', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
     openStream();
     openStream('ajob_2');
@@ -287,9 +276,10 @@ describe('ThreadStatsBar live totals', () => {
     await tick();
 
     await deliver(5, 'ajob_2');
-    await tick(4 * STATS_REFRESH_WINDOW_MS);
+    await tick(10 * 60_000);
 
     expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('reads the final totals the moment the turn ends, without waiting for the window', async () => {

@@ -117,16 +117,10 @@ it('reads the turn for a change to its conversation, not for an answer stored in
   // A change the push leaves out, such as its environment, keeps that time.
   await push(13, 10);
   expect(getAgentJob).toHaveBeenCalledTimes(reads + 2);
-});
-
-it('reads the turn for a first goal set in another tab while it runs', async () => {
-  const reads = await show();
-  await push(2, 0);
-  await push(3, 1);
-  expect(getAgentJob).toHaveBeenCalledTimes(reads + 1);
-  // The goal write moves the activity time as an answer does, and the goal's revision.
-  await push(4, 2, 1);
-  expect(getAgentJob).toHaveBeenCalledTimes(reads + 2);
+  // A first goal set in another tab while it runs moves the activity time as
+  // an answer does, and the goal's revision.
+  await push(14, 11, 1);
+  expect(getAgentJob).toHaveBeenCalledTimes(reads + 3);
 });
 
 it('reads the turn for a goal written elsewhere, not for an answer, while it has a goal', async () => {

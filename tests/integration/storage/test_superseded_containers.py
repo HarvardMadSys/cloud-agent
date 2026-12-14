@@ -133,20 +133,15 @@ async def test_a_group_handed_over_and_never_resumed_leaves_its_container(
     )
     assert await _superseded(job_pool, "runner-b", container) == []
     assert await _superseded(job_pool, "runner-a", {**container, "sandbox_id": "asbx_x"}) == []
+    # The container stays while its group has no checkpoint to restore from.
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandbox_checkpoints SET state = 'deleted'")
+    assert await _superseded(job_pool, "runner-a", container) == []
 
 
 async def test_a_group_still_on_its_host_keeps_its_container(job_pool, job_store: Storage):
     job, _ = await _covered(job_pool, job_store)
     # Stopped and covered, but not handed over: the host may start it again.
-    assert await _superseded(job_pool, "runner-a", _held(job)) == []
-
-
-async def test_a_container_stays_while_its_group_has_no_checkpoint_to_restore_from(
-    job_pool, job_store: Storage
-):
-    job, _ = await _handed_over(job_pool, job_store)
-    async with job_pool.acquire() as conn:
-        await conn.execute("UPDATE agent_sandbox_checkpoints SET state = 'deleted'")
     assert await _superseded(job_pool, "runner-a", _held(job)) == []
 
 
@@ -189,6 +184,10 @@ async def test_the_old_container_lets_go_through_the_restore_and_after_it(
         await conn.execute("UPDATE agent_sandboxes SET state = 'stopped' WHERE id = 'asbx_restore'")
     assert await _superseded(job_pool, "runner-c", current) == []
     assert await _superseded(job_pool, "runner-a", old) == [old]
+    # Its new host's machine went away: the old container may be all there is.
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET state = 'lost' WHERE id = 'asbx_restore'")
+    assert await _superseded(job_pool, "runner-a", old) == []
 
 
 async def test_a_failed_restore_leaves_its_container_behind_until_the_group_is_lost(
@@ -213,6 +212,10 @@ async def test_a_failed_restore_leaves_its_container_behind_until_the_group_is_l
     # Every restore failed: what any host still holds may be the only good copy.
     assert await _superseded(job_pool, "runner-a", old) == []
     assert await _superseded(job_pool, "runner-c", failed) == []
+    # Lost before any authorization: nothing is authorized or recorded.
+    assert await _authorize(job_store, "runner-a", old) == []
+    async with job_pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT count(*) FROM agent_superseded_container_removals")
 
 
 async def _restored(pool, store: Storage, follow_up: dict) -> dict:

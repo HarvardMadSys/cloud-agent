@@ -639,19 +639,27 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 
 
 def test_a_host_is_told_the_configuration_in_force() -> None:
-    """The exchange answers with the experiment, its operations and its end."""
+    """The exchange answers with the experiment, its operations and its end.
+
+    Every runner polls every five seconds while a run is in force. Regression:
+    the route answered from the Admin card's snapshot, which counts every
+    measurement the run has stored -- a scan that grows for as long as a
+    continuous run is on, run once per host per poll, on a path with a
+    two-second budget that is also how a Stop reaches the host.
+    """
     storage = _FakeStorage()
     service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None
 
     with TestClient(_host_app(storage, None)) as client:
-        answer = client.post("/v1/agent/hosts/profiling-policy", json={"host": HOST})
-    assert answer.status_code == 200, answer.text
+        for _ in range(3):
+            answer = client.post("/v1/agent/hosts/profiling-policy", json={"host": HOST})
+            assert answer.status_code == 200, answer.text
+            assert answer.json()["run"]["run_id"] == started.run_id
     policy = answer.json()
     assert policy["mode"] == "admin"
     assert policy["revision"] == 1
-    assert policy["run"]["run_id"] == started.run_id
     assert policy["run"]["target"] == {}
     assert policy["run"]["max_operations"] == 100
     assert "server_time" in policy
@@ -659,25 +667,6 @@ def test_a_host_is_told_the_configuration_in_force() -> None:
     # lease is issued: the experiment's own deadline is the bound.
     assert "lease" not in policy
     assert "applied" not in answer.text
-
-
-def test_a_host_poll_never_counts_the_runs_samples() -> None:
-    """Every runner polls every five seconds while a run is in force.
-
-    Regression: the route answered from the Admin card's snapshot, which counts
-    every measurement the run has stored -- a scan that grows for as long as a
-    continuous run is on, run once per host per poll, on a path with a
-    two-second budget that is also how a Stop reaches the host.
-    """
-    storage = _FakeStorage()
-    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
-    started = _run_sync(service.start, service, now=datetime.now(UTC))
-
-    with TestClient(_host_app(storage, None)) as client:
-        for _ in range(3):
-            answer = client.post("/v1/agent/hosts/profiling-policy", json={"host": HOST})
-            assert answer.status_code == 200, answer.text
-            assert answer.json()["run"]["run_id"] == started.run_id
     assert storage.profiling_control.counted == 0
 
 

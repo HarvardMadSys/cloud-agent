@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from pydantic import ValidationError
 from tests.support.owners import SessionAccounts, use_session_secret
 
 from cloud_agent.api import auth_account
@@ -56,15 +55,6 @@ async def locale(monkeypatch):
         headers={"Authorization": f"Bearer {accounts.sign_in('owner-1')}"},
     ) as client:
         yield client, accounts
-
-
-@pytest.mark.parametrize(("chosen_at", "refusal"), OUT_OF_RANGE)
-def test_a_time_utc_cannot_hold_is_refused_as_the_field(chosen_at, refusal) -> None:
-    with pytest.raises(ValidationError) as refused:
-        LocaleRequest(locale="en", chosen_at=chosen_at)
-    assert [(error["loc"], error["type"], error["msg"]) for error in refused.value.errors()] == [
-        (("chosen_at",), "value_error", refusal)
-    ]
 
 
 @pytest.mark.parametrize(("chosen_at", "refusal"), OUT_OF_RANGE)

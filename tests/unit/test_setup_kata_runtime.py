@@ -215,7 +215,10 @@ def test_a_checksum_mismatch_installs_nothing(tmp_path: Path) -> None:
     tarball = tmp_path / "wrong.tar.zst"
     tarball.write_bytes(b"not the release you pinned")
 
-    result = _run(tmp_path, tarball=tarball, env_overrides={"KATA_SHA256": "00" * 32})
+    # The download lands in `mktemp -d`: under tmp_path, the glob below can see it.
+    result = _run(
+        tmp_path, tarball=tarball, env_overrides={"KATA_SHA256": "00" * 32, "TMPDIR": str(tmp_path)}
+    )
 
     assert result.returncode != 0
     assert "checksum mismatch" in result.stderr

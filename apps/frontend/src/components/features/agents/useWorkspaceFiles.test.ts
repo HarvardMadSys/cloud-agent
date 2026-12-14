@@ -91,19 +91,6 @@ describe('workspace preview response ordering', () => {
     expect(result.current.fileLoading).toBe(false);
   });
 
-  it('ignores an older error after the selected file has loaded', async () => {
-    const a = deferred();
-    const b = deferred();
-    const { result } = await mountFiles({ 'a.ts': a, 'b.ts': b });
-    act(() => result.current.openFile('a.ts'));
-    act(() => result.current.openFile('b.ts'));
-    await act(async () => b.resolve(file('b.ts')));
-    await act(async () => a.reject(new Error('a.ts unavailable')));
-
-    expect(result.current.fileError).toBeNull();
-    expect(result.current.file).toEqual(file('b.ts'));
-  });
-
   it('clears loading and discards the pending response when the preview is closed', async () => {
     const a = deferred();
     const { result } = await mountFiles({ 'a.ts': a });

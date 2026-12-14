@@ -69,6 +69,9 @@ def test_a_chat_stream_names_its_usage_on_the_last_chunk(step) -> None:
     # Reasoning is part of the completion count here: the total says so.
     assert reader.usage() == TokenUsage(prompt=1200, cache_read=1000, output=300)
     assert reader.complete
+    # An answer read to its end is billed what it named.
+    assert reader.produced_tokens > 0
+    assert reader.billed(1) == (TokenUsage(prompt=1200, cache_read=1000, output=300), False)
 
 
 def test_a_plain_chat_answer_names_its_usage_on_the_body() -> None:
@@ -193,18 +196,6 @@ def test_a_plain_messages_answer_names_its_usage_on_the_body() -> None:
 # -- answers that end early, or name nothing ----------------------------------
 
 
-def test_a_messages_stream_cut_short_has_named_its_input_but_is_not_complete() -> None:
-    stream = _sse(
-        _MESSAGE_START,
-        {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hi"}},
-    )
-
-    reader = _read(MESSAGES, stream, content_type=_EVENTS)
-
-    assert reader.usage() == TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=1)
-    assert not reader.complete
-
-
 @pytest.mark.parametrize(
     ("api", "body", "content_type"),
     [
@@ -315,6 +306,9 @@ def test_a_requests_text_is_taken_as_one_token_per_four_bytes() -> None:
     assert estimated_prompt_tokens("\u6a21\u578b" * 2) == 3
     # Long text is still text: it has whitespace in it, as source code and prose do.
     assert estimated_prompt_tokens("word " * 2000) == 2500
+    # A schema's type that is not a media type is text.
+    schema = {"type": "object", "properties": {"kind": {"type": ["string", "null"]}}}
+    assert estimated_prompt_tokens(schema) > 0
 
 
 def test_media_counts_as_the_gateways_flat_amount_whatever_its_size() -> None:
@@ -341,11 +335,6 @@ def test_media_counts_as_the_gateways_flat_amount_whatever_its_size() -> None:
     two = {"content": [megabytes, megabytes, {"type": "text", "text": "abcd"}]}
     # 23 bytes of keys and text beside the two files.
     assert estimated_prompt_tokens(two) == 2 * IMAGE_TOKEN_ESTIMATE + 6
-
-
-def test_a_schema_type_that_is_not_a_media_type_is_text() -> None:
-    schema = {"type": "object", "properties": {"kind": {"type": ["string", "null"]}}}
-    assert estimated_prompt_tokens(schema) > 0
 
 
 # -- what an answer is billed for --------------------------------------------
@@ -408,18 +397,14 @@ def test_a_cut_off_messages_stream_keeps_its_named_input_and_counts_what_it_prod
 
     reader = _read(MESSAGES, stream, content_type=_EVENTS)
 
+    # Cut short, it has named its input but is not complete.
+    assert reader.usage() == TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=1)
+    assert not reader.complete
     # Its input as named; its output the more of the named 1 and the 4 + 36 + 40 bytes produced.
     assert reader.billed(999) == (
         TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=20),
         True,
     )
-
-
-def test_an_answer_read_to_its_end_is_billed_what_it_named() -> None:
-    reader = _read(CHAT, _CHAT_STREAM, content_type=_EVENTS)
-
-    assert reader.produced_tokens > 0
-    assert reader.billed(1) == (TokenUsage(prompt=1200, cache_read=1000, output=300), False)
 
 
 def test_a_plain_answer_cut_off_is_billed_its_estimated_input_alone() -> None:

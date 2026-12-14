@@ -245,16 +245,18 @@ describe('TrajectoryView', () => {
     );
   });
 
-  it('offers Run details for each turn and reports which turn it belongs to', () => {
+  it('offers Run details for each turn, reports which turn it belongs to, and marks where it starts', () => {
     const onOpenRun = vi.fn();
     const stored = [
       event({ id: 1, job_id: 'ajob_0', turn_no: 1, payload: { text: 'first turn' } }),
       event({ id: 2, job_id: 'ajob_1', turn_no: 2, payload: { text: 'second turn' } }),
     ];
-    render(<Harness events={stored} onOpenRun={onOpenRun} />);
+    const { container } = render(<Harness events={stored} onOpenRun={onOpenRun} />);
 
     const buttons = screen.getAllByRole('button', { name: 'Run details ›' });
     expect(buttons).toHaveLength(2);
+    // The overview draws a boundary where each turn starts.
+    expect(container.querySelectorAll('[data-turn-boundary]')).toHaveLength(2);
 
     fireEvent.click(buttons[0]);
 
@@ -416,16 +418,6 @@ describe('TrajectoryView overview', () => {
     expect(container.querySelector('[data-timeline-focus="outside"]')).toBeNull();
   });
 
-  it('draws a boundary where a turn starts', () => {
-    const twoTurns = [
-      event({ id: 1, job_id: 'ajob_0', turn_no: 1, payload: { text: 'first turn' } }),
-      event({ id: 2, job_id: 'ajob_1', turn_no: 2, payload: { text: 'second turn' } }),
-    ];
-    const { container } = render(<Harness events={twoTurns} />);
-
-    expect(container.querySelectorAll('[data-turn-boundary]')).toHaveLength(2);
-  });
-
   it('projects recorded time when the reader asks for it', () => {
     render(<Harness events={EVENTS} />);
 
@@ -459,22 +451,6 @@ describe('TrajectoryView overview', () => {
     wheel(-100);
 
     expect(mark).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('pans from the window at pointer-down, never from the last move', () => {
-    render(<Harness events={MANY} />);
-    withTrackWidth();
-    wheel(-100);
-
-    pointer('pointerdown', { button: 2, pointerId: 1, clientX: 200, clientY: 10 });
-    pointer('pointermove', { pointerId: 1, clientX: 220, clientY: 10 });
-    const panned = domain().style.left;
-    // The same coordinate again is no further movement, not the same
-    // displacement applied a second time.
-    pointer('pointermove', { pointerId: 1, clientX: 220, clientY: 10 });
-
-    expect(panned).not.toBe('-0%');
-    expect(domain().style.left).toBe(panned);
   });
 
   it('does not carry an interval from one projection into the other', () => {
@@ -524,13 +500,21 @@ describe('TrajectoryView overview', () => {
     expect(reply.style.transform).toBe('translateX(-100%)');
   });
 
-  it('does not pull an unchanged selection back when a step arrives', () => {
+  it('pans from the window at pointer-down, and does not pull an unchanged selection back when a step arrives', () => {
     const { rerender } = render(<Harness events={MANY} />);
     withTrackWidth();
     wheel(-100);
     fireEvent.click(document.querySelectorAll<HTMLElement>('[data-step-key]')[0]);
     // The reader then pans somewhere else entirely.
     pointer('pointerdown', { button: 2, pointerId: 1, clientX: 200, clientY: 10 });
+    pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
+    const panned = domain().style.left;
+    // The same coordinate again is no further movement, not the same
+    // displacement applied a second time. (A short pan, so a repeat would not
+    // hide behind the clamp at the end of the run.)
+    pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
+    expect(panned).not.toBe('0%');
+    expect(domain().style.left).toBe(panned);
     pointer('pointermove', { pointerId: 1, clientX: 60, clientY: 10 });
     pointer('pointerup', { pointerId: 1, clientX: 60, clientY: 10 });
     const parked = domain().style.left;

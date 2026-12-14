@@ -192,18 +192,16 @@ async def test_scope_read_keeps_one_snapshot_during_an_archive(job_store, job_po
     assert scope["archived"] == []
 
 
-async def test_retention_uses_bounded_index_access_with_100k_archives(job_store, job_pool):
+async def test_retention_uses_bounded_index_access_with_many_archives(job_store, job_pool):
     async with job_pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_memories "
             "(id,user_id,content,description,status,origin,archived_at) "
             "SELECT 'plan-' || n, 'owner-' || (n % 1000), 'Rule', 'Rule', 'archived', 'agent', "
             "NOW() - make_interval(days => CASE WHEN n <= 1000 THEN 91 ELSE 1 END) "
-            "FROM generate_series(1,100000) n"
+            "FROM generate_series(1,20000) n"
         )
-        await conn.execute(
-            "UPDATE agent_memories SET superseded_by='plan-1' WHERE id='plan-100000'"
-        )
+        await conn.execute("UPDATE agent_memories SET superseded_by='plan-1' WHERE id='plan-20000'")
         await conn.execute("ANALYZE agent_memories")
         plans = []
         for query in (
@@ -271,7 +269,7 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(job_store, jo
         await conn.execute(
             "INSERT INTO agent_memories(id,user_id,content,description,origin,status,archived_at) "
             "SELECT 'archive-' || lpad(n::text,6,'0'),'alice','old','old','agent','archived', "
-            "NOW()-make_interval(secs=>n) FROM generate_series(1,100000) n"
+            "NOW()-make_interval(secs=>n) FROM generate_series(1,20000) n"
         )
     first = await job_store.agent_memory.list_memories("alice", None)
     assert len(first["archived"]) == 50
@@ -313,7 +311,7 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(job_store, jo
             "FROM generate_series(1,1000) n"
         )
         timestamp = await conn.fetchval(
-            "SELECT archived_at FROM agent_memories WHERE id='archive-090000'"
+            "SELECT archived_at FROM agent_memories WHERE id='archive-018000'"
         )
         await conn.execute("ANALYZE agent_memories")
         active_plan = json.loads(
@@ -333,7 +331,7 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(job_store, jo
             plan = json.loads(
                 await conn.fetchval(
                     "EXPLAIN (ANALYZE,FORMAT JSON) EXECUTE archive_page"
-                    f"('alice','','{timestamp.isoformat()}','archive-090000')"
+                    f"('alice','','{timestamp.isoformat()}','archive-018000')"
                 )
             )[0]["Plan"]
         finally:

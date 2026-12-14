@@ -134,6 +134,9 @@ describe('the chips of a run', () => {
     // The disclosure still lists every call.
     fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
     for (const id of ids(12)) expect(screen.getByText(`contents ${id}`)).toBeVisible();
+    // Opening the fold focuses the list when the first chip it revealed has no control.
+    fireEvent.click(within(fold).getByRole('button', { name: '+10 more' }));
+    expect(list()).toHaveFocus();
   });
 
   it('opens the fold in place, focuses what it revealed, and closes it again', () => {
@@ -163,12 +166,6 @@ describe('the chips of a run', () => {
     expect(chipText()).toEqual(['+10 more', ...files([11, 12])]);
     expect(screen.getByRole('button', { name: '+10 more' })).toHaveFocus();
     expect(anchors(ids(12))).toEqual(ids(12).map(() => 1));
-  });
-
-  it('focuses the list when the first chip it revealed has no control', () => {
-    render(<EventList events={calls(12)} jobId={jobId} renderEvent={renderEvent} />);
-    fireEvent.click(screen.getByRole('button', { name: '+10 more' }));
-    expect(list()).toHaveFocus();
   });
 
   it('keeps every call that starts a subagent in view, splitting the fold around it', () => {

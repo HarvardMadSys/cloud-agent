@@ -65,34 +65,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('getting started on the Setting page', () => {
-  it('restores skipped guidance and keeps confirmation in place', async () => {
+  it('restores skipped guidance with focus on its confirmation, and again after a sidebar skip', async () => {
     window.localStorage.setItem(SKIPPED, '1');
     renderSettings(0);
 
     const section = await screen.findByRole('region', { name: 'Getting started' });
-    fireEvent.click(within(section).getByRole('button', { name: 'Show again' }));
+    const first = within(section).getByRole('button', { name: 'Show again' });
+    first.focus();
+    fireEvent.click(first);
 
     expect(within(section).getByRole('status')).toHaveTextContent('Shown');
+    // Show again disappears, so keyboard focus moves to the confirmation in its place.
+    expect(within(section).getByRole('status')).toHaveFocus();
     expect(within(section).queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem(SKIPPED)).toBeNull();
-  });
-
-  it('hands keyboard focus to the confirmation when Show again disappears', async () => {
-    window.localStorage.setItem(SKIPPED, '1');
-    renderSettings(0);
-
-    const show = await screen.findByRole('button', { name: 'Show again' });
-    show.focus();
-    fireEvent.click(show);
-
-    expect(screen.getByRole('status')).toHaveFocus();
-  });
-
-  it('can restore the guide again after it is skipped from the sidebar', async () => {
-    window.localStorage.setItem(SKIPPED, '1');
-    renderSettings(0);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show again' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Shown');
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();

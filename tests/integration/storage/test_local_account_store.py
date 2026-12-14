@@ -83,6 +83,11 @@ async def test_concurrent_sign_ups_for_one_address_create_exactly_one_account(st
 
 async def test_a_verification_token_is_redeemed_once_even_concurrently(storage):
     account_id = await make_account(storage, "once@example.org", verified=False)
+    # Unverified, the account gets no session.
+    _, record = await _open_session(
+        storage, account_id, await _login_hash(storage, "once@example.org")
+    )
+    assert record is None
     token = tokens.new_email_token()
     await storage.local_accounts.issue_email_token(
         account_id=account_id,
@@ -215,14 +220,6 @@ async def test_suspension_and_sign_in_racing_leave_no_live_session(storage, pool
                 account_id,
             )
         assert live == 0
-
-
-async def test_an_unverified_or_suspended_account_gets_no_session(storage):
-    unverified = await make_account(storage, "unverified@example.org", verified=False)
-    _, record = await _open_session(
-        storage, unverified, await _login_hash(storage, "unverified@example.org")
-    )
-    assert record is None
 
 
 # ── The waiting list and administration ─────────────────────────────────
@@ -460,8 +457,9 @@ async def test_passes_for_many_accounts_cannot_exhaust_a_small_pool():
     try:
         storage = Storage(small)
         accounts = [
+            # More accounts than the pool has connections.
             await make_account(storage, f"many{index}@example.org", admission="approved")
-            for index in range(10)
+            for index in range(6)
         ]
         for account_id in accounts:
             await act(storage, account_id, "revoke")
@@ -473,7 +471,7 @@ async def test_passes_for_many_accounts_cannot_exhaust_a_small_pool():
         )
     finally:
         await small.close()
-    assert results == [True] * 10
+    assert results == [True] * 6
 
 
 # ── Abuse counters shared across workers ────────────────────────────────

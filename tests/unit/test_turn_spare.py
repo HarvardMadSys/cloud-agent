@@ -196,10 +196,10 @@ def children(monkeypatch):
 # ── The host's side ────────────────────────────────────────────────────
 
 
-def test_a_spare_waits_with_this_hosts_configuration_and_no_turn(children):
+def test_a_claim_hands_its_turn_to_the_waiting_spare(children):
+    """The spare waits with this host's configuration and no turn until a claim hands it one."""
     spare = _spare()
     spare.replenish()
-
     (waiting,) = children.started
     handover_fd = waiting.argv[waiting.argv.index("--handover-fd") + 1]
     # The host's own worker id: a turn's travels with the turn.
@@ -210,13 +210,6 @@ def test_a_spare_waits_with_this_hosts_configuration_and_no_turn(children):
     # spare's exit reads as end-of-file rather than as silence.
     with pytest.raises(OSError):
         os.fstat(int(handover_fd))
-    spare.close()
-
-
-def test_a_claim_hands_its_turn_to_the_waiting_spare(children):
-    spare = _spare()
-    spare.replenish()
-    (waiting,) = children.started
 
     result = _launch(_delivered_job(), spare=spare)
 
@@ -279,21 +272,6 @@ def test_a_failed_write_to_a_live_spare_stays_as_ambiguous_as_for_a_cold_child(c
     assert not waiting.killed
     # No cold child takes a turn that may already be taken.
     assert [child.argv[-1] for child in children.started] == ["--spare", "--spare"]
-    spare.close()
-
-
-def test_a_spare_that_declines_its_turn_hands_it_back_unspent(children):
-    children.upcoming.append({"answer": "declined docker is not usable"})
-    spare = _spare()
-    spare.replenish()
-    (waiting,) = children.started
-
-    result = _launch(_delivered_job(), spare=spare)
-
-    assert result.outcome == LAUNCH_NOT_STARTED
-    assert result.detail.startswith("declined docker is not usable")
-    assert result.handle is None
-    assert waiting.returncode == 0, "collected"
     spare.close()
 
 
@@ -677,5 +655,6 @@ def test_a_real_spare_takes_its_turn_and_the_next_one_waits(monkeypatch):
         LAUNCH_NOT_STARTED,
         "declined unusable turn (KeyError)",
     )
+    assert result.handle is None, "handed back unspent"
     assert [argv[-1] for argv, _process in started] == ["--spare", "--spare"]
     assert [process.returncode for _argv, process in started] == [0, 0]

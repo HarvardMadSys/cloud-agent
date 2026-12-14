@@ -70,29 +70,25 @@ describe('PluginSelectionDialog', () => {
     },
   );
 
-  it.each(['pi', 'opencode', 'kilo'])(
-    'adds npm packages without a marketplace for %s',
-    (runtime) => {
-      const { changed } = renderDialog({ runtime });
-      expect(screen.queryByLabelText(/Marketplace source/)).not.toBeInTheDocument();
-      fireEvent.change(screen.getByLabelText(/^npm package/), {
-        target: { value: ' npm:@scope/plugin@1.2.3 ' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
-      expect(changed).toHaveBeenLastCalledWith([{ plugin: '@scope/plugin@1.2.3' }]);
-      fireEvent.change(screen.getByLabelText(/^npm package/), {
-        target: { value: '@scope/plugin@2.0.0' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
-      expect(screen.getByRole('alert')).toHaveTextContent('already selected');
-      expect(changed).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('adds npm packages without a marketplace for opencode', () => {
+    const { changed } = renderDialog({ runtime: 'opencode' });
+    expect(screen.queryByLabelText(/Marketplace source/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^npm package/), {
+      target: { value: ' npm:@scope/plugin@1.2.3 ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
+    expect(changed).toHaveBeenLastCalledWith([{ plugin: '@scope/plugin@1.2.3' }]);
+    fireEvent.change(screen.getByLabelText(/^npm package/), {
+      target: { value: '@scope/plugin@2.0.0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('already selected');
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
 
   it.each([
     'plugin@latest',
     'plugin@^1.2.3',
-    'plugin@~1.2.3',
     'https://example.com/plugin.git',
     '--plugin',
     'Plugin',

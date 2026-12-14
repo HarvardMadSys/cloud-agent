@@ -34,19 +34,15 @@ function deferred<T>() {
 }
 
 describe('OfferedModels', () => {
-  it('offers each model with a button that adds it', () => {
-    render(<OfferedModels offer={offer()} add={vi.fn()} />);
-    const group = screen.getByRole('group', { name: 'Also available on Example Inference' });
-    expect(group).toHaveTextContent('Your provider keeps these models for this service.');
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
-  });
-
-  it('adds one model at a time, says it is being checked, and stops offering it', async () => {
+  it('offers each model with a button that adds it, adds one at a time, and stops offering it', async () => {
     const pending = deferred<ModelConnection | undefined>();
     const add = vi.fn(() => pending.promise);
     const onAdded = vi.fn();
     render(<OfferedModels offer={offer()} add={add} onAdded={onAdded} />);
+    const group = screen.getByRole('group', { name: 'Also available on Example Inference' });
+    expect(group).toHaveTextContent('Your provider keeps these models for this service.');
+    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
 

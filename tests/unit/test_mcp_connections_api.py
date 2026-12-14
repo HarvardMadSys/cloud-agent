@@ -659,9 +659,8 @@ class TestConnectionManagement:
         assert response.status_code == 409
         assert store.connections == {}
 
-    @pytest.mark.parametrize("location", ["managed-worker"])
-    def test_a_location_with_no_runtime_is_refused(self, location: str) -> None:
-        """Neither a cloud worker nor the owner's computer runs anything."""
+    def test_a_location_with_no_runtime_is_refused(self) -> None:
+        """A cloud worker runs nothing; the refusal names the locations that do."""
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
@@ -669,7 +668,7 @@ class TestConnectionManagement:
                 json={
                     "label": "Local",
                     "transport": "stdio",
-                    "location": location,
+                    "location": "managed-worker",
                     "launch": {"command": "npx", "args": ["-y", "@scope/server@1.0.0"]},
                 },
             )
@@ -1393,19 +1392,19 @@ class TestTheDynamicClientIdentity:
     _STATE = "the-authorization-state"
 
     @pytest.mark.parametrize("web_base", ["https://example.com/agents/"])
-    @pytest.mark.parametrize("ok", [True, False])
-    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base, ok):
+    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base):
         monkeypatch.setenv("AGENT_WEB_BASE_URL", web_base)
         monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com/agents/api")
-        message = "authorization denied & retry allowed" if not ok else ""
-        response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
-        target = response.headers["location"]
-        assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
-        query = parse_qs(urlsplit(target).query)
-        assert query["mcp_authorized"] == ["1" if ok else "0"]
-        assert query["mcp_connection"] == ["3"]
-        if not ok:
-            assert query["mcp_message"] == [message]
+        for ok in (True, False):
+            message = "authorization denied & retry allowed" if not ok else ""
+            response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
+            target = response.headers["location"]
+            assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
+            query = parse_qs(urlsplit(target).query)
+            assert query["mcp_authorized"] == ["1" if ok else "0"]
+            assert query["mcp_connection"] == ["3"]
+            if not ok:
+                assert query["mcp_message"] == [message]
 
     def _flow(
         self,
@@ -1958,8 +1957,8 @@ class TestBindings:
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
-        for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
-            with _client(store) as client:
+        with _client(store) as client:
+            for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
                 response = client.put(
                     "/v1/agent/mcp/threads/thread-1/bindings",
                     json={
@@ -1972,7 +1971,7 @@ class TestBindings:
                         ]
                     },
                 )
-            assert response.status_code == 400, alias
+                assert response.status_code == 400, alias
 
     def test_an_alias_is_derived_when_the_caller_gives_none(self) -> None:
         """A default that is valid by construction, so the common case is silent."""

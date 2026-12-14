@@ -156,12 +156,17 @@ async def _stored(conn: asyncpg.Connection, measurement_id: str) -> asyncpg.Reco
 async def test_an_upgrade_names_the_sandbox_manager_where_a_record_named_broker(
     upgrade_store: Storage,
 ):
-    """Producer lists, fragments, sources and stage names move; facts and attributes stay."""
+    """Producer lists, fragments, sources and stage names move; facts and attributes stay.
+
+    A record that names ``broker`` only in its facts is not rewritten at all.
+    """
     config = db_config()
     downgrade_to(config, _PREVIOUS_REVISION)
     conn = await asyncpg.connect(**config)
     try:
         await _store(conn, _STARTUP)
+        await _store(conn, _FILE_READ)
+        file_before = await _stored(conn, "m-file")
     finally:
         await conn.close()
 
@@ -169,32 +174,13 @@ async def test_an_upgrade_names_the_sandbox_manager_where_a_record_named_broker(
 
     conn = await asyncpg.connect(**config)
     try:
-        row = await _stored(conn, "m-startup")
+        startup = await _stored(conn, "m-startup")
+        file_after = await _stored(conn, "m-file")
     finally:
         await conn.close()
-    assert json.loads(row["record"]) == _STARTUP_UPGRADED
+    assert json.loads(startup["record"]) == _STARTUP_UPGRADED
     # The hash still identifies what the runner sent, so a redelivery of that
     # payload is a duplicate, not a conflict.
-    assert row["payload_hash"] == "hash-m-startup"
-
-
-async def test_an_upgrade_leaves_a_record_without_the_old_id_untouched(upgrade_store: Storage):
-    """A record that names ``broker`` only in its facts is not rewritten at all."""
-    config = db_config()
-    downgrade_to(config, _PREVIOUS_REVISION)
-    conn = await asyncpg.connect(**config)
-    try:
-        await _store(conn, _FILE_READ)
-        before = await _stored(conn, "m-file")
-    finally:
-        await conn.close()
-
-    apply_migrations(config)
-
-    conn = await asyncpg.connect(**config)
-    try:
-        after = await _stored(conn, "m-file")
-    finally:
-        await conn.close()
-    assert json.loads(after["record"]) == _FILE_READ
-    assert after["version"] == before["version"]
+    assert startup["payload_hash"] == "hash-m-startup"
+    assert json.loads(file_after["record"]) == _FILE_READ
+    assert file_after["version"] == file_before["version"]

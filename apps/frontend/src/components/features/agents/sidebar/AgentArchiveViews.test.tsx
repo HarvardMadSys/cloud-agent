@@ -109,7 +109,7 @@ afterEach(() => {
 });
 
 describe('agent task archiving', () => {
-  it('archives a conversation from its sidebar row and leaves an active task', async () => {
+  it('archives a conversation from its sidebar row, leaves an active task, and shows the hidden row again once it is unarchived elsewhere', async () => {
     mocks.archive.mockResolvedValue({
       thread_id: 'thread-1',
       archived: true,
@@ -127,20 +127,8 @@ describe('agent task archiving', () => {
     expect(mocks.replace).toHaveBeenCalledWith('/');
     expect(screen.queryByText('Development environment setup')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('href', '/archived');
-  });
 
-  it('shows a locally hidden sidebar conversation again after it is unarchived elsewhere', async () => {
-    mocks.archive.mockResolvedValue({
-      thread_id: 'thread-1',
-      archived: true,
-      archived_at: new Date().toISOString(),
-    });
-
-    render(<AgentsSidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Development environment setup' }));
-    await waitFor(() =>
-      expect(screen.queryByText('Development environment setup')).not.toBeInTheDocument(),
-    );
+    // Unarchived elsewhere: the locally hidden row comes back.
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-1'], archived: false }));
     expect(await screen.findByText('Development environment setup')).toBeInTheDocument();
   });

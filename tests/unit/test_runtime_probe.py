@@ -670,7 +670,7 @@ def test_a_hung_cli_is_ended_by_removing_its_container_at_the_deadline(
 
     monkeypatch.setattr(runtime_probe, "_turn", turn)
     began = time.monotonic()
-    assert _probe(timeout_s=0.2) == ProbeResult(False, "did not complete a turn: exit 137")
+    assert _probe(timeout_s=0.05) == ProbeResult(False, "did not complete a turn: exit 137")
     assert time.monotonic() - began < 5
 
 
@@ -686,12 +686,12 @@ def test_a_turn_that_outlives_its_removal_fails_as_not_finished(
     class ShortJoin(threading.Thread):
         # The probe waits 30 s more after removing the container; a test need not.
         def join(self, timeout: float | None = None) -> None:
-            super().join(min(timeout or 0.2, 0.2))
+            super().join(min(timeout or 0.05, 0.05))
 
     monkeypatch.setattr(runtime_probe, "_turn", turn)
     monkeypatch.setattr(runtime_probe.threading, "Thread", ShortJoin)
     try:
-        result = _probe(timeout_s=0.2)
+        result = _probe(timeout_s=0.05)
     finally:
         release.set()
     assert result == ProbeResult(False, f"claude-code {VERSION} did not finish a turn in time")

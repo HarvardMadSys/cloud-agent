@@ -96,23 +96,14 @@ def test_an_input_nested_past_python_s_recursion_limit_is_answered_without_it(
 
 
 @pytest.mark.parametrize("number", ["NaN", "1e400"])
-def test_a_number_json_has_no_spelling_for_is_answered_without_it(
-    client: TestClient, number: str
+def test_a_number_json_has_no_spelling_for_is_answered_without_it_or_a_warning(
+    client: TestClient, caplog: pytest.LogCaptureFixture, number: str
 ) -> None:
-    """Python's JSON reader takes each, ``1e400`` as infinity, and Starlette writes none."""
+    """Python's JSON reader takes each, ``1e400`` as infinity, and Starlette writes none.
+
+    No answer repeats an input, so one JSON cannot write needs no other answer.
+    """
     body = '{"name": ' + number + ", " + SKILL + "}"
-
-    response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)
-
-    assert response.status_code == 422, response.text
-    assert response.json() == NAME_NOT_A_STRING
-
-
-def test_an_input_json_cannot_write_is_answered_without_a_warning(
-    client: TestClient, caplog: pytest.LogCaptureFixture
-) -> None:
-    """No answer repeats an input, so one JSON cannot write needs no other answer."""
-    body = '{"name": NaN, ' + SKILL + "}"
 
     with caplog.at_level(logging.WARNING, logger="cloud_agent.app"):
         response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)

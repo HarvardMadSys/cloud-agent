@@ -8,6 +8,7 @@ real scripts in test_artifact_deploy.py and test_control_plane_deploy.py.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -64,5 +65,17 @@ def test_only_release_owned_values_reach_the_command_line() -> None:
     A key list rather than a filter: what may appear on a command line is a
     decision, and a value that arrives later cannot add itself to it.
     """
-    assert "AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE" in HELPER
-    assert "credentials, which must never become process arguments or logs" in HELPER
+    allowed = re.search(
+        r'^\s*([A-Z_|]+)\)\n\s*arguments\+=\(--ambient "\$line"\) ;;$', HELPER, re.MULTILINE
+    )
+    assert allowed, "the --ambient branch is no longer a fixed key list"
+    assert HELPER.count("--ambient") == 1, "a second path puts environment values on argv"
+    assert set(allowed[1].split("|")) == {
+        "AGENT_DEPLOYMENT_SHA",
+        "AGENT_CONTROL_IMAGE",
+        "AGENT_WEB_IMAGE",
+        "AGENT_WEB_VARIANT",
+        "AGENT_RUNNER_IMAGE",
+        "AGENT_TUNNEL_IMAGE",
+        "AGENT_SANDBOX_IMAGE",
+    }

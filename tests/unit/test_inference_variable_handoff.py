@@ -118,10 +118,6 @@ def test_values_are_quoted_and_never_executed(tmp_path):
     assert not marker.exists()
 
 
-def test_no_inference_credential_means_no_script():
-    assert inference_handoff({"TOKEN": "private-example"}) == ({"TOKEN": "private-example"}, "")
-
-
 def _launch_context(environment: BoundEnvironment | None):
     events: list[tuple] = []
 
@@ -189,7 +185,9 @@ def test_a_launch_without_them_writes_nothing(environment):
     context, events = _launch_context(bound if environment else None)
     context.spawn_live(["claude"], context.base_env)
     assert "BASH_ENV" not in context.base_env
+    assert context.base_env.get("TOKEN") == ("private-example" if environment else None)
     assert [event[0] for event in events] == ["spawn"]
+    assert inference_handoff({"TOKEN": "private-example"}) == ({"TOKEN": "private-example"}, "")
 
 
 def test_the_script_crosses_stdin_into_the_member_tmpfs():

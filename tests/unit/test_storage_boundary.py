@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -46,23 +47,6 @@ def _python_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*.py") if "__pycache__" not in p.parts)
 
 
-def test_repository_modules_are_imported_only_inside_storage() -> None:
-    """Persistence cannot become a dependency by exporting a helper or constant."""
-    offenders = []
-    for path in _python_files(PRODUCTION):
-        if STORAGE in path.parents:
-            continue
-        targets = file_imports(path, root=PRODUCTION, package_name="cloud_agent")
-        forbidden = sorted(
-            target for target in targets if matches_package(target, REPOSITORY_PACKAGE)
-        )
-        if forbidden:
-            offenders.append(f"{path.relative_to(REPO_ROOT)}: {forbidden}")
-    assert not offenders, (
-        f"a caller imports a storage implementation instead of a port: {offenders}"
-    )
-
-
 def _is_storage_internal(target: str) -> bool:
     """Anything in the storage package except the package itself and the assembly."""
     return (
@@ -73,16 +57,28 @@ def _is_storage_internal(target: str) -> bool:
 
 
 def test_storage_modules_are_imported_only_inside_storage() -> None:
-    """A caller is handed the assembly; every other storage module is implementation."""
-    offenders = []
+    """A caller is handed the assembly; every other storage module is implementation.
+
+    The repository modules are reported on their own: persistence cannot become
+    a dependency by exporting a helper or constant.
+    """
+    repository_offenders = []
+    storage_offenders = []
     for path in _python_files(PRODUCTION):
         if STORAGE in path.parents:
             continue
         targets = file_imports(path, root=PRODUCTION, package_name="cloud_agent")
-        forbidden = sorted(target for target in targets if _is_storage_internal(target))
-        if forbidden:
-            offenders.append(f"{path.relative_to(REPO_ROOT)}: {forbidden}")
-    assert not offenders, f"a caller imports a storage module other than the assembly: {offenders}"
+        location = path.relative_to(REPO_ROOT)
+        if repositories := sorted(t for t in targets if matches_package(t, REPOSITORY_PACKAGE)):
+            repository_offenders.append(f"{location}: {repositories}")
+        if internals := sorted(t for t in targets if _is_storage_internal(t)):
+            storage_offenders.append(f"{location}: {internals}")
+    assert not repository_offenders, (
+        f"a caller imports a storage implementation instead of a port: {repository_offenders}"
+    )
+    assert not storage_offenders, (
+        f"a caller imports a storage module other than the assembly: {storage_offenders}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -162,11 +158,17 @@ def test_only_the_storage_package_touches_a_pool_it_was_not_handed() -> None:
     read models used to be built from ``_require_store(store)._pool``, which is
     exactly the shape this refuses.
     """
+    # Parsing is nearly all of this scan's cost, and a file that never names
+    # ``_pool`` cannot reach one. NFKC first, because the parser normalizes names.
+    names_a_pool = re.compile(r"(?<!\w)_pool(?!\w)")
     offenders = []
     for path in _python_files(PRODUCTION) + _python_files(TESTS):
         if STORAGE in path.parents:
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        text = path.read_text(encoding="utf-8")
+        if not names_a_pool.search(unicodedata.normalize("NFKC", text)):
+            continue
+        for node in ast.walk(ast.parse(text)):
             if not (isinstance(node, ast.Attribute) and node.attr == "_pool"):
                 continue
             owner = ast.unparse(node.value)

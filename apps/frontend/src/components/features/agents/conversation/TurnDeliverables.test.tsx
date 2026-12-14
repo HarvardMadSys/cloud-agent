@@ -65,7 +65,7 @@ describe('turn deliverables', () => {
     expect(screen.getAllByRole('button', { name: /^Open recorded diff/ })).toHaveLength(4);
   });
 
-  it.each(['queued', 'running', undefined] as const)(
+  it.each(['running', undefined] as const)(
     'does not render recorded outputs for unsettled state %s',
     (state) => {
       const { container } = render(

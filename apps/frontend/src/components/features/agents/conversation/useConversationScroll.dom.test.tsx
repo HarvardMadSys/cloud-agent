@@ -225,7 +225,7 @@ function renderConversation(
 }
 
 describe('opening a conversation', () => {
-  it('starts at the end and marks the newest turn', async () => {
+  it('starts at the end, marks the newest turn, and keeps following when the viewport shrinks', async () => {
     const region = renderConversation();
     await settle();
 
@@ -233,11 +233,20 @@ describe('opening a conversation', () => {
     expect(screen.getByTestId('active')).toHaveTextContent('t3');
     expect(screen.getByTestId('mode')).toHaveTextContent('following');
     expect(screen.getByTestId('away')).toHaveTextContent('false');
+
+    // A shorter window is not the reader leaving the end: the bottom of the
+    // page is still what they were looking at.
+    layout = { ...layout, containerHeight: 400 };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
   });
 });
 
 describe('jumping to a turn', () => {
-  it('leaves the turn just below the top of the reading area', async () => {
+  it('leaves the turn just below the top of the reading area and keeps it there when earlier content reflows', async () => {
     const region = renderConversation();
     await settle();
 
@@ -248,6 +257,18 @@ describe('jumping to a turn', () => {
     expect(region.scrollTop).toBe(TURN_TOPS.t3 - 24);
     expect(screen.getByTestId('active')).toHaveTextContent('t3');
     expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    const anchored = TURN_TOPS.t3 - region.scrollTop;
+
+    // A tool row above the reader's line expands by 120px.
+    layout = {
+      ...layout,
+      contentHeight: layout.contentHeight + 120,
+      turnTops: { ...layout.turnTops, t3: layout.turnTops.t3 + 120 },
+    };
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+
+    expect(TURN_TOPS.t3 + 120 - region.scrollTop).toBe(anchored);
   });
 
   it('keeps reading even when the newest turn does not fill the page', async () => {
@@ -307,58 +328,6 @@ describe('reading while the conversation grows', () => {
     await settle();
     expect(screen.getByTestId('answer').getBoundingClientRect().top).toBe(answerOffset);
     expect(screen.getByTestId('mode')).toHaveTextContent('reading');
-  });
-  it('holds the reader place and reports the new content', async () => {
-    const region = renderConversation();
-    await settle();
-
-    // Read turn 3, then a longer reply arrives below it.
-    fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
-    await settle();
-    const settledAt = region.scrollTop;
-
-    layout = {
-      ...layout,
-      contentHeight: layout.contentHeight + 300,
-    };
-    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
-    await settle();
-
-    expect(region.scrollTop).toBe(settledAt);
-    expect(screen.getByTestId('new')).toHaveTextContent('true');
-    expect(screen.getByTestId('away')).toHaveTextContent('true');
-  });
-
-  it('follows new output when the reader is at the end', async () => {
-    const region = renderConversation();
-    await settle();
-
-    layout = { ...layout, contentHeight: layout.contentHeight + 300 };
-    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
-    await settle();
-
-    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
-    expect(screen.getByTestId('mode')).toHaveTextContent('following');
-  });
-
-  it('keeps the reading position when earlier content reflows', async () => {
-    const region = renderConversation();
-    await settle();
-
-    fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
-    await settle();
-    const anchored = TURN_TOPS.t3 - region.scrollTop;
-
-    // A tool row above the reader's line expands by 120px.
-    layout = {
-      ...layout,
-      contentHeight: layout.contentHeight + 120,
-      turnTops: { ...layout.turnTops, t3: layout.turnTops.t3 + 120 },
-    };
-    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
-    await settle();
-
-    expect(TURN_TOPS.t3 + 120 - region.scrollTop).toBe(anchored);
   });
 });
 
@@ -1050,6 +1019,7 @@ describe('a stale write flag', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
     await settle();
+    const settledAt = region.scrollTop;
 
     // Output arrives below the reader, so holding their place writes the offset
     // it already has. That write produces no scroll event, and the flag it left
@@ -1058,28 +1028,15 @@ describe('a stale write flag', () => {
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
     expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    // The reader's place holds and the new content is reported.
+    expect(region.scrollTop).toBe(settledAt);
+    expect(screen.getByTestId('new')).toHaveTextContent('true');
+    expect(screen.getByTestId('away')).toHaveTextContent('true');
 
     region.scrollTop = layout.contentHeight - layout.containerHeight;
     fireEvent.wheel(region);
     fireEvent.scroll(region);
     await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('following'));
-  });
-});
-
-describe('a viewport that shrinks', () => {
-  it('keeps following when the reader was at the end', async () => {
-    const region = renderConversation();
-    await settle();
-    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
-
-    // A shorter window is not the reader leaving the end: the bottom of the
-    // page is still what they were looking at.
-    layout = { ...layout, containerHeight: 400 };
-    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
-    await settle();
-
-    expect(screen.getByTestId('mode')).toHaveTextContent('following');
-    expect(region.scrollTop).toBe(layout.contentHeight - layout.containerHeight);
   });
 });
 
@@ -1148,19 +1105,6 @@ describe('going back to the bottom', () => {
 });
 
 describe('a reader who scrolls', () => {
-  it('stops following as soon as they take the scroll wheel', async () => {
-    const region = renderConversation();
-    await settle();
-
-    region.scrollTop = 400;
-    fireEvent.wheel(region);
-    fireEvent.scroll(region);
-    await settle();
-
-    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
-    expect(screen.getByTestId('away')).toHaveTextContent('true');
-  });
-
   it('does not fight a scroll the browser performed itself', async () => {
     const region = renderConversation();
     await settle();
@@ -1182,7 +1126,7 @@ describe('a reader who scrolls', () => {
     expect(screen.getByTestId('active')).toHaveTextContent('t2');
   });
 
-  it('follows again once they scroll back to the end themselves', async () => {
+  it('stops following as soon as they take the scroll wheel and follows again once they scroll back to the end themselves', async () => {
     const region = renderConversation();
     await settle();
 
@@ -1190,6 +1134,8 @@ describe('a reader who scrolls', () => {
     fireEvent.wheel(region);
     fireEvent.scroll(region);
     await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    expect(screen.getByTestId('away')).toHaveTextContent('true');
 
     region.scrollTop = layout.contentHeight - layout.containerHeight;
     fireEvent.wheel(region);

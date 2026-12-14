@@ -6,6 +6,11 @@ from typing import Final
 #: Blazar refuses a type it cannot reserve at once, so each costs one request.
 MAX_CHAMELEON_NODE_TYPES: Final = 20
 
+#: A node type, as Chameleon's reference API names them.
+CHAMELEON_NODE_TYPE: Final = r"^[A-Za-z0-9_.-]{1,64}$"
+#: The name of an OpenStack resource a lease uses: an image, flavor or network.
+CHAMELEON_RESOURCE_NAME: Final = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+
 #: Identity (Keystone v3) URLs of the bare-metal sites. An application
 #: credential is made at one site and authenticates only there.
 CHAMELEON_SITES: Final[tuple[tuple[str, str], ...]] = (

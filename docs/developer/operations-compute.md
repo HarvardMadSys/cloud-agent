@@ -406,7 +406,10 @@ never sourced as shell. The supported substitutions are `{deploy_root}`,
 not, with its `revision` and what keeps it: the servers that use it, whether
 CloudLab autoscaling lists or reserves it, and whether a setup run is still
 preparing it (`pending`). It never shows the settings. The Servers form picks
-the oldest free setup, so remove one whose tunnels no longer work.
+a free setup on the running release, or else the oldest free setup, so remove
+one whose tunnels no longer work. A setup moves to a new release only when a
+server using it upgrades, so an idle one can fall behind, to a release whose
+sandbox image has no provenance attestation (`sandbox_image_unverified`).
 `DELETE /admin/agent/compute-deployment-profiles/{profile_id}` with
 `{"expected_revision": N}` removes a setup marked `removable`.
 
@@ -439,9 +442,11 @@ from `GET /admin/agent/compute-connections`, removes an account or SSH key and
 its encrypted credential. It is refused (`connection_in_use`) while a server's
 records name it, even after the server has ended, and while the autoscaling
 policy names it, even when paused: remove the server, or choose another account
-for autoscaling, first. A saved automatic setup request may still name a removed
-SSH key; its next run is refused until you choose another
-(`ssh_configuration`). Both removals are audited by ID.
+for autoscaling, first. It is also refused (`setup_connection_in_use`) while
+Server setup's saved request names it as the control-plane machine's key. That
+request stays after a setup finishes: a setup still being prepared resumes from
+it, and the next run starts from it. Run **Configure automatically** with
+another key first. Both removals are audited by ID.
 
 ### Two tunnels and the sandbox manager route
 
@@ -563,6 +568,16 @@ floating IP, and one instance booted on that reservation. The design record is
    network `sharednet1` and the floating-IP network `public` are the defaults
    under Advanced.
 
+**Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
+Chameleon servers and auto-scaling policies start from: the initial duration,
+the preferred node types, the image, flavor, network and floating-IP network,
+the SSH user, and an extra SSH public key. Add server's form starts from them,
+and so does a new auto-scaling policy: a field left blank takes the default when
+the policy is saved. A saved policy then keeps its own values, and every lease
+it queues uses them; change them in the policy. They are saved with
+`PUT /admin/agent/compute-defaults/chameleon` and audited as
+`agent.compute.chameleon_defaults.set`.
+
 The server's operation moves through the lease (`pending`, then `active`),
 the instance boot and the floating-IP association before registration. A
 lease commonly takes a few minutes and a bare-metal boot ten or more. A lease
@@ -602,7 +617,14 @@ CloudLab account.
    ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
    connect an existing experiment, or to choose **Verified keys saved on the
    SSH key** in the advanced options, save the node's verified host keys on
-   the SSH key.
+   the SSH key. **Generate SSH key** makes a key in the control plane, so no
+   private key is pasted, and shows only its public key: Chameleon installs
+   it on each new node, and for CloudLab add it to the CloudLab account's SSH
+   keys or to **CloudLab defaults**
+   (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited as
+   `agent.compute.connection.create`). **Check** on an SSH key loads its
+   private key; host keys are optional there, because each use that connects
+   with them refuses a key without them.
 2. In **Admin → Servers**, choose **Add server**, then existing SSH or
    CloudLab, and select the saved account and SSH key. Add server only chooses
    among saved ones; its **Add an account in Settings** link opens the form.

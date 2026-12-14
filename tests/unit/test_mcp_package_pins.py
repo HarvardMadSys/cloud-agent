@@ -335,6 +335,7 @@ async def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.Monke
 async def test_a_release_found_recently_is_answered_before_any_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """An import looks up at most ``MAX_LOOKUPS`` packages; the rest keep their paste."""
     asked = _registry(monkeypatch, _npm("1.0.0"))
     limit = package_pins.MAX_LOOKUPS
     paste = _servers(limit + 4)
@@ -344,7 +345,17 @@ async def test_a_release_found_recently_is_answered_before_any_bound(
     asked.clear()
 
     def pinned(result: ImportResult) -> set[str]:
-        return {d.label for d in result.drafts if d.launch and d.launch.args[-1].endswith("@1.0.0")}
+        """The servers pinned; every other one keeps what was pasted and says why."""
+        found: set[str] = set()
+        for draft in result.drafts:
+            package = draft.label.replace("server", "package")
+            assert draft.launch is not None
+            if draft.launch.args == (f"{package}@1.0.0",):
+                found.add(draft.label)
+            else:
+                assert draft.launch.args == (package,)
+                assert any("could not be looked up" in warning for warning in draft.warnings)
+        return found
 
     result = await package_pins.pin_import(parse_import(json.dumps(paste)))
     assert len(asked) == limit
@@ -379,23 +390,3 @@ async def test_lookups_end_at_the_deadline_and_keep_what_was_pasted(
         assert draft.launch is not None
         assert draft.launch.args == ("-y", draft.label.replace("server", "package"))
         assert any("could not be looked up" in warning for warning in draft.warnings)
-
-
-async def test_an_import_looks_up_a_bounded_number_of_packages(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    asked = _registry(monkeypatch, _npm("1.0.0"))
-    limit = package_pins.MAX_LOOKUPS
-    result = await package_pins.pin_import(parse_import(json.dumps(_servers(limit + 2))))
-
-    assert len(asked) == limit
-    args = {draft.label: draft.launch and draft.launch.args for draft in result.drafts}
-    assert args == {
-        f"server-{i:02d}": (f"package-{i:02d}@1.0.0",) if i < limit else (f"package-{i:02d}",)
-        for i in range(limit + 2)
-    }
-    unpinned = [draft for draft in result.drafts if draft.label >= f"server-{limit:02d}"]
-    assert len(unpinned) == 2
-    assert all(
-        any("could not be looked up" in warning for warning in draft.warnings) for draft in unpinned
-    )

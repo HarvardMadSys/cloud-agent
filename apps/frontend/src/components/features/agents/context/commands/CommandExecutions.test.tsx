@@ -173,21 +173,29 @@ describe('CommandExecutions', () => {
     expect(within(section).getByText('14s')).toBeInTheDocument();
     // A missing duration shows an em dash, never a fabricated 0.
     expect(within(section).getAllByText('—').length).toBeGreaterThan(0);
-    // Programs carry counts and shares.
-    expect(within(section).getByTitle('Filter the list to pytest')).toBeInTheDocument();
-    expect(within(section).getByText('67%')).toBeInTheDocument();
-    const list = within(section).getByRole('list', { name: 'Command Executions' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
-  });
-
-  it('labels the failure rate with its denominator and keeps running out of it', async () => {
-    mocked.mockResolvedValue(page());
-    renderSection();
-    const section = await loadedSection();
-    // The denominator is a tooltip on the Failed value, not a paragraph.
+    // The failure rate's denominator is a tooltip on the Failed value, not a
+    // paragraph, and running executions stay out of it.
     expect(within(section).getByTitle(/failed ÷ settled/)).toBeInTheDocument();
     expect(within(section).getByText(/Running/)).toBeInTheDocument();
     expect(within(section).getAllByText('13s').length).toBeGreaterThan(0);
+    // Programs carry counts and shares.
+    expect(within(section).getByTitle('Filter the list to pytest')).toBeInTheDocument();
+    expect(within(section).getByText('67%')).toBeInTheDocument();
+    // The slow chip publishes the server's cutoff.
+    const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
+    expect(await within(filters).findByRole('button', { name: /^Slow\s*1$/ })).toHaveAttribute(
+      'title',
+      'A command at or over 10s is slow.',
+    );
+    const list = within(section).getByRole('list', { name: 'Command Executions' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    // A retry is labelled as another attempt, not a tool step.
+    expect(within(items[0]).getByText('T1 · A1')).toBeInTheDocument();
+    expect(within(items[0]).getByText('T1 · A1').closest('[title]')).toHaveAttribute(
+      'title',
+      'Turn 1, attempt 1 (a retry is another attempt).',
+    );
   });
 
   it('expands a row to its command, cwd, result and navigation', async () => {
@@ -251,32 +259,27 @@ describe('CommandExecutions', () => {
     );
   });
 
-  it('publishes the slow cutoff and makes the chip explain it', async () => {
-    mocked.mockResolvedValue(page());
-    renderSection();
-    const filters = await screen.findByRole('group', { name: 'Show one kind of execution' });
-    expect(await within(filters).findByRole('button', { name: /^Slow\s*1$/ })).toHaveAttribute(
-      'title',
-      'A command at or over 10s is slow.',
-    );
-  });
-
   it('searches the command text through the server after typing', async () => {
     mocked.mockResolvedValue(page());
-    renderSection();
-    const search = await screen.findByRole('searchbox', {
-      name: 'Filter commands by text, working directory or program',
-    });
-    fireEvent.change(search, { target: { value: 'make' } });
-    await waitFor(
-      () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderSection();
+      const search = await screen.findByRole('searchbox', {
+        name: 'Filter commands by text, working directory or program',
+      });
+      fireEvent.change(search, { target: { value: 'make' } });
+      // Past the typing debounce.
+      await vi.advanceTimersByTimeAsync(300);
+      await waitFor(() =>
         expect(mocked).toHaveBeenLastCalledWith(
           'j1',
           expect.objectContaining({ q: 'make' }),
           expect.anything(),
         ),
-      { timeout: 2_000 },
-    );
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('narrows by program when a histogram row is chosen', async () => {
@@ -431,18 +434,6 @@ describe('CommandExecutions', () => {
     expect(within(details).getByText(/no exit code recorded/)).toBeInTheDocument();
     expect(within(details).queryByText('exit 0')).toBeNull();
   });
-});
-
-it('labels the retry attempt as an attempt, not a tool step', async () => {
-  mocked.mockResolvedValue(page());
-  renderSection();
-  const list = await screen.findByRole('list', { name: 'Command Executions' });
-  const item = within(list).getAllByRole('listitem')[0];
-  expect(within(item).getByText('T1 · A1')).toBeInTheDocument();
-  expect(within(item).getByText('T1 · A1').closest('[title]')).toHaveAttribute(
-    'title',
-    'Turn 1, attempt 1 (a retry is another attempt).',
-  );
 });
 
 it('refreshes a running turn with a request whose signal stays live, and renders the change', async () => {
@@ -799,6 +790,10 @@ describe('CommandExecutions through a change of language', () => {
 
     expect(mocked).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('list', { name: '命令执行' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '命令执行' })).toBeInTheDocument();
+    expect(screen.getByText('已结算执行')).toBeInTheDocument();
+    expect(screen.getByText('合计耗时')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
 
   it('keeps a failed read on screen, and says its own words again in the new language', async () => {

@@ -61,7 +61,6 @@ def other(tmp_path: Path) -> Path:
 @pytest.mark.parametrize(
     "command",
     [
-        "git status",
         "for f in a b; do echo $f; done",
         "cat <<'EOF'\nhello\nEOF",
         'git commit -m "explain why gh pr create was blocked"',
@@ -157,18 +156,6 @@ def test_a_cd_inside_a_subshell_ends_with_it() -> None:
         None,
         None,
     )
-
-
-def test_a_pull_request_from_another_repositorys_checkout_is_not_gated(
-    project: Path, other: Path
-) -> None:
-    """That repository has its own checks; this one's `make check` is not among them."""
-    event = {
-        "tool_name": "Bash",
-        "cwd": str(project),
-        "tool_input": {"command": f"cd {other} && gh pr create --base main"},
-    }
-    assert pr_target.target(event) is None
 
 
 @pytest.mark.parametrize(

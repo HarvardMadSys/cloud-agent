@@ -10,6 +10,7 @@ a change to the workflow has to change a test.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -30,7 +31,9 @@ PUBLISH = REPO_ROOT / ".github/workflows/publish.yml"
 CI = REPO_ROOT / ".github/workflows/ci.yml"
 
 
+@functools.cache
 def workflow() -> dict[str, Any]:
+    """Parsed once per process: every test here only reads it."""
     return yaml.safe_load(PUBLISH.read_text())
 
 
@@ -199,12 +202,9 @@ def test_the_matrix_is_the_one_ci_verifies() -> None:
         assert {**published, "runner": ""} == {**checked, "runner": ""}, published["name"]
     assert generate_artifact_contracts.stale_outputs() == []
     assert job("artifacts")["strategy"]["fail-fast"] is False
-
-
-def test_the_cells_are_the_ones_the_collector_assembles() -> None:
-    names = {cell["name"] for cell in job("artifacts")["strategy"]["matrix"]["artifact"]}
+    # The cells are the ones the collector assembles into the manifest.
     assert (
-        names
+        {cell["name"] for cell in mine}
         == set(pi.expected_cells())
         == {
             "control",

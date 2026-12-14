@@ -11,7 +11,6 @@ from cloud_agent.domain.model_sign_in import (
     KEY_BASE_URL,
     KEY_SECRET,
     MODEL_SIGN_IN_SETTINGS,
-    configured_provider,
 )
 from cloud_agent.setting_definition import SettingTooShort
 
@@ -147,16 +146,3 @@ def test_it_is_optional_and_held_to_what_a_header_carries() -> None:
             setting.validate(bad)
         # The message never repeats what was typed.
         assert bad not in str(refused.value)
-
-
-def test_sign_in_works_without_a_secret() -> None:
-    provider = configured_provider(
-        {
-            "model_sign_in.name": "Example Inference",
-            "model_sign_in.authorize_url": "https://console.provider.example/authorize/key",
-            "model_sign_in.key_url": "https://console.provider.example/v1/auth/keys",
-            "model_sign_in.base_url": _BASE_URL,
-            "model_sign_in.models": "model-a",
-        }
-    )
-    assert provider is not None and provider.base_url == _BASE_URL

@@ -29,6 +29,8 @@ from cryptography.hazmat.primitives import serialization
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from cloud_agent.domain.chameleon import (
+    CHAMELEON_NODE_TYPE,
+    CHAMELEON_RESOURCE_NAME,
     DEFAULT_CHAMELEON_DURATION,
     DEFAULT_CHAMELEON_FLAVOR,
     DEFAULT_CHAMELEON_IMAGE,
@@ -69,8 +71,8 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports.external.compute_provider import NodeRegistration, SecretResolver
 
-NodeType = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
-_RESOURCE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+NodeType = Annotated[str, Field(min_length=1, max_length=64, pattern=CHAMELEON_NODE_TYPE)]
+_RESOURCE_NAME = CHAMELEON_RESOURCE_NAME
 #: A Nova flavor ID, which Nova's own schema allows to be any such string, not
 #: only a UUID: CHI@TACC's bare-metal flavor ID is ``baremetal``. It is sent
 #: only in a request body, never in a path.

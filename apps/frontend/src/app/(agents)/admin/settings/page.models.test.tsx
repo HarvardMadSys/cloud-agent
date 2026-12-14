@@ -52,6 +52,7 @@ vi.mock('@/components/providers', async () => ({
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getCloudLabDefaults: vi.fn(() => new Promise(() => {})),
+  getChameleonDefaults: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),

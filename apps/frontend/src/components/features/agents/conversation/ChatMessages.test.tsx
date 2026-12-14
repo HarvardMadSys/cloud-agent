@@ -49,14 +49,17 @@ describe('per-message actions', () => {
 });
 
 describe('an automatic round', () => {
-  it('is a system marker, not a message somebody sent', () => {
-    round({ source: 'goal', round: 3 });
+  it('is a system marker, not a message somebody sent, and says nothing when it reliably made no report', () => {
+    round({ source: 'goal', round: 3, reportParse: 'absent' });
     expect(screen.getByText('Round 3 · automatic')).toBeInTheDocument();
     // The generated body is kept for anyone who wants to read it, but it sits
     // behind the marker: nobody typed it, so it gets no user bubble and none of
     // a bubble's actions.
     expect(screen.getByText(ROUND.content).closest('details')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy message' })).not.toBeInTheDocument();
+    expect(screen.queryByText('complete')).not.toBeInTheDocument();
+    expect(screen.queryByText('needs input')).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
   });
 
   it('names a repair round rather than calling it work', () => {
@@ -89,13 +92,6 @@ describe('an automatic round', () => {
       expect(screen.queryByText('complete')).not.toBeInTheDocument();
     },
   );
-
-  it('says nothing about a round that reliably made no report', () => {
-    round({ source: 'goal', round: 2, reportParse: 'absent' });
-    expect(screen.queryByText('complete')).not.toBeInTheDocument();
-    expect(screen.queryByText('needs input')).not.toBeInTheDocument();
-    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
-  });
 });
 
 describe("a first run's milestones", () => {

@@ -668,7 +668,5 @@ def _pairs(reached: dict[str, bool]) -> dict[str, bool]:
 def test_the_reachable_combinations_are_the_specs(archives_finals: bool) -> None:
     reached = reachable_combinations(archives_finals=archives_finals)
     assert reached == REACHABLE[archives_finals]
-
-
-def test_the_pairs_that_hold_at_once_are_section_4_2s() -> None:
-    assert _pairs(reachable_combinations(archives_finals=True)) == PAIRS
+    # The pairs that hold at once are section 4.2's, in either configuration.
+    assert _pairs(reached) == PAIRS

@@ -133,13 +133,14 @@ def assert_nothing_recorded(repo: MemoryResources) -> None:
 
 @pytest.mark.asyncio
 async def test_a_machine_without_sudo_or_a_mounted_disk_is_told_both_before_it_is_added(
-    check_api,
+    check_api, caplog
 ):
     client, repo, machine = check_api
     machine.checks.update(
         privileged_deploy=False, data_mount_available=False, data_mount_conflict_free=False
     )
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    with caplog.at_level(logging.INFO, logger="cloud_agent.application.compute_resources"):
+        response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     assert response.json()["check"] == {
         "ready": False,
@@ -165,6 +166,22 @@ async def test_a_machine_without_sudo_or_a_mounted_disk_is_told_both_before_it_i
         "data_mount": "/home/agent/cloud-agent",
         "install_prerequisites": True,
     }
+    # The check is not audited, but every outbound SSH attempt stays traceable.
+    (record,) = [item for item in caplog.records if item.getMessage() == "compute_server_checked"]
+    logged = {
+        key: getattr(record, key)
+        for key in ("actor", "connection_id", "address", "port", "ready", "reachable", "blocked")
+    }
+    assert logged == {
+        "actor": "admin-token",
+        "connection_id": "machine-key",
+        "address": "machine.example",
+        "port": 2222,
+        "ready": False,
+        "reachable": True,
+        "blocked": ["privileged_deploy", "data_mount_unavailable"],
+    }
+    assert "machine-private-canary" not in caplog.text
     assert_nothing_recorded(repo)
 
 
@@ -276,32 +293,6 @@ async def test_a_check_needs_a_free_server_setup_as_adding_would(check_api):
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "profile_unavailable"
     assert not machine.calls
-
-
-@pytest.mark.asyncio
-async def test_each_check_logs_who_checked_which_address_and_nothing_secret(check_api, caplog):
-    """The check is not audited, but every outbound SSH attempt stays traceable."""
-    client, repo, machine = check_api
-    machine.checks.update(privileged_deploy=False)
-    with caplog.at_level(logging.INFO, logger="cloud_agent.application.compute_resources"):
-        response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
-    assert response.status_code == 200, response.text
-    (record,) = [item for item in caplog.records if item.getMessage() == "compute_server_checked"]
-    logged = {
-        key: getattr(record, key)
-        for key in ("actor", "connection_id", "address", "port", "ready", "reachable", "blocked")
-    }
-    assert logged == {
-        "actor": "admin-token",
-        "connection_id": "machine-key",
-        "address": "machine.example",
-        "port": 2222,
-        "ready": False,
-        "reachable": True,
-        "blocked": ["privileged_deploy"],
-    }
-    assert "machine-private-canary" not in caplog.text
-    assert_nothing_recorded(repo)
 
 
 @pytest.mark.asyncio

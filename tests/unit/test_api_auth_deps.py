@@ -124,6 +124,7 @@ async def test_the_agent_token_prefix_still_matches_what_tokens_mints(monkeypatc
 
 
 async def test_the_session_cookie_authenticates(client: AsyncClient) -> None:
+    """Downstream owner handlers receive only the verified user identifier."""
     client.cookies.set(LOCAL_SESSION_COOKIE, _session())
 
     response = await client.get("/who")
@@ -196,20 +197,6 @@ async def test_a_deployment_with_no_session_secret_says_503(
     assert response.status_code == 503
 
 
-async def test_the_identity_context_contains_no_profile(
-    client: AsyncClient,
-) -> None:
-    """Downstream owner handlers receive only the verified user identifier."""
-    client.cookies.set(
-        LOCAL_SESSION_COOKIE,
-        SESSIONS.sign_in(_USER),
-    )
-
-    response = await client.get("/who")
-
-    assert response.json() == {"user_id": _USER, "authenticated": True}
-
-
 async def test_a_worker_token_is_not_read_as_a_session(client: AsyncClient) -> None:
     """Namespaces are selected before validation, not after a failure."""
     response = await client.get("/who", headers={"Authorization": "Bearer ajt.payload.signature"})
@@ -222,7 +209,20 @@ async def test_a_worker_token_is_not_read_as_a_session(client: AsyncClient) -> N
 
 
 async def test_the_admin_token_opens_the_admin_door(client: AsyncClient, monkeypatch) -> None:
+    """The token opens the door with or without a session secret.
+
+    A deployment that authenticates machines only keeps working: the token is
+    compared before any session is verified, so 503 is the answer for callers
+    who need session verification — not for the one door that does not.
+    """
     monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
+
+    response = await client.get("/admin", headers={"Authorization": "Bearer the-admin-token"})
+
+    assert response.status_code == 200
+    assert response.json()["admin_id"] == "admin-token"
+
+    monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
 
     response = await client.get("/admin", headers={"Authorization": "Bearer the-admin-token"})
 
@@ -301,23 +301,6 @@ async def test_the_admin_door_diagnoses_a_missing_secret_the_same_way(
     assert response.status_code == 503
 
 
-async def test_the_admin_token_still_opens_without_a_session_secret(
-    client: AsyncClient, monkeypatch
-) -> None:
-    """A deployment that authenticates machines only keeps working.
-
-    The token is compared before any session is verified, so 503 is the answer
-    for callers who need session verification — not for the one door that does
-    not.
-    """
-    monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
-    monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
-
-    response = await client.get("/admin", headers={"Authorization": "Bearer the-admin-token"})
-
-    assert response.status_code == 200
-
-
 # ── get_client_ip ──────────────────────────────────────────────────────
 
 
@@ -362,19 +345,12 @@ async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
     assert response.json()["ip"] == "192.0.2.44"
 
 
-async def test_a_trusted_deployment_falls_back_to_the_socket(
-    client: AsyncClient, monkeypatch
-) -> None:
-    """A request that arrived without the header still records an address."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
-
-    response = await client.get("/ip")
-
-    assert response.json()["ip"] == "203.0.113.9"
-
-
 async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
-    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
+    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through.
+
+    A request that arrived without ``X-Forwarded-For`` still records an address:
+    the socket's.
+    """
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
@@ -385,25 +361,11 @@ async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, m
 @pytest.mark.parametrize(
     ("forwarded", "recorded"),
     [
+        # Some proxies write the caller's port as well, as Azure Application
+        # Gateway does; it is never part of the recorded address.
         ("198.51.100.7:40001", "198.51.100.7"),
         ("[2001:db8::7]:40001", "2001:db8::7"),
         ("10.9.9.9, 198.51.100.7:40002", "198.51.100.7"),
-    ],
-)
-async def test_a_trusted_entry_is_recorded_without_its_port(
-    client: AsyncClient, monkeypatch, forwarded, recorded
-) -> None:
-    """Some proxies write the caller's port as well, as Azure Application Gateway does."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
-
-    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
-
-    assert response.json()["ip"] == recorded
-
-
-@pytest.mark.parametrize(
-    ("forwarded", "recorded"),
-    [
         ("::ffff:198.51.100.7", "198.51.100.7"),
         ("2001:DB8::7", "2001:db8::7"),
         ("2001:db8:0:0::7", "2001:db8::7"),
@@ -441,43 +403,40 @@ async def test_a_trusted_entry_that_names_no_address_records_the_socket(
 
 
 @pytest.mark.parametrize(
-    ("caller", "bucket"),
-    [("198.51.100.7:{port}", "198.51.100.7"), ("[2001:db8::7]:{port}", "2001:db8::/64")],
-)
-async def test_each_connection_of_one_caller_counts_in_the_same_windows(
-    monkeypatch, caller, bucket
-) -> None:
-    """Sign-in, sign-up and code limits are kept per ``client_bucket``.
-
-    Keyed with the port, a caller trying passwords over a new connection each
-    time would find a fresh window every time.
-    """
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
-
-    buckets = {
-        client_bucket(
-            SimpleNamespace(
-                headers=Headers({"x-forwarded-for": caller.format(port=port)}),
-                client=SimpleNamespace(host="203.0.113.9"),
-            )
-        )
-        for port in (40001, 40002)
-    }
-
-    assert buckets == {bucket}
-
-
-@pytest.mark.parametrize(
     ("spellings", "bucket"),
     [
-        (["198.51.100.7", "::ffff:198.51.100.7", "[::FFFF:198.51.100.7]:40001"], "198.51.100.7"),
-        (["2001:db8::7", "2001:DB8::7", "2001:db8:0:0::7", "[2001:DB8::7]:40001"], "2001:db8::/64"),
+        (
+            [
+                "198.51.100.7:40001",
+                "198.51.100.7:40002",
+                "198.51.100.7",
+                "::ffff:198.51.100.7",
+                "[::FFFF:198.51.100.7]:40001",
+            ],
+            "198.51.100.7",
+        ),
+        (
+            [
+                "[2001:db8::7]:40001",
+                "[2001:db8::7]:40002",
+                "2001:db8::7",
+                "2001:DB8::7",
+                "2001:db8:0:0::7",
+                "[2001:DB8::7]:40001",
+            ],
+            "2001:db8::/64",
+        ),
     ],
 )
 async def test_each_spelling_of_one_address_counts_in_the_same_windows(
     monkeypatch, spellings, bucket
 ) -> None:
-    """An IPv4 address mapped into IPv6 is that IPv4 address; IPv6 in any case is one /64."""
+    """Sign-in, sign-up and code limits are kept per ``client_bucket``.
+
+    Keyed with the port, a caller trying passwords over a new connection each
+    time would find a fresh window every time. An IPv4 address mapped into
+    IPv6 is that IPv4 address; IPv6 in any case is one /64.
+    """
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     buckets = {

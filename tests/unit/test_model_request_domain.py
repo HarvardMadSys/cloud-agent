@@ -14,17 +14,14 @@ from cloud_agent.domain.model_usage import estimated_prompt_tokens
 def test_a_body_is_read_for_its_model_and_its_estimate() -> None:
     document = {"model": "m1", "messages": [{"role": "user", "content": "hello " * 50}]}
     body = json.dumps(document).encode()
-    assert read_model_request(body) == ModelRequest(
+    read = read_model_request(body)
+    assert read == ModelRequest(
         model="m1",
         repeats_a_field=False,
         names_one_model=True,
         estimated_tokens=estimated_prompt_tokens(document),
     )
-
-
-def test_what_is_read_crosses_to_the_relay_from_another_process() -> None:
-    """The lane's process sends back what it read, never the decoded body."""
-    read = read_model_request(b'{"model": "m1", "input": "hi"}')
+    # The lane's process sends back what it read, never the decoded body.
     assert pickle.loads(pickle.dumps(read)) == read
 
 

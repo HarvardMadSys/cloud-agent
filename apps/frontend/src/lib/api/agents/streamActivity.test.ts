@@ -53,7 +53,7 @@ describe('job stream activity', () => {
     for (const stop of unsubscribes.splice(0)) stop();
   });
 
-  it('reports the first stream of a job opening and its last one closing', () => {
+  it('reports the first stream of a job opening and its last one closing, and ignores a close that no open preceded', () => {
     const { seen, stop } = record();
     unsubscribes.push(stop);
 
@@ -65,15 +65,10 @@ describe('job stream activity', () => {
 
     expect(isJobStreamOpen('ajob_1')).toBe(false);
     expect(seen).toEqual(['open', 'closed']);
-  });
-
-  it('ignores a close that no open preceded', () => {
-    const { seen, stop } = record();
-    unsubscribes.push(stop);
 
     reportJobStreamClosed('ajob_1');
 
-    expect(seen).toEqual([]);
+    expect(seen).toEqual(['open', 'closed']);
     expect(isJobStreamOpen('ajob_1')).toBe(false);
   });
 
@@ -119,16 +114,26 @@ describe('streamAgentJob reporting its activity', () => {
     vi.restoreAllMocks();
   });
 
-  it('is open from the accepted connection to its end, with each event in between', async () => {
+  it('is open from the accepted connection to its end, with each event in between, even when a listener throws', async () => {
     fetchWithAuth.mockResolvedValue(sseResponse([frame(1), frame(2), FINISHED]));
+    unsubscribes.push(
+      onJobStreamActivity('ajob_1', () => {
+        throw new Error('listener bug');
+      }),
+    );
     const { seen, stop } = record();
     unsubscribes.push(stop);
+    const ids: number[] = [];
     const openDuringEvents: boolean[] = [];
 
     await streamAgentJob('ajob_1', {
-      onEvent: () => openDuringEvents.push(isJobStreamOpen('ajob_1')),
+      onEvent: (event) => {
+        ids.push(event.id);
+        openDuringEvents.push(isJobStreamOpen('ajob_1'));
+      },
     });
 
+    expect(ids).toEqual([1, 2]);
     expect(seen).toEqual(['open', 'event', 'event', 'closed']);
     expect(openDuringEvents).toEqual([true, true]);
     expect(isJobStreamOpen('ajob_1')).toBe(false);
@@ -162,13 +167,17 @@ describe('streamAgentJob reporting its activity', () => {
   });
 
   it('closes and opens again across a mid-stream drop', async () => {
+    vi.useFakeTimers();
     fetchWithAuth
       .mockResolvedValueOnce(sseResponse([frame(1)]))
       .mockResolvedValueOnce(sseResponse([frame(2), FINISHED]));
     const { seen, stop } = record();
     unsubscribes.push(stop);
 
-    await streamAgentJob('ajob_1', { onEvent: vi.fn() });
+    const stream = streamAgentJob('ajob_1', { onEvent: vi.fn() });
+    // The first wait to reconnect is at most 100 ms.
+    await vi.advanceTimersByTimeAsync(100);
+    await stream;
 
     expect(seen).toEqual(['open', 'event', 'closed', 'open', 'event', 'closed']);
   });
@@ -206,19 +215,5 @@ describe('streamAgentJob reporting its activity', () => {
 
     expect(seen).toEqual(['open', 'event', 'closed']);
     expect(isJobStreamOpen('ajob_1')).toBe(false);
-  });
-
-  it('delivers every event to its reader even when a listener throws', async () => {
-    fetchWithAuth.mockResolvedValue(sseResponse([frame(1), frame(2), FINISHED]));
-    unsubscribes.push(
-      onJobStreamActivity('ajob_1', () => {
-        throw new Error('listener bug');
-      }),
-    );
-    const ids: number[] = [];
-
-    await streamAgentJob('ajob_1', { onEvent: (event) => ids.push(event.id) });
-
-    expect(ids).toEqual([1, 2]);
   });
 });

@@ -288,25 +288,20 @@ async def test_environment_snapshots_are_on_only_under_a_policy_they_can_read(
     assert await snapshots.enabled() is stored.readable
 
 
-async def test_the_store_read_opens_only_a_policy_it_can_read(stored: _Stored) -> None:
+async def test_the_store_read_and_deletion_archives_open_only_a_policy_they_can_read(
+    stored: _Stored,
+) -> None:
     connection = SimpleNamespace(fetchrow=AsyncMock(return_value=stored.row))
-    read = PostgresHostPoolRepository(_pool(connection)).sandbox_archive_policy()
+    store = PostgresHostPoolRepository(_pool(connection))
 
     if stored.readable:
-        policy = await read
+        policy = await store.sandbox_archive_policy()
         assert policy.equivalent(_POLICY)
         assert policy.aws_secret_access_key == _SECRET
     else:
         with pytest.raises(SandboxArchivePolicyError):
-            await read
-
-
-async def test_deletion_archives_only_under_a_policy_it_can_read(stored: _Stored) -> None:
-    connection = SimpleNamespace(fetchrow=AsyncMock(return_value=stored.row))
-
-    archives = await S3SandboxArchiveStore.for_deployment(
-        PostgresHostPoolRepository(_pool(connection))
-    )
+            await store.sandbox_archive_policy()
+    archives = await S3SandboxArchiveStore.for_deployment(store)
     # A policy it cannot read leaves deletion with an archive unavailable.
     assert archives.available is stored.readable
 
@@ -352,21 +347,21 @@ def test_no_other_control_plane_code_parses_a_policy_mapping() -> None:
     A new parse is either one of these, or added with the reason its mapping
     holds no sealed key; one that is gone leaves the list.
     """
-    found = {
-        f"{path.relative_to(CONTROL_PLANE).as_posix()}:{scope}"
-        for path in sorted(CONTROL_PLANE.rglob("*.py"))
-        for scope in _parses(path.read_text(encoding="utf-8"))
-    }
-    assert found == PARSES
-
-
-def test_the_scan_sees_a_parse_in_any_scope_or_form() -> None:
-    """Negative controls: a method, a function inside it, and a parse kept for later."""
-    source = (
+    # Negative controls: a method, a function inside it, and a parse kept for later.
+    negative_controls = (
         "class Store:\n"
         "    async def read(self, row):\n"
         "        def parse():\n"
         "            return SandboxArchivePolicy.from_mapping(row)\n"
         "        later = SandboxArchivePolicy.from_mapping\n"
     )
-    assert _parses(source) == {"Store.read", "Store.read.parse"}
+    assert _parses(negative_controls) == {"Store.read", "Store.read.parse"}
+
+    found = {
+        f"{path.relative_to(CONTROL_PLANE).as_posix()}:{scope}"
+        for path in sorted(CONTROL_PLANE.rglob("*.py"))
+        # Only a file that names it can parse one; the rest need no syntax tree.
+        if "from_mapping" in (source := path.read_text(encoding="utf-8"))
+        for scope in _parses(source)
+    }
+    assert found == PARSES

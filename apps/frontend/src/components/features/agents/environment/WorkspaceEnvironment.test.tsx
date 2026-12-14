@@ -54,6 +54,9 @@ it('pauses a collapsed workspace and reads fresh state when reopened', async () 
   expect(getWorkspaceEnvironment).not.toHaveBeenCalled();
   view.rerender(<WorkspaceEnvironment jobId="job" repo="org/repo" visible onTerminal={() => {}} />);
   await waitFor(() => expect(getWorkspaceEnvironment).toHaveBeenCalledTimes(1));
+  // Preparation has not started yet, and the panel says so.
+  expect(await screen.findByText('environment.status.pending')).toBeInTheDocument();
+  expect(screen.getByText('environment.pendingHint')).toBeInTheDocument();
 });
 
 it('rechecks settled readiness so restarts are still detected', async () => {
@@ -138,13 +141,6 @@ it('starts a task on a newer version inside the app', async () => {
     'href',
     '/?repo=org%2Frepo',
   );
-});
-
-it('says when preparation has not started yet', async () => {
-  vi.mocked(getWorkspaceEnvironment).mockResolvedValue(binding);
-  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
-  expect(await screen.findByText('environment.status.pending')).toBeInTheDocument();
-  expect(screen.getByText('environment.pendingHint')).toBeInTheDocument();
 });
 
 it('opens the saved environment as it is now in the shared editor', async () => {
@@ -382,16 +378,7 @@ describe('an action outliving its panel', () => {
     expect(button).toHaveFocus();
   });
 
-  it('shows the last finished run again, with its output', async () => {
-    const done = { id: 'run-1', action_id: 'serve', state: 'succeeded', output: '' };
-    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({ ...withAction, action_runs: [done] });
-    vi.mocked(getEnvironmentActionRun).mockResolvedValue({ ...done, output: 'served' });
-    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
-    expect(await screen.findByText('served')).toBeInTheDocument();
-    expect(getEnvironmentActionRun).toHaveBeenCalledWith('run-1', expect.any(AbortSignal));
-  });
-
-  it('adopts a newer run from another tab without remounting the panel', async () => {
+  it('shows the last finished run with its output, and adopts a newer run from another tab without remounting the panel', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const done = { id: 'run-1', action_id: 'serve', state: 'succeeded', output: '' };
@@ -402,6 +389,9 @@ describe('an action outliving its panel', () => {
       vi.mocked(getEnvironmentActionRun).mockResolvedValue({ ...done, output: 'served' });
       render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
       expect(await screen.findByRole('button', { name: 'environment.run' })).toBeInTheDocument();
+      // The last finished run is shown again, with its output.
+      expect(await screen.findByText('served')).toBeInTheDocument();
+      expect(getEnvironmentActionRun).toHaveBeenCalledWith('run-1', expect.any(AbortSignal));
 
       await act(async () => vi.advanceTimersByTimeAsync(30_000));
 

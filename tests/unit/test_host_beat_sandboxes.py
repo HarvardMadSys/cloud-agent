@@ -88,8 +88,8 @@ class _SandboxManagerProcess:
         self._connections.clear()
 
 
-@pytest.mark.parametrize("invalid_usage", [False, True])
-@pytest.mark.parametrize("terminal_count", [4096, 4097])
+# The count bound and the resource sample are independent: each value once, not crossed.
+@pytest.mark.parametrize(("terminal_count", "invalid_usage"), [(4096, True), (4097, False)])
 def test_retained_heartbeat_passes_group_resources_and_terminal_count(
     monkeypatch, beat_client, invalid_usage, terminal_count
 ):
@@ -148,7 +148,7 @@ def test_a_sandbox_manager_that_never_answers_costs_the_host_beat_only_its_obser
     listener.listen(8)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", f"http://127.0.0.1:{listener.getsockname()[1]}")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-token")
-    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.05)
     observed: list[Any] = []
     beat = threading.Thread(
         target=lambda: observed.append(host_service._retained_sandbox_heartbeat_rows(beat_client)),
@@ -178,7 +178,7 @@ def test_residency_cleanup_waits_on_a_silent_sandbox_manager_no_longer_than_the_
     listener.listen(8)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", f"http://127.0.0.1:{listener.getsockname()[1]}")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-token")
-    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.05)
     beat = threading.Thread(
         target=host_service._handle_host_residencies_lost,
         args=([{"thread_id": "athr_1", "generation": 3}], beat_client),

@@ -15,7 +15,7 @@ from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import RESTORE_HOST as _RESTORE_HOST, enrol_host as _host
 from tests.support.usage import START
 
-from cloud_agent.storage.repositories.sandbox.admin_deletion import _DELETION_RETRY_EXHAUSTION_BATCH
+from cloud_agent.storage.repositories.sandbox import admin_deletion
 from cloud_agent.workers import sandbox_deletion
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -1050,11 +1050,12 @@ async def test_expired_final_attempt_marks_budget_exhausted_without_reclaiming(
 
 
 async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicate_audit(
-    ledger_db, ledger_store
+    ledger_db, ledger_store, monkeypatch
 ):
-    exhausted_ids = [
-        f"asbx_retry_sweep_{index:03d}" for index in range(_DELETION_RETRY_EXHAUSTION_BATCH + 3)
-    ]
+    # A small batch bounds the sweep exactly as the production size does, with fewer groups.
+    batch = 3
+    monkeypatch.setattr(admin_deletion, "_DELETION_RETRY_EXHAUSTION_BATCH", batch)
+    exhausted_ids = [f"asbx_retry_sweep_{index:03d}" for index in range(batch + 3)]
     eligible_id = "asbx_retry_sweep_eligible"
     for sandbox_id in [*exhausted_ids, eligible_id]:
         await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
@@ -1122,21 +1123,19 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
                     "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                     exhausted_ids,
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH
+                == batch
             )
             selected = await conn.fetch(
                 "SELECT id FROM agent_sandboxes "
                 "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                 exhausted_ids,
             )
-            assert {row["id"] for row in selected} == set(
-                exhausted_ids[-_DELETION_RETRY_EXHAUSTION_BATCH:]
-            )
+            assert {row["id"] for row in selected} == set(exhausted_ids[-batch:])
             assert (
                 await conn.fetchval(
                     "SELECT COUNT(*) FROM agent_admin_audit_outcomes WHERE outcome='failed'"
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH
+                == batch
             )
             assert (
                 await conn.fetchval(
@@ -1153,7 +1152,7 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
             )
             await conn.execute("DROP FUNCTION IF EXISTS stall_retry_exhaustion_attempt_update()")
 
-    remaining_ids = set(exhausted_ids[:-_DELETION_RETRY_EXHAUSTION_BATCH])
+    remaining_ids = set(exhausted_ids[:-batch])
     assert len(remaining_ids) == 3
     locked_id = min(remaining_ids)
     async with ledger_db.acquire() as lock_conn, lock_conn.transaction():
@@ -1175,7 +1174,7 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
                     "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                     exhausted_ids,
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH + 2
+                == batch + 2
             )
     assert await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600) is None
     async with ledger_db.acquire() as conn:

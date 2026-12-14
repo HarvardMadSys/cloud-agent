@@ -1575,18 +1575,18 @@ async def test_fenced_drain_acquires_and_reports_creator_state(client):
     assert str(UUID(returned["drain_fence_epoch"])) == returned["drain_fence_epoch"]
 
 
-async def test_fenced_drain_rejects_a_noncanonical_expected_epoch(client):
+@pytest.mark.parametrize(
+    "epoch",
+    [{}, {"expected_fence_epoch": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}],
+    ids=["missing", "noncanonical"],
+)
+async def test_fenced_drain_requires_a_canonical_expected_epoch(client, epoch):
     async_client, store = client
     seeded = store.seed("runner-a")
-
     response = await async_client.post(
         "/admin/agent/runner-hosts/runner-a/drain",
         headers=ADMIN,
-        json={
-            "expected_fence_token": None,
-            "expected_fence_epoch": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
-            "fence_token": str(uuid4()),
-        },
+        json={"expected_fence_token": None, **epoch, "fence_token": str(uuid4())},
     )
 
     assert response.status_code == 422

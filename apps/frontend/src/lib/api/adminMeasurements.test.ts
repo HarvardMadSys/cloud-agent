@@ -121,20 +121,16 @@ describe('admin measurements client', () => {
     expect(url.searchParams.get('limit')).toBe('50');
   });
 
-  it('sends attempt_id=0 rather than treating a defined number as absent', async () => {
+  it('sends attempt_id=0 and collection_complete=false rather than dropping them', async () => {
     const fetch = stub();
-    await listMeasurements({ attempt_id: 0 });
+    await listMeasurements({ attempt_id: 0, collection_complete: false });
+    const url = urlOf(fetch);
     // Only `undefined` means "any attempt": a defined number is sent, so the
     // client cannot silently widen a selection it was handed.
-    expect(urlOf(fetch).searchParams.get('attempt_id')).toBe('0');
-  });
-
-  it('sends collection_complete=false rather than dropping it', async () => {
-    const fetch = stub();
-    await listMeasurements({ collection_complete: false });
+    expect(url.searchParams.get('attempt_id')).toBe('0');
     // Falsy is a selection here, not an absence: dropping it would answer with
     // complete and partial records together.
-    expect(urlOf(fetch).searchParams.get('collection_complete')).toBe('false');
+    expect(url.searchParams.get('collection_complete')).toBe('false');
   });
 
   it('omits an empty or absent filter instead of sending an empty selector', async () => {

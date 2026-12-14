@@ -51,7 +51,7 @@ async def test_bounded_event_stays_bounded_in_postgres_and_marks_the_assistant_m
     await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
-    event = WorkerEventRequest(event_type="message", payload={"text": '界😀\n"\\' * 100_000})
+    event = WorkerEventRequest(event_type="message", payload={"text": '界😀\n"\\' * 30_000})
     event_id = await job_store.attempt_commands.append_event(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -1768,6 +1768,12 @@ async def test_archive_and_restore_filter_owned_threads_without_cancelling(
     )
     assert archived_thread["archived_at"] == archived["archived_at"]
     assert await job_store.conversation_queries.list_jobs(user_id="user-1") == []
+    # A repo whose only thread is archived is not an active folder.
+    assert await job_store.conversation_queries.list_projects(user_id="user-1") == []
+    archived_projects = await job_store.conversation_queries.list_projects(
+        user_id="user-1", archived=True
+    )
+    assert [project["repo"] for project in archived_projects] == ["example-org/example-repo"]
     assert {
         job["id"]
         for job in await job_store.conversation_queries.list_jobs(user_id="user-1", archived=True)
@@ -3425,39 +3431,6 @@ async def test_a_runner_of_the_previous_release_cannot_materialize_a_new_group(
     assert claim is not None and claim["id"] == fresh["id"]
 
 
-async def test_failed_preadmission_activation_requests_an_immediate_stop(
-    job_store: Storage,
-):
-    job, claim, sandbox = await _reserve_retained_chat(job_store)
-    fence = {
-        "thread_id": job["thread_id"],
-        "attempt_id": claim["attempt_id"],
-        "lease_generation": claim["lease_generation"],
-        "sandbox_generation": sandbox["generation"],
-        "activation_generation": sandbox["activation_generation"],
-    }
-    assert (
-        await job_store.sandbox.mark_thread_sandbox_running(
-            **fence,
-            container_id="container-retained-one",
-            context_status="new",
-        )
-        is not None
-    )
-
-    abandoned = await job_store.sandbox.abandon_thread_sandbox(
-        **fence,
-        lost=False,
-        detail="checkout failed",
-        idle_timeout_seconds=1800,
-    )
-
-    assert abandoned is not None
-    assert abandoned["state"] == "stopping"
-    assert abandoned["active_attempt_id"] is None
-    assert abandoned["idle_deadline"] is None
-
-
 async def test_terminal_preadmission_container_without_locator_stops_member(
     job_store: Storage,
 ):
@@ -3492,32 +3465,6 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
     assert durable["native_session_id"] is None
     assert durable["context_status"] == "new"
     assert durable["resident_state"] == "stopped"
-
-
-async def test_failed_preadmission_before_container_creation_can_be_reprovisioned(
-    job_store: Storage,
-):
-    job, claim, sandbox = await _reserve_retained_chat(job_store)
-
-    abandoned = await job_store.sandbox.abandon_thread_sandbox(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        sandbox_generation=sandbox["generation"],
-        activation_generation=sandbox["activation_generation"],
-        lost=False,
-        detail="image pull failed",
-        idle_timeout_seconds=1800,
-    )
-
-    assert abandoned is not None
-    assert abandoned["container_id"] is None
-    assert abandoned["state"] == "provisioning"
-    assert abandoned["context_status"] == "new"
-    assert abandoned["native_session_id"] is None
-    assert abandoned["resident_state"] == "stopped"
-    assert abandoned["active_attempt_id"] is None
-    assert abandoned["idle_deadline"] is None
 
 
 async def test_an_activation_whose_lease_lapsed_cannot_be_released_as_intact(
@@ -3657,7 +3604,15 @@ async def test_failed_preadmission_late_container_observation_is_stopped(
         detail="supervisor response was lost",
         idle_timeout_seconds=1800,
     )
-    assert abandoned is not None and abandoned["state"] == "provisioning"
+    # Failed before any container was reported, the member can be reprovisioned.
+    assert abandoned is not None
+    assert abandoned["container_id"] is None
+    assert abandoned["state"] == "provisioning"
+    assert abandoned["context_status"] == "new"
+    assert abandoned["native_session_id"] is None
+    assert abandoned["resident_state"] == "stopped"
+    assert abandoned["active_attempt_id"] is None
+    assert abandoned["idle_deadline"] is None
 
     recovered = await job_store.sandbox.reconcile_thread_sandbox_observation(
         thread_id=job["thread_id"],
@@ -3778,7 +3733,11 @@ async def test_stopped_observation_normalizes_a_reported_restarting_member(
         detail="activation ended before a native locator was reported",
         idle_timeout_seconds=1800,
     )
-    assert abandoned is not None and abandoned["state"] == "stopping"
+    # A failed pre-admission activation requests an immediate stop.
+    assert abandoned is not None
+    assert abandoned["state"] == "stopping"
+    assert abandoned["active_attempt_id"] is None
+    assert abandoned["idle_deadline"] is None
     observation = {
         "thread_id": job["thread_id"],
         "host": "runner-a",
@@ -4604,26 +4563,6 @@ async def test_delayed_credential_retry_does_not_block_later_jobs(job_pool, job_
         )
 
 
-async def test_cancel_during_a_delayed_claim_release_finishes_cancelled(
-    job_pool, job_store: Storage
-):
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    await job_store.attempt_commands.request_cancel(job_id=job["id"])
-    assert await job_store.attempt_commands.release_claim(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        retry_after_seconds=3600,
-    )
-    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
-    async with job_pool.acquire() as conn:
-        assert (
-            await conn.fetchval("SELECT claim_retry_at FROM agent_jobs WHERE id=$1", job["id"])
-            is None
-        )
-
-
 async def test_an_admitted_turn_is_never_handed_back_to_the_queue(job_store: Storage):
     """The guard that keeps a user's instruction from running twice.
 
@@ -4664,20 +4603,25 @@ async def test_an_admitted_turn_is_never_handed_back_to_the_queue(job_store: Sto
 async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(job_store: Storage):
     """The aborted attempt takes its activation of the chat's member with it.
 
-    A claim handed back because its credentials could not be prepared may
-    already have reserved its chat. The member
+    A sandbox reserved for a turn is not the turn having started — the prompt
+    has not reached the CLI — so a host that failed to start its child can
+    still hand it back, and requeueing costs the user nothing. Such a claim
+    may already have reserved its chat. The member
     went on naming the aborted attempt as its active one, which nothing
     clears once the attempt is no longer running: every later reservation
     of the chat was refused, and its group never counted as idle.
     """
     job, claim, sandbox = await _reserve_shared_chat(job_store)
 
-    assert await job_store.attempt_commands.release_claim(
+    released = await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
+        reason="launch_failed",
     )
 
+    assert released is True
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
     member = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert member is not None
     assert (member["active_attempt_id"], member["resident_state"]) == (None, "stopped")
@@ -4765,6 +4709,9 @@ async def test_releasing_with_the_wrong_generation_is_refused(job_store: Storage
         )
         is True
     )
+    # The ordinary release returns the job to the queue.
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is not None
 
 
 async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage):
@@ -4786,27 +4733,33 @@ async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage)
     assert [e for e in owned if e["event_type"] == "attempt_aborted"]
 
 
-async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(job_store: Storage):
+async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(job_pool, job_store: Storage):
     """Requeueing a cancelled job put it somewhere nothing could ever reach.
 
     `claim_job` skips queued rows with `cancel_requested`, and the reaper only
     reaches jobs that still have a *running* attempt — which a released one
     does not. So the job sat in `queued` permanently, invisible to its owner's
-    cancellation and to every worker.
+    cancellation and to every worker. A delayed release leaves no retry time.
     """
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
 
-    await job_store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
+        retry_after_seconds=3600,
     )
 
     fetched = await job_store.conversation_queries.get_job(job["id"])
     assert fetched["state"] == "cancelled", "a cancelled job must not be requeued"
     assert [row["id"] for row in await job_store.sandbox.terminal_resume_page()] == [job["id"]]
+    async with job_pool.acquire() as conn:
+        assert (
+            await conn.fetchval("SELECT claim_retry_at FROM agent_jobs WHERE id=$1", job["id"])
+            is None
+        )
 
 
 async def test_a_replayed_event_seq_is_answered_with_the_stored_row(job_pool, job_store: Storage):

@@ -419,22 +419,37 @@ describe('Admin Database', () => {
   });
 
   it('allows the first admin to choose credentials and polls until pgAdmin starts', async () => {
-    load
-      .mockResolvedValueOnce(waiting)
-      .mockResolvedValueOnce({ ...waiting, setup_required: false });
-    setup.mockResolvedValue({ enabled: true, available: false, url: null, setup_required: false });
-    render(<AdminDatabasePage />);
-    await screen.findByLabelText('Administrator email');
-    expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
-    fillSetup();
-    await screen.findByText(/Starting pgAdmin/);
-    expect(setup).toHaveBeenCalledWith(
-      'admin@example.org',
-      'chosen-password-42',
-      expect.any(AbortSignal),
-    );
-    expect(screen.queryByLabelText('Password', { exact: true })).not.toBeInTheDocument();
-    await screen.findByRole('link', { name: /Open pgAdmin/ }, { timeout: 5000 });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      load
+        .mockResolvedValueOnce(waiting)
+        .mockResolvedValueOnce({ ...waiting, setup_required: false });
+      setup.mockResolvedValue({
+        enabled: true,
+        available: false,
+        url: null,
+        setup_required: false,
+      });
+      render(<AdminDatabasePage />);
+      await screen.findByLabelText('Administrator email');
+      expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
+      fillSetup();
+      await screen.findByText(/Starting pgAdmin/);
+      expect(setup).toHaveBeenCalledWith(
+        'admin@example.org',
+        'chosen-password-42',
+        expect.any(AbortSignal),
+      );
+      expect(screen.queryByLabelText('Password', { exact: true })).not.toBeInTheDocument();
+      // Still starting after setup: only the page's next status poll finds it ready.
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(3000));
+      await screen.findByRole('link', { name: /Open pgAdmin/ });
+      expect(load).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('requires matching passwords before submitting credentials', async () => {

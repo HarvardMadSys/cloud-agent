@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 _KEY = "sk-owner-key-0123456789"
 _SSE = b'event: message_start\ndata: {"type":"message_start"}\n\nevent: message_stop\ndata: {}\n\n'
+#: A short shutdown poll: the default (0.5 s) would end every test with a wait.
+_SERVE = {"poll_interval": 0.01}
 
 
 class _Provider:
@@ -68,7 +70,7 @@ class _Provider:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs=_SERVE, daemon=True).start()
 
     @staticmethod
     def stream(handler: BaseHTTPRequestHandler) -> None:
@@ -113,7 +115,7 @@ def meter(provider, records):
     sock.bind(("127.0.0.1", 0))
     sock.listen(16)
     server = _PassthroughServer(sock, PassthroughBinding(host="provider.example", port=443))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs=_SERVE, daemon=True).start()
     yield sock.getsockname()[1]
     server.shutdown()
     server.server_close()
@@ -144,7 +146,8 @@ def _post(connection: http.client.HTTPConnection, path: str, body: bytes, **head
 
 def test_a_request_is_forwarded_unchanged_and_its_prefix_measured(meter, provider, records):
     connection = http.client.HTTPConnection("127.0.0.1", meter)
-    response, data = _post(connection, "/provider.example/anthropic/v1/messages?beta=true", _body())
+    path = "/provider.example/anthropic/v1/messages?beta=true"
+    response, data = _post(connection, path, _body())
     assert response.status == 200
     assert data == _SSE
     assert response.getheader("request-id") == "req_1"
@@ -160,6 +163,13 @@ def test_a_request_is_forwarded_unchanged_and_its_prefix_measured(meter, provide
     assert record["protocol"] == "anthropic_messages" and record["mode"] == "passthrough"
     assert record["system"]["chars"] == len("You are helpful.")
     assert record["tools"]["count"] == 1 and record["entries"][0][0] == "Read"
+    # A kept connection keeps its upstream one.
+    for _ in range(2):
+        response, _ = _post(connection, path, _body())
+        assert response.status == 200
+    assert len(provider.requests) == 3 and provider.connections == 1
+    # One whole record, then repeats of the same prefix.
+    assert len(records) == 3 and records[1] == {"fp": records[0]["fp"], "repeat": True}
 
 
 def test_only_paths_under_the_bound_authority_are_answered(meter, provider):
@@ -168,16 +178,6 @@ def test_only_paths_under_the_bound_authority_are_answered(meter, provider):
         response, _ = _post(connection, path, _body())
         assert response.status == 404
     assert provider.requests == []
-
-
-def test_a_kept_connection_keeps_its_upstream_one(meter, provider, records):
-    connection = http.client.HTTPConnection("127.0.0.1", meter)
-    for _ in range(3):
-        response, _ = _post(connection, "/provider.example/v1/messages", _body())
-        assert response.status == 200
-    assert len(provider.requests) == 3 and provider.connections == 1
-    # One whole record, then repeats of the same prefix.
-    assert len(records) == 3 and records[1] == {"fp": records[0]["fp"], "repeat": True}
 
 
 def test_an_upstream_connection_closed_while_idle_is_replaced(meter, provider):

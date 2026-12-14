@@ -159,6 +159,8 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("cd /tmp && ls -la", "ls"),
         ("FOO=bar BAZ=1 make test", "make"),
         ("cd /work", "shell"),
+        # A trailing assignment names nothing, so the line is not grouped as `cd`.
+        ("cd /tmp && FOO=1", "shell"),
         ("env -u HOME FOO=1 timeout 30 npm run build", "npm"),
         ("sudo -u root systemctl restart nginx", "systemctl"),
         ("if true; then echo hi; fi", "shell"),
@@ -167,15 +169,9 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
     ],
 )
 def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected):
-    assert parse_program(command)[0] == expected
-
-
-@pytest.mark.parametrize(
-    "command",
-    ["git status", "sudo git status"],
-)
-def test_resolved_heads_are_marked_executables(command):
-    assert parse_program(command)[1] == "executable"
+    """A resolved head is marked executable; only the fallback is marked shell."""
+    basis = "shell" if expected == "shell" else "executable"
+    assert parse_program(command) == (expected, basis)
 
 
 #: Shell fragments that reach every branch of the tokenizer and resolver, and

@@ -117,6 +117,17 @@ def _local_receipt_manager(monkeypatch, tmp_path):
             argv, capture_output=True, timeout=kw["timeout_s"], check=False
         ),
     )
+    # Each caller's receipt is gone before its kill, so the reaper's two-second
+    # wait for one to appear proves nothing a single look does not.
+    receipt_wait = 'while [ "$attempt" -lt 40 ]; do '
+    reaper_script = manager._member_reaper_script
+
+    def one_look_reaper_script(pidfile_expression: str) -> str:
+        script = reaper_script(pidfile_expression)
+        assert receipt_wait in script
+        return script.replace(receipt_wait, receipt_wait.replace("40", "1"), 1)
+
+    monkeypatch.setattr(manager, "_member_reaper_script", one_look_reaper_script)
     return manager, spec
 
 
@@ -330,26 +341,6 @@ def test_pipe_decoder_preserves_a_utf8_character_split_across_reads(monkeypatch)
     reads = iter([b"start \xe2", b"\x82", b"\xac end", b""])
     monkeypatch.setattr(bounded_output.os, "read", lambda *_args: next(reads))
     assert "".join(text_chunks(SimpleNamespace(fileno=lambda: 42))) == "start \u20ac end"
-
-
-def test_graceful_close_discards_output_without_blocking_history_flush():
-    remaining = threading.Event()
-    flushed = threading.Event()
-
-    def values():
-        yield "before"
-        assert remaining.wait(1)
-        for _ in range(OUTPUT_QUEUE_ITEMS * 3):
-            yield "during EOF flush"
-        flushed.set()
-
-    pump = OutputPump(values(), name="test-graceful-drain")
-    assert pump.get(timeout=1) == "before"
-    pump.close(drain=True)
-    remaining.set()
-    assert flushed.wait(1)
-    pump.thread.join(timeout=1)
-    assert not pump.thread.is_alive()
 
 
 def test_output_overflow_keeps_draining_during_scoped_cleanup():

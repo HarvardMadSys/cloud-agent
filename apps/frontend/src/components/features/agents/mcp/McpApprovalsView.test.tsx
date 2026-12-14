@@ -170,10 +170,12 @@ describe('owner tool approvals', () => {
   });
 
   it('uses a lower-bound count and loads older pending approvals with a cursor', async () => {
-    const head = Array.from({ length: 50 }, (_, index) => ({
+    // The count comes from the rows loaded and `has_more`, not the page size,
+    // so a short head page proves the lower bound as well as a full one.
+    const head = Array.from({ length: 2 }, (_, index) => ({
       ...call,
-      id: 100 - index,
-      capability_name: `request_${100 - index}`,
+      id: 52 - index,
+      capability_name: `request_${52 - index}`,
     }));
     list.mockImplementation(async ({ beforeId }) =>
       beforeId === 51
@@ -181,13 +183,11 @@ describe('owner tool approvals', () => {
         : page(head, 51),
     );
     render(<App />);
-    expect(
-      await screen.findByRole('link', { name: 'Approvals (50+ pending)' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Approvals (2+ pending)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more approvals' }));
     expect(await screen.findByText('Team wiki wants to call older_request')).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith({ pendingOnly: true, limit: 50, beforeId: 51 });
-    expect(screen.getByRole('link', { name: 'Approvals (51 pending)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Approvals (3 pending)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load more approvals' })).not.toBeInTheDocument();
   });
 

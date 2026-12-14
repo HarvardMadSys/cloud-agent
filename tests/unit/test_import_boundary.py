@@ -95,36 +95,26 @@ def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
-def _host_import_pairs(path: Path) -> set[tuple[str, str]]:
-    """The ``(cloud_agent_host.<module>, symbol)`` pairs one file imports."""
-    pairs: set[tuple[str, str]] = set()
-    for node in ast.walk(_parse(path)):
-        if not isinstance(node, ast.ImportFrom) or node.module is None:
-            continue
-        if node.module != HOST_PACKAGE and not node.module.startswith(f"{HOST_PACKAGE}."):
-            continue
-        pairs.update((node.module, alias.name) for alias in node.names)
-    return pairs
+def _is_host_module(name: str) -> bool:
+    return name == HOST_PACKAGE or name.startswith(f"{HOST_PACKAGE}.")
 
 
-def _host_module_imports(path: Path) -> set[str]:
-    """Modules one file imports *whole* from ``cloud_agent_host``.
+def _host_imports(path: Path) -> tuple[set[tuple[str, str]], set[str]]:
+    """The ``(cloud_agent_host.<module>, symbol)`` pairs and the whole modules one file imports.
 
-    A scan of its own because it is a different node: ``import a.b as c`` is an
-    ``ast.Import``, and walking only ``ast.ImportFrom`` would miss it. Whole
-    modules are reported separately from symbol imports so either violation
-    points to the dependency that must move into the shared package.
+    Both node kinds are walked: ``import a.b as c`` is an ``ast.Import``, and
+    walking only ``ast.ImportFrom`` would miss it. Whole modules are reported
+    separately from symbol imports so either violation points to the
+    dependency that must move into the shared package.
     """
+    pairs: set[tuple[str, str]] = set()
     modules: set[str] = set()
     for node in ast.walk(_parse(path)):
-        if not isinstance(node, ast.Import):
-            continue
-        modules.update(
-            alias.name
-            for alias in node.names
-            if alias.name == HOST_PACKAGE or alias.name.startswith(f"{HOST_PACKAGE}.")
-        )
-    return modules
+        if isinstance(node, ast.ImportFrom) and node.module and _is_host_module(node.module):
+            pairs.update((node.module, alias.name) for alias in node.names)
+        elif isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names if _is_host_module(alias.name))
+    return pairs, modules
 
 
 def _imported_modules(path: Path) -> set[str]:
@@ -147,8 +137,8 @@ def test_control_plane_imports_no_host_package() -> None:
     scanned = set()
     whole_modules: dict[str, set[str]] = {}
     for path in sorted(CONTROL_PLANE_ROOT.rglob("*.py")):
-        scanned |= _host_import_pairs(path)
-        imported = _host_module_imports(path)
+        pairs, imported = _host_imports(path)
+        scanned |= pairs
         if imported:
             whole_modules[str(path.relative_to(REPO_ROOT))] = imported
 
@@ -160,30 +150,19 @@ def test_control_plane_imports_no_host_package() -> None:
     assert scanned == set(), f"the control plane imports host symbols: {sorted(scanned)}"
 
 
-@pytest.mark.parametrize(
-    ("source", "pairs", "modules"),
-    [
-        (
-            "import cloud_agent_host.container.sandbox as host_impl\n",
-            set(),
-            {"cloud_agent_host.container.sandbox"},
-        ),
-        (
-            "from cloud_agent_host.runtimes import get_runtime\n",
-            {("cloud_agent_host.runtimes", "get_runtime")},
-            set(),
-        ),
-    ],
-)
-def test_the_scanner_sees_both_host_import_forms(
-    tmp_path: Path, source: str, pairs: set[tuple[str, str]], modules: set[str]
-) -> None:
+def test_the_scanner_sees_both_host_import_forms(tmp_path: Path) -> None:
     """Both whole modules and individual host symbols violate the boundary."""
     offender = tmp_path / "offender.py"
-    offender.write_text(source, encoding="utf-8")
+    offender.write_text(
+        "import cloud_agent_host.container.sandbox as host_impl\n"
+        "from cloud_agent_host.runtimes import get_runtime\n",
+        encoding="utf-8",
+    )
 
-    assert _host_import_pairs(offender) == pairs
-    assert _host_module_imports(offender) == modules
+    assert _host_imports(offender) == (
+        {("cloud_agent_host.runtimes", "get_runtime")},
+        {"cloud_agent_host.container.sandbox"},
+    )
 
 
 def _io_imports(path: Path) -> set[str]:

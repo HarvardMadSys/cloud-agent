@@ -111,7 +111,7 @@ class HostPortConflict(AcceptanceFailure):
 #: Every port this process has handed out. Held because the kernel will offer
 #: the same number again the moment the probe socket closes, and two acceptance
 #: stacks on one machine that publish the same port is the accident
-#: `test_two_acceptances_on_one_machine_do_not_share_a_port` exists to catch.
+#: `test_two_acceptances_on_one_machine_share_no_port_or_network` exists to catch.
 _HANDED_OUT_PORTS: set[int] = set()
 
 #: Bounded so that an exhausted or misbehaving ephemeral range reports a failure

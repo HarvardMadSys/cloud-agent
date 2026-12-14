@@ -290,9 +290,14 @@ def test_the_browser_presets_are_offered_and_accepted_as_templates() -> None:
 
 
 def test_a_sandbox_connection_keeps_its_owner() -> None:
+    """A pinned package is saved as a sandbox connection, which only its owner can see."""
     store = FakeStore()
     with _client(store) as client:
-        created = client.post("/v1/agent/mcp/connections", json=_PLAYWRIGHT).json()
+        response = client.post("/v1/agent/mcp/connections", json=_PLAYWRIGHT)
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["location"] == "sandbox"
+    assert created["transport"] == "stdio"
     with _client(store, user_id="someone-else") as client:
         assert client.get(f"/v1/agent/mcp/connections/{created['id']}").status_code == 404
     assert store.connections[int(created["id"])]["user_id"] == _OWNER

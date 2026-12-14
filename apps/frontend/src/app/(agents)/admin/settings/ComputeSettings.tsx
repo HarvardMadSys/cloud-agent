@@ -17,6 +17,7 @@ import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
 import { ErrorNotice } from '../hosts/compute-ui';
+import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { ACCOUNTS_SECTION, SETUP_SECTION } from '../hosts/ComputeCredentials';
 
@@ -96,9 +97,9 @@ function Section({
 
 /**
  * Settings' Compute tab: everything servers need, set up in one place. Server
- * setup, the cloud accounts and SSH keys, the compute services, CloudLab's
- * defaults and auto-scaling are all here; Admin → Servers adds servers from
- * them and never sets them up itself.
+ * setup, the cloud accounts and SSH keys, the compute services, CloudLab's and
+ * Chameleon's defaults and auto-scaling are all here; Admin → Servers adds
+ * servers from them and never sets them up itself.
  */
 export default function ComputeSettings({
   selected,
@@ -123,7 +124,7 @@ export default function ComputeSettings({
   const [setupSaved, setSetupSaved] = useState(false);
   // Server setup can add a key and then use it. The account list reads both
   // again, so it shows the key and stops offering Remove for it, which the
-  // control plane would allow.
+  // control plane refuses too.
   const [accountsRevision, setAccountsRevision] = useState(0);
   const accountsChanged = () => {
     setAccountsRevision((current) => current + 1);
@@ -185,7 +186,16 @@ export default function ComputeSettings({
       {hosted}
       {visited && (
         <>
-          <CloudLabSettings onAccessDenied={onAccessDenied} />
+          <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
+          <ChameleonSettings
+            onAccessDenied={onAccessDenied}
+            onSaved={() => void reload()}
+            maxDuration={
+              catalog?.providers
+                .find((provider) => provider.id === 'chameleon')
+                ?.fields.find((field) => field.key === 'duration')?.max
+            }
+          />
           {catalog && (
             <Section
               id="compute-setting-autoscaling"

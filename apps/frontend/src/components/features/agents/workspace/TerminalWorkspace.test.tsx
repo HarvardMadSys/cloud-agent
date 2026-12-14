@@ -138,21 +138,6 @@ describe('TerminalWorkspace', () => {
     vi.unstubAllGlobals();
   });
 
-  it('passes the advertised input limit to the active terminal without recreating it', async () => {
-    const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue(
-      terminalListing([first], { max_input_bytes: 1024 }),
-    );
-    render(<TerminalWorkspace jobId="job-1" active />);
-    await screen.findByRole('application', { name: 'Terminal 1 terminal' });
-    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
-    xtermHarness.instances[0].emitData('paste');
-    await waitFor(() =>
-      expect(writeAgentTerminalInput).toHaveBeenCalledWith('job-1', first.id, 'paste', 1024),
-    );
-    expect(xtermHarness.instances).toHaveLength(1);
-  });
-
   it('resets the advertised session limit when switching workspaces', async () => {
     vi.mocked(listAgentTerminals)
       .mockResolvedValueOnce(terminalListing([terminal('term-1')], { max_sessions: 1 }))
@@ -180,12 +165,16 @@ describe('TerminalWorkspace', () => {
 
     render(<TerminalWorkspace jobId="job-1" active />);
     const emptyNew = await screen.findByRole('button', { name: 'New terminal' });
+    emptyNew.focus();
     fireEvent.click(emptyNew);
 
     expect(
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('pytest -q')).not.toBeInTheDocument();
+    // A terminal the owner opens takes focus.
+    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
+    expect(xtermHarness.instances[0].focus).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
     await waitFor(() => expect(openAgentTerminal).toHaveBeenCalledTimes(2));
@@ -658,9 +647,11 @@ describe('TerminalWorkspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('batches input while preserving byte order across an in-flight write', async () => {
+  it('batches input under the advertised limit, in byte order across an in-flight write', async () => {
     const first = terminal('term-1');
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([first]));
+    vi.mocked(listAgentTerminals).mockResolvedValue(
+      terminalListing([first], { max_input_bytes: 1024 }),
+    );
     let releaseFirst!: () => void;
     vi.mocked(writeAgentTerminalInput)
       .mockImplementationOnce(
@@ -678,25 +669,15 @@ describe('TerminalWorkspace', () => {
     xtermHarness.instances[0].emitData('a');
     xtermHarness.instances[0].emitData('b');
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(1));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
-      1,
-      'job-1',
-      first.id,
-      'ab',
-      TERMINAL_INPUT_LIMIT,
-    );
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(1, 'job-1', first.id, 'ab', 1024);
 
     xtermHarness.instances[0].emitData('c');
     xtermHarness.instances[0].emitData('d');
     releaseFirst();
     await waitFor(() => expect(writeAgentTerminalInput).toHaveBeenCalledTimes(2));
-    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(
-      2,
-      'job-1',
-      first.id,
-      'cd',
-      TERMINAL_INPUT_LIMIT,
-    );
+    expect(writeAgentTerminalInput).toHaveBeenNthCalledWith(2, 'job-1', first.id, 'cd', 1024);
+    // The limit reached the active terminal without recreating it.
+    expect(xtermHarness.instances).toHaveLength(1);
   });
 
   it('keeps a terminal created while the listing was still in flight', async () => {
@@ -888,19 +869,6 @@ describe('TerminalWorkspace', () => {
     } finally {
       composer.remove();
     }
-  });
-
-  it('focuses a terminal the owner opens', async () => {
-    vi.mocked(listAgentTerminals).mockResolvedValue(terminalListing([]));
-    vi.mocked(openAgentTerminal).mockResolvedValue(openedTerminal(terminal('term-1')));
-
-    render(<TerminalWorkspace jobId="job-1" active />);
-    const button = await screen.findByRole('button', { name: 'New terminal' });
-    button.focus();
-    fireEvent.click(button);
-
-    await waitFor(() => expect(xtermHarness.instances).toHaveLength(1));
-    expect(xtermHarness.instances[0].focus).toHaveBeenCalled();
   });
 
   it("does not send xterm's answers to queries replayed from history", async () => {

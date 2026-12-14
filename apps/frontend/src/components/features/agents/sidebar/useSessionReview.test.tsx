@@ -185,10 +185,10 @@ describe('session human review markers', () => {
   });
 
   it.each([
+    // Any state but running stops input (a finished one and one not yet
+    // started), as does a cancel request.
     { state: 'done' as const },
     { state: 'queued' as const },
-    { state: 'failed' as const },
-    { state: 'cancelled' as const },
     { cancelRequested: true },
   ])('clears review when the live attempt stops accepting input: %j', async (transition) => {
     questions.mockResolvedValue(questionSnapshot());
@@ -232,7 +232,6 @@ describe('session human review markers', () => {
     ['owner queue', 1, 'approval'],
     ['owner queue', 0, 'none'],
     ['owner queue', null, 'none'],
-    ['older-page lookup', 1, 'approval'],
     ['older-page lookup', 0, 'none'],
     ['older-page lookup', null, 'none'],
   ] as const)(

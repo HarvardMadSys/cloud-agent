@@ -226,24 +226,10 @@ async def test_a_rejected_accounts_servers_are_read_hourly(monkeypatch, status, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "renewals"), [("rejected", 0), ("verified", 1)])
-async def test_renewal_waits_for_a_working_credential(monkeypatch, status, renewals):
-    h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(
-        connection_id="account-1",
-        connection_status=status,
-        expires_at=NOW + timedelta(minutes=10),
-        policy=RenewalPolicy(enabled=True, reason="Keep the sandboxes").model_dump(),
-    )
-
-    await h.reconciler.schedule()
-
-    assert h.commands.extend.await_count == renewals
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "replacements"), [("rejected", 0), ("verified", 1)])
-async def test_node_replacement_waits_for_a_working_credential(monkeypatch, status, replacements):
+@pytest.mark.parametrize(("status", "expected"), [("rejected", 0), ("verified", 1)])
+async def test_renewal_and_node_replacement_wait_for_a_working_credential(
+    monkeypatch, status, expected
+):
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation.update(
         connection_id="account-1",
@@ -256,7 +242,8 @@ async def test_node_replacement_waits_for_a_working_credential(monkeypatch, stat
 
     await h.reconciler.schedule()
 
-    assert h.reconciler.rotation.start.await_count == replacements
+    assert h.commands.extend.await_count == expected
+    assert h.reconciler.rotation.start.await_count == expected
 
 
 def _view(**row: object) -> dict:

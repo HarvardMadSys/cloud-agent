@@ -171,6 +171,10 @@ describe('settings categories', () => {
     // Branding and the public addresses share the first tab.
     expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
     expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
+    // A tab where nothing is tuning has no Advanced section.
+    for (const tab of ['General', 'Agent versions']) {
+      expect(within(panel(tab)).queryByText('Advanced')).not.toBeInTheDocument();
+    }
   });
 
   it('puts source control, MCP and web search in Integrations, and security in Operations', async () => {
@@ -231,12 +235,12 @@ describe('settings categories', () => {
 });
 
 describe('important settings first, tuning under Advanced', () => {
+  // Source control's registry order names the tuning first; Integrations,
+  // Content and Operations each gather several registry categories, and
+  // Operations has tuning from three of them.
   it.each([
-    ['Accounts', 'Public sign-up', 'Sign-in attempts per address (15 min)'],
     ['Integrations', 'GitHub App ID', 'GitHub request timeout (seconds)'],
-    ['Integrations', 'MCP registry URL', 'Allow HTTP MCP targets'],
     ['Content', 'Maximum upload file size (bytes)', 'Maximum task title length'],
-    ['Operations', 'Host and worker signing key', 'Trust forwarded client addresses'],
     ['Operations', 'Control-plane log level', 'Queue alert age (seconds)'],
   ])('on %s, shows %s first and keeps %s collapsed', async (tab, important, advanced) => {
     open();
@@ -253,14 +257,6 @@ describe('important settings first, tuning under Advanced', () => {
 
     fireEvent.click(summary(advanced));
     expect(tuning).toBeVisible();
-  });
-
-  it('has no Advanced section where nothing is tuning', async () => {
-    open();
-    await screen.findByRole('tab', { name: 'General' });
-    for (const tab of ['General', 'Agent versions']) {
-      expect(within(panel(tab)).queryByText('Advanced')).not.toBeInTheDocument();
-    }
   });
 });
 

@@ -636,6 +636,8 @@ def test_a_retry_cannot_finish_the_previous_attempts_tool_call() -> None:
         ],
     )
 
+    # The unfinished call still counts as a call, but contributes no window.
+    assert stats.tool_calls == 1
     assert stats.tool_seconds == 0.0
     assert stats.wall_seconds == 19.0  # 9 s + 10 s
     assert stats.model_seconds == 19.0

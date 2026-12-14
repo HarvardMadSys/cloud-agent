@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import httpx
 import pytest
@@ -34,13 +35,18 @@ def _spec() -> ChatSandboxSpec:
 
 
 def _client(handler) -> SandboxManagerClient:
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    client._client.close()
-    client._client = httpx.Client(
-        transport=httpx.MockTransport(handler),
-        headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
-    )
-    return client
+    """The client as the host builds it, over a transport that calls ``handler``.
+
+    Only the transport is replaced, so no TLS context is loaded per test. The
+    client timeout is httpx's own default: a request that keeps it reads 5.0.
+    """
+    build = httpx.Client
+
+    def over_handler(**kwargs: Any) -> httpx.Client:
+        return build(transport=httpx.MockTransport(handler), **kwargs)
+
+    with mock.patch.object(httpx, "Client", over_handler):
+        return SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret", timeout=5.0)
 
 
 def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(monkeypatch):

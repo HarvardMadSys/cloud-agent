@@ -76,7 +76,8 @@ def _serve(plane: _ControlPlane, monkeypatch: pytest.MonkeyPatch):
             self._answer(status, body, headers)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # A short poll interval keeps each case's shutdown from waiting out the 0.5s default.
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     return server, smoke.Client(f"http://127.0.0.1:{server.server_address[1]}")
 
 

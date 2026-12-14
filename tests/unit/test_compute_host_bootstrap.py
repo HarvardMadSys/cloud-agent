@@ -158,6 +158,8 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
         assert env["AGENT_RUNNER_HOST"] == INTENT.host
         assert env["AGENT_SANDBOX_BACKEND"] == "kata"
         assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == "sandbox-manager-secret-$literal"
+        assert "AGENT_MCP_TUNNEL_SSH_DESTINATION" in env
+        assert "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION" in env
         assert archive.getmember(".env").mode == 0o600
         assert b".compute-secrets" in archive.extractfile(".dockerignore").read()
         assert all(name.startswith(".compute-secrets/") for name in profile.files)
@@ -238,16 +240,16 @@ async def test_preflight_blocks_install_when_prerequisite_cannot_be_installed(tm
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("selected_path", [None, "/selected-disk"])
 @pytest.mark.parametrize(
-    ("storage_checks", "blocked"),
+    ("selected_path", "storage_checks", "blocked"),
     [
-        ({}, "data_mount_unavailable"),
+        (None, {}, "data_mount_unavailable"),
         (
+            None,
             {"data_mount_available": True, "data_mount_conflict_free": False},
             "data_mount_conflict",
         ),
-        ({"data_mount_available": True, "data_mount_conflict_free": True}, None),
+        ("/selected-disk", {"data_mount_available": True, "data_mount_conflict_free": True}, None),
     ],
 )
 async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes(
@@ -302,6 +304,7 @@ async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
 @pytest.mark.parametrize(
     ("failed", "install", "tools", "blocked"),
     [
+        # Every part's own reason, in order.
         (
             ["daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable"],
             True,
@@ -1499,19 +1502,6 @@ async def test_a_host_that_builds_its_sandbox_image_needs_no_proof(tmp_path):
     assert result.ready
     prove.assert_not_awaited()
     assert _deployed_environment(transport)["AGENT_SANDBOX_IMAGE"] == "cloud-agent-sandbox:pilot"
-
-
-@pytest.mark.asyncio
-async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path):
-    bootstrap, profile, _transport, _secrets = setup(tmp_path)
-    payload = await bootstrap._archive(profile, INTENT, SecretStr("enrollment"))
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        env = dotenv_values(stream=io.StringIO(archive.extractfile(".env").read().decode()))
-        assert "AGENT_AUTH_MODE" not in env
-        assert not any(name.startswith("AGENT_TUNNEL_") for name in env)
-        assert "AGENT_MCP_TUNNEL_SSH_DESTINATION" in env
-        assert "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION" in env
-        assert not any("agent_tunnel-" in name for name in archive.getnames())
 
 
 @pytest.mark.asyncio

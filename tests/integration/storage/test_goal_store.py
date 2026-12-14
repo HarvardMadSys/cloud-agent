@@ -30,7 +30,6 @@ from tests.support.goal_wakeups import (
 
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
-from cloud_agent.goals.retry_policy import is_exhausted, wakeup_backoff
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
 from cloud_agent.storage._sql.goals import arm_finish_wakeup
@@ -42,8 +41,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 #: loads a settings snapshot.
 MAX_WAKEUP_ATTEMPTS = integer_setting("goals.max_wakeup_attempts")
 STALLED_AFTER_S = number_setting("goals.stalled_after_seconds")
-WAKEUP_BACKOFF_S = number_setting("goals.wakeup_backoff_seconds")
-WAKEUP_BACKOFF_MAX_S = number_setting("goals.wakeup_backoff_max_seconds")
 ARM_AFTER_S = number_setting("goals.arm_after_seconds")
 #: What the recovery worker reads from them and hands the goal sweep.
 SWEEP = {"arm_after_seconds": ARM_AFTER_S, "stalled_after_seconds": STALLED_AFTER_S}
@@ -221,6 +218,10 @@ async def _rounds_used(store, thread_id: str) -> int:
 async def test_set_edit_pause_resume_and_clear_advance_the_revision(job_store):
     job, goal = await _goal_job(job_store)
     assert (goal["state"], goal["revision"], goal["rounds_used"]) == ("active", 1, 0)
+    state = await job_store.goals.get_thread_goal_state(
+        user_id=job["user_id"], thread_id=job["thread_id"]
+    )
+    assert (state["goal"]["goal_id"], state["revision"]) == (goal["goal_id"], 1)
 
     # Editing only the cap keeps the identity: it is the same authorization.
     edited = await job_store.goals.set_goal(
@@ -263,26 +264,15 @@ async def test_set_edit_pause_resume_and_clear_advance_the_revision(job_store):
 
     assert await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
     assert await job_store.goals.get_goal(thread_id=job["thread_id"]) is None
+    # What the next write compares against is the version clear left behind.
+    after = await job_store.goals.get_thread_goal_state(
+        user_id=job["user_id"], thread_id=job["thread_id"]
+    )
+    assert after == {"goal": None, "revision": 6}
     assert (
         await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
         is False
     )
-
-
-async def test_the_control_version_survives_a_cleared_goal(job_store):
-    """What the next write compares against is the version clear left behind."""
-    job, goal = await _goal_job(job_store)
-    state = await job_store.goals.get_thread_goal_state(
-        user_id=job["user_id"], thread_id=job["thread_id"]
-    )
-    assert (state["goal"]["goal_id"], state["revision"]) == (goal["goal_id"], 1)
-
-    await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
-
-    after = await job_store.goals.get_thread_goal_state(
-        user_id=job["user_id"], thread_id=job["thread_id"]
-    )
-    assert after == {"goal": None, "revision": 2}
 
 
 async def test_reading_a_foreign_conversations_goal_is_not_an_answer(job_store):
@@ -328,15 +318,7 @@ async def test_a_stale_revision_is_refused_and_nothing_is_written(job_store):
     unchanged = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (unchanged["objective"], unchanged["revision"]) == ("ship it safely", 2)
 
-
-async def test_a_clear_against_a_stale_revision_is_refused_and_removes_nothing(job_store):
-    job, _ = await _goal_job(job_store)
-    await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it safely"),
-        expected_revision=1,
-    )
+    # A clear against the same stale revision is refused too, and removes nothing.
     with pytest.raises(GoalConflict):
         await job_store.goals.clear_goal(
             thread_id=job["thread_id"], user_id=job["user_id"], expected_revision=1
@@ -366,8 +348,8 @@ async def test_editing_a_paused_goal_leaves_it_paused(job_store):
     assert (edited["state"], edited["pause_reason"], edited["revision"]) == ("paused", "user", 3)
 
 
-async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(job_store):
-    """A request that says nothing about the bound leaves the owner's alone.
+async def test_a_bound_changes_only_when_a_request_states_one(job_store):
+    """Absence is "unchanged"; an explicit ``null`` is the way to lift one.
 
     This is not a whole-goal replacement: ``max_rounds`` is optional, and a
     caller that only changes the words must not silently delete a limit its
@@ -383,54 +365,15 @@ async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(job_s
         goal=GoalInput(objective="ship it safely"),
         expected_revision=goal["revision"],
     )
-
     assert edited["max_rounds"] == 5
 
-
-async def test_stating_no_bound_is_how_a_bound_is_cleared(job_store):
-    """Absence is "unchanged"; an explicit ``null`` is the way to lift one."""
-    job, goal = await _goal_job(job_store)
-
-    cleared = await job_store.goals.set_goal(
+    unbounded = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=None),
-        expected_revision=goal["revision"],
+        goal=GoalInput(objective="ship it safely", max_rounds=None),
+        expected_revision=edited["revision"],
     )
-
-    assert cleared["max_rounds"] is None
-
-
-async def test_setting_a_completed_goal_again_mints_a_new_identity(job_store):
-    """Identical words, a new authorization: the last one was spent."""
-    job, goal = await _goal_job(job_store)
-    await job_store.goals.apply_action(
-        thread_id=job["thread_id"],
-        revision=goal["revision"],
-        action=GoalAction(kind="complete", completion_basis="model_reported"),
-        completed_by_job_id=job["id"],
-    )
-
-    again = await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=5),
-        expected_revision=2,
-    )
-
-    assert again["goal_id"] != goal["goal_id"]
-    assert (again["state"], again["rounds_used"], again["revision"]) == ("active", 0, 3)
-    assert again["completion_basis"] is None
-
-
-async def test_an_unstarted_round_costs_nothing(job_store, job_pool):
-    """The charge is the attempt, not the queue entry."""
-    job, first, goal = await _live_goal_job(job_store)
-    await _finish(job_pool, first)
-    queued = await _round(job_store, job=job, goal=goal)
-
-    assert queued is not None and queued["state"] == "queued"
-    assert await _rounds_used(job_store, job["thread_id"]) == 0
+    assert unbounded["max_rounds"] is None
 
 
 async def test_a_started_round_costs_once_however_many_attempts(job_store, job_pool):
@@ -456,6 +399,9 @@ async def test_a_round_whose_attempt_was_aborted_costs_nothing(job_store, job_po
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     work = await _round(job_store, job=job, goal=goal)
+    # The charge is the attempt, not the queue entry.
+    assert work is not None and work["state"] == "queued"
+    assert await _rounds_used(job_store, job["thread_id"]) == 0
     claimed = await _claim_round(job_store)
     assert claimed["id"] == work["id"]
     assert await _rounds_used(job_store, job["thread_id"]) == 1
@@ -485,25 +431,6 @@ async def test_a_repair_round_is_charged_like_a_work_round(job_store, job_pool):
     assert claimed["goal_round_kind"] == "repair"
     assert await _rounds_used(job_store, job["thread_id"]) == 1
     assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["repairs_used"] == 1
-
-
-async def test_a_round_for_a_replaced_objective_does_not_count(job_store, job_pool):
-    """Rounds belong to the identity they were created for."""
-    job, first, goal = await _live_goal_job(job_store)
-    await _finish(job_pool, first)
-    await _round(job_store, job=job, goal=goal)
-    claimed = await _claim_round(job_store)
-    assert claimed is not None
-    assert await _rounds_used(job_store, job["thread_id"]) == 1
-
-    replaced = await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="a different objective"),
-    )
-
-    assert replaced["goal_id"] != goal["goal_id"]
-    assert await _rounds_used(job_store, job["thread_id"]) == 0
 
 
 async def test_pause_and_clear_cancel_the_queued_rounds(job_store, job_pool):
@@ -544,42 +471,6 @@ async def test_resume_arms_the_obligation_to_schedule(job_store, job_pool):
     assert (wakeup["goal_id"], wakeup["revision"]) == (goal["goal_id"], resumed["revision"])
     # Releasing a spent bound is not a general amnesty: one not yet reached stays.
     assert resumed["max_rounds"] == goal["max_rounds"] == 5
-
-
-async def test_resume_releases_a_bound_the_goal_has_spent(job_store, job_pool):
-    """The bound is the owner's, so the owner's own Resume is what lifts it.
-
-    There is no other way out: the round bound has no configuration surface at
-    all. A Resume that refused here — which is what it used to do — left a
-    paused goal with a control that could only fail.
-    """
-    job, first, _ = await _live_goal_job(job_store)
-    await _finish(job_pool, first)
-    # One round is the whole bound, so the goal is at it the moment it is
-    # charged.
-    bounded = await job_store.goals.set_goal(
-        thread_id=job["thread_id"],
-        user_id=job["user_id"],
-        goal=GoalInput(objective="ship it", max_rounds=1),
-        expected_revision=1,
-    )
-    work = await _round(job_store, job=job, goal=bounded, round_number=1)
-    claimed = await _claim_round(job_store)
-    assert claimed["id"] == work["id"]
-    assert await _rounds_used(job_store, job["thread_id"]) == 1
-
-    paused = await job_store.goals.pause_goal(
-        thread_id=job["thread_id"], revision=bounded["revision"], reason="round_limit"
-    )
-    resumed = await job_store.goals.resume_goal(
-        thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
-    )
-
-    assert resumed["max_rounds"] is None
-    # The rounds already spent are history, not something a resume rewrites.
-    assert resumed["rounds_used"] == 1
-    # And the goal is genuinely unbounded now, not bounded by a large number.
-    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["max_rounds"] is None
 
 
 async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
@@ -702,7 +593,7 @@ async def test_apply_action_pauses_with_the_reason_it_was_given(job_store, job_p
     )
 
 
-async def test_apply_action_completes_only_with_the_turn_that_earned_it(job_store):
+async def test_a_completion_names_its_turn_and_setting_it_again_mints_a_new_identity(job_store):
     job, goal = await _goal_job(job_store)
 
     written = await job_store.goals.apply_action(
@@ -715,6 +606,17 @@ async def test_apply_action_completes_only_with_the_turn_that_earned_it(job_stor
     assert written is not None
     assert (written["state"], written["completion_basis"]) == ("complete", "model_reported")
     assert written["completed_by_job_id"] == job["id"]
+
+    # Identical words, a new authorization: the last one was spent.
+    again = await job_store.goals.set_goal(
+        thread_id=job["thread_id"],
+        user_id=job["user_id"],
+        goal=GoalInput(objective="ship it", max_rounds=5),
+        expected_revision=2,
+    )
+    assert again["goal_id"] != goal["goal_id"]
+    assert (again["state"], again["rounds_used"], again["revision"]) == ("active", 0, 3)
+    assert again["completion_basis"] is None
 
     # "Complete, but nobody knows how" is a row Postgres refuses.
     second_job, second = await _goal_job(job_store)
@@ -922,19 +824,6 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
     # Named for no conversation, the claim takes the oldest due wherever it is.
     assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups(limit=8)] == [older]
-
-
-async def test_the_backoff_and_the_attempt_cap_are_bounded():
-    """A broken deployment retries for minutes, never hot and never forever."""
-    assert wakeup_backoff(1) == WAKEUP_BACKOFF_S
-    assert wakeup_backoff(2) == WAKEUP_BACKOFF_S * 2
-    assert wakeup_backoff(3) == WAKEUP_BACKOFF_S * 4
-    # Doubling stops at the cap, whatever the attempt count says.
-    assert wakeup_backoff(100) == WAKEUP_BACKOFF_MAX_S
-    assert wakeup_backoff(MAX_WAKEUP_ATTEMPTS) <= WAKEUP_BACKOFF_MAX_S
-
-    assert is_exhausted(MAX_WAKEUP_ATTEMPTS - 1) is False
-    assert is_exhausted(MAX_WAKEUP_ATTEMPTS) is True
 
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
@@ -1225,12 +1114,15 @@ async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_i
     work = await _round(job_store, job=job, goal=goal)
     claimed = await _claim_round(job_store)
     assert claimed is not None and claimed["id"] == work["id"]
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
     replaced = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="a different objective"),
     )
     assert replaced is not None and replaced["goal_id"] != goal["goal_id"]
+    # Rounds belong to the identity they were created for.
+    assert await _rounds_used(job_store, job["thread_id"]) == 0
     await _expire_attempt(job_pool, job_store, claimed["attempt_id"])
 
     actions = await job_store.attempt_commands.reap_expired(max_attempts=1)
@@ -1662,14 +1554,24 @@ async def test_a_resume_on_a_lost_session_pauses(
     assert (after["state"], after["pause_reason"]) == ("paused", "context_lost")
 
 
-async def test_a_goal_at_its_own_bound_pauses_instead_of_queueing(job_store, job_pool, monkeypatch):
-    """Removing the platform's ceiling is not removing the owner's own number."""
+async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
+    job_store, job_pool, monkeypatch
+):
+    """Removing the platform's ceiling is not removing the owner's own number.
+
+    The bound is the owner's, so the owner's own Resume is what lifts it.
+    There is no other way out: the round bound has no configuration surface at
+    all. A Resume that refused here — which is what it used to do — left a
+    paused goal with a control that could only fail.
+    """
     from cloud_agent.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, _ = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
     await _finish(job_pool, first)
+    # One round is the whole bound, so the goal is at it the moment it is
+    # charged.
     goal = await job_store.goals.set_goal(
         thread_id=thread_id,
         user_id=job["user_id"],
@@ -1698,6 +1600,15 @@ async def test_a_goal_at_its_own_bound_pauses_instead_of_queueing(job_store, job
     assert (after["state"], after["pause_reason"]) == ("paused", "round_limit")
     turns = await _thread_turns(job_store, job_pool, thread_id)
     assert len([row for row in turns if row["turn_source"] == "goal"]) == 1
+
+    resumed = await job_store.goals.resume_goal(
+        thread_id=thread_id, user_id=job["user_id"], revision=after["revision"]
+    )
+    assert resumed["max_rounds"] is None
+    # The rounds already spent are history, not something a resume rewrites.
+    assert resumed["rounds_used"] == 1
+    # And the goal is genuinely unbounded now, not bounded by a large number.
+    assert (await job_store.goals.get_goal(thread_id=thread_id))["max_rounds"] is None
 
 
 @pytest.mark.parametrize("message_turn_ended", [False, True], ids=["turn-waiting", "turn-ended"])

@@ -37,9 +37,7 @@ def test_a_transient_failure_of_an_archived_request_is_retried_with_backoff() ->
     assert (first.retry_scheduled, first.delay_seconds, first.terminal_reason) == (True, 60, None)
     assert third.delay_seconds == 240
     assert first.error == "upload timed out"
-
-
-def test_the_backoff_stops_at_its_cap() -> None:
+    # The backoff stops at its cap.
     late = decide_deletion_failure(_failure(retry_count=DELETION_RETRY_MAX_ATTEMPTS - 1))
     assert late.delay_seconds == min(60 * 2 ** (DELETION_RETRY_MAX_ATTEMPTS - 2), 3600)
     assert late.delay_seconds <= DELETION_RETRY_MAX_SECONDS

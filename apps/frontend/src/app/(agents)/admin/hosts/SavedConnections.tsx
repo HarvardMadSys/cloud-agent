@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import {
+  generateComputeSshKey,
   getCloudLabAutoscaling,
   getComputeAutomaticSetup,
   getComputeConnections,
@@ -40,6 +41,8 @@ const removeOf = (id: string) => `remove:${id}`;
 // browser takes focus from a disabled button, the one just pressed.
 const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const SSH = 'existing_ssh';
+// What `adding` holds while Generate SSH key's form is open.
+const GENERATE = 'generate-ssh-key';
 
 interface Saved {
   connections: ComputeConnection[];
@@ -59,8 +62,9 @@ interface Notice {
  * refuses to remove one that a server's records or the auto-scaling policy
  * name, so a server keeps its accounts until it is removed from the
  * inventory, even after it has ended. Server setup names the control-plane
- * machine's key for its next run. An auto-scaling or setup read that fails
- * names nothing: the control plane still refuses what auto-scaling uses.
+ * machine's key for its next run, and the control plane refuses to remove that
+ * key too. An auto-scaling or setup read that fails names nothing: the control
+ * plane still refuses what either uses.
  */
 async function readSaved(signal: AbortSignal): Promise<Saved> {
   const [connections, servers, autoscaling, setup] = await Promise.all([
@@ -155,6 +159,11 @@ export default function SavedConnections({
           {ssh && (
             <button className={buttonClass} type="button" onClick={() => setAdding(ssh.id)}>
               Add SSH key
+            </button>
+          )}
+          {ssh && (
+            <button className={buttonClass} type="button" onClick={() => setAdding(GENERATE)}>
+              Generate SSH key
             </button>
           )}
         </div>
@@ -312,7 +321,17 @@ function ConnectionList({
   return (
     <div ref={list} className="space-y-4">
       <ErrorNotice error={loadError} />
-      {adding !== null && (
+      {adding === GENERATE && (
+        <GenerateKeyForm
+          onCancel={() => onAdding(null)}
+          onAdded={(connection) => {
+            onAdding(null);
+            replace(connection);
+            void check(connection, true);
+          }}
+        />
+      )}
+      {adding !== null && adding !== GENERATE && (
         <AddConnectionForm
           key={adding}
           catalog={catalog}
@@ -448,6 +467,115 @@ function AddConnectionForm({
   );
 }
 
+/**
+ * Make an SSH key in the control plane, so no private key is pasted. The list
+ * checks it once it is saved, as it does a pasted one.
+ */
+function GenerateKeyForm({
+  onCancel,
+  onAdded,
+}: {
+  onCancel: () => void;
+  onAdded: (connection: ComputeConnection) => void;
+}) {
+  const [name, setName] = useState('Node SSH key');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView?.({ block: 'nearest' });
+    form.current?.querySelector<HTMLElement>('input')?.focus();
+  }, []);
+  return (
+    <form
+      ref={form}
+      aria-label="Generate SSH key"
+      className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-white/10"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+          onAdded((await generateComputeSshKey(name.trim())).connection);
+        } catch (cause) {
+          setError(getErrorMessage(cause));
+          setBusy(false);
+        }
+      }}
+    >
+      <h3 className="text-sm font-semibold">Generate SSH key</h3>
+      <p className="text-sm leading-6 text-gray-500 dark:text-gray-400">
+        The control plane makes a new Ed25519 key pair and keeps its private key encrypted; only the
+        public key is ever shown. Chameleon installs it on each new node. For CloudLab, add it to
+        the CloudLab account&apos;s SSH keys or to CloudLab defaults. A machine of your own needs it
+        in ~/.ssh/authorized_keys, and its host keys saved on this key with Edit.
+      </p>
+      <fieldset disabled={busy} className="space-y-4">
+        <Field label="Key name">
+          <input
+            className={inputClass}
+            value={name}
+            required
+            maxLength={120}
+            autoComplete="off"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        <ErrorNotice error={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className={primaryClass} type="submit">
+            {busy ? 'Generating…' : 'Generate and check'}
+          </button>
+          <button className={buttonClass} type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+/** An SSH key's public half, to install where the key signs in. */
+function PublicKey({ name, value }: { name: string; value: string }) {
+  const [copied, setCopied] = useState<boolean | 'failed'>(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // No clipboard on a page served over plain HTTP, or the browser refused.
+      setCopied('failed');
+    }
+  };
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-start gap-2">
+        <code
+          aria-label={`Public key of ${name}`}
+          className="min-w-0 flex-1 select-all break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs dark:bg-white/5"
+        >
+          {value}
+        </code>
+        <button
+          type="button"
+          className={buttonClass}
+          aria-label={`Copy the public key of ${name}`}
+          onClick={() => void copy()}
+        >
+          {copied === true ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      {copied === 'failed' && (
+        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+          Could not copy. Select the key and copy it.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ConnectionRow({
   catalog,
   connection,
@@ -533,6 +661,9 @@ function ConnectionRow({
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Used by {new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.
         </p>
+      )}
+      {typeof connection.configuration.public_key === 'string' && (
+        <PublicKey name={connection.name} value={connection.configuration.public_key} />
       )}
       <Reasons
         reasons={connection.blocked_reasons.filter(

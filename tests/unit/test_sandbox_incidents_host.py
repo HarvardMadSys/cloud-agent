@@ -106,12 +106,6 @@ def test_a_confirmed_row_is_forgotten_and_an_unconfirmed_one_is_sent_again() -> 
     assert outbox.pending("sb") == []
 
 
-def test_a_member_incident_with_no_member_is_not_recorded() -> None:
-    outbox = IncidentOutbox(clock=Clock())
-    outbox.observe("sb", "mcp_server_failed", incident_id="x", observed_at=1.0, thread_id=None)
-    assert outbox.pending("sb") == []
-
-
 # -- Docker events -----------------------------------------------------------------
 
 

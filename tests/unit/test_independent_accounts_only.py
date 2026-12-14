@@ -257,22 +257,16 @@ def _deployment_surfaces() -> list[Path]:
     return found
 
 
-async def test_no_deployment_surface_names_a_retired_variable():
-    offenders = [
-        str(path.relative_to(_REPO))
-        for path in _deployment_surfaces()
-        if _RETIRED_NAMES.search(path.read_text(errors="replace"))
-    ]
-    assert offenders == []
-
-
-async def test_no_removed_gateway_code_or_service_is_referenced():
-    offenders = [
-        str(path.relative_to(_REPO))
-        for path in _deployment_surfaces()
-        if _REMOVED_CODE.search(path.read_text(errors="replace"))
-    ]
-    assert offenders == []
+async def test_no_deployment_surface_names_a_retired_variable_or_removed_gateway_code():
+    retired_variables: list[str] = []
+    removed_code: list[str] = []
+    for path in _deployment_surfaces():
+        text = path.read_text(errors="replace")
+        if _RETIRED_NAMES.search(text):
+            retired_variables.append(str(path.relative_to(_REPO)))
+        if _REMOVED_CODE.search(text):
+            removed_code.append(str(path.relative_to(_REPO)))
+    assert (retired_variables, removed_code) == ([], [])
 
 
 async def test_the_release_smoke_boots_with_what_the_account_system_needs(monkeypatch):

@@ -277,17 +277,6 @@ async def test_stale_host_removal_keeps_claimed_job_and_active_membership_fences
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-@pytest.mark.parametrize("fence", [{"container_id": "replacement"}])
-async def test_stale_host_removal_keeps_reviewed_identity_fence(ledger_db, ledger_store, fence):
-    await seed(ledger_db, ledger_store, "asbx_stale_review")
-    assert (
-        await archive_request(ledger_store, "asbx_stale_review", allow_stale_host=True, **fence)
-        == "stale"
-    )
-    async with ledger_db.acquire() as conn:
-        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
-
-
 async def test_removed_inventory_pagination_and_counts_use_same_visibility(ledger_db, ledger_store):
     for sandbox_id in ("asbx_a", "asbx_b", "asbx_c"):
         await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
@@ -345,6 +334,8 @@ async def test_inventory_removal_refuses_claimed_work_before_member_reservation(
 async def test_inventory_controls_reject_stale_review(ledger_db, ledger_store, archived, fence):
     await seed(ledger_db, ledger_store, "asbx_stale", state="stopped")
     assert await archive_request(ledger_store, "asbx_stale", archived=archived, **fence) == "stale"
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
 @pytest.mark.parametrize(("archived", "allow_stale_host"), [(False, False), (True, True)])
@@ -808,15 +799,6 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(ledger_d
     assert "PRIVATE" not in page.model_dump_json()
 
 
-async def test_only_running_sandbox_state_is_included(ledger_db, ledger_store):
-    await seed(ledger_db, ledger_store, "asbx_running")
-    for state in ["provisioning", "starting", "stopping", "stopped", "lost"]:
-        await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
-    page = await listing(ledger_db)
-    assert [row.id for row in page.sandboxes] == ["asbx_running"]
-    assert page.total_count == 1
-
-
 @pytest.mark.parametrize("container_state", ["running", "stopped"])
 async def test_follow_up_reservation_keeps_running_container_visible(
     ledger_db, ledger_store, container_state
@@ -940,7 +922,9 @@ async def test_forks_share_one_row_and_counts_use_current_reserved_slots(ledger_
 async def test_id_pagination_is_complete_without_duplicate_groups(ledger_db, ledger_store):
     for sandbox_id in ["asbx_c", "asbx_a", "asbx_b"]:
         await seed(ledger_db, ledger_store, sandbox_id)
-    await seed(ledger_db, ledger_store, "asbx_stopped", state="stopped")
+    # Groups in any other state are neither listed nor counted.
+    for state in ["provisioning", "starting", "stopping", "stopped", "lost"]:
+        await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
     seen = []
     cursor = None
     while True:

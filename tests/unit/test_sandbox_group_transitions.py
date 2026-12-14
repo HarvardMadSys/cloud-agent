@@ -192,6 +192,8 @@ def test_the_state_table_is_the_union_of_the_state_writes() -> None:
 
 def test_the_deletion_table_is_the_union_of_the_deletion_writes() -> None:
     assert _union(DELETION_SITES, frozenset(DeletionState)) == DELETION_STATE_TRANSITIONS
+    # Nothing moves a group out of deleted, whatever a new write records.
+    assert DELETION_STATE_TRANSITIONS[DELETED] == frozenset()
 
 
 def test_the_sites_are_every_statement_that_writes_either_column() -> None:
@@ -215,7 +217,3 @@ def test_the_sites_are_every_statement_that_writes_either_column() -> None:
 
 def test_a_new_group_starts_where_the_column_defaults_put_it() -> None:
     assert (INITIAL_GROUP_STATE, INITIAL_DELETION_STATE) == (P, NONE)
-
-
-def test_nothing_moves_a_group_out_of_deleted() -> None:
-    assert DELETION_STATE_TRANSITIONS[DELETED] == frozenset()
