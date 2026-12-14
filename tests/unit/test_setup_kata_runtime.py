@@ -577,23 +577,43 @@ def test_the_drop_in_stays_readable_whatever_umask_sudo_passes_on(tmp_path: Path
             "[runtime]\nstatic_sandbox_resource_mgmt = true\n[factory]\nenable_template = true\n",
             id="templating-added",
         ),
-        pytest.param("[hypervisor.qemu]\ndefault_memory = 128\n", id="below-katas-floor"),
         pytest.param(None, id="empty-file"),
     ],
 )
 def test_check_refuses_a_drop_in_the_install_did_not_write(
     tmp_path: Path, settings: str | None
 ) -> None:
-    """The drop-in carries the opt-ins and nothing else: VM templating stays off.
-
-    A size under Kata's floor is refused even in the install's own format:
-    Kata would boot 2048 MiB while the check reported the smaller size.
-    """
+    """The drop-in carries the opt-ins and nothing else: VM templating stays off."""
     config = _provisioned_host(tmp_path)
     assert _run(tmp_path, env_overrides={"KATA_STATIC_SANDBOX_RESOURCES": "true"}).returncode == 0
     drop_in = config.parent / BOOT_DROP_IN
     comment = drop_in.read_text().splitlines(keepends=True)[0]
     drop_in.write_text("" if settings is None else comment + settings)
+    before = drop_in.read_bytes()
+
+    result = _run(tmp_path, "--check")
+
+    assert result.returncode != 0
+    assert "is not what this script writes" in result.stderr
+    assert drop_in.read_bytes() == before
+
+
+def test_check_refuses_a_size_under_katas_floor_in_the_installs_own_drop_in(
+    tmp_path: Path,
+) -> None:
+    """The install's drop-in at Kata's floor passes; the same file below it is refused.
+
+    Kata would boot its 2048 MiB default while the check reported the smaller
+    size. The refused file is the install's own with only the size changed, so
+    nothing but the floor can refuse it.
+    """
+    config = _provisioned_host(tmp_path)
+    assert _run(tmp_path, env_overrides={"KATA_DEFAULT_MEMORY_MIB": "256"}).returncode == 0
+    assert _run(tmp_path, "--check").returncode == 0
+    drop_in = config.parent / BOOT_DROP_IN
+    at_floor = drop_in.read_text()
+    assert at_floor.count("default_memory = 256\n") == 1
+    drop_in.write_text(at_floor.replace("default_memory = 256\n", "default_memory = 128\n"))
     before = drop_in.read_bytes()
 
     result = _run(tmp_path, "--check")
