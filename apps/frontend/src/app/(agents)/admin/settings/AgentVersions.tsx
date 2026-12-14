@@ -477,14 +477,12 @@ export default function AgentVersions({
     }
   }
   return (
-    <section className="ui-card mt-6 p-4 sm:p-6">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">Agent versions</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
-        Default versions for new sandboxes. Existing sessions and their forks keep their version.
-      </p>
+    // The tab's own heading names it and says what it sets.
+    <section aria-label="Agent versions" className="ui-card mt-6 p-4 sm:p-6">
       <SettingsSection
         title="Default versions"
         description="Update an agent, or pick any release for new sandboxes."
+        className=""
       >
         {updateError && (
           <p role="alert" className="mt-4 break-words text-sm text-status-error">

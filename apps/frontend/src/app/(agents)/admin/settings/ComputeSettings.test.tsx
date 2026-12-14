@@ -125,10 +125,6 @@ describe('Settings → Compute', () => {
     expect(setup).toHaveAttribute('id', 'compute-setting-setup');
     expect(accounts.closest('section')).toHaveAttribute('id', 'compute-setting-accounts');
     expect(api.getCloudLabDefaults).toHaveBeenCalledOnce();
-    expect(screen.getAllByRole('link', { name: 'Admin → Servers' })[0]).toHaveAttribute(
-      'href',
-      '/admin/hosts',
-    );
 
     // Another tab keeps what was read.
     show(false);

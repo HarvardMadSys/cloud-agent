@@ -2,7 +2,7 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 /**
  * Registry categories mapped to the tab that shows them. Any other category is
- * its own tab.
+ * its own tab. Small categories share a tab, so no tab holds a setting or two.
  */
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
@@ -11,6 +11,10 @@ const CATEGORY_NAMES = new Map([
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],
+  ['Source control', 'Integrations'],
+  ['MCP', 'Integrations'],
+  ['Web search', 'Integrations'],
+  ['Security', 'Operations'],
   ['Goals', 'Operations'],
   ['Database tools', 'Operations'],
   ['Execution', 'Sandbox'],
@@ -18,22 +22,19 @@ const CATEGORY_NAMES = new Map([
 ]);
 
 /**
- * Categories in the order the settings navigation groups them (see
- * settingsGroups.ts): the workspace itself, then integrations, sandbox
- * servers and system internals. Categories not listed here follow, in the
- * order the registry first names them.
+ * Categories in the order the settings navigation lists their tabs (see
+ * settingsSections.ts): the workspace itself, then integrations, sandbox
+ * servers and the deployment's operation. Categories not listed here follow,
+ * in the order the registry first names them.
  */
 const CATEGORY_ORDER = [
   'General',
   'Accounts',
   'Content',
-  'Source control',
-  'MCP',
-  'Web search',
+  'Integrations',
+  'CloudLab',
   'Sandbox',
   'Agent versions',
-  'CloudLab',
-  'Security',
   'Operations',
 ];
 
@@ -201,14 +202,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['gitlab_request_timeout_s'],
   },
-  // MCP
+  // MCP: the catalog and GitHub's sign-in for MCP servers, in one group so it
+  // is never mistaken for the GitHub App above it.
   {
-    title: 'MCP catalog',
-    keys: ['mcp_registry_url'],
-  },
-  {
-    title: 'GitHub sign-in',
-    keys: ['mcp_github_client_id', 'mcp_github_client_secret'],
+    title: 'MCP',
+    keys: ['mcp_registry_url', 'mcp_github_client_id', 'mcp_github_client_secret'],
   },
   {
     title: 'MCP catalog refresh',
@@ -267,17 +265,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['task_titles.max_chars'],
   },
-  // Security
-  {
-    title: 'Signing and encryption keys',
-    keys: ['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'],
-  },
-  {
-    title: 'Session security',
-    advanced: true,
-    keys: ['session_cookie_secure', 'trust_proxy_headers'],
-  },
-  // Operations
+  // Operations, with Security after the settings administrators change most.
+  // Its keys are generated on first start and stay under Advanced: two cannot
+  // be replaced without re-encrypting what they protect, and replacing the
+  // signing key means re-enrolling every host.
   {
     title: 'Logging',
     keys: ['log_level', 'log_format'],
@@ -289,6 +280,16 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Database tools',
     keys: ['pgadmin_url', 'pgadmin_public_url', 'database_backup_download'],
+  },
+  {
+    title: 'Signing and encryption keys',
+    advanced: true,
+    keys: ['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'],
+  },
+  {
+    title: 'Session security',
+    advanced: true,
+    keys: ['session_cookie_secure', 'trust_proxy_headers'],
   },
   {
     title: 'Alert timing',
@@ -403,24 +404,15 @@ function placement(definition: AdminSettingDefinition): SettingPlacement {
 
 /**
  * Application settings categories shown on another tab rather than their own,
- * because that tab already describes what they configure. `title` heads their
- * card there, and `section` names the tab in search results.
+ * because that tab already describes what they configure. Their groups join
+ * that tab's own cards, and `section` names the tab in search results.
  */
-export const HOSTED_CATEGORIES: ReadonlyMap<
-  string,
-  { tab: string; section: string; title: string }
-> = new Map([
-  [
-    'Agent versions',
-    { tab: 'versions', section: 'Agent versions', title: 'Where agent versions come from' },
-  ],
-  ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
-  ['CloudLab', { tab: 'compute', section: 'Compute', title: 'Compute services' }],
-  ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
-  [
-    'Bring your own subscription',
-    { tab: 'models', section: 'Models', title: 'Bring your own subscription' },
-  ],
+export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: string }> = new Map([
+  ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
+  ['Sandbox', { tab: 'sandbox', section: 'Sandbox' }],
+  ['CloudLab', { tab: 'compute', section: 'Compute' }],
+  ['Model sign-in', { tab: 'models', section: 'Models' }],
+  ['Bring your own subscription', { tab: 'models', section: 'Models' }],
 ]);
 
 /** The settings tab that shows an application settings category. */

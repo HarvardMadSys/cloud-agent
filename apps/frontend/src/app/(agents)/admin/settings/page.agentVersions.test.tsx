@@ -131,9 +131,14 @@ describe('the agent package registry', () => {
       'aria-selected',
       'true',
     );
-    expect(screen.getByRole('region', { name: 'Where agent versions come from' })).toContainElement(
-      input,
-    );
+    const panel = screen.getByRole('tabpanel', { name: 'Agent versions' });
+    const registry = within(panel).getByRole('form', { name: 'Package registry' });
+    expect(registry).toContainElement(input);
+    // Where versions come from is set once, so it follows the versions themselves.
+    const versions = within(panel).getByRole('heading', { name: 'Default versions' });
+    expect(
+      versions.compareDocumentPosition(registry) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     fireEvent.change(input, { target: { value: 'http://verdaccio:4873' } });
     fireEvent.submit(input.closest('form')!);

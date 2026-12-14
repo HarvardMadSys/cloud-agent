@@ -32,10 +32,11 @@ export function SettingsSearch({
 
   return (
     <div className="mt-6">
-      <label htmlFor="admin-settings-search" className="text-sm font-medium text-foreground">
+      {/* The box says what it is; its label and help are for screen readers. */}
+      <label htmlFor="admin-settings-search" className="sr-only">
         Search settings
       </label>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <input
           ref={input}
           id="admin-settings-search"
@@ -57,7 +58,7 @@ export function SettingsSearch({
               select(results[0]);
             }
           }}
-          placeholder="Search by name, description, or configuration key"
+          placeholder="Search settings"
           aria-describedby="admin-settings-search-help"
           aria-controls={searching ? 'admin-settings-search-results' : undefined}
           autoComplete="off"
@@ -77,8 +78,9 @@ export function SettingsSearch({
           </button>
         )}
       </div>
-      <p id="admin-settings-search-help" className="mt-2 text-xs leading-5 text-muted">
-        Find settings across all sections. Select a result to open its setting.
+      <p id="admin-settings-search-help" className="sr-only">
+        Find settings by name, description or configuration key, across all sections. Select a
+        result to open its setting.
       </p>
       {searching && (
         <div

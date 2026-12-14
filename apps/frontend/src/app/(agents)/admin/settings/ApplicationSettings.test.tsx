@@ -424,26 +424,21 @@ describe('application settings', () => {
       within(navigation)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual([
-      'General1',
-      'Content3',
-      'Source control2',
-      'Sandbox1',
-      'CloudLab1',
-      'Security1',
-      'Operations3',
-    ]);
+    ).toEqual(['General1', 'Content3', 'Integrations2', 'CloudLab1', 'Sandbox1', 'Operations4']);
     expect(screen.getByRole('heading', { name: 'Sign-in', level: 4 })).toBeVisible();
     for (const [category, labels, advanced] of [
       ['General', ['Sign-in authorization URL'], []],
-      ['Security', [], ['Require HTTPS session cookies']],
-      ['Source control', ['GitHub App ID', 'Agent commit co-author'], []],
+      ['Integrations', ['GitHub App ID', 'Agent commit co-author'], []],
       [
         'Content',
         ['Maximum upload file count', 'Maximum selected skills'],
         ['Maximum task title length'],
       ],
-      ['Operations', ['Alert webhook URL', 'Private pgAdmin URL'], ['Goal stall timeout']],
+      [
+        'Operations',
+        ['Alert webhook URL', 'Private pgAdmin URL'],
+        ['Goal stall timeout', 'Require HTTPS session cookies'],
+      ],
       ['Sandbox', ['New session isolation policy'], []],
       ['CloudLab', ['CloudLab API URL'], []],
     ] as const) {
@@ -455,12 +450,14 @@ describe('application settings', () => {
       // Tuning is in the same category, collapsed under Advanced until opened.
       for (const label of advanced) {
         expect(within(region).getByLabelText(label)).not.toBeVisible();
-        fireEvent.click(within(region).getByText('Advanced'));
+      }
+      if (advanced.length) fireEvent.click(within(region).getByText('Advanced'));
+      for (const label of advanced) {
         expect(within(region).getByLabelText(label)).toBeVisible();
       }
     }
     // An opened section stays open while its category is away.
-    selectCategory('Security');
+    selectCategory('Operations');
     expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
   });
 
@@ -468,19 +465,19 @@ describe('application settings', () => {
     read.mockResolvedValue(organizedSnapshot());
     render(<ApplicationSettings />);
     await loadedField('Application name');
-    selectCategory('Source control');
+    selectCategory('Integrations');
     const appId = editField('GitHub App ID');
     expect(appId).toBeVisible();
     expect(editField('Agent commit co-author')).toBeVisible();
     // The request timeout is tuning, in the same category under Advanced.
-    const region = screen.getByRole('region', { name: 'Source control' });
+    const region = screen.getByRole('region', { name: 'Integrations' });
     fireEvent.click(within(region).getByText('Advanced'));
     const timeout = editField('GitHub request timeout');
     expect(timeout).toBeVisible();
     fireEvent.change(appId, { target: { value: '456' } });
     fireEvent.change(timeout, { target: { value: '180' } });
     selectCategory('General');
-    selectCategory('Source control');
+    selectCategory('Integrations');
     expect(editField('GitHub request timeout')).toBe(timeout);
     expect(timeout).toBeVisible();
     expect(timeout).toHaveValue(180);

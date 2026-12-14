@@ -144,73 +144,96 @@ afterEach(() => {
 });
 
 describe('settings categories', () => {
-  it('groups the tabs by what they configure, with the sandbox server tabs together pointing to Servers and Sandboxes', async () => {
+  it('lists every section in one list, in the order a deployment is set up', async () => {
     open();
-    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
+    const sections = screen.getByRole('navigation', { name: 'Settings sections' });
     await screen.findByRole('tab', { name: 'General' });
     expect(
-      within(tablist)
+      within(sections)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual([
       'General',
       'Accounts',
       'Content',
-      'Source control',
-      'MCP',
-      'Web search',
       'Models',
+      'Integrations',
+      'Compute',
       'Sandbox',
       'Agent versions',
-      'Compute',
-      'Security',
       'Operations',
     ]);
-    expect(
-      within(screen.getByRole('tablist', { name: 'Sandbox servers' }))
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['Sandbox', 'Agent versions', 'Compute']);
-    expect(within(tablist).getByRole('link', { name: 'Servers →' })).toHaveAttribute(
-      'href',
-      '/admin/hosts',
-    );
-    expect(within(tablist).getByRole('link', { name: 'Sandboxes →' })).toHaveAttribute(
-      'href',
-      '/admin/sandboxes',
-    );
+    // No groups within it, and no links that repeat the admin navigation. The
+    // navigation names it, once, so screen readers do not read the name twice.
+    expect(screen.getAllByRole('tablist')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Settings sections')).toEqual([sections]);
+    expect(within(sections).queryByRole('heading')).not.toBeInTheDocument();
+    expect(within(sections).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     // Branding and the public addresses share the first tab.
     expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
     expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
     // A tab where nothing is tuning has no Advanced section.
-    for (const tab of ['General', 'Web search']) {
+    for (const tab of ['General', 'Agent versions']) {
       expect(within(panel(tab)).queryByText('Advanced')).not.toBeInTheDocument();
     }
+  });
 
-    const guide = () => screen.queryByText(/apply to every sandbox server/);
-    expect(guide()).not.toBeInTheDocument();
-    for (const name of ['Sandbox', 'Agent versions', 'Compute']) {
+  it('puts source control, MCP and web search in Integrations, and security in Operations with its keys under Advanced', async () => {
+    open();
+    await screen.findByRole('tab', { name: 'General' });
+    for (const name of ['Source control', 'MCP', 'Web search', 'Security']) {
+      expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
+    }
+    for (const label of ['GitHub App ID', 'MCP registry URL', 'Web search provider']) {
+      expect(within(panel('Integrations')).getByLabelText(label)).toBeInTheDocument();
+    }
+    // The keys generated on first start come after what administrators change,
+    // collapsed.
+    fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
+    const operations = panel('Operations');
+    const logging = within(operations).getByLabelText('Control-plane log level');
+    const key = within(operations).getByLabelText('Host and worker signing key');
+    expect(logging.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(logging).toBeVisible();
+    expect(key).not.toBeVisible();
+    expect(section('Host and worker signing key')).not.toHaveAttribute('open');
+  });
+
+  it('heads the shown section once, says what it sets, and points to Servers from it', async () => {
+    open();
+    await screen.findByRole('tab', { name: 'General' });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'General',
+    ]);
+    expect(screen.getByText(/the addresses it is reached at/)).toBeVisible();
+    // One refresh and no review notice repeated on every card.
+    expect(screen.getAllByRole('button', { name: 'Refresh settings' })).toHaveLength(1);
+    expect(screen.queryByText('Changes require review')).not.toBeInTheDocument();
+
+    for (const name of ['Compute', 'Sandbox']) {
       fireEvent.click(screen.getByRole('tab', { name }));
-      expect(guide()).toBeVisible();
-      expect(within(guide()!).getByRole('link', { name: 'Servers' })).toHaveAttribute(
+      const header = screen.getByRole('heading', { name, level: 2 }).parentElement!;
+      expect(within(header).getByRole('link', { name: 'Servers' })).toHaveAttribute(
         'href',
         '/admin/hosts',
       );
+      expect(screen.queryByText(/apply to every sandbox server/)).not.toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
-    expect(guide()).not.toBeInTheDocument();
   });
 
-  it('shows execution and compute services on the Sandbox and Compute tabs', async () => {
+  it('shows the execution and compute categories on the Sandbox and Compute tabs', async () => {
     open('/admin/settings?tab=sandbox');
-    const execution = await screen.findByRole('region', { name: 'Sandbox execution' });
-    expect(within(execution).getByLabelText('New session isolation policy')).toBeVisible();
-    // The Compute category is hosted on the Compute tab, not given one of its own.
+    await screen.findByLabelText('New session isolation policy');
+    expect(within(panel('Sandbox')).getByLabelText('New session isolation policy')).toBeVisible();
+    // Neither category is given a tab of its own.
     expect(screen.getAllByRole('tab', { name: 'Compute' })).toHaveLength(1);
+    for (const name of ['Execution', 'CloudLab']) {
+      expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
+    }
 
     fireEvent.click(screen.getByRole('tab', { name: 'Compute' }));
-    const compute = screen.getByRole('region', { name: 'Compute services' });
+    const compute = panel('Compute');
     expect(within(compute).getByLabelText('CloudLab API URL')).toBeVisible();
     expect(
       within(compute).getByLabelText('Compute scheduling interval (seconds)'),
@@ -219,11 +242,11 @@ describe('settings categories', () => {
 });
 
 describe('important settings first, tuning under Advanced', () => {
-  // Source control's registry order names the tuning first; Content and
-  // Operations each gather several registry categories, and Operations has
-  // two tuning settings.
+  // Source control's registry order names the tuning first; Integrations,
+  // Content and Operations each gather several registry categories, and
+  // Operations has tuning from three of them.
   it.each([
-    ['Source control', 'GitHub App ID', 'GitHub request timeout (seconds)'],
+    ['Integrations', 'GitHub App ID', 'GitHub request timeout (seconds)'],
     ['Content', 'Maximum upload file size (bytes)', 'Maximum task title length'],
     ['Operations', 'Control-plane log level', 'Queue alert age (seconds)'],
   ])('on %s, shows %s first and keeps %s collapsed', async (tab, important, advanced) => {
@@ -257,14 +280,17 @@ describe('reaching a collapsed setting', () => {
     });
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('button', {
-        name: 'Open Trust forwarded client addresses in Security · Advanced',
+        name: 'Open Trust forwarded client addresses in Operations · Advanced',
       }),
     );
 
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
     expect(section('Trust forwarded client addresses')).toHaveAttribute('open');
-    expect(screen.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Operations' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(scroll).toHaveBeenCalledWith({ block: 'center' });
   });
 
@@ -303,8 +329,8 @@ describe('reaching a collapsed setting', () => {
     fireEvent.click(link);
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(panel('Security')).toBeVisible();
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('application-Security');
+    expect(panel('Operations')).toBeVisible();
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('application-Operations');
   });
 });
 

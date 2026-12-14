@@ -18,7 +18,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import { SOURCE_CONTROL_SETTINGS } from '../githubAppLinks';
+import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
 /** GitHub refuses a longer App name. */
 const MAX_NAME = 34;
@@ -31,8 +31,8 @@ interface Current {
 
 function BackLink() {
   return (
-    <Link href={SOURCE_CONTROL_SETTINGS} className="ui-button ui-button-secondary min-h-11 px-5">
-      Back to Source control settings
+    <Link href={INTEGRATIONS_SETTINGS} className="ui-button ui-button-secondary min-h-11 px-5">
+      Back to Integrations settings
     </Link>
   );
 }
@@ -225,7 +225,7 @@ function Finish({ code, state }: { code: string; state: string }) {
     if (started.current) return;
     started.current = true;
     if (callbackAlreadyUsed(state)) {
-      window.location.replace(SOURCE_CONTROL_SETTINGS);
+      window.location.replace(INTEGRATIONS_SETTINGS);
       return;
     }
     finishGitHubAppManifest(code, state)

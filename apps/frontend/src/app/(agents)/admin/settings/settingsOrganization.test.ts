@@ -28,36 +28,41 @@ function titled(groups: { title: string; fields: AdminSettingDefinition[] }[]) {
 }
 
 describe('application settings organization', () => {
-  // A mapped category, and one that is its own tab.
+  // Mapped categories, those merged into Integrations and Operations among
+  // them, and one that is its own tab.
   it.each([
     ['Sign-in provider', 'Accounts'],
-    ['Security', 'Security'],
+    ['Source control', 'Integrations'],
+    ['MCP', 'Integrations'],
+    ['Web search', 'Integrations'],
+    ['Security', 'Operations'],
+    ['Operations', 'Operations'],
   ])('places registry category %s on %s', (category, expected) => {
     expect(applicationCategory(definition('future.setting', category))).toBe(expected);
     expect(applicationCategoryName(category)).toBe(expected);
   });
 
-  it('orders tabs as the settings navigation groups them, with unknown categories after', () => {
+  it('orders categories as the settings sections list them, with unknown categories after', () => {
     const categories = [
       'Operations',
       'Future',
-      'Security',
+      'Agent versions',
       'Content',
       'Accounts',
-      'Web search',
+      'Sandbox',
       'Another',
-      'MCP',
-      'Source control',
+      'CloudLab',
+      'Integrations',
       'General',
     ];
     expect([...categories].sort(compareCategories)).toEqual([
       'General',
       'Accounts',
       'Content',
-      'Source control',
-      'MCP',
-      'Web search',
-      'Security',
+      'Integrations',
+      'CloudLab',
+      'Sandbox',
+      'Agent versions',
       'Operations',
       'Future',
       'Another',
@@ -86,14 +91,26 @@ describe('application settings organization', () => {
     expect(applicationSettingGroup(coauthor)).toBe('GitHub');
   });
 
-  // A group shown in view, and one collapsed under Advanced.
+  // A group shown in view, one collapsed under Advanced, and MCP's catalog
+  // with its GitHub sign-in, once two groups.
   it.each([
     ['web_base_url', 'Public addresses'],
     ['mcp_allow_private_targets', 'MCP connections'],
+    ['mcp_registry_url', 'MCP'],
+    ['mcp_github_client_id', 'MCP'],
   ])('organizes %s into its related group', (key, group) => {
     const field = definition(key, 'General');
     expect(applicationSettingGroup(field)).toBe(group);
   });
+
+  // Generated on first start, and not for everyday changes: two cannot be
+  // replaced without re-encrypting what they protect.
+  it.each(['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'])(
+    'keeps the generated key %s under Advanced',
+    (key) => {
+      expect(isAdvancedSetting(definition(key, 'Security'))).toBe(true);
+    },
+  );
 
   it('keeps related keys together regardless of whether they are read only', () => {
     const field = definition('source_control_encryption_key', 'Security');

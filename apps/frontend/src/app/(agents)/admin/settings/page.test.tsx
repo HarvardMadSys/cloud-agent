@@ -368,7 +368,7 @@ describe('admin Settings', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('tabpanel', { name: 'Application' })).toBeVisible();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Application settings',
+      'Application',
     ]);
     selectSettingsTab('Agent versions');
     expect(screen.getByRole('heading', { name: 'Agent versions' })).toBeVisible();
@@ -471,7 +471,7 @@ describe('admin Settings', () => {
     );
     renderSettings('Sandbox');
     await screen.findByLabelText('Future limit for all servers');
-    const card = screen.getByRole('heading', { name: 'Sandbox' }).parentElement!;
+    const card = screen.getByRole('heading', { name: 'Sandbox defaults' }).parentElement!;
     expect(within(card).getByLabelText('Future limit for all servers')).toBeInTheDocument();
   });
 });
@@ -488,9 +488,9 @@ describe('application category tabs', () => {
     const names = [
       'General',
       'Accounts',
+      'Compute',
       'Sandbox',
       'Agent versions',
-      'Compute',
       'Future / category ✓',
     ];
     expect(
@@ -498,7 +498,7 @@ describe('application category tabs', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual([...names.slice(0, 2), 'Models', ...names.slice(2)]);
-    expect(screen.getAllByRole('tablist')).toHaveLength(4);
+    expect(screen.getAllByRole('tablist')).toHaveLength(1);
     expect(screen.queryByRole('tab', { name: 'Application' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Application setting categories' }),
@@ -532,8 +532,8 @@ describe('application category tabs', () => {
     expect(screen.getByLabelText('Future limit')).toBeInTheDocument();
     selectSettingsTab('Compute');
     expect(
-      screen.getByRole('button', { name: 'Refresh settings', hidden: true }),
-    ).not.toBeVisible();
+      screen.queryByRole('button', { name: 'Refresh settings', hidden: true }),
+    ).not.toBeInTheDocument();
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -552,7 +552,7 @@ describe('application category tabs', () => {
     move('End', 'Future / category ✓');
     move('ArrowRight', 'General');
     move('ArrowUp', 'Future / category ✓');
-    move('ArrowLeft', 'Compute');
+    move('ArrowLeft', 'Agent versions');
     move('Home', 'General');
     move('ArrowDown', 'Accounts');
   });
@@ -583,7 +583,7 @@ describe('application category tabs', () => {
     expect(window.location.search).toBe(query);
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Compute' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {

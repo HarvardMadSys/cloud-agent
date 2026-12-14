@@ -6,6 +6,8 @@ import type { providedModelsEn } from './providedModels';
 export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> = {
   'provided.title': '可用模型',
   'adminModels.tab': '模型',
+  'adminModels.section':
+    '本部署向所有账号提供的模型、所有者在模型服务商处登录以获取自己的 key，以及所有者可接入的自有订阅。',
   'adminModels.title': '本部署提供的模型',
   'adminModels.description':
     '所有已准入的账号无需任何设置，就能用这些连接运行任务。添加连接只需填写名称、Base URL 和 API key：服务商为这个 key 列出的模型都会提供出去，所以要提供哪些模型、花费上限是多少，都请在服务商那边对这个 key 设置。key 只留在控制面，不会进入沙箱。没有使用记录的账号，默认使用最早启用的那个连接的第一个模型。',

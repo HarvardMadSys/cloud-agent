@@ -22,7 +22,7 @@ import AgentVersions, { agentName } from './AgentVersions';
 import {
   ApplicationSettingsCategory,
   ApplicationSettingsFeedback,
-  ApplicationSettingsHeader,
+  RefreshSettingsButton,
   categoryTabId,
   useApplicationSettings,
   type ApplicationSettingsState,
@@ -35,8 +35,8 @@ import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
 import { HOSTED_CATEGORIES } from './settingsOrganization';
-import { groupSettingsTabs, SANDBOX_SERVERS_GROUP, settingsTabGroup } from './settingsGroups';
-import { SandboxServersGuide, SettingsSectionNav } from './SettingsSectionNav';
+import { orderSettingsTabs } from './settingsSections';
+import { SettingsSectionHeader, SettingsSectionNav } from './SettingsSectionNav';
 import {
   buildSettingsSearchItems,
   providedModelsSearchItem,
@@ -48,9 +48,9 @@ import { GlobalSettingsCard, type NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 
 const OTHER_SETTINGS_TABS = [
+  { id: 'compute', label: 'Compute' },
   { id: 'sandbox', label: 'Sandbox' },
   { id: 'versions', label: 'Agent versions' },
-  { id: 'compute', label: 'Compute' },
 ] as const;
 
 /** The tabs whose own settings this page saves. */
@@ -139,7 +139,17 @@ function savedRegistry(settings: AgentAdminSettings | null): string {
   return String(settings?.values.runtime_registry_url ?? '');
 }
 
-/** The application settings a tab shows above its own, each in a card of its own. */
+/** The application settings categories `tab` shows beside its own cards. */
+function hostedCategories(settings: ApplicationSettingsState, tab: string): string[] {
+  return [...HOSTED_CATEGORIES]
+    .filter(([category, place]) => place.tab === tab && settings.groups.has(category))
+    .map(([category]) => category);
+}
+
+/**
+ * The application settings a tab shows beside its own cards: their groups, as
+ * cards like the tab's own, with what the last read or save said above them.
+ */
 function HostedApplicationSettings({
   settings,
   tab,
@@ -149,24 +159,21 @@ function HostedApplicationSettings({
   tab: string;
   selected: boolean;
 }) {
-  const hosted = [...HOSTED_CATEGORIES].filter(
-    ([category, place]) => place.tab === tab && settings.groups.has(category),
-  );
+  const hosted = hostedCategories(settings, tab);
+  if (hosted.length === 0) return null;
   return (
-    <>
-      {hosted.map(([category, { title }]) => (
-        <section key={category} className="ui-card mt-6 p-4 sm:p-6" aria-label={title}>
-          <ApplicationSettingsHeader settings={settings} title={title} />
-          <ApplicationSettingsFeedback settings={settings} />
-          <ApplicationSettingsCategory
-            settings={settings}
-            category={category}
-            active={selected}
-            showHeading={false}
-          />
-        </section>
+    <div>
+      <ApplicationSettingsFeedback settings={settings} />
+      {hosted.map((category) => (
+        <ApplicationSettingsCategory
+          key={category}
+          settings={settings}
+          category={category}
+          active={selected}
+          showHeading={false}
+        />
       ))}
-    </>
+    </div>
   );
 }
 
@@ -265,16 +272,20 @@ function SettingsView() {
   const applicationCategories = [...applicationSettings.groups.keys()].filter(
     (category) => !HOSTED_CATEGORIES.has(category),
   );
-  const tabGroups = groupSettingsTabs([
+  // Every tab in the order the navigation shows them, which the arrow keys follow.
+  const settingsTabs = orderSettingsTabs([
     ...(applicationCategories.length
       ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
       : [{ id: 'application', label: 'Application' }]),
     ...OTHER_SETTINGS_TABS,
     // The models this deployment provides, in the administrator's language.
-    { id: 'models', label: t('adminModels.tab'), lang: modelsLang },
+    {
+      id: 'models',
+      label: t('adminModels.tab'),
+      description: t('adminModels.section'),
+      lang: modelsLang,
+    },
   ]);
-  // Every tab in the order the navigation shows them, which the arrow keys follow.
-  const settingsTabs = tabGroups.flatMap(({ tabs }) => tabs);
   // Preserve a requested category in the URL while its definitions are loading.
   // Missing or unknown tabs display the first available category. A category's
   // tab id is percent-encoded, and a link's query may come back decoded.
@@ -295,8 +306,10 @@ function SettingsView() {
     (category) => categoryTabId(category) === selectedTab,
   );
   const showApplication = selectedTab === 'application' || activeCategory !== undefined;
-  const selectedGroup = settingsTabGroup(tabGroups, selectedTab);
   const selectedTabIndex = settingsTabs.findIndex(({ id }) => id === selectedTab);
+  // A tab that shows application settings, its own or hosted, can read them again.
+  const showsApplicationSettings =
+    showApplication || hostedCategories(applicationSettings, selectedTab).length > 0;
 
   useLayoutEffect(() => {
     if (focusedTab.current && !focusedTab.current.isConnected) {
@@ -478,25 +491,37 @@ function SettingsView() {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Settings"
-          description="Configure the workspace, its integrations, and the defaults every sandbox server uses."
+          description="Configure the workspace, its integrations, and the servers its agents run on. Each change is reviewed before it is saved, and applies to the whole deployment."
         />
         <AdminNavigation current="settings" />
-        <SettingsSearch
-          items={searchItems}
-          loading={loading || applicationSettings.loading}
-          onInteract={() => setSearchTarget(null)}
-          onSelect={selectSearchResult}
-        />
-        <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-8">
-          <SettingsSectionNav
-            groups={tabGroups}
-            selected={selectedTab}
-            onSelect={selectTab}
-            tabButtons={tabButtons}
-            focusedTab={focusedTab}
-          />
-          <div className="min-w-0">
-            <SandboxServersGuide visible={selectedGroup === SANDBOX_SERVERS_GROUP} />
+        {/* Search comes first on narrow screens; on wide ones it heads the content. */}
+        <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-x-8">
+          <div className="min-w-0 lg:col-start-2 lg:row-start-1">
+            <SettingsSearch
+              items={searchItems}
+              loading={loading || applicationSettings.loading}
+              onInteract={() => setSearchTarget(null)}
+              onSelect={selectSearchResult}
+            />
+          </div>
+          <div className="lg:sticky lg:top-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+            <SettingsSectionNav
+              tabs={settingsTabs}
+              selected={selectedTab}
+              onSelect={selectTab}
+              tabButtons={tabButtons}
+              focusedTab={focusedTab}
+            />
+          </div>
+          <div className="min-w-0 lg:col-start-2 lg:row-start-2">
+            <SettingsSectionHeader
+              tab={settingsTabs[selectedTabIndex]}
+              action={
+                showsApplicationSettings ? (
+                  <RefreshSettingsButton settings={applicationSettings} />
+                ) : undefined
+              }
+            />
             {showHostStatus && loadError && (
               <div
                 role="alert"
@@ -529,7 +554,7 @@ function SettingsView() {
               </p>
             )}
             {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
-            <section
+            <div
               role={applicationCategories.length ? undefined : 'tabpanel'}
               id={applicationCategories.length ? undefined : 'admin-settings-panel-application'}
               aria-labelledby={
@@ -537,10 +562,7 @@ function SettingsView() {
               }
               hidden={!showApplication}
               tabIndex={applicationCategories.length ? undefined : 0}
-              className="ui-card mt-6 p-4 sm:p-6"
-              aria-label="Application settings"
             >
-              <ApplicationSettingsHeader settings={applicationSettings} title={activeCategory} />
               <ApplicationSettingsFeedback settings={applicationSettings} />
               {applicationCategories.map((category) => {
                 const id = categoryTabId(category);
@@ -552,7 +574,6 @@ function SettingsView() {
                     aria-labelledby={`admin-settings-tab-${id}`}
                     hidden={selectedTab !== id}
                     tabIndex={0}
-                    className="mt-6"
                   >
                     {category === GITHUB_APP_CATEGORY && (
                       <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
@@ -571,7 +592,7 @@ function SettingsView() {
                   No application settings are available.
                 </p>
               )}
-            </section>
+            </div>
             <div
               role="tabpanel"
               id="admin-settings-panel-versions"
@@ -579,11 +600,6 @@ function SettingsView() {
               hidden={selectedTab !== 'versions'}
               tabIndex={0}
             >
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="versions"
-                selected={selectedTab === 'versions'}
-              />
               {pool && (
                 <AgentVersions
                   menu={versionMenu}
@@ -625,6 +641,12 @@ function SettingsView() {
                   }
                 />
               )}
+              {/* Where versions come from: set once, so after the versions themselves. */}
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="versions"
+                selected={selectedTab === 'versions'}
+              />
             </div>
             <div
               role="tabpanel"
@@ -641,7 +663,7 @@ function SettingsView() {
               {pool &&
                 (definitions.length > 0 ? (
                   <GlobalSettingsCard
-                    title="Sandbox"
+                    title="Sandbox defaults"
                     definitions={definitions}
                     values={pool.host_settings}
                     servers={servers}
