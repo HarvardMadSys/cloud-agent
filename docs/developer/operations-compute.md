@@ -439,9 +439,10 @@ from `GET /admin/agent/compute-connections`, removes an account or SSH key and
 its encrypted credential. It is refused (`connection_in_use`) while a server's
 records name it, even after the server has ended, and while the autoscaling
 policy names it, even when paused: remove the server, or choose another account
-for autoscaling, first. A saved automatic setup request may still name a removed
-SSH key; its next run is refused until you choose another
-(`ssh_configuration`). Both removals are audited by ID.
+for autoscaling, first. It is also refused (`setup_connection_in_use`) while
+Server setup's saved request names it as the control-plane machine's key, which
+a setup still being prepared needs to resume: run **Configure automatically**
+with another key first. Both removals are audited by ID.
 
 ### Two tunnels and the sandbox manager route
 

@@ -257,11 +257,21 @@ class ProfilesMixin(ComputeRepositoryBase):
         return dict(value) if isinstance(value, dict) else {}
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any]
+        self, provider_id: str, defaults: dict[str, Any], *, connection_id: str | None = None
     ) -> dict[str, Any]:
-        """Replace one provider's defaults without disturbing other providers."""
+        """Replace one provider's defaults without disturbing other providers.
+
+        Defaults that name an SSH key (Server setup's) give it as
+        ``connection_id`` and are saved only while it exists. A removal holds
+        the runner policy shared while it checks that nothing names the key,
+        so it either finishes first and this refuses, or sees these defaults.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
+            if connection_id is not None and not await conn.fetchval(
+                "SELECT 1 FROM agent_compute_connections WHERE id=$1", connection_id
+            ):
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
             stored = await conn.fetchval(
                 "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
             )

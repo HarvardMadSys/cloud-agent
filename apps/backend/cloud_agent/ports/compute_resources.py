@@ -78,9 +78,9 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any]
+        self, provider_id: str, defaults: dict[str, Any], *, connection_id: str | None = None
     ) -> dict[str, Any]:
-        """Replace one provider's defaults without disturbing other providers."""
+        """Replace one provider's defaults; ones naming ``connection_id`` only while it exists."""
         ...
 
     async def list_connections(self) -> list[dict[str, Any]]:
