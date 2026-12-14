@@ -430,7 +430,12 @@ async def test_a_handed_over_group_without_a_restore_point_still_holds_its_machi
 class _Machine:
     """Runs the shipped remote scripts as the node would: its files, its containers.
 
-    Only ``/var/lib`` maps to ``root``; Docker answers from ``docker``.
+    Every absolute path a script names maps to ``root``, the deploy root
+    (``/opt/cloud-agent``) included: the machine running the test is not the
+    node, and a CI runner may hold that path itself. Any absolute path a script
+    reads through ``Path``, such as ``/proc`` or ``/etc``, resolves under
+    ``root`` too; one already under ``root`` is never mapped twice. Docker
+    answers from ``docker``.
     """
 
     def __init__(self, root: Path, monkeypatch, docker: Docker | None = None) -> None:
@@ -445,9 +450,9 @@ class _Machine:
 
         def isolated_path(value):
             value = str(value)
-            if value.startswith("/var/lib/"):
-                return self.root / value.lstrip("/")
-            return original_path(value)
+            if not value.startswith("/") or original_path(value).is_relative_to(self.root):
+                return original_path(value)
+            return self.root / value.lstrip("/")
 
         output = io.StringIO()
         with self.monkeypatch.context() as local, contextlib.redirect_stdout(output):
@@ -646,3 +651,36 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
         )
     # Still cold: its next turn restores it from the checkpoint, elsewhere.
     assert (await _state(job_pool))["state"] == "cold"
+
+
+async def test_a_release_refuses_a_node_whose_deploy_root_holds_something_else(
+    job_pool, job_store: Storage, monkeypatch, tmp_path
+):
+    """The node's own deploy root, not the test machine's, decides; and nothing is released."""
+    await _covered(job_pool, job_store)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
+    # The rig profile's deploy root, on the node, holds a file without the identity marker.
+    stray = tmp_path / "machine/opt/cloud-agent/stray"
+    stray.parent.mkdir(parents=True)
+    stray.write_text("another deployment")
+    machine = SshHostBootstrap(
+        transport=_Machine(tmp_path / "machine", monkeypatch), resolver=AsyncMock()
+    )
+    r.bootstrap.quiesce = machine.quiesce
+    r.bootstrap.inventory = machine.inventory
+    await r.repo.create_operation(
+        request_id="retire",
+        fingerprint="retire",
+        kind="retire",
+        allocation_id=allocation["id"],
+        parameters={},
+        requested_by="admin",
+    )
+    retired = await run_next(r)
+    r.provider.release.assert_not_awaited()
+    assert not (await r.repo.get_allocation(allocation["id"]))["release_committed_at"]
+    assert retired["state"] == "blocked", retired
+    assert [reason["code"] for reason in retired["result"]["blocked_reasons"]] == [
+        "deployment_identity_conflict"
+    ]
