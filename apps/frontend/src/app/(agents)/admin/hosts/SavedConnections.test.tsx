@@ -20,6 +20,7 @@ import SavedConnections from './SavedConnections';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/compute', () => ({
+  generateComputeSshKey: vi.fn(),
   getComputeProviders: vi.fn(),
   getComputeOperations: vi.fn(),
   getComputeConnections: vi.fn(),
@@ -243,6 +244,76 @@ describe('SavedConnections', () => {
     expect(onChanged).toHaveBeenCalledOnce();
   });
 
+  it('generates an SSH key, checks it at once, and shows only its public key to copy', async () => {
+    const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeByTheControlPlaneForThisTest';
+    const made = {
+      ...connection('made-key', 'Chameleon nodes'),
+      status: 'unverified',
+      configuration: { known_hosts: '', public_key: publicKey },
+    };
+    vi.mocked(api.generateComputeSshKey).mockResolvedValue({ connection: made });
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({
+      connection: { ...made, status: 'verified' },
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const onChanged = await openList();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate SSH key' }));
+    const form = screen.getByRole('form', { name: 'Generate SSH key' });
+    expect(within(form).getByLabelText('Key name')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Add SSH key' })).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText('Key name'), {
+      target: { value: ' Chameleon nodes ' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Generate and check' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Chameleon nodes was saved and verified.',
+    );
+    expect(api.generateComputeSshKey).toHaveBeenCalledWith('Chameleon nodes');
+    expect(api.saveComputeConnection).not.toHaveBeenCalled();
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('made-key');
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    const item = row('Chameleon nodes');
+    expect(item).toHaveTextContent('SSH key · Verified');
+    expect(within(item).getByLabelText('Public key of Chameleon nodes')).toHaveTextContent(
+      publicKey,
+    );
+    const copy = within(item).getByRole('button', {
+      name: 'Copy the public key of Chameleon nodes',
+    });
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy).toHaveTextContent('Copied'));
+    expect(writeText).toHaveBeenCalledWith(publicKey);
+    expect(onChanged).toHaveBeenCalledOnce();
+    // A key saved without a public key, as before it was kept, shows none.
+    expect(within(row('spare key')).queryByLabelText(/^Public key of/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the generate form open with the refusal when the key cannot be made', async () => {
+    vi.mocked(api.generateComputeSshKey).mockRejectedValue(
+      new APIError('secret_store_unavailable', 'Compute secret storage is not configured.', 503),
+    );
+    await openList();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate SSH key' }));
+    const form = screen.getByRole('form', { name: 'Generate SSH key' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Generate and check' }));
+
+    expect(
+      await within(form).findByText('Compute secret storage is not configured.'),
+    ).toBeVisible();
+    expect(api.generateComputeSshKey).toHaveBeenCalledWith('Node SSH key');
+    expect(api.validateComputeConnection).not.toHaveBeenCalled();
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate SSH key' })).toBeVisible();
+  });
+
   it('adds a Chameleon account with its own fields, and names its check failure', async () => {
     vi.mocked(api.saveComputeConnection).mockResolvedValue({
       connection: {
@@ -344,6 +415,7 @@ describe('SavedConnections', () => {
 
     expect(screen.getByText(/Configure the control plane secret store/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Generate SSH key' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Check spare key' }));
     expect(screen.getByRole('button', { name: 'Edit spare key' })).toHaveAttribute(
       'aria-disabled',

@@ -14,6 +14,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import SecretStr
+
 from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
@@ -40,7 +44,12 @@ from cloud_agent.ports.external.compute_provider import ProviderError, ResourceR
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
+from cloud_agent.schemas.compute import (
+    AddComputeConnection,
+    CloudLabAutoscalingPolicy,
+    CloudLabDefaults,
+    RenewalPolicy,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -55,7 +64,6 @@ if TYPE_CHECKING:
     )
     from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
     from cloud_agent.schemas.compute import (
-        AddComputeConnection,
         AddDeploymentProfile,
         AddServerRequest,
         AutomaticDeploymentSetup,
@@ -530,6 +538,27 @@ class ComputeCommands:
             status="unverified",
         )
         return public_connection(row)
+
+    async def generate_ssh_key(self, name: str) -> dict[str, Any]:
+        """Save a new Ed25519 SSH key made here, for the nodes it will reach.
+
+        Its private half goes only to the encrypted store, as a pasted key's
+        does, and is never returned; the saved key carries its public half.
+        """
+        private_key = (
+            Ed25519PrivateKey.generate()
+            .private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.OpenSSH,
+                serialization.NoEncryption(),
+            )
+            .decode()
+        )
+        return await self.create_connection(
+            AddComputeConnection(
+                name=name, provider_id="existing_ssh", secret=SecretStr(private_key)
+            )
+        )
 
     async def update_connection(
         self, connection_id: str, request: UpdateComputeConnection

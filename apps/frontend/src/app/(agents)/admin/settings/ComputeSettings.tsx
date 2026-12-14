@@ -123,7 +123,7 @@ export default function ComputeSettings({
   const [setupSaved, setSetupSaved] = useState(false);
   // Server setup can add a key and then use it. The account list reads both
   // again, so it shows the key and stops offering Remove for it, which the
-  // control plane would allow.
+  // control plane refuses too.
   const [accountsRevision, setAccountsRevision] = useState(0);
   const accountsChanged = () => {
     setAccountsRevision((current) => current + 1);
