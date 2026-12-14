@@ -49,9 +49,13 @@ Statistics of that expression, ``agent_threads_pin_key``, tell the planner how
 many conversations are unpinned.
 
 Locks: adding the column and the check, and filling the column, hold
-``agent_threads`` exclusively until that first transaction commits, and
-creating the turns' triggers keeps turns from being written meanwhile. Filling
-the column reads every turn once and writes every conversation that has one.
+``agent_threads`` ``ACCESS EXCLUSIVE``, which keeps it from being read too,
+until that first transaction commits, and creating the turns' triggers keeps
+turns from being written meanwhile. Filling the column reads every turn once
+and writes every conversation that has one, so that time grows linearly with
+both: about 6 seconds for 65,000 conversations and 80,000 turns, nearly all of
+it the fill. ``CREATE OR REPLACE TRIGGER`` and statistics on an expression
+need PostgreSQL 14 or later.
 Each of these locks is waited for at most ``lock_timeout`` (five seconds): a
 long transaction fails the migration, which rolls back with nothing changed.
 The two indexes are then built ``CONCURRENTLY``, which writes go on during,

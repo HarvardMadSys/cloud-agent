@@ -171,12 +171,19 @@ on each page it read; triggers now keep it on the row, and two partial
 indexes hold the list's order, so a page reads only what it shows. The
 revision writes the column of every conversation that has a turn, reading every
 turn once, and adds a `CHECK` that `pinned_at` is later than `-infinity`, which
-every pin is. It holds `agent_threads` exclusively and keeps turns from being
-written while it does: in a test with 65,000 conversations and 80,000 turns,
-about 6 seconds. It waits at most five seconds for each lock and fails without
-a change when it cannot get one; apply it again. It then builds the indexes
-`CONCURRENTLY`, while writes go on, and a build that is interrupted is built
-again when the revision is applied again.
+every pin is. It needs PostgreSQL 14 or later, for `CREATE OR REPLACE TRIGGER`
+and statistics on an expression; the bundled `postgres` service runs 16.
+
+While it writes the column, the revision holds `agent_threads` in
+`ACCESS EXCLUSIVE` mode, which keeps conversations from being read as well as
+written, and it keeps turns from being written: a request that needs either
+waits until the revision commits. That time grows linearly with the
+conversations and turns: in a test, about 6 seconds with 65,000 conversations
+and 80,000 turns, and about 11 seconds with twice as many. It waits at most
+five seconds for each lock and fails without a change when it cannot get one;
+apply it again. It then builds the indexes `CONCURRENTLY`, while writes go on,
+and a build that is interrupted is built again when the revision is applied
+again.
 
 The control plane being replaced does not read the column, so it serves on this
 revision until its replacement does. A turn's write now writes its
