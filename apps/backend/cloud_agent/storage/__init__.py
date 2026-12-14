@@ -33,7 +33,27 @@ that lock. A lock taken with ``SKIP LOCKED`` or
 A trigger counts too. The admin inventory marks a changed group or host in
 ``agent_admin_sandbox_changes`` right after that row: a membership write's
 trigger locks its group before marking it. Renaming a conversation marks its
-group without the group, as the last thing the rename does.
+group without the group, as the last thing the rename does. A turn's activity
+is its conversation's: inserting or deleting a turn, or changing its
+``updated_at``, locks its conversation ``FOR NO KEY UPDATE`` and writes the
+conversation's ``last_activity_at`` (``agent_jobs_track_activity``). So a
+writer of a turn takes the turn's conversation first, as the order asks. A
+claim takes its turn ``SKIP LOCKED`` and then the conversation, out of order,
+so it waits for the conversation only briefly: at most
+``CLAIM_CONVERSATION_WAIT_MS`` (200 ms) at a time, under a ``lock_timeout``
+set in a savepoint, and never later than ``CLAIM_CONVERSATION_BUDGET_SHARE``
+(0.8) of the server's ``deadlock_timeout`` after it selected the turn; once
+that is spent it asks without waiting. An owner who holds the conversation
+and asks for the claimed turn can start waiting for it only after the
+selection, so it looks for a deadlock ``deadlock_timeout`` after the
+selection at the earliest, when the claim has given up and the turn is the
+owner's. A claim whose turn's conversation stays busy keeps a turn with a
+group only until it holds the group and asks once more within what is left
+of the budget; it then rolls the turn and the group back to a savepoint and
+selects the next eligible turn of another conversation, with a budget of
+its own, ``CLAIM_CANDIDATES`` (three) turns at most. The passes that fail
+queued turns or cancel stale automatic rounds take the conversations ``SKIP
+LOCKED`` and leave a busy one to their next pass.
 
 An owner's environments, their installation snapshots and the environment runs
 that build them have an order of their own: the owner's environment lock, then
@@ -58,8 +78,10 @@ behind another are failed late, after the group or the host slot: ending,
 releasing, reaping or abandoning a turn fails the ones queued behind it, and
 completing an admin deletion fails the ones in its group. Nothing holds those
 turns then -- the turn ahead of them is still running, or their group is being
-deleted -- and a claim, the one writer that holds a queued turn while it waits
-for a group and a host, takes neither kind. Deleting a conversation does hold
+deleted -- and a claim, the one writer that holds a queued turn while it
+waits for a group and a host, takes neither kind.
+Failing those turns writes their conversation too, which each late failure
+already holds, for the reason that follows. Deleting a conversation does hold
 its queued turns on the way to their membership, so each late failure first
 takes the turns' conversation, where deletion starts. Deleting a ``cold``
 group requests and completes in one transaction, so a claim restoring that

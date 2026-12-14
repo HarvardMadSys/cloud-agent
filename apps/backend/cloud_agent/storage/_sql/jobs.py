@@ -259,6 +259,24 @@ async def lock_conversation_by_job(conn: Any, *, job_id: str) -> str | None:
     return await conn.fetchval(_LOCK_CONVERSATION_BY_JOB, job_id)
 
 
+#: The conversations with a queued turn that cannot keep its native session:
+#: the chat's context or its group is lost. ``$1`` narrows it to the children
+#: of one turn.
+_DISCONTINUOUS_THREADS_SQL = f"""
+    SELECT DISTINCT child.thread_id
+    FROM agent_jobs child
+    JOIN agent_jobs parent ON parent.id = child.parent_job_id
+    JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
+    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+    WHERE child.state = 'queued'
+      AND ($1::text IS NULL OR parent.id = $1)
+      AND (
+            m.context_status = 'lost' OR m.native_state = 'lost'
+            OR g.state = {GroupState.LOST.sql}
+      )
+"""
+
+
 async def fail_discontinuous_follow_ups(
     conn: Any,
     *,
@@ -273,32 +291,37 @@ async def fail_discontinuous_follow_ups(
     a Fork sibling had queued when a writer for another chat lost their
     group. Scheduling itself only checks eligibility and never needs to
     promote a queued turn.
+
+    Failing a turn writes its conversation's activity time, so the
+    conversations are taken first, in id order and ``SKIP LOCKED``: a terminal
+    writer holds its own already, and one somebody else holds is left to the
+    sweep's next pass.
     """
+    candidates = await conn.fetch(_DISCONTINUOUS_THREADS_SQL, parent_job_id)
+    if not candidates:
+        return
+    held = await conn.fetch(
+        "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
+        "ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
+        [row["thread_id"] for row in candidates],
+    )
+    if not held:
+        return
     invalid = await conn.fetch(
         f"""
-            WITH invalid_threads AS (
-                SELECT DISTINCT child.thread_id
-                FROM agent_jobs child
-                JOIN agent_jobs parent ON parent.id = child.parent_job_id
-                JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
-                JOIN agent_sandboxes g ON g.id = m.sandbox_id
-                WHERE child.state = 'queued'
-                  AND ($1::text IS NULL OR parent.id = $1)
-                  AND (
-                        m.context_status = 'lost' OR m.native_state = 'lost'
-                        OR g.state = {GroupState.LOST.sql}
-                  )
-            )
+            WITH invalid_threads AS ({_DISCONTINUOUS_THREADS_SQL})
             UPDATE agent_jobs pending
             SET state = 'failed',
                 detail = 'not run because the chat''s sandbox was lost',
                 updated_at = NOW()
             FROM invalid_threads invalid
             WHERE pending.thread_id = invalid.thread_id
+              AND pending.thread_id = ANY($2::text[])
               AND pending.state = 'queued'
             RETURNING pending.thread_id
             """,
         parent_job_id,
+        [row["id"] for row in held],
     )
     # An automatic round that will now never run is the goal's answer about
     # this conversation's context, not the person's: the goal stops with it.

@@ -72,6 +72,17 @@ GOAL_STATE_COLUMNS = (
     "goal_pause_reason, goal_pause_detail"
 )
 
+#: A queued automatic round ``j`` that no longer matches the goal of its
+#: conversation ``t``, which the claim statement would never hand out.
+_STALE_ROUND_SQL = """
+    j.thread_id = t.id AND j.state = 'queued' AND j.turn_source = 'goal'
+    AND (
+          t.goal_state IS DISTINCT FROM 'active'
+          OR t.goal_id IS DISTINCT FROM j.goal_id
+          OR t.goal_revision IS DISTINCT FROM j.goal_revision
+    )
+"""
+
 
 def new_goal_id() -> str:
     """A fresh goal identity. Opaque and never reused."""
@@ -598,22 +609,31 @@ class PostgresGoalRepository:
             # be claimed — the claim statement re-checks the identity — so it
             # would wait in the queue forever and make its conversation look
             # busy. Cancelling it here is what keeps that check honest.
-            cancelled = await conn.fetch(
-                """
-                UPDATE agent_jobs j
-                SET state = 'cancelled', cancel_requested = TRUE,
-                    terminal_resume_pending = TRUE, updated_at = NOW()
-                FROM agent_threads t
-                WHERE j.thread_id = t.id AND j.state = 'queued'
-                  AND j.turn_source = 'goal'
-                  AND (
-                        t.goal_state IS DISTINCT FROM 'active'
-                        OR t.goal_id IS DISTINCT FROM j.goal_id
-                        OR t.goal_revision IS DISTINCT FROM j.goal_revision
-                  )
-                RETURNING j.thread_id, t.goal_state, t.goal_id, t.goal_revision
+            #
+            # Cancelling a round writes its conversation's activity time, so
+            # the conversations come first, in id order. One somebody holds is
+            # left to the next pass.
+            stale = await conn.fetch(
+                f"""
+                SELECT t.id FROM agent_threads t
+                WHERE EXISTS (SELECT 1 FROM agent_jobs j WHERE {_STALE_ROUND_SQL})
+                ORDER BY t.id
+                FOR NO KEY UPDATE OF t SKIP LOCKED
                 """
             )
+            cancelled: list[Any] = []
+            if stale:
+                cancelled = await conn.fetch(
+                    f"""
+                    UPDATE agent_jobs j
+                    SET state = 'cancelled', cancel_requested = TRUE,
+                        terminal_resume_pending = TRUE, updated_at = NOW()
+                    FROM agent_threads t
+                    WHERE {_STALE_ROUND_SQL} AND t.id = ANY($1::text[])
+                    RETURNING j.thread_id, t.goal_state, t.goal_id, t.goal_revision
+                    """,
+                    [row["id"] for row in stale],
+                )
             for row in cancelled:
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue

@@ -555,16 +555,25 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
                 await conn.execute(
                     "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
                 )
-            elif not await lock_running_attempt(
-                conn, attempt_id, lease_generation, LockMode.SHARE
-            ) or not await attempt_lease_is_live(conn, attempt_id):
-                # Releasing an activation as intact is its runner's word that
-                # the context is as the last turn left it, and only a live
-                # lease can give that word. Once the lease lapses the reaper
-                # decides, and it fails an expired activation closed. The
-                # attempt is taken first, as the reaper takes it, so the two
-                # never both decide.
-                return None
+            else:
+                if not await lock_running_attempt(
+                    conn, attempt_id, lease_generation, LockMode.SHARE
+                ) or not await attempt_lease_is_live(conn, attempt_id):
+                    # Releasing an activation as intact is its runner's word
+                    # that the context is as the last turn left it, and only a
+                    # live lease can give that word. Once the lease lapses the
+                    # reaper decides, and it fails an expired activation
+                    # closed. The attempt is taken first, as the reaper takes
+                    # it, so the two never both decide.
+                    return None
+                # Then the conversation, as above: when the group's restores
+                # have run out, the turns queued behind this one fail below,
+                # after the group, and failing a turn writes its
+                # conversation's activity time. ``NO KEY``, so a foreign-key
+                # check of the conversation never waits for it.
+                await conn.execute(
+                    "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
+                )
             shared = await conn.fetchrow(
                 ABANDON_THREAD_SANDBOX_MEMBERS_SQL,
                 thread_id,

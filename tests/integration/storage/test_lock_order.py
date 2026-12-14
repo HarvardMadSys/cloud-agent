@@ -14,6 +14,7 @@ real cycle against it.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -32,15 +33,24 @@ from tests.support.environment_snapshots import (
 )
 from tests.support.environments import save as _save_environment
 from tests.support.follow_ups import append_follow_up
+from tests.support.local_accounts import (
+    LOCAL_SECRET,
+    act as _act,
+    make_account as _make_account,
+)
 from tests.support.sandbox_restores import covered as _covered, state as _restore_state
 
+from cloud_agent.accounts import config as account_config
+from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
+    claims as attempt_claims,
     lifecycle as attempt_lifecycle,
     reaper as attempt_reaper,
     reports as attempt_reports,
 )
+from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -1024,3 +1034,498 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
     assert [(action["id"], action["recovery_action"]) for action in reaped] == [
         (fork["id"], "cleanup") for fork in stalled
     ]
+
+
+# ── A turn's activity is its conversation's ───────────────────────────
+# Inserting a turn, or moving its ``updated_at``, writes its conversation's
+# activity time (``agent_jobs_track_activity``): a write to the turn is a write
+# to the conversation too, so every writer of a turn takes the conversation
+# first. The rival in these is an owner's write to the conversation -- a
+# rename, a cancel, a follow-up -- which holds the conversation and then asks
+# for the turn.
+
+_HOLD_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
+
+
+async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A writer that holds the conversation for a moment delays the claim, not the turn.
+
+    Starting a turn moves its conversation's activity time, so a claim takes
+    the conversation too. A host that finds nothing to claim waits seconds
+    before it asks again: a claim that passed over a turn whose conversation
+    another write held for a few milliseconds would start it that much later.
+    """
+    # Far past the hold, so a loaded machine cannot stretch the hold past the
+    # claim's patience; the bound and the budget themselves are the next tests'.
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 10_000)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 10)
+    job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as writer:
+        try:
+            async with writer.transaction():
+                await writer.execute(_HOLD_CONVERSATION, job["thread_id"])
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await writer.fetchval("SELECT pg_backend_pid()"))
+                await asyncio.sleep(0.05)
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(claim)
+    assert claimed is not None and claimed["id"] == job["id"]
+
+
+async def test_an_owner_who_asks_for_the_claimed_turn_gets_it_as_the_claim_gives_up(
+    job_pool, job_store: Storage
+):
+    """The claim holds the turn and waits for the conversation; the owner, the other way round.
+
+    That is a cycle. The claim's wait is bounded well within
+    ``deadlock_timeout``, so the claim gives the turn up before either side
+    looks for a deadlock: nobody is aborted, and the owner's write lands.
+    """
+    job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_LOCK_CONVERSATION, job["thread_id"])
+                started = time.monotonic()
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # The owner's next lock: the turn the waiting claim holds.
+                cancelled = await asyncio.wait_for(
+                    owner.execute(
+                        "UPDATE agent_jobs SET state = 'cancelled', updated_at = NOW() "
+                        "WHERE id = $1 AND state = 'queued'",
+                        job["id"],
+                    ),
+                    timeout=10,
+                )
+            claimed = await asyncio.wait_for(claim, timeout=10)
+            waited = time.monotonic() - started
+        finally:
+            await _settle(claim)
+    assert claimed is None and cancelled == "UPDATE 1"
+    assert waited < 1.0
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
+
+
+async def test_a_claim_gives_its_turn_up_once_the_conversation_stays_busy_for_the_bound(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A conversation held longer than the bound costs the claim the bound, then the turn."""
+    # The bound alone ends this wait, not what is left of the budget.
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 10)
+    job = await _create_job(job_store)
+    bound = attempt_claims.CLAIM_CONVERSATION_WAIT_MS / 1000
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        started = time.monotonic()
+        busy = await asyncio.wait_for(
+            _claim(job_store, worker_id="w1", lease_ttl_seconds=60), timeout=10
+        )
+        waited = time.monotonic() - started
+        # Its next lock, which the claim must not have kept.
+        await owner.execute("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"])
+    assert busy is None
+    assert bound <= waited < bound + 0.8
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None and claim["id"] == job["id"]
+
+
+async def test_the_claims_wait_leaves_the_transactions_lock_timeout_as_it_was(
+    job_pool, job_store: Storage
+):
+    """The bound is the conversation's alone: the claim's later waits keep their own."""
+    job = await _create_job(job_store)
+    take = attempt_claims._take_conversation
+    async with job_pool.acquire() as holder, holder.transaction():
+        await holder.execute(_HOLD_CONVERSATION, job["thread_id"])
+        async with job_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '7s'")
+            assert not await take(conn, job["thread_id"], selected_at=time.monotonic())
+            assert await conn.fetchval("SHOW lock_timeout") == "7s"
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '7s'")
+        assert await take(conn, job["thread_id"], selected_at=time.monotonic())
+        assert await conn.fetchval("SHOW lock_timeout") == "7s"
+
+
+async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spent(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """Once its budget is spent, a claim asks for the conversation without waiting.
+
+    An owner who holds the conversation and asks for the claimed turn looks for
+    a deadlock no sooner than ``deadlock_timeout`` after the selection, so every
+    wait of the claim for the conversation ends within the budget from the
+    selection, however long it waited for its group. The bound here is longer
+    than the test's patience: the first ask waits out what is left of the
+    budget, and the second, once the group is held, finds it spent.
+    """
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 0.3)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    follow = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert follow is not None and follow.get("error") is None
+
+    def claim_next():
+        return _claim(
+            job_store,
+            worker_id="next-turn",
+            lease_ttl_seconds=60,
+            host=_HOST,
+            host_credential_hash=_HOST_CREDENTIAL,
+        )
+
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        busy = await asyncio.wait_for(claim_next(), timeout=10)
+    assert busy is None
+    claimed = await claim_next()
+    assert claimed is not None and claimed["id"] == follow["id"]
+
+
+async def test_a_claim_passes_over_a_turn_whose_conversation_stays_busy(
+    job_pool, job_store: Storage
+):
+    """A conversation held for long costs its own turn a claim, not the rest of the queue.
+
+    The oldest eligible turn's conversation is held throughout. The claim lets
+    that turn go and takes the next one: the holder writes the turn passed over
+    at once, while the claim still waits for the next turn's group.
+    """
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    newer = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert newer is not None and newer.get("error") is None
+    older = await _create_job(job_store)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET created_at = created_at - interval '1 hour' WHERE id = $1",
+            older["id"],
+        )
+
+    def claim_next(worker_id: str):
+        return _claim(
+            job_store,
+            worker_id=worker_id,
+            lease_ttl_seconds=60,
+            host=_HOST,
+            host_credential_hash=_HOST_CREDENTIAL,
+        )
+
+    claiming = None
+    async with job_pool.acquire() as holder, job_pool.acquire() as group_writer:
+        try:
+            async with holder.transaction():
+                await holder.execute(_HOLD_CONVERSATION, older["thread_id"])
+                async with group_writer.transaction():
+                    await group_writer.execute(
+                        "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE",
+                        sandbox["sandbox_id"],
+                    )
+                    claiming = asyncio.create_task(claim_next("next-turn"))
+                    await _blocked_by(
+                        job_pool, await group_writer.fetchval("SELECT pg_backend_pid()")
+                    )
+                    # The turn passed over, which the claim has let go of.
+                    await holder.execute(
+                        "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", older["id"]
+                    )
+                claimed = await asyncio.wait_for(claiming, timeout=10)
+        finally:
+            await _settle(claiming)
+    assert claimed is not None and claimed["id"] == newer["id"]
+    assert (await job_store.conversation_queries.get_job(older["id"]))["state"] == "queued"
+    later = await claim_next("later")
+    assert later is not None and later["id"] == older["id"]
+
+
+async def test_a_claims_budget_is_a_share_of_the_servers_deadlock_timeout(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A server that looks for deadlocks sooner has its claims give a busy turn up sooner.
+
+    Both sides look after half a second here, and only the budget ends the
+    claim's wait: a budget of a fixed 0.8 seconds would still be waiting when
+    the owner looked, and one of the two would be aborted.
+    """
+    sooner = "SET LOCAL deadlock_timeout = '500ms'"
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
+    lock_policy = attempt_claims.lock_runner_policy
+
+    async def lock_runner_policy(conn) -> None:
+        await conn.execute(sooner)
+        await lock_policy(conn)
+
+    monkeypatch.setattr(attempt_claims, "lock_runner_policy", lock_runner_policy)
+    job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(sooner)
+                await owner.execute(_LOCK_CONVERSATION, job["thread_id"])
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # The owner's next lock: the turn the waiting claim holds.
+                cancelled = await asyncio.wait_for(
+                    owner.execute(
+                        "UPDATE agent_jobs SET state = 'cancelled', updated_at = NOW() "
+                        "WHERE id = $1 AND state = 'queued'",
+                        job["id"],
+                    ),
+                    timeout=10,
+                )
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(claim)
+    assert claimed is None and cancelled == "UPDATE 1"
+
+
+async def test_a_goal_round_created_on_its_own_takes_the_conversation_before_its_turns(
+    job_pool, job_store: Storage
+):
+    """A round created outside the goal controller waits for the conversation, holding nothing."""
+    job = await _create_job(job_store)
+    goal = await job_store.goals.set_goal(
+        thread_id=job["thread_id"], user_id=job["user_id"], goal=GoalInput(objective="ship it")
+    )
+    assert goal is not None
+    creating = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                creating = asyncio.create_task(
+                    job_store.conversation_commands.create_goal_round(
+                        thread_id=job["thread_id"],
+                        goal_id=goal["goal_id"],
+                        revision=goal["revision"],
+                        kind="work",
+                        round_number=1,
+                        prompt='<goal_round kind="work" round="1">',
+                        client_request_id=f"goal:{job['thread_id']}:{goal['goal_id']}:work:1",
+                        client_request_fingerprint="goal-round:work:1",
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    owner, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            created = await asyncio.wait_for(creating, timeout=10)
+        finally:
+            await _settle(creating)
+    assert created is not None and created["turn_no"] == job["turn_no"] + 1
+
+
+async def test_erasing_an_account_takes_its_conversations_before_their_turns(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """An erasure waits for a conversation its turns are written under, holding none of them."""
+    monkeypatch.setenv(account_config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
+    owner = await _make_account(job_store, "erased@example.edu")
+    job = await _create_job(job_store, user_id=owner)
+    await _act(job_store, owner, "delete")
+    await job_store.owner_work.end_owner_work(owner)
+    async with job_pool.acquire() as conn:
+        # As if the termination pass had acknowledged the deletion's cleanup.
+        await conn.execute(
+            "UPDATE agent_local_access_terminations SET completed_at = NOW() WHERE account_id = $1",
+            owner,
+        )
+    erasing = None
+    async with job_pool.acquire() as writer:
+        try:
+            async with writer.transaction():
+                await writer.execute(_HOLD_CONVERSATION, job["thread_id"])
+                erasing = asyncio.create_task(
+                    job_store.local_accounts.erase_account(
+                        account_id=owner,
+                        actor_id="admin-token",
+                        actor_account_id=None,
+                        admin_ip="test",
+                    )
+                )
+                await _blocked_by(job_pool, await writer.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    writer, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            erased = await asyncio.wait_for(erasing, timeout=10)
+        finally:
+            await _settle(erasing)
+    assert erased.deleted.get("agent_jobs") == 1
+
+
+async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(
+    job_pool, job_store: Storage
+):
+    """Naming a pull request on its turn waits for the conversation, holding nothing."""
+    job, claim, _sandbox = await _reserve_shared_chat(job_store)
+    url = "https://github.com/example-org/example-repo/pull/7"
+    record = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                record = asyncio.create_task(
+                    PostgresGitHubRelayRepository(job_pool).record_pull_request(
+                        thread_id=job["thread_id"],
+                        job_id=job["id"],
+                        user_id=job["user_id"],
+                        repo="example-org/example-repo",
+                        number=7,
+                        url=url,
+                        head_ref="fix/one",
+                        base_ref="dev",
+                        draft=False,
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    owner, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            await asyncio.wait_for(record, timeout=10)
+        finally:
+            await _settle(record)
+    assert claim is not None
+    assert (await job_store.conversation_queries.get_job(job["id"]))["published_pr_url"] == url
+
+
+async def test_releasing_an_intact_activation_takes_its_conversation_after_its_attempt(
+    job_pool, job_store: Storage
+):
+    """An activation released intact takes the conversation before its membership.
+
+    When the group's restores have run out, the release fails the turns queued
+    behind it after writing the membership and the group, and failing a turn
+    writes its conversation. It waits for the conversation first, holding
+    only its attempt, as losing an activation does.
+    """
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    abandon = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                abandon = asyncio.create_task(
+                    job_store.sandbox.abandon_thread_sandbox(
+                        thread_id=job["thread_id"],
+                        attempt_id=claim["attempt_id"],
+                        lease_generation=claim["lease_generation"],
+                        sandbox_generation=sandbox["generation"],
+                        activation_generation=sandbox["activation_generation"],
+                        lost=False,
+                        detail="checkout failed",
+                        idle_timeout_seconds=1800,
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # Its next locks, which the waiting release must not be holding.
+                await owner.execute(
+                    "SELECT thread_id FROM agent_thread_sandbox_memberships "
+                    "WHERE thread_id = $1 FOR UPDATE NOWAIT",
+                    job["thread_id"],
+                )
+                await owner.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE NOWAIT",
+                    sandbox["sandbox_id"],
+                )
+            abandoned = await asyncio.wait_for(abandon, timeout=10)
+        finally:
+            await _settle(abandon)
+    assert abandoned is not None
+
+
+async def test_the_follow_up_sweep_leaves_a_busy_conversation_to_its_next_pass(
+    job_pool, job_store: Storage
+):
+    """Failing the turns a lost context strands takes their conversation first, or skips it."""
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    queued = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert queued is not None and queued.get("error") is None
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost' "
+            "WHERE thread_id = $1",
+            job["thread_id"],
+        )
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        await asyncio.wait_for(job_store.attempt_commands.sweep_queued_follow_ups(), timeout=10)
+        await owner.execute(
+            "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", queued["id"]
+        )
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "queued"
+    await job_store.attempt_commands.sweep_queued_follow_ups()
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "failed"
+
+
+async def test_the_goal_sweep_leaves_a_busy_conversations_stale_round_to_its_next_pass(
+    job_pool, job_store: Storage
+):
+    """Cancelling a round that no longer matches its goal takes its conversation first, or skips it."""
+    job = await _create_job(job_store)
+    async with job_pool.acquire() as conn:
+        # An automatic round whose goal is gone: the claim would never hand it out.
+        await conn.execute(
+            "UPDATE agent_jobs SET turn_source = 'goal', goal_id = 'goal-gone', "
+            "goal_revision = 1, goal_round = 1, goal_round_kind = 'work' WHERE id = $1",
+            job["id"],
+        )
+    sweep = {"arm_after_seconds": 60.0, "stalled_after_seconds": 3600.0}
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        await asyncio.wait_for(job_store.goals.sweep_goal_scheduling(**sweep), timeout=10)
+        await owner.execute("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"])
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
+    await job_store.goals.sweep_goal_scheduling(**sweep)
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
+
+
+async def test_fork_finalization_takes_its_target_before_the_turns_it_copies(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """The copied turns write the target's activity time, so the target is taken for that write.
+
+    Finalization took a share of the target, enough for the copied turns'
+    foreign keys, and the activity trigger then asked for more while
+    finalization held the source. An owner writing the target, who held it
+    and then asked for the source in id order, deadlocked with it.
+    """
+    operation, job = await _forked(job_store, monkeypatch, target_sorts_first=True)
+    await _materialized(job_store, operation)
+    target = operation["target_thread_id"]
+    finalize = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, target)
+                finalize = asyncio.create_task(
+                    job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(owner, _LOCK_CONVERSATION, job["thread_id"])
+            anchor = await asyncio.wait_for(finalize, timeout=10)
+        finally:
+            await _settle(finalize)
+    assert anchor is not None and anchor["thread_id"] == target
+    async with job_pool.acquire() as conn:
+        activity = await conn.fetchrow(
+            "SELECT t.last_activity_at AS stored, GREATEST(t.updated_at, max(j.updated_at)) AS due "
+            "FROM agent_threads t JOIN agent_jobs j ON j.thread_id = t.id "
+            "WHERE t.id = $1 GROUP BY t.id",
+            target,
+        )
+    assert activity is not None and activity["stored"] == activity["due"]

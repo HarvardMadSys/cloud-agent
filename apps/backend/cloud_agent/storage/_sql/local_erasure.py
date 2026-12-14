@@ -293,6 +293,12 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
             "agent_sandboxes",
         )
     walk = _Walk(references=await _references(conn), owned=await owner_tables(conn))
+    # Deleting a turn writes its conversation's activity time, and the walk
+    # reaches the turns before the conversations: take the conversations
+    # first, in id order, as every writer of a turn does.
+    await conn.execute(
+        "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
+    )
     # Deleting rows fires triggers that record the change for the owner (the
     # notification feed), which writes new owner rows. The walk repeats until
     # a pass finds nothing left: the erasure is its own write fence.

@@ -302,12 +302,15 @@ msgstr ""
 
 #: ../developer/database-schema.md:147
 msgid ""
-"**Revisions.** `agent_threads` and `agent_jobs` carry a `revision` that a"
-" trigger increments on every update that changes the row, so a reader can"
-" tell a newer copy of a row from an older one."
+"**Revisions.** `agent_threads` and `agent_jobs` carry a `revision` that a "
+"trigger increments on every update that changes the row, so a reader can "
+"tell a newer copy of a row from an older one. A change of "
+"`agent_threads.last_activity_at` alone does not count: the conversation's "
+"turns move it, and their own revisions announce that."
 msgstr ""
 "**行版本**。`agent_threads` 和 `agent_jobs` 带有一个 "
-"`revision`，每次更新改变了该行，触发器都会把它加一，读取方因此能分辨同一行的新旧副本。"
+"`revision`，每次更新改变了该行，触发器都会把它加一，读取方因此能分辨同一行的新旧副本。只改变 "
+"`agent_threads.last_activity_at` 的更新不算：这一列随对话的轮次变化，而轮次自己的行版本会告知这一变化。"
 
 #: ../developer/database-schema.md:151
 msgid "What the database does itself"
@@ -413,12 +416,39 @@ msgid "`agent_bump_revision`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "`agent_threads`, `agent_jobs`: an update that changes the row"
-msgstr "`agent_threads`、`agent_jobs`：改变了行内容的更新"
+msgid ""
+"`agent_threads`, `agent_jobs`: an update that changes the row, other than "
+"in `agent_threads.last_activity_at` alone"
+msgstr ""
+"`agent_threads`、`agent_jobs`：改变了行内容的更新，只改变 `agent_threads.last_activity_at` "
+"的除外"
 
 #: ../developer/database-schema.md
 msgid "Increments `revision`."
 msgstr "把 `revision` 加一。"
+
+#: ../developer/database-schema.md
+msgid "`agent_track_conversation_activity`, `agent_track_turn_activity`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"`agent_threads`: an insert, or a change of `updated_at` or "
+"`last_activity_at`; `agent_jobs`: an insert, a delete, or a change of "
+"`updated_at` or `thread_id`"
+msgstr ""
+"`agent_threads`：插入，或 `updated_at`、`last_activity_at` "
+"的变化；`agent_jobs`：插入、删除，或 `updated_at`、`thread_id` 的变化"
+
+#: ../developer/database-schema.md
+msgid ""
+"Keep `agent_threads.last_activity_at`, which the conversation list pages "
+"by, equal to the later of the conversation's `updated_at` and its newest "
+"turn's, and `NULL` while it has no turn. A turn's write locks its "
+"conversation, so a writer of turns takes the conversation first."
+msgstr ""
+"让 `agent_threads.last_activity_at`（对话列表按它分页）始终等于对话自身的 `updated_at` "
+"与其最新轮次的更新时间中较晚的一个；对话还没有轮次时为 `NULL`。写入轮次会锁住它所属的对话，所以写轮次的一方要先取得对话的锁。"
 
 #: ../developer/database-schema.md
 msgid "`agent_project_recent_request`, `agent_project_recent_thread`"
@@ -878,12 +908,13 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One conversation of one owner: its repository (none for a temporary "
-"workspace), title, execution profile and environment binding, its "
-"archive, pin and delete stamps, and the state of its goal and of its "
-"queue of pending messages."
+"workspace), title, execution profile and environment binding, its archive, "
+"pin and delete stamps, the state of its goal and of its queue of pending "
+"messages, and the time of its latest activity, which two partial indexes "
+"keep in the conversation list's order."
 msgstr ""
 "某个所有者的一个对话：仓库（临时工作区没有仓库）、标题、execution profile "
-"和环境绑定，归档、置顶和删除的时间戳，以及目标和待发送消息队列的状态。"
+"和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/conversations.py`"
