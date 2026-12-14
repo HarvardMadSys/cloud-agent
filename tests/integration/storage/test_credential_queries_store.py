@@ -61,6 +61,91 @@ async def test_a_live_attempt_resolves_its_owner_model_and_scope(
     assert resolved["thread_id"] == job["thread_id"]
 
 
+async def _stale_generation(db, store: Storage, job: dict, fence: dict) -> None:
+    """A generation that is not the attempt's is a stale worker asking."""
+    fence["lease_generation"] += 1
+
+
+async def _superseded(db, store: Storage, job: dict, fence: dict) -> None:
+    """The job's own fence: a superseded attempt is not the current one.
+
+    The attempt still exists, still carries its generation, is still
+    ``running`` and still holds a live lease: only the job's pointer moves.
+    """
+    async with db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
+        )
+
+
+async def _expired(db, store: Storage, job: dict, fence: dict) -> None:
+    """The lease is the clock, and the query reads it."""
+    await _expire_attempt(db, store, fence["attempt_id"])
+
+
+async def _settled_turn(db, store: Storage, job: dict, fence: dict) -> None:
+    """Once the turn is over there is nothing left to authorize.
+
+    A success carries its native ordinal, so the row is prepared before the
+    transition -- the schema refuses a succeeded job without one -- and then
+    the transition itself moves the state the read checks.
+    """
+    await _settled(db, store, job["id"])
+    await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
+
+
+async def _stopped(db, store: Storage, job: dict, fence: dict) -> None:
+    """Stop takes effect on the next tool call, not when the lease runs out.
+
+    Cancelling a running turn only raises a flag: the job stays ``running``
+    and the attempt keeps its lease so the worker can settle. The relay's
+    fence reads that flag, so a stopped turn calls no more of the owner's
+    tools -- including one parked waiting for an approval.
+    """
+    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+
+
+async def _host_removed(db, store: Storage, job: dict, fence: dict) -> None:
+    """The MCP token names an attempt, never a host; the fence asks about both.
+
+    Disabling the machine changes neither the attempt nor the job.
+    """
+    assert await store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
+
+
+@pytest.mark.parametrize(
+    "move",
+    [
+        pytest.param(_stale_generation, id="stale-generation"),
+        pytest.param(_superseded, id="superseded"),
+        pytest.param(_expired, id="expired-lease"),
+        pytest.param(_settled_turn, id="settled"),
+        pytest.param(_stopped, id="stopped"),
+        pytest.param(_host_removed, id="removed-host"),
+    ],
+)
+async def test_each_fence_predicate_alone_refuses_a_read_that_resolved(
+    move, credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
+) -> None:
+    """Moving one predicate of the fence, and only that one, refuses the read.
+
+    The same attempt resolved just before, so the ``None`` can only come from
+    the predicate that moved: each row tests its predicate, not the read as a
+    whole.
+    """
+    job, claim = await _live(credential_store)
+    fence = {
+        "job_id": job["id"],
+        "attempt_id": claim["attempt_id"],
+        "lease_generation": claim["lease_generation"],
+    }
+    assert await credentials.resolve_model_credential(**fence) is not None
+
+    await move(credential_db, credential_store, job, fence)
+
+    assert await credentials.resolve_model_credential(**fence) is None
+
+
 async def _first_turn_settles(store: Storage, job: dict, claim: dict, sandbox: dict) -> None:
     """Run the first turn of a shared chat to settlement, keeping its residency."""
     fence = {
