@@ -25,8 +25,11 @@ import type {
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
+import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
+import { OwnerSelect } from './OwnerSelect';
+import { RestoreVersion } from './RestoreVersion';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -53,58 +56,6 @@ const runToWatch = (run: EnvironmentRun | null) =>
   run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
     ? run.id
     : null;
-
-function ArrowIcon({ up }: { up: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="h-4 w-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d={up ? 'm6 12 4-4 4 4' : 'm6 8 4 4 4-4'}
-      />
-    </svg>
-  );
-}
-
-/** Whose a new environment or copy is: yours, or a team's you own or administer. */
-export function OwnerSelect({
-  label,
-  teams,
-  value,
-  onChange,
-}: {
-  label: string;
-  teams: EnvironmentTeam[];
-  /** A team's id, or empty for your own. */
-  value: string;
-  onChange: (teamId: string) => void;
-}) {
-  const t = useT();
-  return (
-    <label className="space-y-1 text-sm">
-      <span className="text-muted">{label}</span>
-      <Select
-        className="ui-input block w-full"
-        value={value}
-        onValueChange={onChange}
-        options={[
-          { value: '', label: t('environment.ownerSelf') },
-          ...teams.map((team) => ({
-            value: team.id,
-            label: t('environment.ownerTeam', { team: team.name }),
-          })),
-        ]}
-      />
-    </label>
-  );
-}
 
 /**
  * Edit one environment, or the owner's global variables when `initial.repo`
@@ -168,6 +119,8 @@ export function EnvironmentDialog({
     ? ['variables', ...(value.id ? (['history'] as const) : [])]
     : ['variables', 'scripts', 'actions', 'test', ...(value.id ? (['history'] as const) : [])];
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const importToggle = useRef<HTMLButtonElement>(null);
+  const testButton = useRef<HTMLButtonElement>(null);
 
   function requestClose() {
     if (busy) return;
@@ -238,6 +191,11 @@ export function EnvironmentDialog({
     if (!global) {
       if (!value.name.trim()) throw new Error(t('environment.nameRequired'));
       if (!value.repo) throw new Error(t('environment.repositoryRequired'));
+      const problem = actionProblem(value.actions);
+      if (problem) {
+        setTab('actions');
+        throw new Error(t(problem.key, problem.vars));
+      }
     }
     const result = global
       ? await saveGlobalVariables(value.revision, variables)
@@ -248,7 +206,11 @@ export function EnvironmentDialog({
   // Saves only what has not been saved: an unchanged environment is already
   // the version a test or an import should use.
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
+  // While one request is out, the controls that send another are marked
+  // aria-disabled, not disabled, and a press does nothing: a browser takes
+  // focus from a disabled control, and a keyboard user would lose their place.
   async function perform(action: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -274,12 +236,6 @@ export function EnvironmentDialog({
       (runVersion !== null &&
         (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
 
-  function moveAction(index: number, by: number) {
-    const actions = [...value.actions];
-    [actions[index], actions[index + by]] = [actions[index + by], actions[index]];
-    change({ ...value, actions });
-  }
-
   const tabPanels: Record<Tab, () => ReactNode> = {
     variables: () => (
       <div className="space-y-4">
@@ -302,6 +258,7 @@ export function EnvironmentDialog({
         ) : null}
         <div className="rounded-lg border border-border">
           <button
+            ref={importToggle}
             type="button"
             aria-expanded={importing}
             onClick={() => setImporting(!importing)}
@@ -363,8 +320,9 @@ export function EnvironmentDialog({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={busy || !dotenv.trim()}
-                  className="ui-button ui-button-secondary"
+                  disabled={!dotenv.trim()}
+                  aria-disabled={busy}
+                  className="ui-button ui-button-secondary ui-button-held"
                   onClick={() =>
                     void perform(async () => {
                       const current = global || value.id ? value : await save();
@@ -385,8 +343,9 @@ export function EnvironmentDialog({
                 {preview ? (
                   <button
                     type="button"
-                    disabled={busy || preview.some((item) => item.secret && !item.secret_allowed)}
-                    className="ui-button ui-button-primary"
+                    disabled={preview.some((item) => item.secret && !item.secret_allowed)}
+                    aria-disabled={busy}
+                    className="ui-button ui-button-primary ui-button-held"
                     onClick={() =>
                       void perform(async () => {
                         const current = await ensureSaved();
@@ -402,10 +361,12 @@ export function EnvironmentDialog({
                         setDotenv('');
                         setPreview(null);
                         setImporting(false);
+                        // This button closes with the import; its toggle stays.
+                        importToggle.current?.focus();
                       })
                     }
                   >
-                    {t('environment.confirmImport', { count: preview.length })}
+                    {variableCount(t, preview.length, 'import')}
                   </button>
                 ) : null}
               </div>
@@ -425,8 +386,9 @@ export function EnvironmentDialog({
               {key === 'setup_script' ? (
                 <button
                   type="button"
-                  className="ui-button ui-button-ghost text-xs"
-                  disabled={busy || !value.repo}
+                  className="ui-button ui-button-ghost ui-button-held text-xs"
+                  disabled={!value.repo}
+                  aria-disabled={busy}
                   onClick={() =>
                     void perform(async () => {
                       setSuggestions((await suggestEnvironmentScript(value.repo!)).suggestions);
@@ -481,116 +443,10 @@ export function EnvironmentDialog({
       </div>
     ),
     actions: () => (
-      <div className="space-y-3">
-        <p className="text-sm text-muted">{t('environment.actionsHelp')}</p>
-        {value.actions.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
-            {t('environment.noActions')}
-          </p>
-        ) : (
-          <ol className="space-y-2">
-            {value.actions.map((action, index) => (
-              <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label={t('environment.actionName')}
-                    className="ui-input min-w-0 flex-1"
-                    placeholder={t('environment.actionName')}
-                    value={action.name}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, name: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveUp')}
-                    disabled={index === 0}
-                    onClick={() => moveAction(index, -1)}
-                  >
-                    <ArrowIcon up />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveDown')}
-                    disabled={index === value.actions.length - 1}
-                    onClick={() => moveAction(index, 1)}
-                  >
-                    <ArrowIcon up={false} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                    aria-label={t('environment.removeAction')}
-                    onClick={() =>
-                      change({
-                        ...value,
-                        actions: value.actions.filter((a) => a.id !== action.id),
-                      })
-                    }
-                  >
-                    <RemoveIcon />
-                  </button>
-                </div>
-                <textarea
-                  aria-label={t('environment.command')}
-                  className="ui-input min-h-16 w-full font-mono text-xs"
-                  placeholder="npm test"
-                  value={action.command}
-                  spellCheck={false}
-                  onChange={(e) =>
-                    change({
-                      ...value,
-                      actions: value.actions.map((a, i) =>
-                        i === index ? { ...a, command: e.target.value } : a,
-                      ),
-                    })
-                  }
-                />
-                <label className="flex items-center gap-2 text-xs text-muted">
-                  {t('environment.directory')}
-                  <input
-                    aria-label={t('environment.directory')}
-                    className="ui-input min-w-0 flex-1 font-mono text-xs"
-                    value={action.cwd}
-                    spellCheck={false}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, cwd: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </li>
-            ))}
-          </ol>
-        )}
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          onClick={() =>
-            change({
-              ...value,
-              actions: [
-                ...value.actions,
-                { id: crypto.randomUUID(), name: '', command: '', cwd: '.' },
-              ],
-            })
-          }
-        >
-          <span aria-hidden="true">+</span>
-          {t('environment.addAction')}
-        </button>
-      </div>
+      <EnvironmentActions
+        actions={value.actions}
+        onChange={(actions) => change({ ...value, actions })}
+      />
     ),
     test: () => (
       <div className="space-y-4">
@@ -609,7 +465,11 @@ export function EnvironmentDialog({
                   type="button"
                   className="ui-button ui-button-ghost ml-auto"
                   onClick={() =>
-                    void perform(async () => setRun(await cancelEnvironmentRun(run.id)))
+                    void perform(async () => {
+                      setRun(await cancelEnvironmentRun(run.id));
+                      // This button goes with the run; the one that starts the next stays.
+                      testButton.current?.focus();
+                    })
                   }
                 >
                   {t('environment.cancelTest')}
@@ -654,7 +514,7 @@ export function EnvironmentDialog({
                     </span>
                   ) : null}
                   <span className="text-xs text-muted">
-                    {t('environment.variableCount', { count: version.variables.length })}
+                    {variableCount(t, version.variables.length)}
                   </span>
                   {version.created_at ? (
                     <time dateTime={version.created_at} className="ml-auto text-xs text-muted">
@@ -691,49 +551,28 @@ export function EnvironmentDialog({
                       {version.actions.map((a) => a.name).join(', ')}
                     </p>
                   ) : null}
-                  {version.revision === value.revision ? null : restoring === version.revision ? (
-                    <div className="space-y-2 rounded-md bg-surface-muted p-2">
-                      <p className="text-xs">
-                        {t('environment.restoreConfirm', { revision: value.revision + 1 })}
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="ui-button ui-button-primary"
-                          disabled={busy}
-                          onClick={() =>
-                            void perform(async () => {
-                              adopt(
-                                await restoreEnvironment(
-                                  value.id!,
-                                  value.revision,
-                                  version.revision,
-                                  global,
-                                ),
-                              );
-                              setRestoring(null);
-                            })
-                          }
-                        >
-                          {t('environment.confirmRestore')}
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-button ui-button-ghost"
-                          onClick={() => setRestoring(null)}
-                        >
-                          {t('environment.cancel')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="ui-button ui-button-secondary"
-                      onClick={() => setRestoring(version.revision)}
-                    >
-                      {t('environment.restore')}
-                    </button>
+                  {version.revision === value.revision ? null : (
+                    <RestoreVersion
+                      confirming={restoring === version.revision}
+                      busy={busy}
+                      next={value.revision + 1}
+                      onConfirming={(open) => setRestoring(open ? version.revision : null)}
+                      onRestore={() =>
+                        void perform(async () => {
+                          adopt(
+                            await restoreEnvironment(
+                              value.id!,
+                              value.revision,
+                              version.revision,
+                              global,
+                            ),
+                          );
+                          setRestoring(null);
+                          // The history is read again, without the confirmation.
+                          tabButtons.current.history?.focus();
+                        })
+                      }
+                    />
                   )}
                 </div>
               </details>
@@ -926,20 +765,22 @@ export function EnvironmentDialog({
               </p>
               {global ? null : (
                 <button
+                  ref={testButton}
                   type="button"
-                  disabled={busy || testing}
-                  className="ui-button ui-button-secondary"
-                  onClick={() => void saveAndTest()}
+                  aria-disabled={busy || testing}
+                  className="ui-button ui-button-secondary ui-button-held"
+                  onClick={() => !testing && void saveAndTest()}
                 >
                   {t(dirty || isNew ? 'environment.saveAndTest' : 'environment.runTest')}
                 </button>
               )}
+              {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
               {readOnly ? null : (
                 <button
                   type="button"
-                  disabled={busy || (!dirty && !isNew)}
-                  className="ui-button ui-button-primary"
-                  onClick={() => void perform(save)}
+                  aria-disabled={busy || (!dirty && !isNew)}
+                  className="ui-button ui-button-primary ui-button-held"
+                  onClick={() => (dirty || isNew) && void perform(save)}
                 >
                   {t('environment.save')}
                 </button>

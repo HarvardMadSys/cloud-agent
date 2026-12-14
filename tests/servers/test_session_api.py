@@ -65,16 +65,12 @@ async def test_me_reads_access_afresh_so_a_withdrawal_shows_at_once(
     client: AsyncClient, accounts: SessionAccounts, owners: FakeOwners
 ):
     client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
-    response = await client.get("/v1/session/me")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["id"] == _USER
-    assert body["agent_access"]["allowed"] is True
-    assert "auth_mode" not in body
+    assert (await client.get("/v1/session/me")).json()["agent_access"]["allowed"] is True
     owners.grant(_USER)
     denied = await client.get("/v1/session/me")
     assert denied.status_code == 200, "a withdrawn account stays identifiable"
     assert denied.json()["agent_access"]["allowed"] is False
+    assert "auth_mode" not in denied.json()
 
 
 async def test_me_says_503_when_the_account_cannot_be_read(

@@ -1,6 +1,7 @@
 'use client';
 // The people behind this deployment, from its site files (`site.yaml`).
 // Distinct from the collaboration Teams under /settings/teams.
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -46,6 +47,7 @@ function MemberCard({ member }: { member: TeamMember }) {
 export function TeamPage() {
   const { t } = useLocale();
   const { branding, content } = useSiteConfig();
+  useDocumentTitle({ key: 'team.title' });
   const team = content?.team ?? [];
   const [headingBefore, headingAfter] = t('team.description').split('{app_name}');
   const columns =

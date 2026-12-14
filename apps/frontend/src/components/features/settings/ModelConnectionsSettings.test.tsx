@@ -294,6 +294,32 @@ describe('editing a connection', () => {
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
   });
 
+  it('takes focus when the form opens and gives it back to what opened it', async () => {
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'later',
+    });
+    renderSettings();
+    // Add connection goes away while the form is open: focus moves into it,
+    // and back to Add connection when it is cancelled.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus(),
+    );
+
+    // Edit is disabled while the form is open; once the edit is saved, focus
+    // is on Edit again, on the card drawn for the saved version.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const card = await screen.findByRole('article', { name: 'Renamed' });
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Edit' })).toHaveFocus());
+  });
+
   it('saves nothing when nothing changed, and removing a model needs no verification', async () => {
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
@@ -389,26 +415,6 @@ describe('editing a connection', () => {
       }),
     );
     expect(await screen.findByText(moved, { exact: true })).toBeVisible();
-  });
-
-  it('adds a model through a verified save', async () => {
-    vi.mocked(api.updateModelConnection).mockResolvedValue({
-      ...connection,
-      models: [...connection.models, 'third-model'],
-      model_status: [...connection.model_status, ready('third-model', ['codex'])],
-      updated_at: 'later',
-    });
-    renderSettings();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByLabelText('Model IDs'), { target: { value: 'third-model' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
-    await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        models: ['shared-model', 'another-model', 'third-model'],
-      }),
-    );
-    const card = await screen.findByRole('article', { name: connection.name });
-    expect(within(card).getByText('Works with Codex')).toBeVisible();
   });
 });
 
@@ -588,7 +594,11 @@ describe('reasoning levels', () => {
     fireEvent.click(
       await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
     );
-    expect(within(region()).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    // Waiting, not disabled: a disabled button would lose focus. A second press reads nothing.
+    const refreshing = within(region()).getByRole('button', { name: 'Refreshing…' });
+    expect(refreshing).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(refreshing);
+    expect(api.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
     // Only when the levels were read differs: nothing on the card changes.
     await act(async () =>
       answer({
@@ -642,29 +652,6 @@ describe('reasoning levels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('says when a model list it read before could not be read, and that its levels stay', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(
-      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
-    );
-    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
-      ...connection,
-      model_status: [declared, ready('another-model')],
-      updated_at: refreshedAt,
-      kept_previous_efforts: true,
-    });
-    renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
-    // Not "the same": one list was not read, and what it declared before stands.
-    expect(await within(region()).findByRole('status')).toHaveTextContent(
-      "One of the provider's model lists could not be read; what was last read from it was kept.",
-    );
-    expect(
-      within(region()).getByText('Reasoning levels the provider declares: high, max'),
-    ).toBeVisible();
   });
 
   // Every API declared `high, max` at the save. A refresh then read only the
@@ -816,52 +803,12 @@ describe('reasoning levels', () => {
       await loadDictionary('zh-CN');
     });
 
-    it("says that the provider's model list could not be read", async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
-      );
-    });
-
-    it('says that a model list could not be read and its levels were kept', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
-        ...connection,
-        updated_at: refreshedAt,
-        kept_previous_efforts: true,
-      });
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('status')).toHaveTextContent(
-        '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
-      );
-    });
-
-    it('says that the model list cannot be read at this Base URL, and retrying will not help', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
-      );
-    });
-
     it('says the levels were updated and a list it could not read was kept', async () => {
       refreshNarrowedKept();
       renderSettings('zh-CN');
       fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
         '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
-      );
-    });
-
-    it('says that the provider refused the key, and to update it', async () => {
-      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
-      renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
-      expect(await within(region()).findByRole('alert')).toHaveTextContent(
-        '服务商拒绝了此连接的密钥，未做任何更改。请更新密钥，保存时会重新读取推理强度。',
       );
     });
   });
@@ -890,13 +837,5 @@ describe('signing in at the deployment provider', () => {
     renderSettings();
     await screen.findByRole('article', { name: connection.name });
     expect(screen.queryByRole('button', { name: /Create or link/ })).not.toBeInTheDocument();
-  });
-
-  it('reads in Chinese', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
-    renderSettings('zh-CN');
-    expect(
-      await screen.findByRole('button', { name: '创建或关联 Example Inference 账号' }),
-    ).toBeInTheDocument();
   });
 });

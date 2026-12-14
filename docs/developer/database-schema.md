@@ -347,7 +347,7 @@ holds. Provider credentials and setup inputs are encrypted under the
 | `agent_compute_nodes` | One machine of a server as the provider reports it, with its address and registered SSH host key. A host names the node it runs on. | `baseline/compute.py` |
 | `agent_compute_node_registrations` | One single-use registration a new machine completes to report its SSH host keys before the first connection to it, stored as the hash of its token and valid for 2 hours. | `baseline/compute.py` |
 | `agent_compute_operations` | One provider operation on a server (acquire, inspect, extend, retire, rotate, upgrade and so on), idempotent by its request id and leased to one worker at a time. | `baseline/compute.py` |
-| `agent_cloudlab_autoscaling_policy` | The CloudLab autoscaler's settings: the connections and setups it uses, the range of hosts, and how long load or idleness must last before it acts. | `baseline/compute.py` |
+| `agent_cloudlab_autoscaling_policy` | The autoscaler's settings: the provider that grows the pool (`provider_id`, `cloudlab` or `chameleon`), the connections and setups it uses, the range of hosts, and how long load or idleness must last before it acts. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_runtime` | The autoscaler's state: the load and idle windows it is measuring, its cooldown and its last decision, fenced by a generation. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_profile_reservations` | One setup reserved for the autoscaler: the snapshot its next server deploys from, and the server using it now. | `baseline/compute.py` |
 | `agent_cloudlab_autoscaling_members` | One server the autoscaler created, from `provisioning` until it is `released`. | `baseline/compute.py` |
@@ -426,7 +426,8 @@ conversation's rules take their `policy_revision` from the sequence
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
 | `agent_mcp_invocations` | One MCP call held for the owner's approval: its encrypted arguments, the revisions it was held under, the decision (due within 10 minutes by default) and how the call ended. Settled calls are kept. | `baseline/connections.py` |
 | `agent_mcp_transport_sessions` | One upstream MCP protocol session that a control-plane listener holds for one attempt. Written when it opens; deleted when it closes or a newer lease of the attempt replaces it. | `baseline/connections.py` |
-| `agent_mcp_catalog_snapshots` | The cached copy of the MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile. | `baseline/connections.py` |
+| `agent_mcp_catalog_snapshots` | The cached MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile: when, from which registry and under which settings revision it was saved. Its servers are the rows of `agent_mcp_catalog_entries`. | `baseline/connections.py` |
+| `agent_mcp_catalog_entries` | One server of the cached MCP directory, numbered by its place in it. A save replaces every row in the transaction that updates the snapshot. | `0150_mcp_catalog_entry_rows.py` |
 
 ### Model connections
 
@@ -463,8 +464,9 @@ personal library of skills that turns can use.
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_memories` | One memory of up to 240 characters that an agent or the owner saved, for one repository or for all the owner's projects. A scope keeps 30 active: past that, the least recently used memory an agent saved is archived, and archived memories are deleted after 90 days. | `baseline/operations.py` |
-| `agent_memory_settings` | Whether memory is on for one owner in one scope, `''` standing for all projects. No row means on. | `baseline/operations.py` |
+| `agent_memories` | One memory of up to 240 characters that an agent or the owner saved, or that was imported from the notes an agent's CLI keeps in a chat's sandbox, for one repository or for all the owner's projects. A scope keeps 30 active: past that, the least recently used imported memory is archived, or else the least recently used one an agent saved, and archived memories are deleted after 90 days. | `baseline/operations.py` |
+| `agent_memory_settings` | Whether memory is on for one owner in one scope, `''` standing for all projects, and, for a repository, whether the notes Claude Code keeps in its sandboxes are imported (`native_import`, added in `0151_native_memory_imports.py`): `NULL` is no choice, which imports, since `0152_native_import_default.py`. No row means memory on and, for a repository, importing on. | `baseline/operations.py` |
+| `agent_native_memory_imports` | One text imported into an owner's repository memory from the notes an agent's CLI keeps in its sandbox: the SHA-256 of its comparison key, the note's name, and the memory it became (`NULL` once that memory is deleted). A text recorded here is never imported again, and each repository keeps the 512 its sandboxes sent most recently. | `0151_native_memory_imports.py` |
 | `agent_skills` | One skill in an owner's personal library, created, uploaded or imported from GitHub. Deleting one is soft, and a turn keeps its own copy of the skills it ran with. | `baseline/operations.py` |
 
 ### Settings and the admin trail

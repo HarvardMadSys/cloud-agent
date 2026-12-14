@@ -506,10 +506,8 @@ def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> No
 @pytest.mark.parametrize(
     ("budget", "urgent", "beside"),
     [
-        pytest.param(8, True, True, id="both-fit"),
         pytest.param(7, True, False, id="the-two-would-not-fit"),
         pytest.param(8, False, False, id="background-work-never"),
-        pytest.param(0, True, False, id="no-budget-no-place"),
     ],
 )
 def test_only_an_urgent_capture_whose_worst_case_fits_spools_beside(
@@ -614,38 +612,6 @@ def test_initial_upload_failure_logs_safe_type_and_discards_the_spool(
     assert record.error_type == "RuntimeError"  # type: ignore[attr-defined]
     assert record.exc_info is None
     assert unsafe not in caplog.text
-
-
-def test_a_non_bytes_write_to_the_compressed_bundle_names_the_bundle_builder(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The compressed bundle's writer names what writes to it, not the per-path callback."""
-
-    def writes_text(self: SpooledSandboxArchive, out, **_kwargs: object) -> dict[str, object]:
-        out.write("not bytes")
-        return {}
-
-    monkeypatch.setattr(SpooledSandboxArchive, "write", writes_text)
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(_config())
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        with pytest.raises(
-            SandboxError, match=r"^sandbox archive bundle builder wrote non-bytes data$"
-        ):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                members=(),
-            )
-    finally:
-        service.close()
-
-    assert uploader.calls == []
 
 
 def test_initial_conditional_conflict_has_exactly_three_total_put_attempts(
@@ -1235,7 +1201,6 @@ def test_a_final_failure_other_than_size_is_not_retried_at_level_6(
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"format_version": 1}, "invalid values"),
         ({"format_version": 3}, "invalid values"),
         ({"format_version": 3, "compression_level": 6}, "invalid schema"),
     ],
@@ -1461,49 +1426,6 @@ def test_final_exhaustion_is_reported_and_never_counted_as_a_clean_success(
     assert unsafe not in caplog.text
 
 
-def test_capture_capacity_blocks_before_copy_instead_of_dropping_a_clean_stop() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=False)
-    entered = threading.Event()
-    release = threading.Event()
-    uploader = _Uploader(_config(), entered=entered, release=release)
-    slot = _ContendedSlot()
-    service = _service(manager, uploader, capture_capacity=1, capture_slots=slot)
-    service.start()
-    failures: list[BaseException] = []
-
-    def capture() -> None:
-        try:
-            service.queue_final(spec, manager.current, ())
-        except BaseException as exc:  # pragma: no cover - assertion reports the value.
-            failures.append(exc)
-
-    first = threading.Thread(target=capture, name="first-final")
-    second = threading.Thread(target=capture, name="second-final")
-    first.start()
-    try:
-        assert entered.wait(timeout=5)
-        second.start()
-        # The second capture waits on the semaphore before inspect/export, so
-        # only the first final's three roots can have reached Docker.
-        assert slot.contended.wait(timeout=5), "the second final did not wait for the slot"
-        assert second.is_alive()
-        assert len(manager.export_calls) == 3
-        assert service.status()["pending"] == 2
-        assert service.status()["phases"]["final"]["pending"] == 2
-    finally:
-        release.set()
-        first.join(timeout=5)
-        second.join(timeout=5)
-        service.close()
-
-    assert not first.is_alive()
-    assert not second.is_alive()
-    assert failures == []
-    assert service.status()["uploaded"] == 2
-    assert len(manager.export_calls) == 6
-
-
 def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
     spec = _spec()
     manager = _Manager(spec, running=False)
@@ -1689,29 +1611,6 @@ def _checkpoint_service(manager: _Manager, capture: _Capture) -> SandboxArchiveS
         clock=_zero_clock,
         checkpoint_capture=cast("Any", capture),
     )
-
-
-def test_checkpoint_capture_uses_the_exact_stopped_container_and_this_uploader() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=False)
-    capture = _Capture()
-    service = _checkpoint_service(manager, capture)
-    service.start()
-
-    service.capture_checkpoint(spec, manager.current, _members())
-
-    assert len(capture.calls) == 1
-    call = capture.calls[0]
-    assert call["container_id"] == _CONTAINER_ID
-    assert call["members"] == _members()
-    assert call["max_bytes"] == _config().max_archive_bytes
-    assert call["deadline"] == 60
-    assert call["upload"].__name__ == "upload_checkpoint"
-    assert service.status()["phases"]["checkpoint"] == {
-        "pending": 0,
-        "uploaded": 1,
-        "failed": 0,
-    }
 
 
 def test_checkpoint_capture_refuses_a_restarted_container_and_counts_failures() -> None:

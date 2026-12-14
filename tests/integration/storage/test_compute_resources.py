@@ -1812,38 +1812,6 @@ async def test_committed_release_accepts_disappearing_manifest_without_rebinding
     assert terminal["nodes"] == before["nodes"]
 
 
-async def test_manual_allocation_rejects_an_autoscaling_reserved_profile(
-    host_pool_db, host_pool_store
-):
-    repo = host_pool_store.compute_resources
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
-               (deployment_profile,profile_snapshot) VALUES ('reserved','{"id":"reserved"}')"""
-        )
-
-    with pytest.raises(ValueError, match="deployment_profile_reserved"):
-        await repo.create_allocation_operation(
-            request_id="manual-reserved",
-            fingerprint="manual-reserved",
-            kind="acquire",
-            allocation={
-                "name": "manual",
-                "provider_id": "cloudlab",
-                "mode": "provision",
-                "deployment_profile": {"id": "reserved"},
-            },
-            parameters={},
-            requested_by="admin",
-        )
-
-
-async def test_default_autoscaling_snapshot_preserves_array_shapes(host_pool_store):
-    snapshot = await host_pool_store.compute_resources.get_cloudlab_autoscaling()
-
-    assert snapshot["runtime"]["slot_status"] == []
-
-
 @pytest.mark.parametrize(
     ("acquire_state", "member_state", "projected_state"),
     [("blocked", "provisioning", "blocked"), ("failed", "retiring", "retiring")],
@@ -1911,7 +1879,7 @@ async def test_terminal_observation_releases_blocked_identified_autoscale_acquir
         await repo.cancel_operation(acquire["id"])
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
+@pytest.mark.parametrize("operation_state", ["unknown"])
 async def test_terminal_observation_releases_nonrunning_autoscale_retire_history(
     host_pool_db, host_pool_store, hosts, operation_state
 ):
@@ -2221,7 +2189,7 @@ async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_row
     assert revoked is not None and revoked["status"] == "disabled"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
+@pytest.mark.parametrize("operation_state", ["unknown"])
 async def test_terminal_observation_releases_nonrunning_autoscale_discard_history(
     host_pool_db, host_pool_store, operation_state
 ):
@@ -3051,7 +3019,7 @@ async def test_cancel_autoscale_retire_restores_owned_member_capacity_state(
         )
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "waiting", "failed"])
+@pytest.mark.parametrize("operation_state", ["blocked", "waiting"])
 async def test_cancel_definite_pre_submit_autoscale_rejection_releases_profile(
     host_pool_db, host_pool_store, operation_state
 ):

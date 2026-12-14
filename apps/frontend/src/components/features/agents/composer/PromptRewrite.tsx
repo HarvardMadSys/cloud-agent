@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import { useT } from '@/components/providers';
+import { say } from '@/lib/i18n/translate';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
 
 type Rewrite = ReturnType<typeof usePromptRewrite>;
@@ -29,7 +30,7 @@ export function PromptRewrite({ disabled = false, hidden = false, ...source }: P
       {rewrite.questions.length ? <RewriteQuestions rewrite={rewrite} disabled={disabled} /> : null}
       {rewrite.error ? (
         <p role="alert" className="text-xs text-status-error">
-          {t(rewrite.error)}
+          {say(t, rewrite.error)}
         </p>
       ) : null}
       {rewrite.applied ? (

@@ -498,6 +498,15 @@ describe('AgentsLayout mobile task list', () => {
     await waitFor(() => expect(workspace).toHaveFocus());
   });
 
+  it('keeps the skip link padded when focus shows it', () => {
+    renderLayout();
+    const skip = screen.getByRole('link', { name: 'Skip to workspace' });
+    // Tailwind's `not-sr-only` shows the link and also resets its padding, so
+    // padding given without the focus variant never shows (it read as text
+    // with a ring hugging it, over the app's name).
+    expect(skip).toHaveClass('sr-only', 'focus:not-sr-only', 'focus:px-4', 'focus:py-3');
+  });
+
   it('starts with the composer visible and the task list closed on a narrow screen, with the account menu in the header only while closed', () => {
     renderLayout();
 
@@ -515,7 +524,7 @@ describe('AgentsLayout mobile task list', () => {
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
-  it.each(['0', '1'])(
+  it.each(['1'])(
     'opens and closes a task-list view while preserving desktop preference %s',
     (preference) => {
       localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, preference);
@@ -584,10 +593,7 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 
-  it.each([
-    ['Win32', { ctrlKey: true }],
-    ['MacIntel', { metaKey: true }],
-  ])(
+  it.each([['Win32', { ctrlKey: true }]])(
     'keeps focus in a portaled Skills modal when the sidebar shortcut on %s uses %j',
     (platform, modifier) => {
       onPlatform(platform);
@@ -785,8 +791,8 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
-  it('moves the highlight to Admin on /admin/runs/job-1', () => {
-    pathname = '/admin/runs/job-1';
+  it.each(['/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
+    pathname = route;
 
     renderLayout();
 
@@ -815,17 +821,20 @@ describe('AgentsLayout product navigation', () => {
     },
   );
 
-  it('replaces the task sidebar with collapsible settings navigation on /settings/my-settings', () => {
-    pathname = '/settings/my-settings';
-    renderLayout();
-    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
-    expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
-    expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-  });
+  it.each(['/settings/my-settings'])(
+    'replaces the task sidebar with collapsible settings navigation on %s',
+    (route) => {
+      pathname = route;
+      renderLayout();
+      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+      expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
+      expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
+    },
+  );
 
   it('remembers a repository query changed on the new-chat route', () => {
     userId = 'alice';

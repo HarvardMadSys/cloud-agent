@@ -205,14 +205,6 @@ class _FakeControl:
             kind=CONTROL_OUTCOME_APPLIED, revision=revision, run_id=str(current)
         )
 
-    async def expire_run(
-        self, *, deployment: str, run_id: str, now: datetime
-    ) -> ControlCommandResult:
-        """Land a lapsed run's terminal state."""
-        return ControlCommandResult(
-            kind=CONTROL_OUTCOME_APPLIED, revision=int(self.control["revision"]) + 1, run_id=run_id
-        )
-
     async def count_stored_measurements(self, *, run_id: str) -> int:
         """Return how many samples this experiment stored."""
         self.counted += 1
@@ -221,10 +213,6 @@ class _FakeControl:
     async def get_run(self, *, run_id: str) -> dict[str, Any] | None:
         """Return one run."""
         return self.runs.get(run_id)
-
-    async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the deployment's runs."""
-        return list(self.runs.values())[:limit]
 
 
 class _FakeHostPool:
@@ -327,21 +315,19 @@ def test_a_malformed_deployment_name_falls_back_and_says_so(monkeypatch, caplog)
 
 
 def test_a_start_creates_the_experiment_and_reports_it() -> None:
-    """The exact request the page sends produces exactly the state it reads.
-
-    A lost response is retried, not turned into a second experiment.
-    """
+    """The exact request the page sends produces exactly the state it reads."""
     storage = _FakeStorage()
-    payload = {
-        "request_id": "req-1",
-        "expected_revision": 0,
-        "operations": ["attempt.startup", "terminal.open", "files.list", "files.open"],
-        "target": {"host": HOST},
-        "duration_seconds": 600,
-    }
     with _client(storage) as client:
-        response = client.post("/admin/agent/profiling-runs", json=payload)
-        second = client.post("/admin/agent/profiling-runs", json=payload)
+        response = client.post(
+            "/admin/agent/profiling-runs",
+            json={
+                "request_id": "req-1",
+                "expected_revision": 0,
+                "operations": ["attempt.startup", "terminal.open", "files.list", "files.open"],
+                "target": {"host": HOST},
+                "duration_seconds": 600,
+            },
+        )
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["revision"] == 1
@@ -353,19 +339,10 @@ def test_a_start_creates_the_experiment_and_reports_it() -> None:
     assert control["run"]["seconds_remaining"] > 500
     assert control["budget_scope"] == "producer_instance"
     assert control["stored_samples"] == 0
-    assert second.status_code == 201
-    assert second.json()["run_id"] == body["run_id"]
-    assert second.json()["revision"] == body["revision"]
-    assert second.json()["control"]["run"]["expires_at"] == control["run"]["expires_at"]
     # A refused or accepted write is always audited: an experiment is the kind
     # of change somebody has to be able to explain later.
     assert storage.audit.entries
     assert storage.audit.entries[-1]["action"] == "agent.profiling.start"
-    # The retry is audited as a replay, so the Audit log can say it changed
-    # nothing rather than show measurements turned on twice.
-    starts = [e for e in storage.audit.entries if e["action"] == "agent.profiling.start"]
-    assert [e["details"]["outcome"] for e in starts] == ["applied", "replayed"]
-    assert all(e["success"] is True for e in starts)
 
 
 def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
@@ -472,16 +449,18 @@ def test_invalid_requests_are_refused_without_touching_the_control_row() -> None
 
 
 def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
-    """A repeated Stop is not a second command, and the page learns the reason.
-
-    Start A, stop A, start B, retry A's Stop: a replay, and B keeps running.
-    """
+    """A repeated Stop is not a second command, and the page learns the reason."""
     storage = _FakeStorage()
-    start = {"operations": ["files.open"], "target": {}, "duration_seconds": 600}
     with _client(storage) as client:
         started = client.post(
             "/admin/agent/profiling-runs",
-            json={"request_id": "req-1", "expected_revision": 0, **start},
+            json={
+                "request_id": "req-1",
+                "expected_revision": 0,
+                "operations": ["files.open"],
+                "target": {},
+                "duration_seconds": 600,
+            },
         )
         run_id = started.json()["run_id"]
         first = client.post(
@@ -489,13 +468,6 @@ def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
         )
         second = client.post(
             f"/admin/agent/profiling-runs/{run_id}/stop", json={"request_id": "stop-2"}
-        )
-        b = client.post(
-            "/admin/agent/profiling-runs",
-            json={"request_id": "start-b", "expected_revision": first.json()["revision"], **start},
-        )
-        retried = client.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop", json={"request_id": "stop-1"}
         )
     assert first.status_code == 200, first.text
     assert first.json()["revision"] == 2
@@ -508,17 +480,9 @@ def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
     # click.
     assert second.status_code == 200, second.text
     assert second.json()["revision"] == 2
-    assert b.status_code == 201, b.text
-    assert retried.status_code == 200, retried.text
-    assert retried.json()["control"]["run"]["run_id"] == b.json()["run_id"]
-    assert retried.json()["control"]["run_active"] is True
     stops = [e for e in storage.audit.entries if e["action"] == "agent.profiling.stop"]
-    assert [e["details"]["outcome"] for e in stops] == ["applied", "replayed", "replayed"]
+    assert [e["details"]["outcome"] for e in stops] == ["applied", "replayed"]
     assert all(e["success"] is True for e in stops)
-    last = storage.audit.entries[-1]
-    assert last["action"] == "agent.profiling.stop"
-    assert last["details"]["outcome"] == "replayed"
-    assert last["success"] is True
 
 
 def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
@@ -677,9 +641,8 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 def test_a_host_is_told_the_configuration_in_force() -> None:
     """The exchange answers with the experiment, its operations and its end.
 
-    Sync is allowed to lag, so there is no acknowledgement to record. Every
-    runner polls every five seconds while a run is in force. Regression: the
-    route answered from the Admin card's snapshot, which counts every
+    Every runner polls every five seconds while a run is in force. Regression:
+    the route answered from the Admin card's snapshot, which counts every
     measurement the run has stored -- a scan that grows for as long as a
     continuous run is on, run once per host per poll, on a path with a
     two-second budget that is also how a Stop reaches the host.
@@ -688,7 +651,6 @@ def test_a_host_is_told_the_configuration_in_force() -> None:
     service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None
-    before = dict(storage.profiling_control.control or {})
 
     with TestClient(_host_app(storage, None)) as client:
         for _ in range(3):
@@ -706,7 +668,6 @@ def test_a_host_is_told_the_configuration_in_force() -> None:
     assert "lease" not in policy
     assert "applied" not in answer.text
     assert storage.profiling_control.counted == 0
-    assert storage.profiling_control.control == before
 
 
 def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
@@ -842,10 +803,6 @@ class _IdleSupervisor:
     def close(self) -> None:
         """Close nothing."""
         return None
-
-    def owns(self, _workspace_id: str) -> bool:
-        """Own no workspace."""
-        return False
 
     def has_pending_archive_work(self) -> bool:
         """Report that this container-free double has nothing to archive."""

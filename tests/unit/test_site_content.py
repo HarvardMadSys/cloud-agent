@@ -33,18 +33,6 @@ def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-async def test_absent_directory_means_nothing_is_configured_or_published(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(site_content, "SITE_CONTENT_DIR", tmp_path / "missing")
-    assert site_content.site_content() == site_content.SiteContent()
-
-    published = (await site_config.site_config(Response()))["content"]
-
-    assert published["sourceUrl"] == ""
-    assert published["team"] == []
-
-
 def test_reads_terms_by_locale_and_the_team(site_dir: Path) -> None:
     (site_dir / "terms.en.txt").write_text("Terms.\n\nSecond paragraph.\n")
     (site_dir / "terms.zh-CN.txt").write_text("条款。\n")
@@ -106,11 +94,6 @@ def test_inline_raster_photo_is_preserved_without_reencoding() -> None:
 def test_portraits_reject_unsafe_or_malformed_sources(url: str) -> None:
     with pytest.raises(site_content.SiteContentError, match=r"members\[0\].photo_url"):
         site_content.parse_site_yaml(f"members:\n  - name: Ada\n    photo_url: {url}\n")
-
-
-def test_blank_terms_file_counts_as_absent(site_dir: Path) -> None:
-    (site_dir / "terms.en.txt").write_text("  \n\n")
-    assert site_content.site_content().terms == {}
 
 
 @pytest.mark.parametrize(

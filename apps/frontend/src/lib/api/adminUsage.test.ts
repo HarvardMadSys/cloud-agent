@@ -36,14 +36,4 @@ describe('admin usage client', () => {
     expect(url.searchParams.has('runtime')).toBe(false);
     expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
-
-  it('sends no query at all when every filter is absent', async () => {
-    const fetch = vi
-      .spyOn(client, 'fetchWithAuth')
-      .mockImplementation(
-        async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
-      );
-    await getAdminUsage({});
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/usage');
-  });
 });

@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import secrets
-import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -31,6 +30,7 @@ from cloud_agent_host.kept_logins import (
     mark_kept_login,
     read_kept_login,
 )
+from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
@@ -38,8 +38,11 @@ from cloud_agent_host.observe.guest_observer import (
 )
 from cloud_agent_host.resident_probe import probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
+    CONTAINER_ACTION_NONE,
     SessionBusy,
+    SessionChanged,
     SessionLeaseLost,
+    conflict_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -76,6 +79,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
+    from cloud_agent_shared.native_memories import NativeMemoryNote
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
 # The supervisor's operational log names are stable: this component logs
@@ -149,13 +153,64 @@ class MemberSessions:
         start_seq: int | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
+        wait_until: float | None = None,
     ) -> SharedSessionLease:
-        """Start one group if needed and lease only the addressed member."""
+        """Start one group if needed and lease only the addressed member.
+
+        ``wait_until`` is when every conflict wait this request meets gives
+        up, on this process's monotonic clock; without it, each waits
+        :data:`CONFLICT_WAIT_S`. A conflict refused says what this request had
+        done to the container by then, so the caller asking again still knows
+        what the acquire did.
+        """
         # Container actions are always reported: they are a couple of string
         # assignments, and the runner needs them whenever it is profiling.
+        facts = SandboxActionFacts()
+        try:
+            return self._acquire(
+                spec,
+                thread_id=thread_id,
+                owner=owner,
+                activation_generation=activation_generation,
+                has_settled_context=has_settled_context,
+                manifest=manifest,
+                facts=facts,
+                expected_container_id=expected_container_id,
+                profiling=profiling,
+                start_seq=start_seq,
+                restore=restore,
+                environment_snapshot=environment_snapshot,
+                wait_until=wait_until,
+            )
+        except (SessionBusy, SessionLeaseLost) as exc:
+            # A repeat finds a container this request created already there,
+            # and reports only ``reuse``.
+            exc.container_action = (
+                CONTAINER_ACTION_NONE
+                if facts.container_action == "unknown"
+                else facts.container_action
+            )
+            raise
+
+    def _acquire(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        thread_id: str,
+        owner: str,
+        activation_generation: int,
+        has_settled_context: bool,
+        manifest: builtins.list[SharedMemberManifest],
+        facts: SandboxActionFacts,
+        expected_container_id: str | None,
+        profiling: dict[str, Any] | None,
+        start_seq: int | None,
+        restore: CheckpointRestore | None,
+        environment_snapshot: EnvironmentSnapshotRef | None,
+        wait_until: float | None,
+    ) -> SharedSessionLease:
         # Durations are collected only for a selection this process can honour:
         # its own switch, its own run, and the caller's inherited deadline.
-        facts = SandboxActionFacts()
         recorder = start_stage_recording(profiling)
         call_id = context_call_id(profiling)
         self._registration.register_manifest(
@@ -166,12 +221,13 @@ class MemberSessions:
             observer=recorder,
             restore=restore,
             environment_snapshot=environment_snapshot,
+            wait_until=wait_until,
         )
         with self._state.lock:
             group, member = self._state.member(thread_id)
             self._state.wait_while_locked(
                 lambda: group.lifecycle.busy_reason(Operation.ACTIVATION_WAIT),
-                deadline=time.monotonic() + 30.0,
+                deadline=conflict_deadline(wait_until),
             )
             group.lifecycle.admit(Operation.RUN)
             if member.context_status == "lost":
@@ -206,6 +262,7 @@ class MemberSessions:
             start_seq=start_seq,
             facts=facts,
             observer=recorder,
+            wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
             # This activation booted the guest and proved it: its observer
@@ -216,12 +273,12 @@ class MemberSessions:
             current_member = (
                 current_group.members.get(thread_id) if current_group is not None else None
             )
-            if (
-                current_group is not group
-                or current_member is not member
-                or group.life.generation != lifecycle_generation
-            ):
+            if current_group is not group or current_member is not member:
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")
+            if group.life.generation != lifecycle_generation:
+                self._refuse_moved_on_locked(
+                    group, member, activation_generation=activation_generation
+                )
             group.lifecycle.admit(Operation.MUTATION)
             existing = self._owner_lease_locked(
                 thread_id,
@@ -261,6 +318,27 @@ class MemberSessions:
                 call_id=call_id,
                 network_verified=True,
             )
+
+    @staticmethod
+    def _refuse_moved_on_locked(
+        group: _Group, member: _Member, *, activation_generation: int
+    ) -> NoReturn:
+        """Refuse an activation whose group moved on while it worked outside the lock.
+
+        A lost container moves the group's generation too, and so may what
+        gave the member a newer activation: asked again, the request would
+        only meet them again, so they are refused as they are. The caller
+        holds the lock.
+        """
+        if group.life.container_lost:
+            raise RetainedChatLost("shared sandbox container identity was lost")
+        if member.context_status == "lost":
+            raise RetainedChatLost("shared member context was lost")
+        if activation_generation < member.activation_generation:
+            raise SessionLeaseLost("member activation generation is stale")
+        # The same group and member, moved on by an operation that began or
+        # ended meanwhile: the caller may simply ask again.
+        raise SessionChanged("shared sandbox lifecycle changed during activation")
 
     def _owner_lease_locked(
         self,
@@ -745,16 +823,19 @@ class MemberSessions:
     ) -> InputOutcome:
         """Answer the owner's current turn; never retain replies for another turn.
 
-        Keep the lifecycle lock through delivery so settlement, expiry, or a
-        replacement activation cannot invalidate the owner check before the
-        native transport sees the response. The driver's request id check
-        fences questions that have already completed within that same turn.
+        Claim under the lifecycle lock, then release it before native transport
+        I/O. The process-scoped writer fences delivery against replacement; an
+        in-flight write at activation end retires the process. The turn consumes
+        the request at claim time, fencing duplicate submissions while blocked.
         """
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
             if turn is None:
                 return InputOutcome(False, INPUT_TURN_ENDED)
-            return turn.answer_question(request_id, answers, reject=reject)
+            claim = turn.claim_question_answer(request_id, answers, reject=reject)
+            if isinstance(claim, InputOutcome):
+                return claim
+        return turn.deliver_question_answer(claim)
 
     def abort_turn(
         self,
@@ -856,6 +937,10 @@ class MemberSessions:
             user_uid=uid,
             user_gid=gid,
         )
+
+    def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
+        """The notes a leased member's CLI keeps in the sandbox, read between its turns."""
+        return leased_member_notes(self._state, self._manager, thread_id, token)
 
     def settle(
         self,

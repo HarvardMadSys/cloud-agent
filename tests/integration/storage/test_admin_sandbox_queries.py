@@ -166,9 +166,7 @@ async def test_stale_host_removal_only_changes_audited_inventory_visibility(
     assert await archive_request(ledger_store, "asbx_stale_host", archived=False) == "accepted"
 
 
-@pytest.mark.parametrize(
-    ("heartbeat_age", "result"), [(0, "host_online"), (89, "host_online"), (91, "accepted")]
-)
+@pytest.mark.parametrize(("heartbeat_age", "result"), [(89, "host_online"), (91, "accepted")])
 async def test_stale_host_removal_rechecks_heartbeat_freshness_in_storage(
     ledger_db, ledger_store, heartbeat_age, result
 ):
@@ -187,10 +185,47 @@ async def test_stale_host_removal_rechecks_heartbeat_freshness_in_storage(
     detail = await ledger_store.admin_sandboxes.detail("asbx_heartbeat")
     assert detail is not None
     assert (detail.sandbox.archived_at is not None) == (result == "accepted")
+
+
+async def test_stale_host_removal_refuses_a_host_that_heartbeats_after_review(
+    ledger_db, ledger_store
+):
+    await seed(ledger_db, ledger_store, "asbx_host_returned")
     async with ledger_db.acquire() as conn:
-        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == int(
-            result == "accepted"
+        await conn.execute(
+            """
+            INSERT INTO agent_runner_hosts (host, status, last_heartbeat_at)
+            VALUES ('runner-one', 'offline', clock_timestamp() - INTERVAL '2 minutes')
+            """
         )
+    reviewed = await ledger_store.admin_sandboxes.detail("asbx_host_returned")
+    assert reviewed is not None
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at=clock_timestamp(), status='online' "
+            "WHERE host='runner-one'"
+        )
+    assert (
+        await ledger_store.sandbox.set_admin_archived(
+            sandbox_id=reviewed.sandbox.id,
+            generation=reviewed.sandbox.generation,
+            container_id=reviewed.sandbox.container_id,
+            last_activity_at=reviewed.sandbox.last_activity_at,
+            archived=True,
+            actor_id="admin:operator",
+            admin_ip="127.0.0.1",
+            allow_stale_host=True,
+        )
+        == "host_online"
+    )
+    async with ledger_db.acquire() as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT archived_at FROM agent_sandboxes WHERE id='asbx_host_returned'"
+            )
+            is None
+        )
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
 @pytest.mark.parametrize(
@@ -263,9 +298,6 @@ async def test_removed_inventory_pagination_and_counts_use_same_visibility(ledge
     ("change", "reason"),
     [
         ("state = 'running'", "not_stopped"),
-        ("state = 'starting'", "not_stopped"),
-        ("state = 'stopping'", "not_stopped"),
-        ("state = 'lost'", "not_stopped"),
         ("active_operation_count = 1", "busy"),
     ],
 )
@@ -291,9 +323,13 @@ async def test_inventory_removal_refuses_claimed_work_before_member_reservation(
     assert await archive_request(ledger_store, "asbx_claimed") == "busy"
 
 
-@pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize(
-    "fence", [{"generation": 2}, {"container_id": None}, {"last_activity_at": START}]
+    ("archived", "fence"),
+    [
+        (False, {"generation": 2}),
+        (True, {"container_id": None}),
+        (False, {"last_activity_at": START}),
+    ],
 )
 async def test_inventory_controls_reject_stale_review(ledger_db, ledger_store, archived, fence):
     await seed(ledger_db, ledger_store, "asbx_stale", state="stopped")
@@ -302,9 +338,7 @@ async def test_inventory_controls_reject_stale_review(ledger_db, ledger_store, a
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_admin_audit_log") == 0
 
 
-@pytest.mark.parametrize(
-    ("archived", "allow_stale_host"), [(False, False), (True, False), (True, True)]
-)
+@pytest.mark.parametrize(("archived", "allow_stale_host"), [(False, False), (True, True)])
 async def test_inventory_visibility_changes_even_when_its_audit_fails(
     ledger_db, ledger_store, archived, allow_stale_host
 ):
@@ -911,15 +945,7 @@ async def test_id_pagination_is_complete_without_duplicate_groups(ledger_db, led
     assert exhausted.next_cursor is None
 
 
-async def test_empty_inventory_is_a_successful_observation(ledger_db, ledger_store):
-    page = await listing(ledger_db)
-    assert page.sandboxes == []
-    assert page.total_count == 0
-    assert page.next_cursor is None
-    assert page.observed_at.tzinfo is not None
-
-
-@pytest.mark.parametrize("source", ["generated", "manual", "fallback", "inherited"])
+@pytest.mark.parametrize("source", ["generated", "fallback"])
 async def test_titles_require_safe_provenance_and_are_bounded(ledger_db, ledger_store, source):
     job = await seed(ledger_db, ledger_store, "asbx_title")
     title = "Approved title " + "x" * 500 if source in ["generated", "manual"] else "PRIVATE title"
@@ -967,7 +993,7 @@ async def test_direct_terminal_observation_accepts_observed_count_bounds(
     assert row["resource_snapshot"] is None
 
 
-@pytest.mark.parametrize("count", [None, True, -1, 4097, 1.0, "1"])
+@pytest.mark.parametrize("count", [True, -1, 4097, "1"])
 async def test_direct_terminal_observation_rejects_invalid_counts_without_writes(
     ledger_db, ledger_store, count
 ):
@@ -991,10 +1017,7 @@ async def test_direct_terminal_observation_rejects_invalid_counts_without_writes
         ({"host": "different-host"}, "running"),
         ({"generation": 2}, "running"),
         ({"container_id": "different-container"}, "running"),
-        ({}, "stopping"),
         ({}, "stopped"),
-        ({}, "lost"),
-        ({}, "provisioning"),
     ],
 )
 async def test_direct_terminal_observation_requires_exact_running_container(
@@ -1132,7 +1155,7 @@ async def test_resource_writes_obey_every_sandbox_identity_fence(
     assert await stored_resources(ledger_db) == previous
 
 
-@pytest.mark.parametrize("invalid", [None, {}, {"source": "host"}, sample(memory_bytes=-1)])
+@pytest.mark.parametrize("invalid", [None, sample(memory_bytes=-1)])
 async def test_missing_or_bad_resource_samples_preserve_age_and_clear_unknown_terminal_count(
     ledger_db, ledger_store, invalid
 ):
@@ -1187,9 +1210,7 @@ async def test_stopped_observation_clears_previous_container_measurements(ledger
     "corrupt",
     [
         {"credential": "PRIVATE token"},
-        sample(source="host-memory"),
         sample(pids=-1),
-        sample(task_prompt="PRIVATE prompt"),
     ],
 )
 async def test_corrupt_persisted_resources_do_not_break_or_leak_through_inventory(

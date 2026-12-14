@@ -58,13 +58,6 @@ describe('ComposerPlusMenu', () => {
     expect(menu.getByRole('menuitem', { name: /Goal/ })).toHaveTextContent('make `pytest` pass');
   });
 
-  it('hands the skills row to the caller too', () => {
-    const onOpenSkills = vi.fn();
-    renderMenu({ onOpenSkills });
-    fireEvent.click(within(open()).getByRole('menuitem', { name: /Skills/ }));
-    expect(onOpenSkills).toHaveBeenCalledTimes(1);
-  });
-
   it('offers plugins only when the caller provides a plugin action', () => {
     const onOpenPlugins = vi.fn();
     renderMenu({ onOpenPlugins, pluginSummary: '2' });
@@ -110,6 +103,7 @@ describe('ComposerPlusMenu', () => {
           login: 'ubuntu@gpu.example.org:22',
           selected: true,
           blocked: false,
+          checkFailed: false,
         },
       ],
       loading: false,

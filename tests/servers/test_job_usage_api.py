@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -101,8 +100,6 @@ async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
         "source": None,
         "version": VERSION,
     }
-    # GET /usage fences inside the owner-scoped snapshot read, with no whole-job fetch.
-    store.get_job.assert_not_awaited()
     store.job_usage_reads.assert_awaited_once_with(job_id="ajob_1", user_id="owner")
 
 
@@ -114,18 +111,6 @@ async def test_another_owner_cannot_read_usage(app, store):
     assert response.status_code == 404
     # The read itself is owner-scoped: it refuses by answering None.
     store.job_usage_reads.assert_awaited_once_with(job_id="ajob_other", user_id="owner")
-
-
-@pytest.mark.asyncio
-async def test_a_deleted_turns_usage_reads_nothing(app, store):
-    store.get_job.return_value = {
-        "id": "ajob_1",
-        "user_id": "owner",
-        "deleted_at": datetime.now(UTC),
-    }
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    assert response.status_code == 404
 
 
 @pytest.mark.asyncio

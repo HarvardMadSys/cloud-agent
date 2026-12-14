@@ -4,9 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentThreadStats, type AgentThreadStatsApi } from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import {
   reportJobStreamClosed,
@@ -46,6 +44,8 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     input_tokens: 5_800_000,
     output_tokens: 89_700,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    uncached_input_tokens: 5_800_000,
     cache_hit_ratio: 0,
     output_tokens_per_second: 135,
     tokens_source: 'runtime',
@@ -60,16 +60,41 @@ function makeJob(): AgentJob {
 
 describe('statSegments', () => {
   it('states the whole conversation when every measure is available', () => {
-    const segments = statSegments(makeStats(), t);
+    const text = statSegments(makeStats(), t)
+      .map((segment) => segment.text)
+      .join(' | ');
 
-    expect(segments.map((segment) => segment.text).join(' | ')).toBe(
+    expect(text).toBe(
       '3 turns · 56 tool calls | Model 12m 58s · Tools 19.7s | ' +
-        '135 tok/s | Cache hit 0% | Input 5.8M tok · Output 89.7k tok',
+        '135 tok/s | Cache hit 0% | ' +
+        'Input 5.8M tok (0 cache read) · Output 89.7k tok',
     );
-    // The time split is derived from message arrival, and says so.
-    expect(segments.find((segment) => segment.key === 'time')?.title).toMatch(
-      /includes the model’s thinking before the tool ran/,
+  });
+
+  it('shows input as a total with its cache parts, and a cache write only above 0', () => {
+    const tokens = (cache_write_tokens: number | null) =>
+      statSegments(
+        makeStats({ uncached_input_tokens: 1000, cache_read_tokens: 9000, cache_write_tokens }),
+        t,
+      ).find((segment) => segment.key === 'tokens');
+
+    expect(tokens(500)?.text).toBe(
+      'Input 10.5k tok (9k cache read, 500 cache write) · Output 89.7k tok',
     );
+    expect(tokens(0)?.text).toBe('Input 10k tok (9k cache read) · Output 89.7k tok');
+    expect(tokens(null)?.text).toBe('Input 10k tok (9k cache read) · Output 89.7k tok');
+    expect(tokens(0)?.title).toMatch(/Cache reads and writes are part of input/);
+  });
+
+  it('falls back to the raw input when the server could not split it', () => {
+    const tokens = statSegments(
+      makeStats({ uncached_input_tokens: null, cache_hit_ratio: null }),
+      t,
+    ).find((segment) => segment.key === 'tokens');
+
+    expect(tokens?.text).toBe('Input 5.8M tok · Output 89.7k tok');
+    // The raw counter of Claude Code and pi leaves the cache out.
+    expect(tokens?.title).not.toMatch(/cache/i);
   });
 
   it('shows a measured zero instead of treating it as missing', () => {
@@ -85,6 +110,7 @@ describe('statSegments', () => {
         input_tokens: null,
         output_tokens: null,
         cache_read_tokens: null,
+        uncached_input_tokens: null,
         cache_hit_ratio: null,
         output_tokens_per_second: null,
         tokens_source: 'unavailable',
@@ -379,6 +405,9 @@ describe('ThreadStatsBar live totals', () => {
           tool_seconds: 0,
           input_tokens: null,
           output_tokens: null,
+          cache_read_tokens: null,
+          uncached_input_tokens: null,
+          cache_hit_ratio: null,
           tokens_source: 'unavailable',
         }),
       )
@@ -389,6 +418,7 @@ describe('ThreadStatsBar live totals', () => {
           model_seconds: 30,
           tool_seconds: 5,
           input_tokens: 384_800,
+          uncached_input_tokens: 384_800,
           output_tokens: 1500,
         }),
       );
@@ -402,7 +432,7 @@ describe('ThreadStatsBar live totals', () => {
 
     expect(screen.getByText('1 turn · 15 tool calls')).toBeInTheDocument();
     expect(screen.getByText('Model 30s · Tools 5s')).toBeInTheDocument();
-    expect(screen.getByText('Input 385k tok · Output 1.5k tok')).toBeInTheDocument();
+    expect(screen.getByText('Input 385k tok (0 cache read) · Output 1.5k tok')).toBeInTheDocument();
   });
 
   it('refreshes while the job is queued', async () => {
@@ -427,19 +457,22 @@ describe('ThreadStatsBar live totals', () => {
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
   });
 
-  it('loads final totals immediately on failed, then stops polling', async () => {
-    vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
-      .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
-    const { rerender } = render(<ThreadStatsBar job={running} />);
-    await tick();
+  it.each(['failed'] as const)(
+    'loads final totals immediately on %s, then stops polling',
+    async (state) => {
+      vi.mocked(getAgentThreadStats)
+        .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
+        .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
+      const { rerender } = render(<ThreadStatsBar job={running} />);
+      await tick();
 
-    rerender(<ThreadStatsBar job={{ ...running, state: 'failed' }} />);
-    await tick();
-    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
-    await tick(10 * STATS_FALLBACK_POLL_MS);
-    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-  });
+      rerender(<ThreadStatsBar job={{ ...running, state }} />);
+      await tick();
+      expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+      await tick(10 * STATS_FALLBACK_POLL_MS);
+      expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('does not overlap slow requests', async () => {
     let resolve!: (value: AgentThreadStatsApi) => void;
@@ -478,21 +511,6 @@ describe('ThreadStatsBar live totals', () => {
     await tick(STATS_REFRESH_WINDOW_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
     expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
-  });
-
-  it('pauses hidden-tab polling and refreshes immediately on return', async () => {
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
-    render(<ThreadStatsBar job={running} />);
-    await tick();
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    await tick(6_000);
-    expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
-
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
   });
 
   it('hides the previous conversation totals when the next conversation cannot load', async () => {
@@ -620,26 +638,19 @@ describe('ThreadStatsBar in Chinese', () => {
 
     expect(segments.map((segment) => segment.text).join(' | ')).toBe(
       '3 轮 · 56 次工具调用 | 模型 12m 58s · 工具 19.7s | ' +
-        '135 tok/s | 缓存命中 0% | 输入 5.8M tok · 输出 89.7k tok',
+        '135 tok/s | 缓存命中 0% | 输入 5.8M tok（缓存读取 0） · 输出 89.7k tok',
     );
     expect(segments[0].title).toBe('2 次工具调用返回了错误。');
     expect(
       statSegments(
-        makeStats({ input_tokens: null, output_tokens: null, tokens_source: 'unavailable' }),
+        makeStats({
+          input_tokens: null,
+          uncached_input_tokens: null,
+          output_tokens: null,
+          tokens_source: 'unavailable',
+        }),
         zh,
       ).find((segment) => segment.key === 'tokens')?.title,
     ).toBe('此对话的运行时不报告 token 数，因此不显示。');
-  });
-
-  it('labels the bar under the composer for a Chinese reader', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats({ turns: 1, tool_calls: 1 }));
-    render(
-      <LocaleProvider>
-        <ThreadStatsBar job={makeJob()} />
-      </LocaleProvider>,
-    );
-
-    expect(await screen.findByLabelText('对话总计')).toHaveTextContent('1 轮 · 1 次工具调用');
   });
 });

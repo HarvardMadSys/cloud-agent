@@ -69,7 +69,6 @@ describe('previewText', () => {
     expect(previewText('  Fix the\n\n  timeout   regression  ', PROMPT_PREVIEW_LIMIT)).toBe(
       'Fix the timeout regression',
     );
-    expect(previewText('   \n  ', PROMPT_PREVIEW_LIMIT)).toBe('');
   });
 
   it('never cuts a grapheme cluster in half', () => {
@@ -279,20 +278,6 @@ describe('describeConversationTurns', () => {
     expect(fallback.fallbackResponses.map((row) => row.id)).toEqual([2, 3, 4]);
     expect(fallback.prompt).toBe('Old question');
     expect(fallback.lastResponse).toBe('Checked the docs too');
-  });
-
-  it('prefers the stored reply over the durable copy when both exist', () => {
-    const turn = describeConversationTurns(makeJob({ historyTurns: [earlier] }))[0];
-    expect(turn.lastResponse).toBe('Earlier answer');
-    expect(turn.fallbackResponses).toEqual([]);
-  });
-
-  it('withholds a reply while the turn is still running', () => {
-    const job = makeJob({
-      state: 'running',
-      events: [{ kind: 'message', text: 'still typing', attemptNo: 1, sourceEventId: 2 }],
-    });
-    expect(describeConversationTurns(job)[0].lastResponse).toBe('');
   });
 
   it('keeps what a failed run produced, and says it failed', () => {

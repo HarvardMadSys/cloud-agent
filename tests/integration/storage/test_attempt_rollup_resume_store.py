@@ -151,7 +151,10 @@ async def _thread_stats_hold(measured: Storage, pool, job: dict[str, Any]) -> No
     thread = await measured.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
     assert thread is not None
     assert thread["stats"] == summarize_thread(
-        job_ids=[job["id"]], attempts=inputs["attempts"], events=inputs["events"]
+        job_ids=[job["id"]],
+        attempts=inputs["attempts"],
+        events=inputs["events"],
+        runtimes={job["id"]: job["runtime"]},
     )
 
 

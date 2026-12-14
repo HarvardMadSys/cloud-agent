@@ -37,6 +37,9 @@ if TYPE_CHECKING:
 
 # Heartbeats must answer before ordinary lifecycle requests consume the lease.
 _HEARTBEAT_TIMEOUT_S = 10.0
+# Owner question views poll every two seconds while active and every twelve in
+# the background; a missed wake-up is recovered by those reads.
+_QUESTION_HINT_TIMEOUT_S = 2.0
 # Attachments may need longer than the client's default deadline for transfer.
 _ATTACHMENT_TIMEOUT_S = 120.0
 #: How long one event upload keeps retrying an unreachable control plane, and
@@ -431,6 +434,19 @@ class ControlPlane:
         except Exception:
             pass
 
+    def report_question_change(self, job_id: str) -> None:
+        """Wake the owner's question reader; polling recovers a dropped hint."""
+        try:
+            self._post(
+                f"/v1/agent/worker/jobs/{job_id}/questions:changed",
+                {},
+                timeout=_QUESTION_HINT_TIMEOUT_S,
+            )
+        except LeaseLost:
+            raise
+        except Exception:
+            pass
+
     def report_environment_snapshot(
         self, *, snapshot_id: str | None, outcome: str, base_sha: str | None
     ) -> None:
@@ -678,6 +694,27 @@ class ControlPlane:
         response.raise_for_status()
         body = response.json() if response.content else {}
         return isinstance(body, dict) and body.get("kept") is True
+
+    def import_native_memories(
+        self, *, runtime: str, notes: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Give the control plane the notes the chat's CLI keeps, to import as memory.
+
+        A note that holds any of the claim's secrets is not sent: masked, it
+        could pass the bound the control plane holds each note to, and refused,
+        it would hold back every other note with it. The rest go through the
+        redactor unchanged. ``{}`` when none is left to send; a 409 is a lost
+        lease, as on every worker call.
+        """
+        redactor = self._redactor
+        clean = [note for note in notes if redactor.payload(note) == note]
+        if not clean:
+            return {}
+        return self._post(
+            f"/v1/agent/worker/jobs/{self.job_id}/native-memories",
+            {"runtime": runtime, "notes": clean},
+            timeout=10.0,
+        )
 
     def abandon_chat_sandbox(
         self,

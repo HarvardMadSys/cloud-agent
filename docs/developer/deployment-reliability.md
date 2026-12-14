@@ -131,13 +131,18 @@ triggers cannot see, such as a moved placement pin or a finished Fork, are still
 found within five seconds. A wait that fails costs the host the same two and a
 half to five seconds before it claims again.
 
-CI runs the candidate check on the real Kata host for reviewed `dev` commits
+For reviewed `dev` commits that change the runner or sandbox image, or CI,
+since the newest release, CI runs the candidate check on the real Kata host
 before `CI Gate` permits a release, using uniquely tagged images and never the
-deployed stack. The workflow sends no pull request to that machine, but a pull
-request can edit the workflow; until the runner groups are restricted, the
-machine's job-started hook is what refuses one from a fork ([Runners and
-forks](development.md#runners-and-forks)). A local Docker test is not evidence
-that the Kata-host check passed: use the named CI job's result.
+deployed stack. Any other commit builds both images from the same repository
+files as a release that passed it. The packages those builds download are not
+pinned; a deployment's `prepare` runs the same check on the published images, on
+its own host, before it drains anything. The workflow sends no pull request to
+that machine, but a pull request can edit the workflow; until the runner groups
+are restricted, the machine's job-started hook is what refuses one from a fork
+([Runners and forks](development.md#runners-and-forks)). A local Docker test is
+not evidence that the Kata-host check passed: use the named CI job's result,
+from the newest run that did not skip it.
 
 ## Detection after deployment
 
@@ -147,6 +152,7 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
+| `execution_unconfigured` | The sandbox manager credential the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` does not count, and the alert's `sandbox_manager_credential_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain and no job is running, even if host heartbeats look healthy. |
 | `queue_health_unavailable` | Repeated database observations failed. |

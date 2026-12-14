@@ -325,24 +325,25 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
 and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
-### Prompt rewrite
+### Automatic prompt optimization
 
-**Rewrite prompt** in the composer sends the draft to the model the composer
-has selected and replaces the draft with a fuller prompt for the owner to
-review. With **Ask clarification questions first**, the model returns two to
-four questions, and the rewrite uses the answers. Nothing is sent to an agent:
-no job or message is created, and the draft is not stored or logged. In a
-conversation, the control is behind the composer's options button.
+**Automatic prompt optimization** in the composer sends the draft to the
+model the composer has selected and replaces the draft with a fuller prompt
+for the owner to review. With **Ask clarification questions first**, the model
+returns two to four questions, and the optimization uses the answers. Nothing
+is sent to an agent: no job or message is created, and the draft is not stored
+or logged. In a conversation, the control is behind the composer's options
+button.
 
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
 listed and verified, the Base URL is guarded, no redirect is followed, and
 only the category of a failure is answered. The owner's key, or a provided
 connection's, is decrypted in the control plane for that one call.
-A rewrite on the owner's own connection is billed by the owner's provider. One
-on a provided model is added to the owner's use of that model. Each owner may
-start 30 rewrites an hour and run one at a time, counted per control-plane
-process.
+An optimization on the owner's own connection is billed by the owner's
+provider. One on a provided model is added to the owner's use of that model.
+Each owner may start 30 optimizations an hour and run one at a time, counted
+per control-plane process.
 
 `POST /v1/agent/prompts/rewrite` takes
 `{prompt, model, model_connection_id, clarify, answers}` and answers
@@ -353,7 +354,7 @@ Refusals: `model_not_available` (409: the model is not listed, verified or
 enabled on that connection), `rewrite_in_progress` (409), `rewrite_limit`
 (429), `rewrite_rate_limited` (429, the provider's own limit),
 `rewrite_provider_failed` (502, the owner's provider), `invalid_rewrite` (502,
-the model's answer was not a rewrite), `model_starting` and
+the model's answer was not an optimized prompt), `model_starting` and
 `rewrite_unavailable` (503), and `invalid_rewrite_request` (422, naming the
 fields). No response echoes the draft.
 
@@ -410,19 +411,42 @@ When a task starts, the control plane adds the repository's and the user's
 active memories ahead of the request, up to 12,000 characters, repository
 memories and the most recently edited first. Each scope has its own switch.
 A scope holds up to 30 active memories of at most 240 characters. When it is
-full, the least recently used agent-saved memory is archived; owner-written
-or edited ones never are, so a scope full of them refuses a new one. Archived
-memories can be restored for 90 days.
+full, an imported memory is archived first, the least recently used, and then
+the least recently used one an agent saved; owner-written or edited ones never
+are, so a scope full of them refuses a new one. Archived memories can be
+restored for 90 days.
+
+Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
+A repository takes them until its owner turns off its **Import Claude Code
+notes** switch, which is on by default. Anything that runs in a chat's sandbox
+can write a note, so the owner turns it off for a repository whose sandboxes
+they do not trust. At the end of each settled turn of a Claude Code chat with a
+repository that takes them, the claim having told the host to, the host
+reads those notes as the chat's member and sends them to
+`POST /v1/agent/worker/jobs/{job_id}/native-memories`, which imports each one
+into that repository's memory as an imported memory (origin `native`): the
+note's first paragraph, or else its first sentence or its description, when
+that is a valid memory. A note with a credential in it is skipped whole. Each
+text is imported once, so a memory the owner edited or removed does not come
+back while the sandbox still holds its note, and a note's new version replaces
+only its own earlier import, while that is unchanged and no other note still
+holds the earlier text. An imported memory takes
+only free room, or that of an imported memory whose note is no longer sent;
+otherwise it waits for a later turn. Nothing is imported into user memory, from
+a chat without a repository, or while the repository's memory or its import is
+off, and turning the import off keeps the memories already imported
+([design](../agents/specs/2026-12-12-sandbox-memory-import.md)).
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, memories, archived}`; `?repo=owner/repository` for one repository's |
+| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, native_import, memories, archived}`; `?repo=owner/repository` for one repository's |
 | `POST /v1/agent/memories` with `{content, repo}` | Adds an owner-written memory; `repo` is `null` for every project |
 | `PATCH /v1/agent/memories/{id}` with `{content, repo, expected_version}` | Rewrites or moves a memory |
 | `DELETE /v1/agent/memories/{id}` with `{expected_version}` | Deletes a memory |
 | `POST /v1/agent/memories/{id}/restore` with `{expected_version}` | Restores an archived memory |
 | `DELETE /v1/agent/memories` | Clears one scope, archive included |
 | `PUT /v1/agent/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
+| `PUT /v1/agent/memories/settings/native-import` with `{repo, enabled}` | Turns importing a repository's Claude Code notes on or off |
 | `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),

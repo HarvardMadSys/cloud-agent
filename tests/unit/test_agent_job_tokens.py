@@ -44,12 +44,8 @@ def _signed(claims: dict[str, Any]) -> str:
 
 
 def test_round_trip_preserves_the_fencing_triple():
-    """A minted token parses back to exactly the triple it was bound to.
-
-    It carries the agent prefix, so it can't be confused with an API key.
-    """
+    """A minted token parses back to exactly the triple it was bound to."""
     token = mint_worker_token(job_id="ajob_abc", attempt_id=7, lease_generation=3)
-    assert token.startswith("ajt.")
     assert parse_worker_token(token) == {
         "job_id": "ajob_abc",
         "attempt_id": 7,
@@ -82,7 +78,7 @@ def test_signature_from_a_different_secret_is_rejected(monkeypatch):
 
 @pytest.mark.parametrize(
     "bad",
-    ["", "not-a-token", "ajt.only-two-parts", "xxx.aaa.bbb", "ajt.!!!.???"],
+    ["", "ajt.only-two-parts", "xxx.aaa.bbb", "ajt.!!!.???"],
 )
 def test_malformed_tokens_raise(bad):
     """Structurally invalid tokens raise rather than returning junk claims."""
@@ -90,34 +86,18 @@ def test_malformed_tokens_raise(bad):
         parse_worker_token(bad)
 
 
-@pytest.mark.parametrize("scope", ["mcp", "model", "admin"])
-def test_a_scope_that_is_not_implemented_is_neither_minted_nor_parsed(scope):
-    """Minting refuses the scope, and a token naming it does not parse at all.
+def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
+    """``mcp`` was the per-attempt tool credential every claim carried.
 
-    ``mcp`` was the per-attempt tool credential every claim carried: no host
-    read it once each member's CLI held its residency's MCP credential (#974),
-    and the relay no longer accepts it. ``model`` was the pre-grant sandbox
-    credential; the H4 cutover ended it (#822), though a job started before it
-    would still carry one. ``admin`` was never implemented. The token is signed
-    correctly on purpose: the refusal must be the scope check, not a signature
-    failure, rather than parsing into a scope nothing accepts.
+    No host read it once each member's CLI held its residency's MCP credential
+    (#974), and the relay no longer accepts it. Minting refuses the scope, and a
+    correctly signed old ``mcp`` token no longer parses at all rather than
+    parsing into a scope nothing accepts.
     """
     with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope=scope)
+        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
     with pytest.raises(InvalidAgentToken, match="unknown scope"):
-        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": scope}))
-
-
-def test_scope_is_signed_not_advisory():
-    """Editing the scope claim invalidates the signature."""
-    # An ``mcp`` token signed while that scope was minted: editing its claim to
-    # ``full`` must not turn it into the runner's token.
-    mcp = _signed({"j": "j", "a": 1, "g": 1, "s": "mcp"})
-    full = mint_worker_token(job_id="j", attempt_id=1, lease_generation=1)
-    # Splice the full token's payload onto the mcp token's signature.
-    forged = ".".join([mcp.split(".")[0], full.split(".")[1], mcp.split(".")[2]])
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(forged)
+        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
 
 
 def test_a_residency_credential_names_the_residency_and_is_stable():

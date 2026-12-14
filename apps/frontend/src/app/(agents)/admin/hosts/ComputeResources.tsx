@@ -22,6 +22,7 @@ import CloudLabAutoscaling from './CloudLabAutoscaling';
 import ComputeSetup from './ComputeSetup';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
+import SavedConnections from './SavedConnections';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
@@ -367,6 +368,7 @@ export default function ComputeResources({
           >
             Auto-scaling
           </button>
+          <SavedConnections catalog={catalog} onRemoved={() => void refresh()} />
           <button
             className={buttonClass}
             type="button"
@@ -469,7 +471,7 @@ export default function ComputeResources({
       )}
 
       {panel?.kind === 'autoscaling' && catalog && (
-        <Panel title="CloudLab auto-scaling" onClose={() => setPanel(null)}>
+        <Panel title="Auto-scaling" onClose={() => setPanel(null)}>
           <CloudLabAutoscaling
             catalog={catalog}
             connections={connections}
@@ -490,7 +492,9 @@ export default function ComputeResources({
           }}
         >
           <ComputeSetup
+            catalog={catalog}
             connections={connections}
+            onConnectionSaved={saveConnectionInList}
             onSaved={() => {
               addReturnFocus.current = 'title';
               setAddSetupOpen(false);
@@ -524,7 +528,9 @@ export default function ComputeResources({
           </div>
           {addSetupOpen && (
             <ComputeSetup
+              catalog={catalog}
               connections={connections}
+              onConnectionSaved={saveConnectionInList}
               onSaved={() => {
                 addReturnFocus.current = 'title';
                 setAddSetupOpen(false);

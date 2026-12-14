@@ -1,8 +1,13 @@
 'use client';
 
+// From its own module, not the providers index: the task page's tests mock the
+// index with only the session in it, and they render this button.
+import { useT } from '@/components/providers/LocaleProvider';
+import { say } from '@/lib/i18n/translate';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
 export function ThreadHistoryButton({ history }: { history?: ThreadHistoryControl }) {
+  const t = useT();
   if (!history?.hasOlder) return null;
   return (
     <div className="px-4 py-2 text-center text-xs text-muted">
@@ -12,9 +17,9 @@ export function ThreadHistoryButton({ history }: { history?: ThreadHistoryContro
         disabled={history.loading}
         onClick={history.loadOlder}
       >
-        {history.loading ? 'Loading history…' : 'Load older conversation history'}
+        {history.loading ? t('transcript.loadingOlder') : t('transcript.loadOlder')}
       </button>
-      {history.error && <p role="alert">{history.error}</p>}
+      {history.error && <p role="alert">{say(t, history.error)}</p>}
     </div>
   );
 }

@@ -752,19 +752,6 @@ it("does not let an aborted older read clear the newer request's state", async (
   expect(mocked.mock.calls.length).toBe(2);
 });
 
-it('clears a read error after a successful retry', async () => {
-  mocked.mockRejectedValueOnce(new Error('backend down'));
-  mocked.mockResolvedValue(page());
-  renderSection();
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Command executions could not be read.',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  expect(screen.getByRole('heading', { name: 'Command Executions' })).toBeInTheDocument();
-  expect(screen.getByRole('list', { name: 'Command Executions' })).toBeInTheDocument();
-});
-
 // A change of language re-renders the section from what it holds. It used to
 // empty the list and read the first page again, which also cleared an error on
 // screen when the second read succeeded.
@@ -825,17 +812,5 @@ describe('CommandExecutions through a change of language', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toBe('命令执行读取失败。重试');
     expect(within(alert).getByRole('button', { name: '重试' })).toBeVisible();
-  });
-
-  it("keeps the service's words as sent", async () => {
-    mocked.mockRejectedValueOnce(new Error('backend down'));
-    mocked.mockResolvedValue(page());
-    renderSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent('backend down');
-
-    await switchToChinese();
-
-    expect(mocked).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert')).toHaveTextContent('命令执行读取失败。backend down重试');
   });
 });

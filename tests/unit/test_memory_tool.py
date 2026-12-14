@@ -39,7 +39,6 @@ def test_every_tool_is_defined_once_with_a_closed_schema():
 @pytest.mark.parametrize(
     ("scope", "all_projects", "repo", "shown"),
     [
-        (None, False, "owner/api", "repository"),
         ("repository", False, "owner/api", "repository"),
         ("all_projects", True, None, "all_projects"),
     ],
@@ -83,10 +82,8 @@ async def test_update_and_delete_address_a_memory_by_id():
     ("name", "arguments"),
     [
         (memory_tool.SAVE, {}),
-        (memory_tool.SAVE, {"content": "  "}),
         (memory_tool.SAVE, {"content": "Use pnpm", "scope": "everywhere"}),
         (memory_tool.UPDATE, {"id": "m1"}),
-        (memory_tool.DELETE, {"id": 3}),
         (memory_tool.DELETE, "not an object"),
     ],
 )

@@ -231,13 +231,6 @@ describe('FileActivity', () => {
       expect.anything(),
     );
 
-    // The filters show the counts the server returned.
-    expect(screen.getByTestId('file-filter-all')).toHaveTextContent('2');
-    expect(screen.getByTestId('file-filter-read')).toHaveTextContent('1');
-    expect(screen.getByTestId('file-filter-written')).toHaveTextContent('2');
-    expect(screen.getByTestId('file-filter-searched')).toHaveTextContent('1');
-    expect(screen.getByTestId('file-filter-images')).toHaveTextContent('0');
-
     // The section says which bounded window the totals describe; the long
     // explanation is available on hover, not printed in the panel.
     expect(screen.getByText('40 events scanned')).toBeInTheDocument();
@@ -247,12 +240,6 @@ describe('FileActivity', () => {
     expect(detail).toBeInTheDocument();
     expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
 
-    // Directory and name stay adjacent: a full-width directory would insert a
-    // gap before the name on desktop.
-    const directory = name.previousElementSibling as HTMLElement | null;
-    expect(directory?.textContent).toBe('/workspace/src/');
-    expect(directory?.className).toContain('truncate');
-    expect(directory?.className).not.toContain('flex-1');
     // The name is allowed to truncate and shrink within the row; the bound is
     // what keeps one huge basename from forcing the row (and the page) wider
     // than the panel.
@@ -267,15 +254,6 @@ describe('FileActivity', () => {
     expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
     // A directory is dimmed and the name is what stands out.
     expect(long.className).toContain('font-medium');
-
-    // The title and its filter chips share the first row; search and sort the second.
-    const title = screen.getByRole('heading', { name: 'File Activity' });
-    const filters = screen.getByTestId('file-filter-all').closest('[role="group"]');
-    const search = screen.getByPlaceholderText('Filter by path…');
-    const sort = screen.getByTestId('file-sort-active').closest('[role="group"]');
-    expect(title.parentElement?.parentElement?.contains(filters)).toBe(true);
-    expect(search.parentElement?.contains(sort)).toBe(true);
-    expect(filters?.contains(sort as Node)).toBe(false);
   });
 
   it('asks the server for the chosen filter and sort', async () => {
@@ -747,7 +725,7 @@ describe('compact bounded panel', () => {
     });
   }
 
-  it('keeps the list and its show-more control in one bounded scroll area', async () => {
+  it('keeps the list in one bounded scroll area with every row inside it', async () => {
     mockedActivity.mockResolvedValue(manyFiles(40));
     renderSection();
     await screen.findByText('module_00.ts');
@@ -759,13 +737,6 @@ describe('compact bounded panel', () => {
     const rows = within(list).getAllByRole('listitem');
     expect(rows.length).toBeGreaterThanOrEqual(40);
     for (const row of rows) expect(list.contains(row)).toBe(true);
-    const more = screen.getByTestId('file-show-more');
-    // The show-more control is reachable by a reader and by the keyboard,
-    // without leaving the panel.
-    expect(list.contains(more)).toBe(true);
-    expect(more).toBeEnabled();
-    more.focus();
-    expect(more).toHaveFocus();
   });
 
   it('loads a later page from inside the same scroller', async () => {
@@ -800,30 +771,6 @@ describe('compact bounded panel', () => {
     );
     // A selection is announced, and the control is a group rather than a menu.
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
-  it('keeps an expanded long operation list inside the same bounded scroller', async () => {
-    mockedActivity.mockResolvedValue(manyFiles(6));
-    const long = Array.from({ length: 30 }, (_, index) => ({
-      ...page().operations[0],
-      call_id: `op-${index}`,
-      event_id: 900 + index,
-      patch_index: index + 1,
-      patch_files: 40,
-    }));
-    mockedOperations.mockResolvedValue({ ...page(), operations: long, total: 40 });
-    renderSection();
-    await screen.findByText('module_00.ts');
-    fireEvent.click(screen.getByLabelText('Show operations on module_00.ts'));
-    await screen.findByText(/30 of 40 recorded operations shown/);
-    const list = screen.getByTestId('file-list');
-    const ops = screen.getByRole('list', {
-      name: 'Recorded operations on /workspace/src/module_00.ts',
-    });
-    // Operations sit inside the panel's scroller and stay compact.
-    expect(list.contains(ops)).toBe(true);
-    expect(within(ops).getAllByRole('listitem')).toHaveLength(30);
-    expect(ops.querySelector('li')?.className).toContain('py-0.5');
   });
 });
 

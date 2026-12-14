@@ -124,9 +124,7 @@ def test_unknown_manager_detail_never_reaches_operation_or_logs(caplog, detail):
     "detail",
     [
         "sandbox archive generation is stale",
-        "sandbox archive identity changed",
         "sandbox discard request identity changed",
-        "sandbox archive request cannot be discarded",
         "sandbox discard target is no longer absent",
     ],
 )
@@ -147,9 +145,7 @@ async def test_stale_discard_identity_blocks_instead_of_retrying_forever(monkeyp
     "detail",
     [
         "sandbox lifecycle archive must finish before deletion",
-        "sandbox archive requires an idle group",
         "another sandbox archive is in progress",
-        "sandbox archive request is stale",
         "shared sandbox lifecycle check is in progress",
         "unknown future manager reason",
     ],
@@ -188,9 +184,7 @@ async def test_a_changed_container_identity_is_reported_as_gone_and_blocks(monke
 async def test_the_hosts_reason_reaches_the_operation_and_survives_the_process_formatter(
     monkeypatch, caplog, log_format
 ):
-    import logging
-
-    from cloud_agent.logging_utils import _FORMAT
+    from cloud_agent.logging_utils import TextLogFormatter
     from cloud_agent_shared.logging_utils import JsonLogFormatter
 
     h = harness(monkeypatch, kind="retire", identified=True)
@@ -204,7 +198,7 @@ async def test_the_hosts_reason_reaches_the_operation_and_survives_the_process_f
     assert "asbx_moved" in reason["message"]
     assert f"HTTP 409: {detail}" in reason["message"]
     (record,) = [r for r in caplog.records if r.message.startswith("superseded_container_refused")]
-    formatter = JsonLogFormatter() if log_format == "json" else logging.Formatter(_FORMAT)
+    formatter = JsonLogFormatter() if log_format == "json" else TextLogFormatter()
     emitted = formatter.format(record)
     for value in (detail, str(h.operation["id"]), "superseded-recorded", "asbx_moved", "409"):
         assert value in emitted

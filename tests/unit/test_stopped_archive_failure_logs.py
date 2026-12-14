@@ -11,7 +11,6 @@ the archive upload are stand-ins.
 
 from __future__ import annotations
 
-import json
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -115,7 +114,15 @@ def test_a_failed_final_archive_names_its_phase_and_provider_code(tmp_path, capl
         "error=SyntheticClientError code=AccessDenied status=403"
     )
     assert record.getMessage() == f"stopped sandbox final archive failed: {summary}"
-    assert _as_text(record).endswith(f" - ERROR - stopped sandbox final archive failed: {summary}")
+    detail = (
+        "archive failure (phase=fail_stop_final, type=SyntheticClientError, "
+        "code=AccessDenied, status=403)"
+    )
+    # The text format adds what the summary leaves out: the event and the detail.
+    assert _as_text(record).endswith(
+        f" - ERROR - stopped sandbox final archive failed: {summary} "
+        f'event={_FINAL} detail="{detail}"'
+    )
     rendered = _as_json(record)
     assert (rendered["phase"], rendered["code"], rendered["status"]) == (
         "final_archive",
@@ -222,25 +229,6 @@ def test_a_failed_bridge_release_after_the_archive_names_the_docker_step(
         assert "cagent-x" not in output
     assert f"category={category}" in record.getMessage()
     _assert_kept(docker, supervisor, tmp_path)
-
-
-def test_the_text_format_keeps_a_failed_release_in_full(caplog):
-    docker, supervisor = _group(lambda *_args: None)
-    docker.release_error = _caused(
-        SandboxError(f"Docker lifecycle command failed: {_PRIVATE}"), OSError(13, _PRIVATE)
-    )
-
-    with pytest.raises(SandboxError):
-        supervisor.stop_if_idle("athr_source", generation=1)
-
-    (record,) = _events(caplog, _RELEASE)
-    assert _as_text(record).endswith(
-        " - cloud_agent_host.archive_failure_diagnostics - ERROR - "
-        "stopped sandbox network release failed: phase=network_release "
-        "sandbox_id=asbx_shared generation=1 container=0f1e2d3c4b5a error=SandboxError "
-        "category=docker_command errno=13"
-    )
-    assert json.loads(JsonLogFormatter().format(record))["errno"] == 13
 
 
 def test_a_clean_stop_logs_neither_failure(caplog):

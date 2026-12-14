@@ -33,6 +33,7 @@ import {
   CARD,
   dateTime,
   ErrorNotice,
+  number,
 } from '../../runs/shared';
 
 const PAGE_SIZE = 200;
@@ -343,7 +344,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   if (denied) return <AdminRequired />;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className="mx-auto w-full max-w-6xl px-6 py-12 lg:px-12 lg:py-16">
         <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-50">
           Admin
@@ -614,7 +615,7 @@ function DeletionReceipt({ sandbox }: { sandbox: AdminSandbox }) {
         </p>
       )}
       {sandbox.deletion_size_bytes != null && (
-        <p className="mt-1">Archive size: {sandbox.deletion_size_bytes.toLocaleString()} bytes</p>
+        <p className="mt-1">Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
       )}
     </div>
   );

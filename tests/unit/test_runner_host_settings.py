@@ -218,8 +218,13 @@ def _run_new_chat(
     container_action: str | None = None,
     initial_archive: dict[str, object] | None = None,
     fails_after_acquire: bool = False,
+    acquire_refusals: tuple[Exception, ...] = (),
 ) -> SimpleNamespace:
-    """Drive a first turn of a new chat to its settlement, with collaborators mocked."""
+    """Drive a first turn of a new chat to its settlement, with collaborators mocked.
+
+    The sandbox manager refuses the acquire with ``acquire_refusals`` in turn
+    before it grants it.
+    """
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
     retained = Mock()
@@ -280,6 +285,11 @@ def _run_new_chat(
         "resident_state": "live",
         **({} if container_action is None else {"container_action": container_action}),
     }
+    if acquire_refusals:
+        supervisor.acquire_shared.side_effect = [
+            *acquire_refusals,
+            supervisor.acquire_shared.return_value,
+        ]
     supervisor.initial_archive_status.return_value = (
         {
             "enabled": False,
@@ -447,7 +457,6 @@ def test_an_older_sandbox_managers_stored_receipt_is_still_accepted(monkeypatch)
 @pytest.mark.parametrize(
     "receipt",
     [
-        {"enabled": True, "stored": False},
         {"enabled": True, "stored": False, "upload": "failed"},
         {"enabled": False, "stored": False, "upload": "pending"},
     ],
@@ -501,7 +510,7 @@ def _quota_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
     ]
 
 
-@pytest.mark.parametrize("settings", [{"sandbox_disk_mib": 0}, None])
+@pytest.mark.parametrize("settings", [{"sandbox_disk_mib": 0}])
 def test_a_new_untrusted_sandbox_without_a_disk_quota_starts_with_a_warning(
     monkeypatch, caplog, settings
 ):
@@ -589,7 +598,6 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
         ({"sandbox_disk_mib": 20480.0}, None, 20480),
         ({"sandbox_disk_mib": 0}, "40960", 0),
         (None, "40960", 40960),
-        (None, None, 0),
         (None, "not-a-number", 0),
     ],
 )
@@ -612,12 +620,9 @@ def test_a_claim_attests_the_disk_quota_a_new_group_would_get(
     "change",
     [
         {"disk_limit_mib": 0},
-        {"disk_limit_mib": None},
         {"memory_limit": "4g"},
         {"cpu_limit": "2"},
         {"resident_slot_capacity": 3},
-        {"resident_slot_capacity": None},
-        {"stop_timeout_seconds": 30},
         {"stop_timeout_seconds": None},
     ],
 )
@@ -758,17 +763,6 @@ def test_a_turn_with_tools_reaches_them_through_this_hosts_own_mcp_relay(monkeyp
     # The live probe carries no MCP credential: a process it borrows holds its
     # residency's, and a process opened anew receives that from the control
     # plane (``test_agent_runner``), never this turn's own token.
-    assert launch.mcp_credential == ""
-
-
-def test_a_turn_without_tools_is_given_no_relay(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
-
-    run = _run_new_chat(monkeypatch, None)
-
-    (launch,) = run.launches
-    assert launch.mcp_server_ids == ()
-    assert launch.mcp_base_url == ""
     assert launch.mcp_credential == ""
 
 

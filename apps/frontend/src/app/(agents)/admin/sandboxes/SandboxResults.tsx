@@ -5,9 +5,10 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import { Select } from '@/components/ui/Select';
-import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 
 import { BUTTON, dateTime, ErrorNotice } from '../runs/shared';
+import type { FilterChange } from '../users/filters';
+import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
 import { finiteMetric, formatBytes, formatCpu, type SandboxObservation } from './present';
 import { SandboxIncidentBadge } from './SandboxIncidentBadge';
@@ -32,32 +33,48 @@ import {
 } from './inventory';
 
 const FILTER_SELECT = 'ui-input mt-1 block min-h-9 w-full';
-const STATE_OPTIONS: { value: AdminSandboxState | 'all'; label: string }[] = [
-  { value: 'running', label: 'Running' },
-  { value: 'all', label: 'All states' },
-  { value: 'provisioning', label: 'Provisioning' },
-  { value: 'starting', label: 'Starting' },
-  { value: 'stopping', label: 'Stopping' },
-  { value: 'stopped', label: 'Stopped' },
-  { value: 'lost', label: 'Lost' },
-  { value: 'cold', label: 'Cold (checkpoint only)' },
-  { value: 'restoring', label: 'Restoring' },
-];
 
-export function SandboxResults({ onDenied }: { onDenied: () => void }) {
+type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
+
+/** The filters the page keeps, or the list's own where the page keeps none. */
+function useFilters(
+  kept?: SandboxFilters,
+  onChange?: FilterSetter,
+): [SandboxFilters, FilterSetter] {
+  const [own, setOwn] = useState(DEFAULT_SANDBOX_FILTERS);
+  return [kept ?? own, onChange ?? setOwn];
+}
+
+export function SandboxResults({
+  onDenied,
+  filters: keptFilters,
+  onFiltersChange,
+}: {
+  onDenied: () => void;
+  /**
+   * The filters, where the page keeps them (the Sandboxes page, in its address
+   * bar). Without them the list keeps its own, as on Activity, whose address
+   * bar is its own.
+   */
+  filters?: SandboxFilters;
+  onFiltersChange?: FilterSetter;
+}) {
   const [snapshot, setSnapshot] = useState<SandboxInventorySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [stateFilter, setStateFilter] = useState<AdminSandboxState | 'all'>('running');
-  const [search, setSearch] = useState('');
-  const [hostFilter, setHostFilter] = useState('');
-  const [activityFilter, setActivityFilter] = useState<SandboxActivityFilter>('all');
-  const [sort, setSort] = useState<SandboxSort>({ key: 'id', direction: 'asc' });
+  const [filters, setFilters] = useFilters(keptFilters, onFiltersChange);
+  const {
+    state: stateFilter,
+    search,
+    host: hostFilter,
+    activity: activityFilter,
+    sort,
+    archived: includeArchived,
+  } = filters;
   const [autoRefresh, setAutoRefresh] = useState(true);
   const autoRefreshRef = useRef(true);
-  const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const batchBusyRef = useRef(false);
@@ -70,9 +87,9 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
   const stopped = useCallback(() => {
     // Keep pending and confirmed stops, and pending deletions, visible while the
     // host applies them. A finished deletion leaves this view as a removal does.
-    setStateFilter('all');
+    setFilters((current) => ({ ...current, state: 'all' }));
     setRevision((value) => value + 1);
-  }, []);
+  }, [setFilters]);
   const setBatchRunning = useCallback((busy: boolean) => {
     batchBusyRef.current = busy;
     setBatchBusy(busy);
@@ -139,14 +156,17 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
   const stateLabel = STATE_OPTIONS.find(({ value }) => value === stateFilter)?.label ?? stateFilter;
 
   function sortBy(key: SandboxSortKey) {
-    setSort((current) => ({
-      key,
-      direction:
-        current.key === key
-          ? current.direction === 'asc'
-            ? 'desc'
-            : 'asc'
-          : defaultSortDirection(key),
+    setFilters((current) => ({
+      ...current,
+      sort: {
+        key,
+        direction:
+          current.sort.key === key
+            ? current.sort.direction === 'asc'
+              ? 'desc'
+              : 'asc'
+            : defaultSortDirection(key),
+      },
     }));
   }
 
@@ -173,7 +193,7 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
               onValueChange={(next) => {
                 setSnapshot(null);
                 setLoading(true);
-                setStateFilter(next);
+                setFilters((current) => ({ ...current, state: next }));
               }}
               options={STATE_OPTIONS}
             />
@@ -211,7 +231,10 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
             value={search}
             disabled={batchBusy}
             placeholder="Session, repository, owner, host or container…"
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setFilters((current) => ({ ...current, search: next }));
+            }}
             className="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100"
           />
         </label>
@@ -221,7 +244,7 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
             aria-label="Sandbox host"
             value={hostFilter}
             disabled={batchBusy}
-            onValueChange={setHostFilter}
+            onValueChange={(host) => setFilters((current) => ({ ...current, host }))}
             className={FILTER_SELECT}
             options={[
               { value: '', label: 'All hosts' },
@@ -238,7 +261,7 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
             aria-label="Sandbox activity"
             value={activityFilter}
             disabled={batchBusy}
-            onValueChange={setActivityFilter}
+            onValueChange={(activity) => setFilters((current) => ({ ...current, activity }))}
             className={FILTER_SELECT}
             options={[
               { value: 'all', label: 'All activity' },
@@ -252,7 +275,12 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
           <Select
             aria-label="Sort sandboxes"
             value={sort.key}
-            onValueChange={(key) => setSort({ key, direction: defaultSortDirection(key) })}
+            onValueChange={(key) =>
+              setFilters((current) => ({
+                ...current,
+                sort: { key, direction: defaultSortDirection(key) },
+              }))
+            }
             className={FILTER_SELECT}
             options={SORT_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
           />
@@ -270,11 +298,9 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
             type="button"
             className={BUTTON}
             disabled={batchBusy}
-            onClick={() => {
-              setSearch('');
-              setHostFilter('');
-              setActivityFilter('all');
-            }}
+            onClick={() =>
+              setFilters((current) => ({ ...current, search: '', host: '', activity: 'all' }))
+            }
           >
             Clear filters
           </button>
@@ -286,9 +312,10 @@ export function SandboxResults({ onDenied }: { onDenied: () => void }) {
           checked={includeArchived}
           disabled={batchBusy}
           onChange={(event) => {
+            const archived = event.target.checked;
             setSnapshot(null);
             setLoading(true);
-            setIncludeArchived(event.target.checked);
+            setFilters((current) => ({ ...current, archived }));
           }}
         />
         Include removed sandboxes

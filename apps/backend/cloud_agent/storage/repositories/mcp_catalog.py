@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
 
     import asyncpg
 
@@ -26,10 +26,9 @@ class PostgresMcpCatalogRepository:
     async def read_mcp_catalog(self) -> AsyncIterator[StoredMcpCatalog | None]:
         """Open one consistent read of the last complete snapshot and its source fence.
 
-        Postgres splits the entries array and streams it in array order
-        through a cursor, so this process never decodes the whole document
-        or holds every entry's fields at once. Both statements read one
-        snapshot of the row.
+        The entries stream in order through a cursor, so this process never
+        holds every entry's fields at once. Both statements read one snapshot
+        of the database: the entries the snapshot row's generation saved.
         """
         async with (
             self._pool.acquire() as conn,
@@ -67,12 +66,18 @@ class PostgresMcpCatalogRepository:
             generation=int(row["generation"]),
         )
 
-    async def save_mcp_catalog(self, document: str, sync: McpCatalogSync) -> McpCatalogSave:
+    async def save_mcp_catalog(
+        self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
+    ) -> McpCatalogSave:
         """Publish only while the scan's authoritative settings still hold.
 
         The shared lock makes the settings check and cache write one ordered
         operation with an administrator's settings update. The database-issued
-        generation, rather than a process clock, fences concurrent scanners.
+        generation, rather than a process clock, fences concurrent scanners:
+        the snapshot row is written first, so a fenced-out scan writes no
+        entry, and its lock keeps a newer scan's entries out until this one
+        commits. Each entry is a row, so no single value grows with the
+        directory; a batch is written per round trip.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
@@ -94,22 +99,31 @@ class PostgresMcpCatalogRepository:
                 )
             saved_at = await conn.fetchval(
                 """INSERT INTO agent_mcp_catalog_snapshots
-                          (singleton, entries, synced_at, registry_url,
-                           settings_revision, generation)
-                   VALUES (TRUE, $1::jsonb, statement_timestamp(), $2, $3, $4)
+                          (singleton, synced_at, registry_url, settings_revision, generation)
+                   VALUES (TRUE, statement_timestamp(), $1, $2, $3)
                    ON CONFLICT (singleton) DO UPDATE
-                   SET entries = EXCLUDED.entries,
-                       synced_at = EXCLUDED.synced_at,
+                   SET synced_at = EXCLUDED.synced_at,
                        registry_url = EXCLUDED.registry_url,
                        settings_revision = EXCLUDED.settings_revision,
                        generation = EXCLUDED.generation
                    WHERE agent_mcp_catalog_snapshots.generation < EXCLUDED.generation
                    RETURNING synced_at""",
-                document,
                 sync.registry_url,
                 sync.settings_revision,
                 sync.generation,
             )
+            if saved_at is not None:
+                await conn.execute("DELETE FROM agent_mcp_catalog_entries")
+                position = 0
+                for batch in batches:
+                    await conn.execute(
+                        """INSERT INTO agent_mcp_catalog_entries (position, entry)
+                           SELECT $1::integer + listed.ordinal::integer - 1, listed.entry::jsonb
+                           FROM unnest($2::text[]) WITH ORDINALITY AS listed(entry, ordinal)""",
+                        position,
+                        batch,
+                    )
+                    position += len(batch)
         return McpCatalogSave(
             saved_at,
             registry_url=current_registry_url,
@@ -120,16 +134,10 @@ class PostgresMcpCatalogRepository:
 async def _entry_batches(
     conn: asyncpg.Connection,
 ) -> AsyncGenerator[list[tuple[bytes, str | None, str | None, str | None]]]:
-    # The array comes from a scalar subquery, not a join with the table. A
-    # function scan alone returns its rows in ordinality order, so ORDER BY
-    # needs no sort and the first batch streams at once. Joined, the planner
-    # sorts every entry first, and on a real directory that spills to disk.
     cursor = await conn.cursor(
         """SELECT convert_to(entry::text, 'UTF8'), entry ->> 'name',
                   entry ->> 'label', entry ->> 'description'
-           FROM jsonb_array_elements(
-                  (SELECT entries FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE)
-                ) WITH ORDINALITY AS listed(entry, position)
+           FROM agent_mcp_catalog_entries
            ORDER BY position"""
     )
     while rows := await cursor.fetch(_BATCH):

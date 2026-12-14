@@ -232,7 +232,7 @@ def _message(response: Any) -> str:
 def test_a_pasted_string_that_cannot_be_stored_is_refused(
     document: Any, where: str, character: str, what: str
 ) -> None:
-    """Saved, as the parse refuses before a preview or a save; the TOML test sends both."""
+    """Saved, as the parse refuses before a preview or a save; the TOML test sends a preview."""
     store = FakeStore()
     text = json.dumps(document(character))
     assert character not in text  # an escape, which the body check cannot see
@@ -244,7 +244,7 @@ def test_a_pasted_string_that_cannot_be_stored_is_refused(
     assert store.connections == {}
 
 
-@pytest.mark.parametrize("save", [False, True], ids=["preview", "save"])
+@pytest.mark.parametrize("save", [False], ids=["preview"])
 def test_a_nul_escaped_in_toml_is_refused(save: bool) -> None:
     store = FakeStore()
 

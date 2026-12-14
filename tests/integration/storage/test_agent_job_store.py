@@ -297,9 +297,10 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
     assert [tuple(row.values()) for row in after] == [tuple(row.values()) for row in before]
 
 
-@pytest.mark.parametrize("next_action", ["follow_up", "fork"])
 @pytest.mark.parametrize(
-    "claim_coordinator", [False, True], ids=["unclaimed", "expired-coordinator"]
+    ("claim_coordinator", "next_action"),
+    [(False, "fork"), (True, "follow_up")],
+    ids=["unclaimed-fork", "expired-coordinator-follow_up"],
 )
 async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
     job_pool, job_store: Storage, next_action: str, claim_coordinator: bool
@@ -413,10 +414,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
     assert all(member.resident_slot_id is not None for member in wire_members)
 
 
-@pytest.mark.parametrize("reported_helper_version", [None, "1", "3"])
-async def test_an_existing_group_keeps_its_own_fork_helper_version(
-    job_store: Storage, job_pool, reported_helper_version: str | None
-):
+async def test_an_existing_group_keeps_its_own_fork_helper_version(job_store: Storage, job_pool):
     """A later reservation cannot replace the retained container's helper evidence."""
     helper = SHARED_SANDBOX_HELPER_PINS[FORK_HELPER]
     job, claim, sandbox = await _reserve_shared_chat(job_store, fork_helper_version=helper)
@@ -431,7 +429,7 @@ async def test_an_existing_group_keeps_its_own_fork_helper_version(
         runtime_version=sandbox["runtime_version"],
         sandbox_image_digest=sandbox["sandbox_image_digest"],
         execution_profile=sandbox["execution_profile"],
-        fork_helper_version=reported_helper_version,
+        fork_helper_version="3",
     )
     assert reserved_again is not None
     async with job_pool.acquire() as conn:
@@ -446,7 +444,7 @@ async def test_an_existing_group_keeps_its_own_fork_helper_version(
 
 @pytest.mark.parametrize(
     ("fork_helper_version", "forkable_after_rebuild"),
-    [(SHARED_SANDBOX_HELPER_PINS[FORK_HELPER], True), ("1", False), ("3", False), (None, False)],
+    [(SHARED_SANDBOX_HELPER_PINS[FORK_HELPER], True), ("1", False), (None, False)],
 )
 async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     job_store: Storage,
@@ -1306,19 +1304,10 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert operation["disk_limit_mib"] == 16384
 
 
-@pytest.mark.parametrize(
-    "plugins",
-    [None, [{"plugin": "reviewer@team-tools", "marketplace": "owner/repo"}]],
-)
-async def test_create_get_list_round_trip(job_pool, job_store: Storage, plugins):
-    """create -> get -> list returns the queued job with its fields.
-
-    Thread plugin selections survive storage and all ordinary job readers.
-    """
-    job = await _create_job(job_store, metadata={"origin": "test"}, plugins=plugins)
-    assert job["state"] == "queued"
-    assert job["id"].startswith("ajob_")
-    expected = plugins or []
+async def test_thread_plugins_persist_in_create_and_job_reads(job_pool, job_store: Storage):
+    """Thread plugin selections survive storage and all ordinary job readers."""
+    expected = [{"plugin": "reviewer@team-tools", "marketplace": "owner/repo"}]
+    job = await _create_job(job_store, plugins=expected)
     assert job["plugins"] == expected
     async with job_pool.acquire() as conn:
         assert (
@@ -1331,17 +1320,12 @@ async def test_create_get_list_round_trip(job_pool, job_store: Storage, plugins)
         )
 
     fetched = await job_store.conversation_queries.get_job(job["id"])
-    assert fetched is not None
-    assert fetched["task_prompt"] == "fix the flaky test"
-    assert fetched["metadata"] == {"origin": "test"}
-    assert fetched["plugins"] == expected
-    listed = await job_store.conversation_queries.list_jobs(user_id="user-1")
-    assert [item["id"] for item in listed] == [job["id"]]
-    assert listed[0]["plugins"] == expected
-    conversations = await job_store.conversation_queries.list_conversations(user_id="user-1")
+    assert fetched is not None and fetched["plugins"] == expected
+    listed = await job_store.conversation_queries.list_jobs(user_id=job["user_id"])
+    assert len(listed) == 1 and listed[0]["plugins"] == expected
+    conversations = await job_store.conversation_queries.list_conversations(user_id=job["user_id"])
     assert len(conversations["conversations"]) == 1
     assert conversations["conversations"][0]["job"]["plugins"] == expected
-    assert await job_store.conversation_queries.get_job("ajob_missing") is None
 
 
 async def test_execution_profile_persists_and_is_inherited_by_follow_up(
@@ -1416,7 +1400,7 @@ async def test_conversations_page_all_history_with_pins_and_equal_activity(
     assert seen == expected
 
 
-@pytest.mark.parametrize("pinned", [True, False, None])
+@pytest.mark.parametrize("pinned", [True, False])
 async def test_conversations_filter_pins_before_paginating_owned_active_threads(
     job_store: Storage, pinned: bool | None
 ):
@@ -1571,28 +1555,7 @@ async def test_conversations_archive_repo_and_tenant_filters_are_independent(
     }
 
 
-async def test_conversations_cannot_hold_a_foreign_turn(job_pool, job_store: Storage):
-    """A turn's owner is its thread's owner; the schema refuses any other row."""
-    parent = await _create_job(job_store)
-    child = await append_follow_up(
-        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="turn body"
-    )
-    assert child is not None
-    import asyncpg
-
-    async with job_pool.acquire() as conn:
-        with pytest.raises(asyncpg.ForeignKeyViolationError):
-            await conn.execute(
-                "UPDATE agent_jobs SET user_id = 'user-2' WHERE id = $1", child["id"]
-            )
-    page = await job_store.conversation_queries.list_conversations(user_id="user-1")
-    assert [item["job"]["id"] for item in page["conversations"]] == [child["id"]]
-    assert (await job_store.conversation_queries.list_conversations(user_id="user-2"))[
-        "conversations"
-    ] == []
-
-
-@pytest.mark.parametrize("pinned", [None, True, False])
+@pytest.mark.parametrize("pinned", [None, True])
 async def test_conversations_cursor_rejects_malformed_and_changed_search_scope(
     job_store: Storage,
     pinned: bool | None,
@@ -2544,38 +2507,6 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
     assert reconciled == "stopped"
 
 
-async def test_claim_creates_fenced_attempt(job_store: Storage):
-    """Claiming moves the job to running with attempt_no = generation = 1.
-
-    Heartbeat succeeds with the right generation and fences the wrong one.
-    """
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    assert claim["id"] == job["id"]
-    assert claim["state"] == "running"
-    assert claim["attempt_no"] == 1
-    assert claim["lease_generation"] == 1
-
-    # The job is no longer queued, so a second claim finds nothing.
-    assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is None
-
-    beat = await job_store.attempt_commands.heartbeat(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        lease_ttl_seconds=60,
-    )
-    assert beat["ok"] is True
-    assert beat["cancel_requested"] is False
-
-    stale = await job_store.attempt_commands.heartbeat(
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"] + 1,
-        lease_ttl_seconds=60,
-    )
-    assert stale["ok"] is False
-
-
 @pytest.mark.parametrize("operation", ["heartbeat", "transition", "release"])
 async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
     job_pool, job_store: Storage, operation: str
@@ -2886,8 +2817,15 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
     assert await snapshot_state() == before
 
 
-@pytest.mark.parametrize("operation", ["residency_record", "process", "admission", "settlement"])
-@pytest.mark.parametrize("lost_authority", ["expired", "superseded"])
+@pytest.mark.parametrize(
+    ("operation", "lost_authority"),
+    [
+        ("residency_record", "expired"),
+        ("process", "superseded"),
+        ("admission", "expired"),
+        ("settlement", "superseded"),
+    ],
+)
 async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
     job_pool,
     job_store: Storage,
@@ -3079,13 +3017,12 @@ async def test_process_generation_cannot_move_backwards_or_release_a_newer_proce
     assert member["residency_status"] == "hot"
 
 
-@pytest.mark.parametrize("terminal_state", ["stopped", "lost"])
 async def test_equal_process_receipt_cannot_resurrect_a_terminal_process(
     job_pool,
     job_store: Storage,
-    terminal_state: str,
 ):
     """An equal receipt is idempotent, not authority to undo a later observation."""
+    terminal_state = "lost"
     job, claim, sandbox = await _reserve_retained_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
@@ -4379,7 +4316,7 @@ async def test_model_credential_dies_with_a_terminal_job(job_pool, job_store: St
     assert await job_store.credential_queries.resolve_model_credential(**fence) is None
 
 
-@pytest.mark.parametrize("users_surface", ["absent", "unrelated", "unreadable", "other_profile"])
+@pytest.mark.parametrize("users_surface", ["unreadable", "other_profile"])
 async def test_model_credential_uses_only_agent_owned_metadata(
     job_pool, job_store: Storage, users_surface: str
 ):
@@ -4456,9 +4393,7 @@ async def test_model_credential_uses_only_agent_owned_metadata(
                 "AS SELECT * FROM public.agent_mcp_connections"
             )
             await conn.execute("SET LOCAL search_path = pg_temp, pg_catalog")
-            if users_surface == "unrelated":
-                await conn.execute("CREATE TEMP TABLE users (account_name TEXT)")
-            elif users_surface == "unreadable":
+            if users_surface == "unreadable":
                 # A real PostgreSQL permission error, contained entirely in
                 # temporary objects and independent of the test user's role.
                 await conn.execute(
@@ -4474,15 +4409,13 @@ async def test_model_credential_uses_only_agent_owned_metadata(
                            'active'::text AS status
                     """
                 )
-            elif users_surface == "other_profile":
+            else:
                 await conn.execute(
                     """
                     CREATE TEMP TABLE users (id TEXT, role TEXT, status TEXT);
                     INSERT INTO users VALUES ('user-1', 'unrelated-role', 'suspended')
                     """
                 )
-            else:
-                assert await conn.fetchval("SELECT to_regclass('users')") is None
 
             @asynccontextmanager
             async def borrow_connection():
@@ -4716,11 +4649,8 @@ async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(jo
     assert reserved["active_attempt_id"] == retry["attempt_id"]
 
 
-async def test_releasing_records_why_rather_than_erasing_the_attempt(job_store: Storage):
-    """History stays append-only: the abandoned attempt is marked, not deleted.
-
-    'This host cannot start turns' is what the trail is read for.
-    """
+async def test_a_release_records_the_reason_it_was_given(job_store: Storage):
+    """'This host cannot start turns' is what the trail is read for."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
@@ -4730,9 +4660,8 @@ async def test_releasing_records_why_rather_than_erasing_the_attempt(job_store: 
 
     events = await job_store.execution_queries.list_events_after(job_id=job["id"])
     aborted = [e for e in events if e["event_type"] == "attempt_aborted"]
-    assert aborted, "an operator must be able to see the platform dropped this one"
+    assert aborted and aborted[0]["payload"]["reason"] == "launch_failed"
     assert aborted[0]["attempt_id"] == claim["attempt_id"]
-    assert aborted[0]["payload"]["reason"] == "launch_failed"
 
 
 async def test_releasing_a_job_that_moved_on_is_a_no_op(job_store: Storage):

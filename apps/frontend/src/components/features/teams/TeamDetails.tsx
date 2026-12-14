@@ -76,17 +76,27 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
     return () => controller.abort();
   }, [team.id, manager, reload, onChanged]);
 
-  /** Run one change, then re-read this team and, when asked, the team list. */
+  /**
+   * Run one change, then re-read this team and, when asked, the team list.
+   *
+   * A change that ends the role this card reads the team with (leaving,
+   * deleting, handing it over) re-reads only the list: asked again as that
+   * role, the team would answer 404 or 403, and the card would show an error
+   * until the list dropped it or opened it with the new role.
+   */
   const run = useCallback(
-    async (action: () => Promise<unknown>, { teamChanged = false } = {}) => {
+    async (
+      action: () => Promise<unknown>,
+      { teamChanged = false, ownRoleChanged = false } = {},
+    ) => {
       if (busy) return false;
       setBusy(true);
       setError(null);
       try {
         await action();
         setConfirming(null);
-        setReload((value) => value + 1);
-        if (teamChanged) onChanged();
+        if (!ownRoleChanged) setReload((value) => value + 1);
+        if (teamChanged || ownRoleChanged) onChanged();
         return true;
       } catch (cause) {
         setError(teamErrorMessage(t, cause));
@@ -217,7 +227,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                           confirming.kind === 'promote' ? 'admin' : 'member',
                         );
                       },
-                      { teamChanged: true },
+                      { teamChanged: true, ownRoleChanged: confirming.kind === 'transfer' },
                     )
                   }
                 />
@@ -321,7 +331,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
             onCancel={() => setConfirming(null)}
             onConfirm={() =>
               run(() => (confirming.kind === 'leave' ? leaveTeam(team.id) : deleteTeam(team)), {
-                teamChanged: true,
+                ownRoleChanged: true,
               })
             }
           />

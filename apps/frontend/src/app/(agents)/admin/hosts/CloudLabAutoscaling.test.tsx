@@ -112,11 +112,50 @@ const preferredNodes: CloudLabPreferredNodesSnapshot = {
   },
 };
 
+const chameleonCatalog: ComputeCatalog = {
+  ...catalog,
+  providers: [
+    ...catalog.providers,
+    {
+      id: 'chameleon',
+      label: 'Chameleon',
+      modes: ['attach', 'provision'],
+      capabilities: {},
+      connection_fields: [],
+      fields: [
+        { key: 'duration', label: 'Duration (hours)', type: 'number', default: 24 },
+        {
+          key: 'node_types',
+          label: 'Node types (top to bottom)',
+          type: 'string_list',
+          default: ['compute_zen3', 'compute_icelake_r650'],
+        },
+        { key: 'image', label: 'Image', type: 'text', default: 'CC-Ubuntu24.04' },
+      ],
+    },
+  ],
+};
+
+const chameleonConnections: ComputeConnection[] = [
+  ...connections,
+  {
+    id: 'chameleon-account',
+    name: 'TACC lease account',
+    provider_id: 'chameleon',
+    configuration: {},
+    status: 'verified',
+    masked_summary: 'Application credential configured',
+    revision: 1,
+    blocked_reasons: [],
+  },
+];
+
 function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabAutoscalingSnapshot {
   return {
     policy: {
       revision: 3,
       enabled: false,
+      provider_id: 'cloudlab',
       min_hosts: 1,
       max_hosts: 2,
       connection_id: 'cloudlab-account',
@@ -857,5 +896,91 @@ describe('CloudLab auto-scaling panel', () => {
     expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(7);
     expect(api.getCloudLabPreferredNodes).toHaveBeenCalledTimes(2);
     hidden.mockRestore();
+  });
+});
+
+describe('Chameleon auto-scaling', () => {
+  it('switches a pool with only released members to Chameleon leases', async () => {
+    const emptied = autoscaling({ profile_reservations: [] });
+    emptied.members = emptied.members.map((member) => ({ ...member, state: 'released' }));
+    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(emptied);
+    render(
+      <CloudLabAutoscaling
+        catalog={chameleonCatalog}
+        connections={chameleonConnections}
+        activeHost={null}
+      />,
+    );
+
+    chooseOption(await screen.findByLabelText('Provider'), 'Chameleon');
+
+    expect(screen.queryByLabelText('Profile parameters (JSON object)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('CloudLab project')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Preferred node types (top to bottom)')).toHaveValue(
+      'compute_zen3\ncompute_icelake_r650',
+    );
+    expect(screen.getByLabelText('Image')).toHaveAttribute('placeholder', 'CC-Ubuntu24.04');
+    chooseOption(screen.getByLabelText('Verified Chameleon account'), 'TACC lease account');
+    fireEvent.change(screen.getByLabelText('Initial duration (hours)'), {
+      target: { value: '12' },
+    });
+    fireEvent.change(screen.getByLabelText('Image'), { target: { value: 'CC-Ubuntu22.04' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+
+    await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
+    const { policy } = vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0];
+    expect(policy.provider_id).toBe('chameleon');
+    expect(policy.connection_id).toBe('chameleon-account');
+    expect(policy.configuration).toEqual({
+      duration: 12,
+      image: 'CC-Ubuntu22.04',
+      node_types: ['compute_zen3', 'compute_icelake_r650'],
+      host_key_source: 'registration',
+    });
+  });
+
+  it('keeps the provider while the pool still has members', async () => {
+    render(
+      <CloudLabAutoscaling
+        catalog={chameleonCatalog}
+        connections={chameleonConnections}
+        activeHost={null}
+      />,
+    );
+
+    expect(await screen.findByLabelText('Provider')).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Release every auto-scaled Host before the pool grows with another provider.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a saved Chameleon policy without polling CloudLab inventory', async () => {
+    const saved = autoscaling();
+    saved.policy = {
+      ...saved.policy,
+      provider_id: 'chameleon',
+      connection_id: 'chameleon-account',
+      configuration: {
+        duration: 48,
+        node_types: ['compute_cascadelake'],
+        host_key_source: 'registration',
+      },
+    };
+    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(saved);
+    render(
+      <CloudLabAutoscaling
+        catalog={chameleonCatalog}
+        connections={chameleonConnections}
+        activeHost={null}
+      />,
+    );
+
+    expect(await screen.findByRole('region', { name: 'Chameleon lease' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Initial duration (hours)')).toHaveValue(48);
+    expect(screen.getByRole('checkbox', { name: /Enable Chameleon auto-scaling/ })).toBeEnabled();
+    expect(screen.getByText(/Extend controller-owned Chameleon leases/)).toBeInTheDocument();
+    expect(api.getCloudLabPreferredNodes).not.toHaveBeenCalled();
   });
 });

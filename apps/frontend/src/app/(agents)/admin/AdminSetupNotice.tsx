@@ -26,6 +26,7 @@ export function AdminSetupNotice() {
   return (
     <div
       role="status"
+      lang="en"
       className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm leading-6 text-amber-950 shadow-subtle dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"
     >
       <span

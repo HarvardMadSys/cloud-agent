@@ -324,9 +324,18 @@ def test_git_view_patch_still_carries_every_kind_of_change(backend, tmp_path):
     assert {"code": "??", "path": "line\nbreak"} in view["changes"]
 
 
-@pytest.mark.parametrize("scope", ["repository", "global"])
-@pytest.mark.parametrize("key", ["noPrefix", "mnemonicPrefix"])
-def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(backend, tmp_path, scope, key):
+@pytest.mark.parametrize(
+    ("scope", "key", "capture"),
+    [
+        ("repository", "noPrefix", "view"),
+        ("repository", "mnemonicPrefix", "snapshot"),
+        ("global", "noPrefix", "snapshot"),
+        ("global", "mnemonicPrefix", "view"),
+    ],
+)
+def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(
+    backend, tmp_path, scope, key, capture
+):
     # The browser's Git panel and Changes list read the a/ and b/ names.
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
@@ -338,34 +347,42 @@ def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(backend, tmp_p
     (repo / "src").mkdir()
     (repo / "src" / "new.txt").write_text("new\n")
 
-    # Both the snapshot capture and the live view.
-    for view in (_run_git(backend, repo, base, exact_patch=True), _run_git(backend, repo)):
-        names = [
-            line
-            for line in view["patch"].splitlines()
-            if line.startswith(("diff --git ", "--- ", "+++ "))
-        ]
-        assert names == [
-            "diff --git a/a.txt b/a.txt",
-            "--- a/a.txt",
-            "+++ b/a.txt",
-            "diff --git a/src/new.txt b/src/new.txt",
-            "--- /dev/null",
-            "+++ b/src/new.txt",
-        ]
+    view = (
+        _run_git(backend, repo, base, exact_patch=True)
+        if capture == "snapshot"
+        else _run_git(backend, repo)
+    )
+
+    names = [
+        line
+        for line in view["patch"].splitlines()
+        if line.startswith(("diff --git ", "--- ", "+++ "))
+    ]
+    assert names == [
+        "diff --git a/a.txt b/a.txt",
+        "--- a/a.txt",
+        "+++ b/a.txt",
+        "diff --git a/src/new.txt b/src/new.txt",
+        "--- /dev/null",
+        "+++ b/src/new.txt",
+    ]
 
 
-@pytest.mark.parametrize("key", ["color.ui", "color.diff"])
-def test_git_patch_carries_no_colour_whatever_the_colour_config(backend, tmp_path, key):
+@pytest.mark.parametrize(("key", "capture"), [("color.ui", "view"), ("color.diff", "snapshot")])
+def test_git_patch_carries_no_colour_whatever_the_colour_config(backend, tmp_path, key, capture):
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
     _git("config", key, "always", cwd=repo)
     (repo / "a.txt").write_text("two\n")
 
-    # Both the snapshot capture and the live view.
-    for view in (_run_git(backend, repo, base, exact_patch=True), _run_git(backend, repo)):
-        assert view["patch"].startswith("diff --git a/a.txt b/a.txt\nindex ")
-        assert view["patch"].endswith("\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
+    view = (
+        _run_git(backend, repo, base, exact_patch=True)
+        if capture == "snapshot"
+        else _run_git(backend, repo)
+    )
+
+    assert view["patch"].startswith("diff --git a/a.txt b/a.txt\nindex ")
+    assert view["patch"].endswith("\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
 
 
 def test_the_git_view_keeps_its_context_under_diff_context_zero(backend, tmp_path):

@@ -380,6 +380,13 @@ export const validateComputeConnection = (id: string) =>
     `/compute-connections/${encodeURIComponent(id)}/validate`,
     {},
   );
+/** Refused while a server's records or the auto-scaling policy name it. */
+export const removeComputeConnection = (id: string, expectedRevision: number) =>
+  write<{ removed: true }>(
+    `/compute-connections/${encodeURIComponent(id)}`,
+    { expected_revision: expectedRevision },
+    'DELETE',
+  );
 
 export const resolveComputeOperation = (id: string, externalId: string) =>
   write<{ operation: ComputeOperation }>(`/compute-operations/${encodeURIComponent(id)}/resolve`, {
@@ -403,6 +410,11 @@ export interface CloudLabAutoscalingConfiguration {
   ssh_public_key?: string;
   node_types?: string[];
   node_type_binding?: string;
+  /** Chameleon only: OpenStack names resolved at the lease's site. */
+  image?: string;
+  flavor?: string;
+  network?: string;
+  public_network?: string;
   /** Autoscaled nodes always pin the key registered by their first-boot script. */
   host_key_source?: 'registration';
 }
@@ -420,6 +432,8 @@ export interface CloudLabSlotPolicy {
 export interface CloudLabAutoscalingPolicy {
   revision: number;
   enabled: boolean;
+  /** The provider the pool grows with; it changes only while the pool is empty. */
+  provider_id: 'cloudlab' | 'chameleon';
   min_hosts: number;
   max_hosts: number;
   connection_id: string | null;

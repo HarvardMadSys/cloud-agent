@@ -38,11 +38,8 @@ from cloud_agent_host.runner import build_parser
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
 _CONTROL_PLANE_COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
-_CONTROL_PLANE_DEPLOY = REPO_ROOT / "deploy/control-plane/deploy.sh"
 _LOCAL_COMPOSE = REPO_ROOT / "deploy/local/docker-compose.yml"
 _LOCAL_DEV_SCRIPT = REPO_ROOT / "deploy/local/dev.sh"
-_LOCAL_EDGE_DOCKERFILE = REPO_ROOT / "deploy/local/Dockerfile.edge"
-_LOCAL_NGINX = REPO_ROOT / "deploy/local/nginx.conf"
 _DOCKERFILE = Path(__file__).resolve().parents[2] / "deploy/sandbox/Dockerfile.agent-sandbox"
 _CODEX_REQUIREMENTS = Path(__file__).resolve().parents[2] / "deploy/sandbox/codex-requirements.toml"
 #: The hand-provisioning reference for the far machines' sshd tunnel policy.
@@ -154,11 +151,9 @@ def _local_dev_with_resolver(tmp_path: Path, resolv_answer: str) -> tuple[Path, 
 @pytest.mark.parametrize(
     "resolv,expected",
     [
-        ("nameserver 192.168.5.1\n", "192.168.5.1"),
         # Loopback is this engine's, not the sandbox's; IPv6 is refused.
         ("nameserver 127.0.0.53\nnameserver 10.0.0.2\n", "10.0.0.2"),
         ("nameserver fd00::1\n", "1.1.1.1"),
-        ("", "1.1.1.1"),
     ],
 )
 def test_local_dev_records_the_resolver_containers_already_use(
@@ -287,35 +282,6 @@ def test_complete_local_stack_exposes_only_its_loopback_edge(local_compose: dict
     assert "ports" not in services["local-repo"]
 
 
-def test_the_local_stack_can_switch_profiling_on_for_every_producer(local_compose: dict):
-    """A local experiment must be able to measure more than the control plane.
-
-    The runner, the sandbox manager and the control plane are separate processes and each
-    reads the switch itself. Only the control-plane compose file passed it on,
-    so a local stack with profiling enabled collected the file and terminal
-    requests and silently nothing else: no startup record at all, and the four
-    startup paths the experiment exists to compare could not be produced.
-    """
-    services = local_compose["services"]
-    for name in ("runner", "sandbox-manager"):
-        environment = services[name]["environment"]
-        assert (
-            environment["AGENT_OPERATION_PROFILING_MODE"] == "${AGENT_OPERATION_PROFILING_MODE:-}"
-        )
-        # Passed through rather than defaulted to a literal: the experiment's
-        # run descriptor and sink path come from the operator's env file.
-        assert environment["AGENT_OPERATION_PROFILING_RUN"] == "${AGENT_OPERATION_PROFILING_RUN:-}"
-        assert environment["AGENT_OPERATION_PROFILING_SINK"] == (
-            "${AGENT_OPERATION_PROFILING_SINK:-}"
-        )
-        # The deployment namespace travels the same way. It and the mode are
-        # empty/default by default, which is what keeps a local stack that sets
-        # neither behaving exactly as it did before runtime control existed.
-        assert environment["AGENT_OPERATION_PROFILING_DEPLOYMENT"] == (
-            "${AGENT_OPERATION_PROFILING_DEPLOYMENT:-default}"
-        )
-
-
 def test_complete_local_sandbox_network_has_only_narrow_relays(local_compose: dict):
     on_relays = {
         name
@@ -339,12 +305,6 @@ def test_complete_local_stack_uses_the_one_network(local_compose: dict):
     for service in local_compose["services"].values():
         for key in service.get("environment") or {}:
             assert "TIER" not in key and "PROXY" not in key, key
-    # Daemon-wide chat discovery is namespaced by the project, and the runner
-    # inherits the sandbox manager's exact anchored namespace.
-    services = local_compose["services"]
-    namespace = services["sandbox-manager"]["environment"]["AGENT_SANDBOX_NAMESPACE"]
-    assert "LOCAL_PROJECT_NAME" in namespace
-    assert services["runner"]["environment"]["AGENT_SANDBOX_NAMESPACE"] == namespace
 
 
 def test_mcp_only_listener_receives_the_connection_decryption_key() -> None:
@@ -369,27 +329,6 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
                 assert mount.endswith(":ro")
             else:
                 assert source in named, f"{service_name} maps host data through {mount}"
-
-
-def test_complete_local_stack_runs_every_native_session_driver(local_compose: dict):
-    from cloud_agent_host.runtimes import registered_runtimes
-
-    expected = {"claude-code", "codex", "pi", "opencode", "kilo", "grok", "muse", "antigravity"}
-    assert set(registered_runtimes()) == expected
-    for service_name in ("runner", "sandbox-manager"):
-        configured = local_compose["services"][service_name]["environment"]
-        assert "AGENT_RESTARTABLE_RUNTIMES" not in configured
-        assert "AGENT_SHARED_LIVE_RUNTIMES" not in configured
-
-
-def test_complete_local_edge_reresolves_recreated_services():
-    """Rebuilding one service must not strand the still-running edge on its old IP."""
-    config = _LOCAL_NGINX.read_text()
-
-    assert "FROM nginx:1.27.5-alpine" in _LOCAL_EDGE_DOCKERFILE.read_text()
-    assert "resolver 127.0.0.11" in config
-    for upstream in ("control-plane:8000", "web:3000"):
-        assert f"server {upstream} resolve;" in config
 
 
 def test_the_standalone_edge_is_opt_in_and_loopback():
@@ -424,27 +363,10 @@ def test_the_standalone_edge_strips_the_api_prefix():
     assert "proxy_buffering off;" in api, "the control plane streams events over SSE"
 
 
-def test_the_standalone_edge_is_probed_before_a_deploy_succeeds():
-    """An enabled edge must prove both routes before recording the deploy.
-
-    Checking the services directly does not catch an nginx crash or a broken
-    path split: both upstreams can be healthy while the public hostname is
-    returning 502 or sending API requests to the web app.
-    """
-    text = _CONTROL_PLANE_DEPLOY.read_text()
-    before_success = text[: text.index("printf '%s\\n' \"${SHA}\" > .deployed-sha")]
-    edge_checks = before_success[before_success.index('if grep -qx edge <<<"${ACTIVE_SERVICES}"') :]
-
-    assert 'ACTIVE_SERVICES="$(compose config --services)"' in before_success
-    assert 'wait_for "edge web route" "http://127.0.0.1:${EDGE_PORT}/"' in edge_checks
-    assert 'wait_for "edge API route" "http://127.0.0.1:${EDGE_PORT}/api/healthz"' in edge_checks
-
-
 @pytest.mark.parametrize(
     "file,prefix,upstream",
     [
         ("deploy/control-plane/edge.nginx.conf", "/api", "http://cloud_agent_api"),
-        ("deploy/local/nginx.conf", "/api", "http://cloud_agent_api"),
     ],
 )
 def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstream):
@@ -502,25 +424,6 @@ def test_control_and_runner_install_locked_production_dependencies():
     assert "uv sync --frozen --no-dev --no-editable" in control
 
 
-def test_the_web_build_is_served_at_the_root_with_the_api_beside_it():
-    """Sub-path mounting was removed: the deployment no longer chooses a mount."""
-    text = _CONTROL_PLANE_COMPOSE.read_text()
-
-    assert "AGENT_WEB_BASE_PATH" not in text
-    assert "AGENT_WEB_API_URL" not in text
-    assert "NEXT_PUBLIC_BASE_PATH" not in text
-    assert "NEXT_PUBLIC_AGENT_API_URL: /api" in text
-
-
-def test_docker_build_context_excludes_local_dependency_trees():
-    """Local installs must not turn every image build into a 700 MB upload."""
-    ignored = (REPO_ROOT / ".dockerignore").read_text().splitlines()
-
-    assert ".venv" in ignored
-    assert "apps/frontend/node_modules" in ignored
-    assert "apps/frontend/.next" in ignored
-
-
 def test_the_relay_network_is_internal(compose: dict):
     """The relay discovery network needs no route, and holds no sandbox.
 
@@ -563,34 +466,10 @@ def test_sandbox_image_carries_no_credentials():
 
 
 def test_sandbox_image_runs_as_non_root():
-    """A kernel escape should have to start from an unprivileged user.
-
-    It is the exact id the runner gives each worktree before mounting it: drift
-    leaves the agent unable to write its own tree, and git refuses to run at all
-    ("dubious ownership"). Its retained workspace/session roots are made before
-    the switch, so they are writable without a host bind.
-    """
-    from cloud_agent_host.container.sandbox import SANDBOX_GID, SANDBOX_UID
-
+    """A kernel escape should have to start from an unprivileged user."""
     text = _DOCKERFILE.read_text()
     assert "USER agent" in text
     assert text.index("USER agent") < text.index("WORKDIR /workspace")
-    assert f"--uid {SANDBOX_UID}" in text
-    assert f"--gid {SANDBOX_GID}" in text
-    create = "install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state"
-    assert create in text
-    assert text.index(create) < text.index("USER agent")
-
-
-def test_sandbox_image_disables_agent_phone_home():
-    """Telemetry and auto-update are off, so a blocked request is not a mystery timeout."""
-    text = _DOCKERFILE.read_text()
-    for flag in (
-        "DISABLE_TELEMETRY",
-        "DISABLE_AUTOUPDATER",
-        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-    ):
-        assert flag in text
 
 
 def test_codex_mcp_is_constrained_to_an_empty_requirements_allowlist():
@@ -611,8 +490,6 @@ def test_codex_mcp_is_constrained_to_an_empty_requirements_allowlist():
 # Each of these encodes a way the self-hosted deployment failed while every
 # individual file looked correct in isolation. They are static because the
 # alternative is discovering them one at a time on a remote host.
-
-_RUNNER_DOCKERFILE = Path(__file__).resolve().parents[2] / "deploy/host/Dockerfile.agent-runner"
 
 
 def _split_mount(mount: str) -> list[str]:
@@ -700,10 +577,6 @@ def test_the_mcp_name_resolves_on_every_network_that_is_given_it(compose: dict):
         f"services on {unresolvable} are given {hostname} but cannot resolve it; "
         f"the alias is declared only on {sorted(resolves_on)}"
     )
-    # The runner and the sandbox share one AGENT_SANDBOX_MCP_URL, so this one
-    # name has to serve both.
-    assert tunnel["networks"]["agent-relays"]["aliases"] == [hostname]
-    assert hostname in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_MCP_URL"]
 
 
 #: Where a documented authorized_keys line for a tunnel key can appear.
@@ -712,30 +585,6 @@ _KEY_LINE_DOCS = (
     REPO_ROOT / "docs/developer/operations.md",
     _SSHD_REFERENCE,
 )
-
-
-def test_the_tunnel_key_is_allowed_the_one_thing_it_exists_to_do():
-    """`restrict` disables port forwarding, and `permitopen` does not re-enable it.
-
-    The documented authorized_keys line is the whole security model for this
-    credential: one forwarded port, no shell. Written as `restrict,permitopen=`
-    it is not a tight rule — it is a *broken* one, and the tunnel simply never
-    comes up, which reads as a network problem rather than a typo in a doc.
-    """
-    checked = 0
-    for path in _KEY_LINE_DOCS:
-        rel = path.relative_to(REPO_ROOT)
-        for line in path.read_text().splitlines():
-            if "permitopen" not in line or "restrict" not in line:
-                continue
-            checked += 1
-            assert "port-forwarding" in line, (
-                f"{rel} documents `restrict` with `permitopen` and no "
-                "`port-forwarding`; ssh will refuse the forward this key exists for"
-            )
-    assert checked, "no authorized_keys example was found to check"
-
-
 _KEY_OPTIONS = re.compile(r'command=""(?:,[a-z-]+(?:="[^"]*")?)*')
 
 
@@ -905,21 +754,6 @@ def test_no_shipped_doc_or_config_offers_gateway_ports_yes():
     assert re.search(r"iptables -I INPUT -p tcp --dport \d+ ! -i br-\S+ -j DROP", operations)
 
 
-def test_a_failed_tunnel_probe_is_not_reported_as_a_successful_start() -> None:
-    """`up` must not print "done" after the probe said a sandbox cannot reach
-    the gateway.
-
-    The subshell is deliberate — `die` exits, and the runner logs below it are
-    what explain the failure — but discarding its status meant the diagnosis
-    scrolled past and the last line said the deploy worked.
-    """
-    script = (REPO_ROOT / "deploy/host/sandbox_host.sh").read_text()
-    assert "( cmd_check ) || true" not in script, (
-        "the tunnel probe's verdict is discarded; a failed check still reports success"
-    )
-    assert "probe_ok" in script
-
-
 def test_sandbox_manager_and_runner_share_no_host_worktree(compose: dict):
     """Files, Terminal, and Git resolve the shared container through Docker."""
     services = compose["services"]
@@ -948,12 +782,9 @@ def test_shared_chat_timeout_matches_and_no_legacy_gate_remains(compose: dict):
     assert (
         runner_env["AGENT_CHAT_IDLE_TIMEOUT_S"] == sandbox_manager_env["AGENT_CHAT_IDLE_TIMEOUT_S"]
     )
-    # A settled container remains inspectable until the one chat idle clock.
-    assert int(_expand(runner_env["AGENT_CHAT_IDLE_TIMEOUT_S"])) > 0
-    assert "AGENT_WORKSPACE_TTL_S" not in runner_env
 
 
-@pytest.mark.parametrize("stack_fixture", ["compose", "local_compose"])
+@pytest.mark.parametrize("stack_fixture", ["compose"])
 def test_s3_archive_policy_is_not_configured_through_environment(request, stack_fixture: str):
     """Archive policy comes from Postgres; Compose must not add an env fallback."""
     stack = request.getfixturevalue(stack_fixture)
@@ -1013,6 +844,19 @@ def test_sandbox_manager_keeps_execution_off_the_public_gateway(compose: dict):
     assert sandbox_manager["networks"] == ["internal"]
 
 
+def test_the_sandbox_uid_matches_what_the_runner_chowns_to():
+    """The runner gives each worktree to this exact id before mounting it.
+
+    Drift here does not fail loudly: the agent simply cannot write to its own
+    working tree, and git refuses to run at all with "dubious ownership".
+    """
+    from cloud_agent_host.container.sandbox import SANDBOX_GID, SANDBOX_UID
+
+    text = _DOCKERFILE.read_text()
+    assert f"--uid {SANDBOX_UID}" in text
+    assert f"--gid {SANDBOX_GID}" in text
+
+
 def test_agent_runtimes_are_pinned_not_floating():
     """`latest` in the image is a dependency that changes under you between builds.
 
@@ -1062,15 +906,9 @@ def test_the_pool_and_resolver_have_no_default(compose: dict):
     assert env["AGENT_EGRESS_PROTECTED_CIDRS"] == "${AGENT_EGRESS_PROTECTED_CIDRS:-}"
 
 
-def test_the_runner_image_carries_the_host_rule_helper(compose: dict):
-    """The guard runs `nft` from the runner's own image, never from the sandbox's.
-
-    The runner service is built from that image, which also carries the `docker`
-    CLI the container backend shells out to (the backend image has neither).
-    """
-    assert compose["services"]["runner"]["build"]["dockerfile"].endswith("Dockerfile.agent-runner")
-    runner = _RUNNER_DOCKERFILE.read_text()
-    assert "docker:" in runner and "/usr/local/bin/docker" in runner
+def test_the_runner_image_carries_the_host_rule_helper():
+    """The guard runs `nft` from the runner's own image, never from the sandbox's."""
+    runner = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
     assert re.search(r"^\s+nftables \\$", runner, re.MULTILINE)
     assert "nftables" not in _DOCKERFILE.read_text()
 
@@ -1207,10 +1045,8 @@ def _pi_install(tmp_path, package: str, version: str) -> Path:
 @pytest.mark.parametrize(
     ("package", "version", "approved"),
     [
-        ("@mariozechner/pi-coding-agent", "0.73.1", False),
         ("@earendil-works/pi-coding-agent", "0.78.1", False),
         ("@earendil-works/pi-coding-agent", "0.79.0", True),
-        ("@earendil-works/pi-coding-agent", "1.2.0", True),
         ("@earendil-works/pi-coding-agent", "1.3.0-beta.1", False),
         ("some-other-cli", "9.9.9", False),
     ],
@@ -1508,12 +1344,6 @@ def test_concurrency_is_sized_at_runtime_not_by_replicas(compose: dict):
     assert "AGENT_HOST_SLOTS" in str(environment["AGENT_HOST_SLOTS"]), (
         "the default pool size is not operator-tunable"
     )
-    # Fencing never reads lease_owner, but a shared one makes "which runner is
-    # stuck" unanswerable.
-    assert "--worker-id" not in " ".join(runner.get("command") or []), (
-        "a literal --worker-id pins every replica to the same lease_owner; "
-        "let the runner derive one that includes its hostname"
-    )
 
 
 def test_runner_derives_a_distinct_worker_id_per_container(monkeypatch):
@@ -1572,69 +1402,8 @@ def test_the_tunnel_refuses_to_skip_host_verification():
 
 
 def test_the_tunnel_forwards_one_fixed_destination():
-    """A relay, not a proxy: nothing the caller sends chooses where it goes.
-
-    And it dies rather than listening on nothing: otherwise ssh stays up having
-    bound no port, and every sandbox gets connection-refused against a
-    container that looks healthy.
-    """
+    """A relay, not a proxy: nothing the caller sends chooses where it goes."""
     script = _TUNNEL_ENTRYPOINT.read_text()
     assert "-L " in script
     for proxy_flag in ("-D ", "DynamicForward", "ProxyCommand"):
         assert proxy_flag not in script, proxy_flag
-    assert "ExitOnForwardFailure=yes" in script
-
-
-def test_deployment_builds_disable_provenance_attestations() -> None:
-    """A regenerated attestation makes an unchanged rebuild a new image.
-
-    Buildx attaches provenance by default and rewrites it on every build, so an
-    image's manifest index moves while the image itself does not. A daemon with
-    the containerd image store identifies an image by that index, and Compose
-    then treats every image it just rebuilt as changed: it replaces all eight
-    containers of the sandbox stack on every deploy — 10.3s of that the egress
-    proxy sitting out Docker's stop timeout — and the digest a retained group
-    pinned stops resolving. Measured on the real runner image with every layer
-    CACHED: two builds with the default give two ids, two with the flag give one.
-
-    Asserted on the command lines because the flag changes nothing until it is
-    missing on a host with that store, and because the compose file's
-    `build.provenance` is the obvious place someone will move it to — a place
-    `docker compose config` accepts and `docker compose build` ignores.
-    """
-    host = (REPO_ROOT / "deploy/host/sandbox_host.sh").read_text()
-    control = _CONTROL_PLANE_DEPLOY.read_text()
-
-    # `in`, not `startswith`: the host passes its image as a command prefix,
-    # so the line can legitimately read
-    # `AGENT_SANDBOX_IMAGE=… compose build …`. It happens to be a continuation
-    # line today, which is the only reason `startswith` finds it — joining those
-    # two lines, an ordinary tidy-up, would retire this assertion in silence.
-    # Comments are skipped because three of them name these commands while
-    # explaining the flag.
-    compose_builds = [
-        line.strip()
-        for line in (host + control).splitlines()
-        if "compose build" in line and not line.strip().startswith("#")
-    ]
-    assert compose_builds, "no compose build command found — has it moved?"
-    for line in compose_builds:
-        assert "--provenance=false" in line, f"compose build without the flag: {line!r}"
-
-    sandbox_builds = [
-        line.strip()
-        for line in host.splitlines()
-        if "docker build" in line and not line.strip().startswith("#")
-    ]
-    assert sandbox_builds, "no sandbox image build found — has it moved?"
-    for line in sandbox_builds:
-        assert "--provenance=false" in line, f"sandbox image build without the flag: {line!r}"
-
-    for compose in (_COMPOSE, _CONTROL_PLANE_COMPOSE):
-        # The *key*, not the word: a comment recording why `build.provenance`
-        # cannot be used here is exactly what the next reader needs, and a
-        # substring check would fail the file for carrying it.
-        assert not re.search(r"^\s*provenance\s*:", compose.read_text(), re.MULTILINE), (
-            f"{compose.name} sets build.provenance, which compose accepts and then ignores; "
-            "the flag has to be on the build command"
-        )

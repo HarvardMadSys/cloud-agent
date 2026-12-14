@@ -127,6 +127,7 @@ export function WorkspaceEnvironment({
   const runVersions = useRef(new Map<string, number>());
   const listedOutputs = useRef(new Map<string, string>());
   const localStarts = useRef(new Set<string>());
+  const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [skipArmed, setSkipArmed] = useState(false);
@@ -253,7 +254,11 @@ export function WorkspaceEnvironment({
       return 1500;
     }, 1500);
   }, [runs, visible]);
+  // While one request is out, the controls that send another are marked
+  // aria-disabled, not disabled, and a press does nothing: a browser takes
+  // focus from a disabled control, and a keyboard user would lose their place.
   async function perform(action: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -312,7 +317,13 @@ export function WorkspaceEnvironment({
       <div className="space-y-3 rounded-lg border border-border p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-foreground">{name}</h2>
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="truncate text-sm font-semibold text-foreground focus:outline-none"
+            >
+              {name}
+            </h2>
             {bound.environment_id ? (
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                 {t('environment.versionLabel', { revision: bound.revision ?? 0 })}
@@ -334,12 +345,15 @@ export function WorkspaceEnvironment({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="ui-button ui-button-secondary"
-                disabled={busy}
+                className="ui-button ui-button-secondary ui-button-held"
+                aria-disabled={busy}
                 onClick={() =>
                   void perform(async () => {
                     await retryWorkspaceEnvironment(jobId);
                     setReload((v) => v + 1);
+                    // The failed step goes, with this button, once preparation
+                    // starts again: focus goes to the environment's name.
+                    heading.current?.focus();
                   })
                 }
               >
@@ -348,9 +362,10 @@ export function WorkspaceEnvironment({
               {failed.phase === 'start' ? (
                 <button
                   type="button"
-                  className="ui-button ui-button-ghost"
-                  disabled={busy || skipArmed}
+                  className="ui-button ui-button-ghost ui-button-held"
+                  aria-disabled={busy || skipArmed}
                   onClick={() =>
+                    skipArmed ||
                     void perform(async () => {
                       await skipWorkspaceStart(jobId);
                       setSkipArmed(true);
@@ -405,8 +420,8 @@ export function WorkspaceEnvironment({
                     {running ? (
                       <button
                         type="button"
-                        className="ui-button ui-button-secondary"
-                        disabled={busy}
+                        className="ui-button ui-button-secondary ui-button-held"
+                        aria-disabled={busy}
                         onClick={() =>
                           void perform(async () => {
                             const result = await stopEnvironmentAction(run.id);
@@ -426,8 +441,8 @@ export function WorkspaceEnvironment({
                     ) : (
                       <button
                         type="button"
-                        className="ui-button ui-button-secondary"
-                        disabled={busy}
+                        className="ui-button ui-button-secondary ui-button-held"
+                        aria-disabled={busy}
                         onClick={() =>
                           void perform(async () => {
                             // The same key for a retry after a lost response, so
@@ -515,8 +530,8 @@ export function WorkspaceEnvironment({
             <div className="space-y-1">
               <button
                 type="button"
-                className="ui-button ui-button-secondary"
-                disabled={busy}
+                className="ui-button ui-button-secondary ui-button-held"
+                aria-disabled={busy}
                 onClick={() =>
                   void perform(async () => {
                     await refreshWorkspaceRuntime(jobId, bound.runtime_revision ?? 0);
@@ -532,10 +547,12 @@ export function WorkspaceEnvironment({
         </div>
       </details>
 
+      {/* The editor gives focus back on closing to the control that had it on
+          opening: this one keeps it while the editor loads. */}
       <button
         type="button"
-        className="ui-button ui-button-secondary"
-        disabled={busy}
+        className="ui-button ui-button-secondary ui-button-held"
+        aria-disabled={busy}
         onClick={() => void openEditor()}
       >
         {t(editLabel)}

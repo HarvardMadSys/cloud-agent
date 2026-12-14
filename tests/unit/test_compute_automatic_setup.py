@@ -688,7 +688,7 @@ async def test_setup_uses_only_the_control_machine_and_records_no_inference_mach
     assert len(harness.tunnels.calls) == calls
 
 
-@pytest.mark.parametrize("stale", ["gateway", "gateway_port"])
+@pytest.mark.parametrize("stale", ["gateway"])
 def test_a_setup_request_naming_an_inference_machine_is_refused(stale: str) -> None:
     with pytest.raises(ValidationError):
         request(**{stale: 8080})

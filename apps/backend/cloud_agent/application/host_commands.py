@@ -249,7 +249,7 @@ class HostCommands:
         if outcome == "autoscaling_managed":
             raise HostCommandError(
                 409,
-                f"{host!r} is managed by CloudLab autoscaling; its slot target is derived "
+                f"{host!r} is managed by autoscaling; its slot target is derived "
                 "from fresh capacity telemetry and cannot be edited directly.",
             )
         return before

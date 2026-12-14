@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
     from cloud_agent_host.supervisor.native_session_fork import NativeSessionForkResult
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+    from cloud_agent_shared.native_memories import NativeMemoryNote
     from cloud_agent_shared.operation_profiling import (
         StageRecorder,
     )
@@ -478,6 +479,7 @@ class SharedChatSessionSupervisor:
         start_seq: int | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
+        wait_until: float | None = None,
     ) -> SharedSessionLease:
         """Start one group if needed and lease only the addressed member."""
         return self._sessions.acquire(
@@ -492,6 +494,7 @@ class SharedChatSessionSupervisor:
             start_seq=start_seq,
             restore=restore,
             environment_snapshot=environment_snapshot,
+            wait_until=wait_until,
         )
 
     def ensure_resident(
@@ -591,6 +594,10 @@ class SharedChatSessionSupervisor:
     ) -> KeptLoginCopy | None:
         """A leased member's login when it changed since its marker; or mark ``mark``."""
         return self._sessions.kept_login(thread_id, token, mark=mark)
+
+    def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
+        """The notes a leased member's CLI keeps in the sandbox, read between its turns."""
+        return self._sessions.native_memories(thread_id, token)
 
     def settle(
         self,

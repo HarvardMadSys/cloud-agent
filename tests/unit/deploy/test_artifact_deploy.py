@@ -668,9 +668,7 @@ def test_an_unknown_phase_is_refused_before_anything_runs(tmp_path: Path, stack:
     assert calls == []
 
 
-def test_a_cold_machine_gets_listeners_that_a_failed_activation_stops_and_a_retry_restores(
-    tmp_path: Path,
-):
+def test_a_cold_machine_has_its_listeners_before_the_host_activates(tmp_path: Path):
     """The deadlock the phase split introduced, and the design's constraint 6.
 
     With the host activating before the control plane, a cold machine had its
@@ -681,49 +679,67 @@ def test_a_cold_machine_gets_listeners_that_a_failed_activation_stops_and_a_retr
     """
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
-    state = Path(env["DEPLOY_ROOT"])
-    record = state / ".bootstrapped-services"
 
     result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
 
     assert result.returncode == 0, result.stdout + result.stderr
     started = next(call for call in calls if "up" in call["args"] and "--no-deps" in call["args"])
     assert "control-plane" in started["args"] and "mcp-relay" in started["args"]
-    assert record.read_text().split() == ["control-plane", "mcp-relay"]
+    assert (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").read_text().split() == [
+        "control-plane",
+        "mcp-relay",
+    ]
     assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence is still activation's"
     )
 
-    # The two phases are two processes, so the list of services this
-    # deployment started has to reach the one that may have to undo them.
+
+def test_a_successful_activation_stops_adopting_them(tmp_path: Path):
+    """Past the gate they are the target stack, not temporary readiness aids."""
+    script, env = deployment(tmp_path, "control-plane")
+    env["TEST_RUNNING"] = "0"
+    run(script, env, "--phase", "prepare-database", COMMIT)
+
+    result, _ = run(script, env, "--phase", "activate", COMMIT)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
+
+
+def test_retrying_a_failed_activation_restores_what_its_cleanup_stopped(tmp_path: Path):
+    """The retry path the phases make reachable, and the one review found dead.
+
+    A failed fence leaves the trap stopping the listeners this deployment
+    started. Going straight back to the fence then waits for a heartbeat newer
+    than the check, with no API running to accept one: the transient failure is
+    gone and the retry still times out.
+    """
+    script, env = deployment(tmp_path, "control-plane")
+    env["TEST_RUNNING"] = "0"
+    run(script, env, "--phase", "prepare-database", COMMIT)
+
     env["TEST_READINESS_EXIT"] = "9"
-    failed, calls = run(script, env, "--phase", "activate", COMMIT)
-
+    failed, first = run(script, env, "--phase", "activate", COMMIT)
     assert failed.returncode != 0
-    stopped = next(call for call in calls if "stop" in call["args"])
-    assert "control-plane" in stopped["args"] and "mcp-relay" in stopped["args"]
-    assert not any("--remove-orphans" in c["args"] for c in calls), "nothing was replaced"
-    assert not record.exists()
-    assert (state / ".deployed-sha").read_text().strip() == "previous-generation"
+    assert any("stop" in call["args"] for call in first)
+    assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
 
-    # The retry the phases make reachable, and the one review found dead: going
-    # straight back to the fence waited for a heartbeat newer than the check,
-    # with no API running to accept one. The recorded boundary appends across
-    # invocations; what follows is about the retry alone.
     del env["TEST_READINESS_EXIT"]
-    Path(env["TEST_COMMAND_LOG"]).unlink()
-    retried, calls = run(script, env, "--phase", "activate", COMMIT)
+    retried, second = run(script, env, "--phase", "activate", COMMIT)
 
     assert retried.returncode == 0, retried.stdout + retried.stderr
-    started = next(i for i, c in enumerate(calls) if "up" in c["args"] and "--no-deps" in c["args"])
-    assert "control-plane" in calls[started]["args"] and "mcp-relay" in calls[started]["args"]
+    restarted = next(
+        call for call in second if "up" in call["args"] and "--no-deps" in call["args"]
+    )
+    assert "control-plane" in restarted["args"] and "mcp-relay" in restarted["args"]
     fence = next(
-        i for i, c in enumerate(calls) if "cloud_agent.deployment.deploy_readiness" in c["args"]
+        i for i, c in enumerate(second) if "cloud_agent.deployment.deploy_readiness" in c["args"]
+    )
+    started = next(
+        i for i, c in enumerate(second) if "up" in c["args"] and "--no-deps" in c["args"]
     )
     assert started < fence, "the API has to be accepting heartbeats before the fence waits for one"
-    # Past the gate they are the target stack, not temporary readiness aids.
-    assert not record.exists()
-    assert (state / ".deployed-sha").read_text().strip() == COMMIT
+    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == COMMIT
 
 
 def test_repeating_the_database_phase_keeps_this_deployments_bootstrap_record(

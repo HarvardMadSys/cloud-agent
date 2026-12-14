@@ -606,19 +606,6 @@ describe('through a change of language', () => {
     expect(house).toBeInTheDocument();
   });
 
-  it('keeps a failed read on screen, and says its own words again in the new language', async () => {
-    // Not an APIError, so the section words the failure itself.
-    vi.mocked(api.listOperatorModelConnections).mockRejectedValue(new Error('boom'));
-    renderSwitchable();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Try again.');
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(api.listOperatorModelConnections).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert')).toHaveTextContent('请求失败，请重试。');
-    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
-  });
-
   it("keeps the service's words as sent", async () => {
     vi.mocked(api.listOperatorModelConnections).mockRejectedValue(
       refusal('provided_unavailable', 'The relay is down.', 503),

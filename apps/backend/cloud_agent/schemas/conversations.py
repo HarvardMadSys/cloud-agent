@@ -268,9 +268,17 @@ class AgentThreadStatsResponse(BaseModel):
     #: output event, sandbox and CLI startup included. Not time to first token,
     #: which nothing on the platform measures.
     first_output_seconds: float | None = None
+    #: The runtime's raw input counter. Codex's includes the cache; Claude
+    #: Code's and pi's do not.
     input_tokens: int | None = None
     output_tokens: int | None = None
     cache_read_tokens: int | None = None
+    #: Codex reports a missing count as ``0``.
+    cache_write_tokens: int | None = None
+    #: Input not reported as a cache read or write; ``None`` when it cannot be
+    #: split.
+    uncached_input_tokens: int | None = None
+    #: Cache reads over all input; ``None`` when ``uncached_input_tokens`` is.
     cache_hit_ratio: float | None = None
     output_tokens_per_second: float | None = None
     tokens_source: str

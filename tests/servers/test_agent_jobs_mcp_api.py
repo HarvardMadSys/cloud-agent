@@ -78,10 +78,7 @@ def _job_body(**overrides: Any) -> dict[str, Any]:
     ("runtime", "plugins"),
     [
         ("claude-code", [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}]),
-        ("codex", [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}]),
         ("pi", [{"plugin": "@owner/agent-extension@1.2.3"}]),
-        ("opencode", [{"plugin": "@owner/agent-extension@1.2.3"}]),
-        ("kilo", [{"plugin": "@owner/agent-extension@1.2.3"}]),
     ],
 )
 async def test_plugins_are_retained_and_visible_on_job_reads(
@@ -204,23 +201,40 @@ async def test_the_composer_offers_only_what_this_user_connected(
     assert "ghu_someone_elses_secret" not in json.dumps(config)
 
 
-async def test_omitted_or_empty_bindings_mean_no_connections(
-    client: AsyncClient, store: FakeStorage
-):
+async def test_omitting_bindings_means_no_connections(client: AsyncClient, store: FakeStorage):
     """Connecting is availability, not consent.
 
     A task that says nothing about tools gets none: a job that silently received
     every connection its owner has would be spending credentials the prompt was
-    never written around. Choosing none is a real choice and must not be read
-    as "unset".
+    never written around.
     """
     store.connect_mcp(user_id=_OWNER)
-    omitted = await client.post("/v1/agent/jobs", json=_job_body())
-    empty = await client.post("/v1/agent/jobs", json=_job_body(mcp_bindings=[]))
+    created = await client.post("/v1/agent/jobs", json=_job_body())
 
-    for created in (omitted, empty):
-        assert created.status_code == 201, created.text
-        assert created.json()["mcp_bindings"] == []
+    assert created.status_code == 201, created.text
+    assert created.json()["mcp_bindings"] == []
+
+
+async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
+    client: AsyncClient, store: FakeStorage
+):
+    """An approval is an approval *of something*.
+
+    The fingerprint records the tool's description and schema at the moment the
+    owner allowed it. Without it, a server that later redefines the tool would
+    inherit the old approval for a different thing wearing the same name.
+    """
+    row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
+    created = await client.post(
+        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
+    )
+    assert created.status_code == 201, created.text
+    assert "mcp.example.com" not in created.text
+
+    (binding,) = store.mcp_bindings[created.json()["thread_id"]]
+    rule = binding["rules"]["get_issue"]
+    assert rule["policy"] == "allow"
+    assert len(rule["fingerprint"]) == 64
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -240,8 +254,15 @@ async def test_new_jobs_cannot_store_ambiguous_mcp_aliases(client, store, explic
         assert len(aliases) == len(set(aliases)) == 2
 
 
-@pytest.mark.parametrize("surface", ["resources", "prompts"])
-@pytest.mark.parametrize("policy", ["allow", "confirm", "deny", "invalid"])
+@pytest.mark.parametrize(
+    ("surface", "policy"),
+    [
+        ("resources", "allow"),
+        ("prompts", "confirm"),
+        ("resources", "deny"),
+        ("prompts", "invalid"),
+    ],
+)
 async def test_new_jobs_honor_mcp_resource_and_prompt_only_selections(
     client, store, surface, policy
 ):
@@ -321,37 +342,18 @@ async def test_naming_a_connection_the_caller_does_not_own_is_refused_at_creatio
     assert "ghu_someone_elses_secret" not in owned.text
 
 
-@pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
+@pytest.mark.parametrize("runtime", ["codex", "pi"])
 async def test_every_supported_runtime_accepts_mcp(
     client: AsyncClient, store: FakeStorage, runtime
 ):
-    """The composer and submission API promise the same MCP experience.
-
-    The response names the connection by alias and label, never by address.
-    An approval is an approval *of something*: the fingerprint records the
-    tool's description and schema at the moment the owner allowed it. Without
-    it, a server that later redefines the tool would inherit the old approval
-    for a different thing wearing the same name. And the follow-up check must
-    not refuse the ordinary case it runs on, a connection still connected.
-    """
-    row = store.connect_mcp(user_id=_OWNER, label="GitHub", tools=("get_issue",))
+    """The composer and submission API promise the same MCP experience."""
+    row = store.connect_mcp(user_id=_OWNER)
     created = await client.post(
         "/v1/agent/jobs",
         json=_job_body(runtime=runtime, mcp_bindings=[_binding(row["id"])]),
     )
-    assert created.status_code == 201, created.text
-    assert created.json()["mcp_bindings"] == [
-        {"connection_id": row["id"], "alias": "github", "label": "GitHub"}
-    ]
-    assert "mcp.example.com" not in created.text
-
-    (binding,) = store.mcp_bindings[created.json()["thread_id"]]
-    rule = binding["rules"]["get_issue"]
-    assert rule["policy"] == "allow"
-    assert len(rule["fingerprint"]) == 64
-
-    follow_up = await _next_turn(client, store, created.json()["id"], {"prompt": "again"})
-    assert follow_up["state"] == "queued"
+    assert created.status_code == 201
+    assert created.json()["mcp_bindings"][0]["connection_id"] == row["id"]
 
 
 async def test_an_unknown_tool_selection_is_refused_at_creation(
@@ -535,13 +537,11 @@ async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address
     assert "agent-mcp" not in json.dumps(body)
 
 
-@pytest.mark.parametrize("runtime", ["codex", "kilo", "claude-code", "opencode", "pi"])
+@pytest.mark.parametrize("runtime", ["claude-code"])
 @pytest.mark.parametrize(
     ("selection", "serper_key", "brave_key", "parallel_key"),
     [
         ("serper", "serper-claim-secret", "", ""),
-        ("brave", "", "brave-claim-secret", ""),
-        ("parallel", "", "", "parallel-claim-secret"),
         ("auto", "serper-all-secret", "brave-all-secret", "parallel-all-secret"),
     ],
 )

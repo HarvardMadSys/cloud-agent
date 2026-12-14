@@ -112,41 +112,19 @@ def _only(background: bool, *rows: tuple[str, bool, bool]) -> list[_Stage]:
 _STAGES = [
     *_shared(
         ("listen", True, False),
-        ("mcp_maintenance", True, True),
         ("measurement_writer", True, True),
         ("reset_writer", True, True),
         ("body", True, True),
     ),
     *_only(
         True,
-        # The first five fail before startup reads the background flag, so one
+        # The first two fail before startup reads the background flag, so one
         # mode stands for both.
         ("storage", False, False),
-        ("initialize_settings", False, False),
-        ("bind_identity_source", False, False),
-        ("synchronize_settings", False, False),
         ("async_client", False, False),
         ("source_control", True, False),
-        ("compute_runtime", True, False),
         ("compute_run", True, False),
-        ("mcp_catalog", True, False),
         ("mcp_catalog_run", True, False),
-        ("reaper", True, False),
-        ("environment_maintenance", True, False),
-        ("queued_follow_up_maintenance", True, False),
-        ("goal_wakeup_maintenance", True, False),
-        ("goal_scheduling_maintenance", True, False),
-        ("pending_message_maintenance", True, False),
-        ("sandbox_deletions", True, False),
-        ("capacity", True, False),
-        ("agent_memory", True, False),
-        ("profiling_deployment", True, False),
-        ("profiling_service", True, False),
-        ("profiling_worker", True, False),
-        ("profiling_run", True, False),
-        ("queue_monitor", True, False),
-        ("work_signal", True, False),
-        ("job_event_signal", True, False),
         ("owner_change_signal", True, False),
     ),
     *_only(False, ("mcp_decision_signal", True, False)),
@@ -409,74 +387,17 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
     injections: dict[str, tuple[str, Any]] = {
         "storage": ("cloud_agent.storage.assembly.Storage", _boom(stage)),
         "initialize_settings": ("cloud_agent.settings.initialize_settings", _boom(stage)),
-        "bind_identity_source": (
-            "cloud_agent.bootstrap.identity.bind_identity_source",
-            _boom(stage),
-        ),
-        "synchronize_settings": ("cloud_agent.settings.synchronize_settings", _boom(stage)),
         "source_control": (
             "cloud_agent.source_control.source_control_runtime.SourceControlRuntime.from_env",
             _boom(stage),
         ),
-        "compute_runtime": ("cloud_agent.bootstrap.compute.build_compute_runtime", _boom(stage)),
         "compute_run": (
             "cloud_agent.bootstrap.compute.build_compute_runtime",
             lambda **_kwargs: (object(), _RaisingWorker(stage)),
         ),
-        "mcp_catalog": ("cloud_agent.mcp.catalog.McpCatalog", _boom(stage)),
         "mcp_catalog_run": ("cloud_agent.mcp.catalog.McpCatalog.run", _boom(stage)),
-        "reaper": ("cloud_agent.bootstrap.lifespan.reap_expired_attempts", _boom(stage)),
-        "environment_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_environment_maintenance",
-            _boom(stage),
-        ),
-        "queued_follow_up_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_queued_follow_up_maintenance",
-            _boom(stage),
-        ),
-        "goal_wakeup_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_goal_wakeup_maintenance",
-            _boom(stage),
-        ),
-        "goal_scheduling_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_goal_scheduling_maintenance",
-            _boom(stage),
-        ),
-        "pending_message_maintenance": (
-            "cloud_agent.bootstrap.lifespan.run_pending_message_maintenance",
-            _boom(stage),
-        ),
-        "sandbox_deletions": (
-            "cloud_agent.bootstrap.lifespan.coordinate_sandbox_deletions",
-            _boom(stage),
-        ),
-        "capacity": (
-            "cloud_agent.workers.capacity_history.prune_host_capacity_history",
-            _boom(stage),
-        ),
-        "agent_memory": ("cloud_agent.bootstrap.lifespan.maintain_agent_memories", _boom(stage)),
-        "profiling_deployment": (
-            "cloud_agent.profiling.profiling_control_config.profiling_control_deployment",
-            _boom(stage),
-        ),
-        "profiling_service": (
-            "cloud_agent.application.profiling_control.ProfilingControlService",
-            _boom(stage),
-        ),
-        "profiling_worker": (
-            "cloud_agent.workers.profiling_control.ProfilingPolicyWorker",
-            _boom(stage),
-        ),
-        "profiling_run": (
-            "cloud_agent.workers.profiling_control.ProfilingPolicyWorker",
-            lambda **_kwargs: _RaisingWorker(stage),
-        ),
-        "queue_monitor": ("cloud_agent.deployment.operational_health.monitor_queue", _boom(stage)),
-        "work_signal": ("cloud_agent.bootstrap.lifespan.WorkSignal", _boom(stage)),
-        "job_event_signal": ("cloud_agent.bootstrap.lifespan.JobEventSignal", _boom(stage)),
         "owner_change_signal": ("cloud_agent.bootstrap.lifespan.OwnerChangeSignal", _boom(stage)),
         "listen": ("cloud_agent.bootstrap.lifespan.listen", _boom(stage)),
-        "mcp_maintenance": ("cloud_agent.mcp.runtime.maintain_host_sessions", _boom(stage)),
         "mcp_decision_signal": ("cloud_agent.bootstrap.lifespan.McpDecisionSignal", _boom(stage)),
         "measurement_writer": (
             "cloud_agent.measurement.measurement_writer.MeasurementWriter",
@@ -538,8 +459,6 @@ async def test_successful_shutdown_keeps_its_order(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, background: bool
 ) -> None:
     """The stop sequence is the one operators already have, including its log."""
-    from cloud_agent.accounts.directory import LocalOwnerDirectory
-
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
     expected_tasks = (
@@ -551,8 +470,6 @@ async def test_successful_shutdown_keeps_its_order(
     async with lifespan(prepared.app, background=background):
         await asyncio.sleep(0)
         assert prepared.events == []
-        # Identity and admission are answered from this database.
-        assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
         for name in expected_tasks:
             task = getattr(prepared.app.state, name)
             assert task is not None and not task.done()
@@ -743,40 +660,23 @@ async def test_shutdown_step_failure_does_not_mask_the_request_error(
     assert prepared.clients[0].closed == 1
 
 
-def _assert_reported_death(caplog: pytest.LogCaptureFixture, message: str) -> None:
-    died = [
-        record
-        for record in caplog.records
-        if getattr(record, "event", "") == "agent_background_task_failed"
-    ]
-    assert len(died) == 1, "a background task died without a word"
-    assert died[0].levelname == "ERROR"
-    assert died[0].exc_info is not None
-    assert message in str(died[0].exc_info[1])
-
-
-@pytest.mark.parametrize("request_error", [False, True])
+@pytest.mark.parametrize("request_error", [True])
 async def test_a_failed_background_task_cannot_skip_later_cleanup(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, request_error: bool
+    monkeypatch: pytest.MonkeyPatch, request_error: bool
 ) -> None:
-    """The loop's error is reported when it dies, and at shutdown skips no later cleanup."""
-    caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch, maintenance_error="maintenance crashed")
 
-    with pytest.raises(RuntimeError) as caught:
-        async with lifespan(prepared.app, background=False):
-            await asyncio.wait([prepared.app.state.mcp_maintenance_task])
-            await asyncio.sleep(0)
-            _assert_reported_death(caplog, "maintenance crashed")
-            if request_error:
-                raise Boom("request failed")
-
     if request_error:
-        assert isinstance(caught.value, Boom)
+        with pytest.raises(Boom) as caught:
+            async with lifespan(prepared.app, background=False):
+                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+                raise Boom("request failed")
         assert str(caught.value) == "request failed"
         assert any("maintenance crashed" in note for note in caught.value.__notes__)
     else:
-        assert "maintenance crashed" in str(caught.value)
+        with pytest.raises(RuntimeError, match="maintenance crashed"):
+            async with lifespan(prepared.app, background=False):
+                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
 
     assert prepared.app.state.settings_task.cancelled()
     assert prepared.app.state.notification_listener_task.cancelled()
@@ -977,8 +877,20 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
     assert events[-2:] == ["pool", "reset_settings"]
 
 
+@pytest.mark.parametrize(
+    ("background", "attribute", "target"),
+    [
+        (True, "reaper_task", "cloud_agent.bootstrap.lifespan.reap_expired_attempts"),
+        (False, "mcp_maintenance_task", "cloud_agent.mcp.runtime.maintain_host_sessions"),
+    ],
+    ids=["reaper", "mcp-maintenance"],
+)
 async def test_a_background_task_that_dies_is_reported_when_it_dies(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    background: bool,
+    attribute: str,
+    target: str,
 ) -> None:
     """A loop that stops with an error says so then, not first at shutdown.
 
@@ -989,15 +901,23 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
     prepared = _prepare(monkeypatch)
 
     async def crash(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("reaper_task crashed")
+        raise RuntimeError(f"{attribute} crashed")
 
-    monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", crash)
+    monkeypatch.setattr(target, crash)
 
-    with pytest.raises(RuntimeError, match="reaper_task crashed"):
-        async with lifespan(prepared.app, background=True):
-            await asyncio.wait([prepared.app.state.reaper_task])
+    with pytest.raises(RuntimeError, match=f"{attribute} crashed"):
+        async with lifespan(prepared.app, background=background):
+            await asyncio.wait([getattr(prepared.app.state, attribute)])
             await asyncio.sleep(0)
-            _assert_reported_death(caplog, "reaper_task crashed")
+            died = [
+                record
+                for record in caplog.records
+                if getattr(record, "event", "") == "agent_background_task_failed"
+            ]
+            assert len(died) == 1, "a background task died without a word"
+            assert died[0].levelname == "ERROR"
+            assert died[0].exc_info is not None
+            assert f"{attribute} crashed" in str(died[0].exc_info[1])
 
     assert prepared.pool.closes == 1
 

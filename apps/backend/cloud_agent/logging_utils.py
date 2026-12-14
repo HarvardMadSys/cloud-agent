@@ -10,14 +10,14 @@ because it is this service's own. The entrypoint installs a handler and keeps
 it, and :func:`apply_logging_settings` changes that handler when an
 administrator saves new settings.
 
-Call sites throughout this package already pass structured fields —
-``extra={"event": ..., "job_id": ..., "duration_ms": ...}`` — but the text
-format renders ``%(message)s`` and nothing else, so every one of those fields
-was discarded before it reached the log. The admin Settings page's JSON format
-renders them instead. Environment values bootstrap logging and seed settings
-on first startup. Text stays the default because it is what an operator reading
-``docker logs`` by eye already has, and changing that for everyone is not this
-switch's job.
+Call sites throughout this package pass structured fields —
+``extra={"event": ..., "job_id": ..., "duration_ms": ...}``. The text format
+appends them to the line as ``key=value``
+(:class:`~cloud_agent_shared.logging_utils.TextLogFormatter`); the admin
+Settings page's JSON format renders one object per record instead. Environment
+values bootstrap logging and seed settings on first startup. Text stays the
+default because it is what an operator reading ``docker logs`` by eye already
+has.
 """
 
 from __future__ import annotations
@@ -26,7 +26,11 @@ import logging
 import os
 from typing import Any
 
-from cloud_agent_shared.logging_utils import JsonLogFormatter, adopt_uvicorn_loggers
+from cloud_agent_shared.logging_utils import (
+    JsonLogFormatter,
+    TextLogFormatter,
+    adopt_uvicorn_loggers,
+)
 
 #: Set the control plane's log level without touching code or flags.
 ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
@@ -35,8 +39,6 @@ ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
 #: format. The entrypoint reads this during bootstrap; the saved admin value
 #: controls subsequent changes to the handler the control plane owns.
 ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
-
-_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 
 _process_handler: logging.StreamHandler[Any] | None = None
 _process_owns_uvicorn = False
@@ -63,7 +65,7 @@ def configure_process_logging(level: str | None = None, log_format: str | None =
     resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
     requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
     handler = logging.StreamHandler()
-    handler.setFormatter(JsonLogFormatter() if requested == "json" else logging.Formatter(_FORMAT))
+    handler.setFormatter(JsonLogFormatter() if requested == "json" else TextLogFormatter())
     logging.basicConfig(level=resolved, handlers=[handler])
     if handler in logging.getLogger().handlers:
         _process_handler = handler
@@ -90,7 +92,7 @@ def apply_logging_settings(level: str, log_format: str) -> bool:
     handler = _process_handler
     if handler is None or root.handlers != [handler]:
         return False
-    handler.setFormatter(JsonLogFormatter() if log_format == "json" else logging.Formatter(_FORMAT))
+    handler.setFormatter(JsonLogFormatter() if log_format == "json" else TextLogFormatter())
     handler.setLevel(level)
     root.setLevel(level)
     if log_format == "json" and not _process_owns_uvicorn:

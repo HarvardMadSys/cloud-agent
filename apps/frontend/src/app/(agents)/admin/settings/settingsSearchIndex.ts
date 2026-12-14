@@ -22,10 +22,17 @@ export interface SettingsSearchItem {
   label: string;
   description: string;
   section: string;
+  /**
+   * Its name as a search result, for an item whose words follow the interface's
+   * language; the panel names every other item in English.
+   */
+  opens?: string;
   tab: string;
   targetId: string;
   applicationKey?: string;
   keywords?: string[];
+  /** The language of its words, where it is not the page's English. */
+  lang?: string;
 }
 
 interface StaticSearchField {
@@ -98,7 +105,7 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 's3_uri',
     label: 'S3 bucket',
     description:
-      'Archives go to s3://<bucket>/cloud-agent/sandbox. Checkpoints and snapshots stored in a previous bucket are not restored after a change.',
+      'Archives go to s3://<bucket>/cloud-agent/sandbox. Choose the bucket once: it cannot be changed after the first checkpoint or environment snapshot is stored there, and moving a deployment to another bucket is not supported.',
     keywords: ['destination', 's3'],
   },
   {
@@ -234,17 +241,22 @@ export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
 
 /**
  * The Models tab, as search finds it. Its text follows the administrator's
- * language like the tab does, and the words an administrator would look for
- * lead to it in either.
+ * language like the tab does, `lang` says which, and the words an
+ * administrator would look for lead to it in either.
  */
-export function providedModelsSearchItem(t: Translator): SettingsSearchItem {
+export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
+    lang,
     label: t('adminModels.search.label'),
     description: t('adminModels.search.description'),
     section: t('adminModels.tab'),
     tab: 'models',
     targetId: PROVIDED_MODELS_TARGET,
+    opens: t('adminModels.search.open', {
+      label: t('adminModels.search.label'),
+      section: t('adminModels.tab'),
+    }),
     keywords: [
       'models',
       'provided models',
@@ -271,7 +283,13 @@ function normalizeSearch(text: string): string {
     .trim();
 }
 
-/** Search only setting metadata, never saved values, defaults, or editor drafts. */
+/**
+ * Search only setting metadata, never saved values, defaults, or editor drafts.
+ *
+ * A setting the query names comes before one that only mentions it, its exact
+ * name first of all: Enter opens the first result. Equal matches keep the
+ * page's order.
+ */
 export function searchSettingsItems(
   items: SettingsSearchItem[],
   query: string,
@@ -279,10 +297,19 @@ export function searchSettingsItems(
   const normalizedQuery = normalizeSearch(query);
   if (!normalizedQuery) return [];
   const terms = normalizedQuery.split(/\s+/);
-  return items.filter((item) => {
-    const text = normalizeSearch(
-      [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
-    );
-    return terms.every((term) => text.includes(term));
-  });
+  const rank = (item: SettingsSearchItem) => {
+    const label = normalizeSearch(item.label);
+    if (label === normalizedQuery) return 0;
+    return terms.every((term) => label.includes(term)) ? 1 : 2;
+  };
+  return items
+    .filter((item) => {
+      const text = normalizeSearch(
+        [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
+      );
+      return terms.every((term) => text.includes(term));
+    })
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
 }

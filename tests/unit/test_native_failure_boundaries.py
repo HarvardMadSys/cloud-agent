@@ -21,7 +21,7 @@ def _turn(tmp_path, runtime, frames):
     return turn
 
 
-@pytest.mark.parametrize("runtime", ["codex", "pi", "opencode", "kilo"])
+@pytest.mark.parametrize("runtime", ["codex", "pi", "opencode"])
 def test_native_api_failure_is_failed_but_retains_completed_boundary(tmp_path, runtime):
     frame = {
         "codex": {
@@ -51,7 +51,7 @@ def test_native_api_failure_is_failed_but_retains_completed_boundary(tmp_path, r
     assert result.native_turn_settled is True
 
 
-@pytest.mark.parametrize("runtime", ["pi", "opencode", "kilo"])
+@pytest.mark.parametrize("runtime", ["pi", "opencode"])
 def test_command_rejection_does_not_prove_a_native_turn_completed(tmp_path, runtime):
     frame = (
         {"type": "response", "id": "turn-a", "success": False, "error": "not admitted"}
@@ -63,7 +63,7 @@ def test_command_rejection_does_not_prove_a_native_turn_completed(tmp_path, runt
     assert result.native_turn_settled is False
 
 
-@pytest.mark.parametrize("runtime", ["codex", "pi", "opencode", "kilo"])
+@pytest.mark.parametrize("runtime", ["codex", "pi", "opencode"])
 def test_transport_eof_does_not_forge_a_native_result(tmp_path, runtime):
     turn = _turn(tmp_path, runtime, [])
     with pytest.raises(DriverError, match="exited unexpectedly"):

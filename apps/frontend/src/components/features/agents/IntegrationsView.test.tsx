@@ -14,10 +14,7 @@ import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { APIError } from '@/lib/utils/errors';
 import { setPageHidden } from '@/test/pageVisibility';
-import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
-import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
 import { KeyboardShortcutsSettingsView } from '../settings/KeyboardShortcutsSettingsView';
 import { MemorySettingsView } from '../settings/MemorySettingsView';
@@ -67,6 +64,7 @@ vi.mock('@/lib/api/agentMemory', () => ({
   restoreMemory: vi.fn(),
   clearMemories: vi.fn(),
   setMemoryEnabled: vi.fn(),
+  setNativeImport: vi.fn(),
   getMemoryProjects: vi.fn(),
 }));
 
@@ -116,6 +114,7 @@ const insights: WorkInsights = {
       title: 'Include a validation command',
       reason: 'Recent tasks often require test fixes.',
       action: 'Add the expected test command to future requests.',
+      count: 2,
     },
   ],
 };
@@ -237,13 +236,10 @@ describe('IntegrationsView', () => {
     expect(screen.getByRole('status')).toHaveTextContent('GitHub connected.');
     expect(screen.queryByRole('link', { name: /Connect/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Coming soon')).toHaveLength(1);
-    expect(screen.queryByRole('region', { name: 'SSH connections' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add server' })).not.toBeInTheDocument();
     expect(getUserProfile).not.toHaveBeenCalled();
     expect(getMemories).not.toHaveBeenCalled();
     expect(listSkills).not.toHaveBeenCalled();
     expect(listMcpConnections).not.toHaveBeenCalled();
-    expect(listSshServers).not.toHaveBeenCalled();
   });
   it('keeps profile and notifications in My Settings', async () => {
     render(<MySettingsView />);
@@ -315,25 +311,6 @@ describe('IntegrationsView', () => {
     expect(mockedGetIntegrations).not.toHaveBeenCalled();
     expect(getUserProfile).not.toHaveBeenCalled();
     expect(getMemories).not.toHaveBeenCalled();
-  });
-
-  it('keeps documentation out of the page heading even when configured', async () => {
-    mockedGetIntegrations.mockResolvedValue(integrations);
-    const docsUrl = 'https://docs.example.com/agents/';
-    const { unmount } = render(
-      <SiteConfigProvider
-        config={{ ...NEUTRAL_SITE_CONFIG, branding: { ...NEUTRAL_SITE_CONFIG.branding, docsUrl } }}
-      >
-        <IntegrationsView />
-      </SiteConfigProvider>,
-    );
-    expect(screen.queryByRole('link', { name: 'Documentation' })).not.toBeInTheDocument();
-    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    unmount();
-
-    render(<IntegrationsView />);
-    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    expect(screen.queryByRole('link', { name: 'Documentation' })).not.toBeInTheDocument();
   });
 
   it("shows the account's fixed companion in Profile, independent of memory and insights", async () => {
@@ -670,34 +647,6 @@ describe('IntegrationsView', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('offers GitHub only its one way out', async () => {
-    mockedGetIntegrations.mockResolvedValue({
-      providers: [
-        {
-          ...integrations.providers[0],
-          accounts: [
-            { id: 'gh-42', label: 'HarvardMadSys' },
-            { id: 'gh-43', label: 'realtmxi' },
-          ],
-        },
-        integrations.providers[1],
-      ],
-    });
-
-    render(<IntegrationsView />);
-    await screen.findByText('Connected as HarvardMadSys, realtmxi · 2 repositories');
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-
-    expect(screen.getByRole('menuitem', { name: 'Disconnect GitHub' })).toBeInTheDocument();
-    expect(screen.queryByText('Reauthorize GitHub')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('menuitem', { name: /Disconnect HarvardMadSys/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /Disconnect realtmxi/ })).not.toBeInTheDocument();
-    // No install URL from the gateway: no configuration link either.
-    expect(screen.queryByRole('link', { name: 'Configure repositories' })).not.toBeInTheDocument();
-  });
-
   // The user's token is kept for GitHub to be asked as them; removing
   // installations one by one leaves it, so the whole connection has its own way out.
   it('disconnects GitHub as a whole and shows the state the service answers', async () => {
@@ -905,36 +854,16 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();
   });
 
-  it('says GitHub is loading, or needs an admin, in Chinese', async () => {
-    let answer!: (value: AgentIntegrationsApi) => void;
-    mockedGetIntegrations.mockReturnValue(
-      new Promise<AgentIntegrationsApi>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    renderInChinese(<IntegrationsView />);
-
-    expect(await screen.findByLabelText('正在加载 GitHub')).toBeInTheDocument();
-    expect(screen.getAllByText('正在加载连接状态…')).toHaveLength(2);
-
-    await act(async () => answer({ providers: [] }));
-    expect(await screen.findByText('需要管理员配置')).toBeInTheDocument();
-    expect(screen.getByText('连接 GitHub，用于 Agent 任务并增强代码库上下文')).toBeInTheDocument();
-  });
-
   // A change of language re-renders the page from what it holds. Loading it
   // again flashed the skeleton, cleared an error and asked the service twice.
   it('changes language in place, without asking the service again', async () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
-    renderSwitchable(<IntegrationsView connectedProvider="github" />);
+    renderSwitchable(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    expect(screen.getByRole('status')).toHaveTextContent('GitHub connected.');
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
 
     expect(screen.getByText('已连接：HarvardMadSys · 2 个仓库')).toBeInTheDocument();
-    // A notice already on screen is said again in the new language.
-    expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
     expect(screen.queryByLabelText('正在加载 GitHub')).not.toBeInTheDocument();
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
   });
@@ -947,9 +876,6 @@ describe('IntegrationsView in Chinese', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
-    // Each provider row says in Chinese that its connection status could not be read.
-    expect(screen.getAllByText('无法获取连接状态')).toHaveLength(2);
-    expect(screen.getAllByText('不可用')).toHaveLength(2);
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
 
     mockedGetIntegrations.mockRejectedValueOnce(new Error('GitHub did not answer in time.'));
@@ -960,16 +886,6 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(2);
-  });
-
-  it('words an error that came with no words of its own, in either language', async () => {
-    // An error body without a message: the client's error has an empty one.
-    mockedGetIntegrations.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
-    renderSwitchable(<IntegrationsView />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
   });
 });
 

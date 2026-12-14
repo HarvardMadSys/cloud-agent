@@ -32,7 +32,7 @@ and run one at a time (:class:`RewriteLimiter`). The count is kept per process:
 with several replicas an owner may reach that number on each. It bounds a
 runaway client; the provider's own limits on the key bound spending.
 
-See "Prompt rewrite" in ``docs/developer/web-app.md``.
+See "Automatic prompt optimization" in ``docs/developer/web-app.md``.
 """
 
 from __future__ import annotations
@@ -182,14 +182,14 @@ class RewriteLimiter:
         self._forget(now)
         if user_id in self._running:
             raise PromptRewriteError(
-                "A rewrite of yours is still running. Wait for it or cancel it.",
+                "An optimization of yours is still running. Wait for it or cancel it.",
                 status_code=409,
                 error_type="rewrite_in_progress",
             )
         starts = self._starts.setdefault(user_id, deque())
         if len(starts) >= self._limit:
             raise PromptRewriteError(
-                "Too many rewrites in the last hour. Try again later.",
+                "Too many optimizations in the last hour. Try again later.",
                 status_code=429,
                 error_type="rewrite_limit",
             )
@@ -211,12 +211,12 @@ class RewriteLimiter:
 
 
 def _unavailable() -> PromptRewriteError:
-    return PromptRewriteError("Prompt rewriting is temporarily unavailable. Please try again.")
+    return PromptRewriteError("Prompt optimization is temporarily unavailable. Please try again.")
 
 
 def _not_available() -> PromptRewriteError:
     return PromptRewriteError(
-        "The selected model cannot be used for rewriting. Choose another model.",
+        "The selected model cannot be used for prompt optimization. Choose another model.",
         status_code=409,
         error_type="model_not_available",
     )
@@ -224,7 +224,7 @@ def _not_available() -> PromptRewriteError:
 
 def _invalid() -> PromptRewriteError:
     return PromptRewriteError(
-        "The model did not return a complete rewrite. Please try again.",
+        "The model did not return a complete optimized prompt. Please try again.",
         status_code=502,
         error_type="invalid_rewrite",
     )
@@ -248,7 +248,7 @@ def _stopped(stop: CheckStop, *, provided: bool) -> PromptRewriteError:
     message = (
         CHECK_MESSAGES[stop.category]
         if stop.category in _OWNER_CATEGORIES
-        else "The provider did not accept the rewrite request. Try another model."
+        else "The provider did not accept the optimization request. Try another model."
     )
     return PromptRewriteError(message, status_code=502, error_type="rewrite_provider_failed")
 

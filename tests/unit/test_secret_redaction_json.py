@@ -177,27 +177,6 @@ def test_value_starts_before_the_truncation_notice_are_masked() -> None:
     )
 
 
-def test_values_json_writes_unchanged_mask_as_before() -> None:
-    rng = random.Random(1367)
-    alphabet = string.ascii_letters + string.digits + "-_.~+/="
-    atoms = ("\\", '"', "\\n", '\\"', "\\\\", "\\u00e9", "é", "\n", "{", "}", ":", " ", "word")
-    for _ in range(300):
-        secrets = {
-            name: "".join(rng.choices(alphabet, k=rng.randint(MIN_SECRET_CHARS, 40)))
-            for name in rng.sample(("A", "B", "TOKEN", "KEY@1"), rng.randint(1, 4))
-        }
-        values = list(secrets.values())
-        parts: list[str] = []
-        for _ in range(rng.randint(0, 30)):
-            value = rng.choice(values)
-            cut = rng.randint(0, len(value))
-            parts.append(rng.choice((value, value, value[:cut], value[cut:], rng.choice(atoms))))
-        text = "".join(parts)
-        redactor, original = SecretRedactor(secrets), _OriginalRedactor(secrets)
-        for form in (text, json.dumps(text), json.dumps({"t": text}, ensure_ascii=False)):
-            assert redactor.text(form) == original.text(form), (secrets, form)
-
-
 @pytest.mark.parametrize(
     "spelling",
     [

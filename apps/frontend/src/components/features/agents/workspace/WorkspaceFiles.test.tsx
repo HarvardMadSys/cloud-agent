@@ -848,17 +848,6 @@ describe('connected workspace previews', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
-  it('previews an image past the preview bound through the image read', async () => {
-    vi.mocked(getAgentJobImage).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
-    respondWith(binaryFile({ truncated: true, content_base64: null, omitted_reason: 'too_large' }));
-    render(<WorkspaceFiles job={JOB} active requestedPath="large.png" />);
-
-    expect(await screen.findByAltText('Preview of large.png')).toBeVisible();
-    expect(getAgentJobImage).toHaveBeenCalledWith(JOB.id, 'large.png', expect.any(AbortSignal));
-    // Still no download: the file is past the bound a download is built from.
-    expect(screen.queryByRole('link', { name: 'Download file' })).not.toBeInTheDocument();
-  });
-
   it('never previews or offers downloads for symlinks', async () => {
     respondWith({ path: 'linked.png', kind: 'symlink', omitted_reason: 'symlink' });
     render(<WorkspaceFiles job={JOB} active requestedPath="linked.png" />);

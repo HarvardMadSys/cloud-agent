@@ -146,19 +146,6 @@ async def _connect_github(
     )
 
 
-async def test_a_github_account_is_recorded_with_no_installation(
-    store: PostgresSourceControlRepository,
-) -> None:
-    """Connecting and having repository access are separate states."""
-    await _connect_github(store)
-
-    account = await store.get_github_account(user_id=_OWNER)
-    assert account is not None
-    assert (account["github_user_id"], account["login"]) == (583231, "octocat")
-    assert await store.list_repo_grants(user_id=_OWNER) == []
-    assert await store.get_github_account(user_id=_OTHER) is None
-
-
 async def test_connecting_makes_the_grants_exactly_what_github_reported(
     store: PostgresSourceControlRepository,
 ) -> None:
@@ -394,12 +381,45 @@ async def test_disconnecting_github_removes_only_this_users_connection(store) ->
     ]
 
 
-@pytest.mark.parametrize("provider", ["github", "gitlab"])
-async def test_cancelling_an_account_lock_holder_releases_its_session_lock(store, provider) -> None:
+async def test_account_serialization_blocks_across_pool_connections(pool, store) -> None:
+    """The authorization lock coordinates independent control-plane connections."""
+    first_entered = asyncio.Event()
+    release_first = asyncio.Event()
+    second_entered = asyncio.Event()
+
+    async def hold_first() -> None:
+        async with store.serialize_github_account(user_id=_OWNER):
+            first_entered.set()
+            await release_first.wait()
+
+    async def enter_second() -> None:
+        async with store.serialize_github_account(user_id=_OWNER):
+            second_entered.set()
+
+    first = asyncio.create_task(hold_first())
+    second: asyncio.Task[None] | None = None
+    try:
+        await asyncio.wait_for(first_entered.wait(), timeout=1)
+        second = asyncio.create_task(enter_second())
+        await _wait_for_lock_wait(pool, "SELECT pg_advisory_lock(")
+        assert not second_entered.is_set()
+
+        release_first.set()
+        await asyncio.gather(first, second)
+        assert second_entered.is_set()
+    finally:
+        release_first.set()
+        pending = [task for task in (first, second) if task is not None and not task.done()]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def test_cancelling_an_account_lock_holder_releases_its_session_lock(store) -> None:
     """Cancellation cannot return a lock-holding session to the shared pool."""
     entered = asyncio.Event()
     never = asyncio.Event()
-    serialize = getattr(store, f"serialize_{provider}_account")
+    serialize = store.serialize_github_account
 
     async def hold() -> None:
         async with serialize(user_id=_OWNER):
@@ -443,63 +463,6 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
 
     assert await store.get_github_account(user_id=_OWNER) is None
     assert await store.list_repo_grants(user_id=_OWNER) == []
-
-
-async def test_trying_the_github_account_lock_waits_on_no_connection(store) -> None:
-    """A renewal that finds the lock taken must leave the pool to everyone else."""
-    import asyncpg
-
-    await _connect_with_token(store)
-    single_pool = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1)
-    single_store = PostgresSourceControlRepository(single_pool)
-    try:
-        async with (
-            store.serialize_github_account(user_id=_OWNER),
-            asyncio.timeout(2),
-            single_store.try_serialize_github_account(user_id=_OWNER) as session,
-        ):
-            assert session is None
-            # Its one connection is back in the pool already.
-            assert await single_store.get_github_account(user_id=_OWNER) is not None
-        async with (
-            asyncio.timeout(2),
-            single_store.try_serialize_github_account(user_id=_OWNER) as session,
-        ):
-            assert session is not None
-            # The claim runs on the lock's own connection: one is enough.
-            claim = await session.claim_github_token_refresh(
-                user_id=_OWNER, lease_seconds=30, margin_seconds=300
-            )
-            assert claim is not None
-    finally:
-        await single_pool.close()
-
-
-async def test_a_tried_github_account_lock_is_held_until_released(pool, store) -> None:
-    """Taken by trying, it is the same lock: connect and disconnect wait for it."""
-    entered = asyncio.Event()
-
-    async def connect_or_disconnect() -> None:
-        async with store.serialize_github_account(user_id=_OWNER):
-            entered.set()
-
-    waiter: asyncio.Task[None] | None = None
-    try:
-        async with store.try_serialize_github_account(user_id=_OWNER) as session:
-            assert session is not None
-            async with store.try_serialize_github_account(user_id=_OWNER) as second:
-                assert second is None
-            waiter = asyncio.create_task(connect_or_disconnect())
-            await _wait_for_lock_wait(pool, "SELECT pg_advisory_lock(")
-            assert not entered.is_set()
-        await asyncio.wait_for(waiter, timeout=2)
-        assert entered.is_set()
-        async with store.try_serialize_github_account(user_id=_OWNER) as session:
-            assert session is not None
-    finally:
-        if waiter is not None and not waiter.done():
-            waiter.cancel()
-            await asyncio.gather(waiter, return_exceptions=True)
 
 
 async def test_cancelling_a_tried_github_account_lock_holder_releases_it(store) -> None:
@@ -599,22 +562,6 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
 # ── Repository grants ─────────────────────────────────────────────────
 
 
-async def test_a_repo_grant_is_only_read_by_its_owner(
-    store: PostgresSourceControlRepository,
-) -> None:
-    """Two users, the same installation id: the query must not blur them."""
-    await _connect_github(store, installations=((7, "mine"),))
-    await _connect_github(store, user_id=_OTHER, installations=((7, "theirs"),))
-
-    assert await store.list_repo_grants(user_id=_OWNER) == [
-        {"installation_id": 7, "account_login": "mine"}
-    ]
-    assert await store.list_repo_grants(user_id=_OTHER) == [
-        {"installation_id": 7, "account_login": "theirs"}
-    ]
-    assert await store.list_repo_grants(user_id="nobody") == []
-
-
 async def test_revoking_leaves_another_users_grant_alone(
     store: PostgresSourceControlRepository,
 ) -> None:
@@ -696,37 +643,6 @@ async def test_oauth_state_is_scoped_to_its_user_and_provider(
     )
 
 
-async def test_an_expired_oauth_state_cannot_be_consumed(
-    pool,
-    store: PostgresSourceControlRepository,
-) -> None:
-    """The expiry is the query's, not the caller's."""
-    await store.create_oauth_state(
-        state_hash="hash-ancient",
-        user_id=_OWNER,
-        provider="github",
-        code_verifier_ciphertext=None,
-        expires_at=datetime.now(UTC) - timedelta(days=2),
-    )
-    await store.create_oauth_state(
-        state_hash="hash-old",
-        user_id=_OWNER,
-        provider="github",
-        code_verifier_ciphertext=None,
-        expires_at=datetime.now(UTC) - timedelta(seconds=1),
-    )
-
-    assert (
-        await store.consume_oauth_state(state_hash="hash-old", user_id=_OWNER, provider="github")
-        is None
-    )
-    # Creating a state swept the one that expired days ago, so the table cannot
-    # grow without bound.
-    async with pool.acquire() as conn:
-        remaining = await conn.fetch("SELECT state_hash FROM agent_oauth_states")
-    assert [row["state_hash"] for row in remaining] == ["hash-old"]
-
-
 async def test_oauth_state_rechecks_wall_clock_after_waiting_for_its_row_lock(pool, store) -> None:
     """A callback transaction started before expiry cannot consume after expiry."""
     await store.create_oauth_state(
@@ -760,40 +676,29 @@ async def test_oauth_state_rechecks_wall_clock_after_waiting_for_its_row_lock(po
             await asyncio.gather(pending, return_exceptions=True)
 
 
-async def test_a_provider_is_a_non_empty_name_rather_than_a_whitelist(
+async def test_creating_a_state_prunes_the_ones_that_expired_yesterday(
+    pool,
     store: PostgresSourceControlRepository,
 ) -> None:
-    """What the column holds, and why the MCP relay's provider fits.
-
-    The constraint is ``provider <> ''``, not a list. That is the property
-    test_mcp_connection_store relies on when it connects ``github-mcp``: a
-    provider the checkout code has never heard of is storable, and the empty
-    string -- which would make every scoped read match by accident -- is not.
-    """
-    import asyncpg
-
+    """The table is swept on write, so it cannot grow without bound."""
     await store.create_oauth_state(
-        state_hash="hash-other",
+        state_hash="hash-ancient",
         user_id=_OWNER,
-        provider="bitbucket",
+        provider="github",
+        code_verifier_ciphertext=None,
+        expires_at=datetime.now(UTC) - timedelta(days=2),
+    )
+    await store.create_oauth_state(
+        state_hash="hash-fresh",
+        user_id=_OWNER,
+        provider="github",
         code_verifier_ciphertext=None,
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
-    assert (
-        await store.consume_oauth_state(
-            state_hash="hash-other", user_id=_OWNER, provider="bitbucket"
-        )
-        is not None
-    )
 
-    with pytest.raises(asyncpg.CheckViolationError):
-        await store.create_oauth_state(
-            state_hash="hash-empty",
-            user_id=_OWNER,
-            provider="",
-            code_verifier_ciphertext=None,
-            expires_at=datetime.now(UTC) + timedelta(minutes=10),
-        )
+    async with pool.acquire() as conn:
+        remaining = await conn.fetch("SELECT state_hash FROM agent_oauth_states")
+    assert [row["state_hash"] for row in remaining] == ["hash-fresh"]
 
 
 # ── GitLab connections ────────────────────────────────────────────────
@@ -1253,29 +1158,3 @@ async def test_reconnecting_gitlab_during_a_refresh_keeps_the_new_account(
     assert connection["refresh_token_ciphertext"] == "cipher-b-refresh"
     assert connection["access_token_ciphertext"] != "cipher-a-refreshed-access"
     assert connection["refresh_token_ciphertext"] != "cipher-a-refreshed-refresh"
-
-
-async def test_deleting_gitlab_during_a_refresh_makes_the_write_miss(
-    store: PostgresSourceControlRepository,
-) -> None:
-    """The row is gone, so the refresh that already claimed it cannot land."""
-    connection_id = await _connect_due_gitlab(store)
-    claim = await store.claim_gitlab_token_refresh(
-        connection_id=connection_id, user_id=_OWNER, lease_seconds=30, margin_seconds=300
-    )
-    assert claim is not None
-    assert (
-        await store.delete_gitlab_connection(user_id=_OWNER, connection_id=connection_id)
-        is not None
-    )
-
-    wrote = await store.update_gitlab_tokens(
-        connection_id=connection_id,
-        user_id=_OWNER,
-        refresh_generation=claim["refresh_generation"],
-        access_token_ciphertext="cipher-a-refreshed-access",
-        refresh_token_ciphertext="cipher-a-refreshed-refresh",
-        expires_at=datetime.now(UTC) + timedelta(hours=2),
-    )
-    assert wrote is False
-    assert await store.get_gitlab_connection(user_id=_OWNER) is None

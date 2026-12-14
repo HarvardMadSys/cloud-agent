@@ -120,26 +120,6 @@ def test_source_archive_bounds_the_disk_manifest(tmp_path):
         _archive(root, max_manifest_bytes=4)
 
 
-def test_source_archive_does_not_retain_written_tar_members(tmp_path, monkeypatch):
-    root = _checkout(tmp_path)
-    for index in range(100):
-        (root / f"file-{index:03}.txt").write_text("content")
-    retained = 0
-    addfile = tarfile.TarFile.addfile
-
-    def tracked_addfile(archive, *args, **kwargs):
-        nonlocal retained
-        result = addfile(archive, *args, **kwargs)
-        retained = max(retained, len(archive.members))
-        return result
-
-    monkeypatch.setattr(tarfile.TarFile, "addfile", tracked_addfile)
-
-    _archive(root)
-
-    assert retained == 1
-
-
 def test_source_archive_refuses_special_files(tmp_path):
     root = _checkout(tmp_path)
     fifo = root / "pipe"

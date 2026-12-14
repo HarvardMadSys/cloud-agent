@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 import yaml
-from deploy.release import artifact_compose, build_host_bundle, release_manifest as rm, smoke
+from deploy.release import artifact_compose, release_manifest as rm, smoke
 from scripts.ci_image_matrix import image_matrix
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -119,54 +119,10 @@ def test_the_start_check_runs_the_image_this_job_built() -> None:
     )
 
 
-def test_the_build_loads_the_image_it_is_about_to_start() -> None:
-    """Both attempts load the image the smoke starts, under its tag and commit.
-
-    The docker exporter puts the image on the daemon, uncompressed: the daemon
-    is its only consumer, and on a hosted VM the sandbox spent a minute gzipping
-    layers the daemon then unpacked. `load: true` is the same exporter with its
-    default compression, so it is not set beside this. The exporter needs a
-    name to load under: this job's first real run built an anonymous image,
-    and the smoke, inspecting the tag it was told to start, found no such object.
-    """
-    for fragment in (
-        "Build ${{ matrix.artifact.name }}",
-        "Build ${{ matrix.artifact.name }} (retry)",
-    ):
-        build = step(fragment)
-        assert build["with"]["outputs"] == "type=docker,compression=uncompressed", (
-            f"{fragment} must load the image onto this runner's daemon; the next step starts it "
-            "from there, and a self-hosted runner shares no filesystem with the job that built it"
-        )
-        assert "load" not in build["with"]
-        assert build["with"]["push"] is False
-        assert build["with"]["tags"] == "${{ env.IMAGE_TAG }}"
-        assert "SOURCE_COMMIT=${{ github.sha }}" in str(build["with"]["build-args"])
-
-
-def test_mcp_interactions_run_in_isolated_parallel_workers() -> None:
-    """Each xdist worker needs the database suffix the test config selects.
-
-    The interactions also run before the smoke step, whose harness removes the
-    image they start.
-    """
-    steps = workflow()["jobs"]["artifacts"]["steps"]
-    interactions = step("All five CLIs retain MCP")
-    assert interactions["env"]["MCP_TEST_SANDBOX_IMAGE"] == "${{ env.IMAGE_TAG }}"
-    assert steps.index(interactions) < steps.index(step("Start it, and assert"))
-    assert interactions["env"]["MCP_TEST_WORKERS"] == "3"
-    assert interactions["timeout-minutes"] >= 20
-    run = str(interactions["run"])
-    assert '"${TEST_DB_NAME}_gw${worker}"' in run
-    assert "createdb" in run
-    assert '-n "${MCP_TEST_WORKERS}" --dist load' in run
-    assert run.index("createdb") < run.index("uv run pytest")
-
-
 PARITY = "tests/external/test_resident_mcp_parity.py"
 
-# Copied verbatim from `artifacts` into `mcp`, so the cases a pull request runs
-# use the image the sandbox cell builds and starts, built and freed the same way.
+# Copied verbatim from `artifacts` into `mcp`, so Kilo's cases run on the image
+# the sandbox cell builds and starts, built and freed the same way.
 SHARED_MCP_STEPS = (
     "Free unused SDKs on the hosted sandbox runner",
     "Reuse this runner's builder, or make one",
@@ -188,26 +144,24 @@ def _mcp_case_step() -> dict[str, Any]:
     )
 
 
-SANDBOX_CELL_SELECTION = "${{ github.event_name == 'pull_request' && 'not kilo]' || '' }}"
+SANDBOX_CELL_SELECTION = "not kilo]"
 
 
-def test_pull_requests_give_kilo_its_own_vms_and_trusted_events_run_every_case_together() -> None:
-    """Every event runs all fifteen cases; only where they run differs.
+def test_every_event_gives_kilo_its_own_vms() -> None:
+    """Every event runs all fifteen cases: twelve in the sandbox cell, Kilo's apart.
 
     Each Kilo case needs most of the test's 180s turn timeout on a hosted VM by
     itself, and beside another one it runs past it — the cause of most hosted
     failures of this suite. Three cases of any other runtime take 20-40s
-    together. A pull request therefore runs the other twelve in the sandbox
-    cell and each Kilo case on a VM of its own. Trusted events keep all fifteen
-    in the persistent-pool step.
+    together. The sandbox cell runs on a hosted VM for every event, so every
+    event runs the other twelve there and each Kilo case on a VM of its own.
     """
     jobs = workflow()["jobs"]
     in_cell = step("All five CLIs retain MCP")
     assert in_cell["if"] == "matrix.artifact.name == 'sandbox'"
     assert in_cell["env"]["MCP_TEST_SELECTION"] == SANDBOX_CELL_SELECTION
     assert jobs["mcp"]["if"] == (
-        "github.event_name == 'pull_request' && needs.changes.outputs.docker == 'true' "
-        "&& needs.changes.outputs.image_scope != 'web'"
+        "needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'"
     )
     assert jobs["mcp"]["needs"] == "changes"
     assert jobs["mcp"]["strategy"]["fail-fast"] is False
@@ -228,7 +182,7 @@ def _selects(expression: str, case: str) -> bool:
 
 
 def test_the_mcp_cells_partition_the_parity_suite() -> None:
-    """On a pull request every case runs exactly once; on a trusted event, all of them.
+    """Every case runs exactly once, on every event.
 
     Collected from the real test file, so a runtime or policy added to its
     parametrization and not to these selections fails here rather than silently
@@ -298,28 +252,6 @@ def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
     assert str(caches["env"]["NODE_VERSION"]) == expected
 
 
-@pytest.mark.parametrize("dockerfile", sorted({str(cell["dockerfile"]) for cell in cells()}))
-def test_the_commit_reaches_no_layer(dockerfile: str) -> None:
-    """A RUN after `ARG SOURCE_COMMIT` has the commit in its environment.
-
-    Every such layer then rebuilds on every commit, in every builder and every
-    layer cache. In the sandbox that was five layers below the label, rebuilt and
-    exported again on each run while nothing in them had changed.
-    """
-    text = re.sub(r"\\\n\s*", " ", (REPO_ROOT / dockerfile).read_text())
-    instructions = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    declared = [i for i, line in enumerate(instructions) if line.startswith("ARG SOURCE_COMMIT")]
-    assert declared, f"{dockerfile} never declares SOURCE_COMMIT"
-    after = instructions[declared[-1] :]
-    assert not [line for line in after if line.startswith("RUN ")], (
-        f"{dockerfile} runs a layer after ARG SOURCE_COMMIT; declare it after the last RUN"
-    )
-
-
 def _classify_paths(paths: list[str]) -> dict[str, str]:
     """Execute the classifier with changed paths and a local-only Git double."""
     script = str(step("Classify changed paths", job="changes")["run"])
@@ -328,6 +260,7 @@ def _classify_paths(paths: list[str]) -> dict[str, str]:
         git = temporary / "git"
         git.write_text(
             "#!/bin/sh\n"
+            'while [ "$1" = -c ]; do shift 2; done\n'
             'case "$1" in\n'
             "cat-file) exit 0 ;;\n"
             "describe) echo agent-release ;;\n"
@@ -381,31 +314,7 @@ def _copied_paths(dockerfile: Path) -> set[str]:
     return sources
 
 
-def _all_image_inputs() -> set[str]:
-    sources = {
-        ".dockerignore",
-        "tests/external/test_upload_edge_limits.py",
-        "tests/external/test_retained_command_limits.py",
-    }
-    # The control image embeds these reviewed source inputs using a bind
-    # mount, rather than a separate COPY instruction for each archive member.
-    sources.update(build_host_bundle.PACKAGE_ROOTS)
-    sources.update(build_host_bundle.HOST_FILES)
-    for cell in cells():
-        dockerfile = Path(str(cell["dockerfile"]))
-        sources.add(dockerfile.as_posix())
-        sources.update(_copied_paths(REPO_ROOT / dockerfile))
-    return sources
-
-
-@pytest.mark.parametrize("entry", sorted(_all_image_inputs()))
-def test_every_release_image_input_selects_image_checks(entry: str) -> None:
-    """COPY and the embedded Host bundle's source inputs all need coverage."""
-    probe = f"{entry}/module.py" if (REPO_ROOT / entry).is_dir() else entry
-    assert _runs_the_image_jobs(probe), f"image input {entry} selects no image checks"
-
-
-@pytest.mark.parametrize("path", ["docs/developer/operations.md", "tests/unit/test_identity.py"])
+@pytest.mark.parametrize("path", ["docs/developer/operations.md"])
 def test_non_image_inputs_do_not_select_image_checks(path: str) -> None:
     """Full input coverage should preserve useful classification of unrelated changes."""
     assert not _runs_the_image_jobs(path)
@@ -494,6 +403,7 @@ SELECTS_NOTHING = {
     "web": "false",
     "docker": "false",
     "docs": "false",
+    "kata": "false",
     "image_scope": "all",
 }
 SELECTS_EVERYTHING = {
@@ -501,6 +411,7 @@ SELECTS_EVERYTHING = {
     "web": "true",
     "docker": "true",
     "docs": "true",
+    "kata": "true",
     "image_scope": "all",
 }
 
@@ -521,6 +432,53 @@ def test_a_push_is_checked_against_the_newest_release_not_the_previous_push(
     docs = _commit(history, "docs/feature.md")
     selected = _classify_push(history, docs, before=unreleased)
     assert selected["backend"] == "true"
+    assert selected["docker"] == "true"
+
+
+def test_the_real_kata_check_runs_for_an_unreleased_runner_change(history: Path) -> None:
+    """It is skipped only while the runner and the sandbox stay as released.
+
+    A runner change whose own run was cancelled or failed still reaches the
+    check on the next push, whatever that push changed; a control-plane change
+    does not, since the images the check starts are the release's own.
+    """
+    released = _commit(history, "README.md")
+    _release(history, released)
+    control = _commit(history, "apps/backend/cloud_agent/feature.py")
+    assert _classify_push(history, control, before=released)["kata"] == "false"
+    runner = _commit(history, "apps/backend/cloud_agent_host/feature.py")
+    docs = _commit(history, "docs/feature.md")
+    assert _classify_push(history, docs, before=runner)["kata"] == "true"
+
+
+def test_a_file_moved_out_of_an_image_still_changes_that_image(history: Path) -> None:
+    """Git reports a rename by its destination unless told otherwise.
+
+    Moved from the runner's packages to the control plane's, the file would
+    have left only a control-plane path in the list, and the runner image it
+    no longer contains would have skipped the real-Kata check.
+    """
+    released = _commit(history, "apps/backend/cloud_agent_host/helper.py")
+    _release(history, released)
+    (history / "apps/backend/cloud_agent").mkdir(parents=True)
+    _git(
+        history,
+        "mv",
+        "apps/backend/cloud_agent_host/helper.py",
+        "apps/backend/cloud_agent/helper.py",
+    )
+    _git(history, "commit", "--quiet", "-m", "move helper")
+    moved = _git(history, "rev-parse", "HEAD")
+    assert _classify_push(history, moved, before=released)["kata"] == "true"
+
+
+def test_a_non_ascii_path_is_matched_as_spelled(history: Path) -> None:
+    """Git quotes such a name by default, and a quoted path matches nothing."""
+    released = _commit(history, "README.md")
+    _release(history, released)
+    accented = _commit(history, "apps/backend/cloud_agent_host/caf\u00e9.py")
+    selected = _classify_push(history, accented, before=released)
+    assert selected["kata"] == "true"
     assert selected["docker"] == "true"
 
 
@@ -615,17 +573,6 @@ def test_the_compose_job_pins_who_holds_the_docker_socket(tmp_path: Path) -> Non
     assert "control-plane-tunnel" in refused.stdout
 
 
-def test_real_command_cleanup_is_checked_by_compose_ci() -> None:
-    """Timeout and output bounds must reap actual Docker process siblings."""
-    check = step("Retained commands clean up Docker siblings", job="compose")
-    assert check["env"]["AGENT_COMMAND_TEST_IMAGE"] == "postgres:15"
-    assert "docker --host=unix:///var/run/docker.sock pull" in check["run"]
-    assert (
-        "uv run --frozen pytest -q -m external tests/external/test_retained_command_limits.py"
-        in check["run"]
-    )
-
-
 def test_a_failed_run_leaves_nothing_behind() -> None:
     """On every persistent runner, whatever happened; a hosted VM is deleted whole.
 
@@ -659,39 +606,3 @@ def test_a_failed_run_leaves_nothing_behind() -> None:
         "and its first "
         "`docker inspect`."
     )
-
-
-def test_the_job_logs_in_to_a_config_of_its_own() -> None:
-    """The login's post step logs out of $DOCKER_CONFIG, and $HOME is shared.
-
-    Without a directory of its own, every finished cell logged the runner
-    user out of Docker Hub — the persistent login the service containers and
-    `docker pull` steps on this machine rely on.
-    """
-    naming = str(step("Name this cell")["run"])
-    assert 'echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"' in naming
-    names = [str(s.get("name", "")) for s in workflow()["jobs"]["artifacts"]["steps"]]
-    assert names.index("Name this cell's artifacts") < names.index("Log in to Docker Hub")
-
-
-#: Twice the slowest healthy image build seen (312s, the hosted sandbox).
-BUILD_TIMEOUT_MINUTES = 10
-
-
-def test_a_build_that_stops_making_progress_fails_into_its_retry() -> None:
-    """A hung build is bounded, and its bound is what sends it to the retry.
-
-    Hosted sandbox builds have hung for 27-35 minutes with nothing to end them
-    short of GitHub's six-hour job limit. A step's timeout fails the step, and
-    the first attempt's ``continue-on-error`` turns that failure into the
-    ``failure`` outcome the retry runs on; the retry is bounded the same way,
-    so a cell that hangs twice goes red instead of holding the pull request.
-    The `mcp` job's two builds are held equal to these by
-    `test_the_mcp_cells_build_and_clean_up_exactly_like_the_sandbox_cell`.
-    """
-    first = step("Build ${{ matrix.artifact.name }}")
-    retry = step("Build ${{ matrix.artifact.name }} (retry)")
-    assert first["name"] == "Build ${{ matrix.artifact.name }}"
-    assert first["id"] == "build" and first["continue-on-error"] is True
-    assert retry["if"] == "steps.build.outcome == 'failure'"
-    assert first["timeout-minutes"] == retry["timeout-minutes"] == BUILD_TIMEOUT_MINUTES

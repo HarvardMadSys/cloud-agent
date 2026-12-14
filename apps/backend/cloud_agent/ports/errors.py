@@ -30,6 +30,7 @@ class ConflictCode(StrEnum):
     AUTOSCALING_PLACEMENT_PINNED = "autoscaling_placement_pinned"
     AUTOSCALING_PROFILE_IN_USE = "autoscaling_profile_in_use"
     AUTOSCALING_PROFILE_UNAVAILABLE = "autoscaling_profile_unavailable"
+    AUTOSCALING_PROVIDER_IN_USE = "autoscaling_provider_in_use"
     AUTOSCALING_RUNTIME_CONFLICT = "autoscaling_runtime_conflict"
     AUTOSCALING_SCALE_DOWN_DISABLED = "autoscaling_scale_down_disabled"
     CANDIDATE_BOUND = "candidate_bound"

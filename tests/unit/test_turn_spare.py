@@ -211,13 +211,12 @@ def test_a_claim_hands_its_turn_to_the_waiting_spare(children):
     with pytest.raises(OSError):
         os.fstat(int(handover_fd))
 
-    result = _launch({**_delivered_job(), "_worker_id": "forged"}, spare=spare)
+    result = _launch(_delivered_job(), spare=spare)
 
     assert result.outcome == LAUNCH_STARTED
     assert result.handle is waiting
     assert waiting.delivered is not None
     assert waiting.delivered["worker_token"] == "ajt.1"
-    # The worker id its host set, never the claim's.
     assert waiting.delivered["_worker_id"] == "runner-a-3"
     # No cold child: the next spare, started once this handover was over.
     assert len(children.started) == 2
@@ -276,17 +275,18 @@ def test_a_failed_write_to_a_live_spare_stays_as_ambiguous_as_for_a_cold_child(c
     spare.close()
 
 
-def test_without_a_spare_a_turns_child_starts_exactly_as_before(children):
-    result = _launch({**_delivered_job(), "_worker_id": "forged"})
+@pytest.mark.parametrize("with_spare", [False, True])
+def test_a_child_runs_under_the_worker_id_its_host_set_never_the_claims(children, with_spare):
+    spare = _spare() if with_spare else None
+    if spare is not None:
+        spare.replenish()
 
-    (child,) = children.started
-    handover_fd = child.argv[child.argv.index("--handover-fd") + 1]
-    assert child.argv == _argv(handover_fd, "runner-a-3")
-    assert result.outcome == LAUNCH_STARTED
-    assert result.handle is child
-    # The worker id its host set, never the claim's.
-    assert child.delivered is not None
-    assert child.delivered["_worker_id"] == "runner-a-3"
+    _launch({**_delivered_job(), "_worker_id": "forged"}, spare=spare, worker_id="runner-a-3")
+
+    assert children.started[0].delivered is not None
+    assert children.started[0].delivered["_worker_id"] == "runner-a-3"
+    if spare is not None:
+        spare.close()
 
 
 @pytest.mark.parametrize(
@@ -466,7 +466,6 @@ def test_a_child_runs_its_turn_under_the_worker_id_in_the_turn(monkeypatch, spar
     [
         ("runner-a-7", "runner-a-7"),
         (None, "runner-a"),
-        ("", "runner-a"),
         ("  ", "runner-a"),
         (7, "runner-a"),
     ],

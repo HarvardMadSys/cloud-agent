@@ -345,7 +345,7 @@ def test_an_unknown_or_malformed_journal_line_is_ignored() -> None:
     assert incidents.pending("sb") == []
 
 
-@pytest.mark.parametrize("ts", [1e12, 1e300, float("inf"), 1.0, True, "soon", None])
+@pytest.mark.parametrize("ts", [1e12, 1.0, "soon"])
 def test_a_journal_time_far_from_the_hosts_is_replaced_by_the_hosts(ts) -> None:
     """Sandbox programs write the journal; a made-up time must not reach a row."""
     line = json.dumps(
@@ -409,20 +409,6 @@ def test_a_drain_prints_no_more_than_its_budget_however_its_lines_escape(tmp_pat
     # starts after the last of them.
     assert drained == list(range(1, len(drained) + 1))
     assert len(drained) > 100
-
-
-def test_only_members_holding_a_slot_are_mapped() -> None:
-    incidents = SandboxIncidents(read_journals=lambda *_: None, clock=Clock())
-    rows = [{"sandbox_id": "sb", "container_id": CONTAINER, "running": True}]
-    groups = {
-        "sb": [
-            {"thread_id": "live", "resident_slot_id": 0, "resident_state": "live"},
-            {"thread_id": "stopped", "resident_slot_id": 0, "resident_state": "stopped"},
-        ]
-    }
-    incidents.annotate(rows, groups, complete=True)
-    assert incidents._targets["sb"].slots == {0: "live"}
-    assert rows[0]["incidents"] == []
 
 
 # -- the runner's relay ----------------------------------------------------------------

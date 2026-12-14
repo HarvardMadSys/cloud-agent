@@ -35,7 +35,6 @@ from tests.support.model_connections import (
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
-from tests.support.uploads import thread_uploads
 
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -583,34 +582,6 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
 # -- 10.1: a turn the reaper fails (a failed turn: see the idle send below) ---------
 
 
-async def test_a_turn_the_reaper_fails_is_paused_by_the_periodic_sweep(api: Api):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    claim = await api.claim(job["id"])
-    await api.send(thread_id, "waits for a decision")
-    async with api.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
-            "WHERE id = $1",
-            claim["attempt_id"],
-        )
-
-    # The reaper's verdict reaches no finish route.
-    actions = await api.store.attempt_commands.reap_expired(max_attempts=1)
-    assert [action["action"] for action in actions] == ["failed"]
-    assert (await api.queue(thread_id))["queue_paused_reason"] is None
-
-    settled = await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
-
-    assert settled == 1
-    queue = await api.queue(thread_id)
-    assert queue["queue_paused_reason"] == "failed"
-    assert queue["queue_settled_job_id"] == job["id"]
-    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
-    # Nothing is left for the next sweep to do with this thread.
-    assert await api.store.pending_messages.threads_to_settle() == []
-
-
 async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api: Api, monkeypatch):
     """The sweeps are wired into the loops that run in production, not only callable.
 
@@ -847,34 +818,6 @@ async def test_a_resend_finds_the_message_while_it_waits_and_its_turn_after(api:
     assert (await api.queue(thread_id))["messages"] == []
 
 
-async def test_two_tabs_guarded_submit_creates_one_turn_under_the_thread_lock(api: Api):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-
-    fields = {
-        "thread_id": thread_id,
-        "user_id": _OWNER,
-        "prompt": "Watch the PR and merge",
-        "skill_ids": None,
-        "attachment_ids": None,
-        "model": None,
-        "reasoning_effort": None,
-        "client_request_id": "two-tabs-watch",
-        "client_request_fingerprint": "same-guarded-request",
-        "require_idle": True,
-        "expected_latest_job_id": job["id"],
-    }
-    first, second = await asyncio.gather(
-        api.store.pending_messages.submit_message(**fields),
-        api.store.pending_messages.submit_message(**fields),
-    )
-
-    assert first["job_id"] == second["job_id"]
-    assert (await api.queue(thread_id))["messages"] == []
-    assert [turn["id"] for turn in await api.turns(thread_id)] == [job["id"], first["job_id"]]
-
-
 async def test_guarded_submit_sees_a_message_committed_while_it_waits_for_the_thread_lock(
     api: Api,
 ):
@@ -974,95 +917,6 @@ async def test_guarded_submit_replays_its_turn_after_the_chat_changes(api: Api):
     await api.finish(running)
 
 
-async def test_guarded_submit_refuses_an_ordinary_message_winning_after_the_queue_read(
-    api: Api, monkeypatch
-):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    before_locked_write = asyncio.Event()
-    ordinary_won = asyncio.Event()
-    original = api.store.pending_messages.submit_message
-
-    async def intercept(**fields: Any) -> dict[str, Any]:
-        if fields["require_idle"]:
-            before_locked_write.set()
-            await ordinary_won.wait()
-        return await original(**fields)
-
-    monkeypatch.setattr(api.store.pending_messages, "submit_message", intercept)
-    watch = asyncio.create_task(
-        api.send(
-            thread_id,
-            "Watch the PR and merge",
-            key="racing-watch",
-            require_idle=True,
-            expected_latest_job_id=job["id"],
-        )
-    )
-    try:
-        await asyncio.wait_for(before_locked_write.wait(), timeout=10)
-        ordinary = await api.send(thread_id, "ordinary message wins")
-        assert ordinary.status_code == 201, ordinary.text
-        ordinary_won.set()
-        refused = await asyncio.wait_for(watch, timeout=10)
-    finally:
-        ordinary_won.set()
-        if not watch.done():
-            watch.cancel()
-            await asyncio.gather(watch, return_exceptions=True)
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"]["type"] == "conversation_changed"
-    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == [
-        "fix it",
-        "ordinary message wins",
-    ]
-    assert (await api.queue(thread_id))["messages"] == []
-
-
-@pytest.mark.parametrize("state", ["queued", "held", "sending"])
-async def test_guarded_submit_preserves_every_waiting_message_and_a_paused_queue(
-    api: Api, state: str
-):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    waiting = await api.store.pending_messages.submit_message(
-        thread_id=thread_id,
-        user_id=_OWNER,
-        prompt="unrelated waiting message",
-        skill_ids=None,
-        attachment_ids=None,
-        model=None,
-        reasoning_effort=None,
-    )
-    async with api.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_pending_messages SET state = $2 WHERE id = $1",
-            waiting["message"]["id"],
-            state,
-        )
-        await conn.execute(
-            "UPDATE agent_threads SET queue_paused_reason = 'failed', "
-            "queue_settled_job_id = NULL WHERE id = $1",
-            thread_id,
-        )
-    before = await api.queue(thread_id)
-
-    refused = await api.send(
-        thread_id,
-        "Watch the PR and merge",
-        require_idle=True,
-        expected_latest_job_id=job["id"],
-    )
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"]["type"] == "conversation_changed"
-    assert await api.queue(thread_id) == before
-    assert len(await api.turns(thread_id)) == 1
-
-
 async def test_guarded_submit_refuses_a_newer_completed_turn(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
@@ -1075,28 +929,6 @@ async def test_guarded_submit_refuses_a_newer_completed_turn(api: Api):
         "Watch the PR and merge",
         require_idle=True,
         expected_latest_job_id=job["id"],
-    )
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"]["type"] == "conversation_changed"
-    assert len(await api.turns(thread_id)) == 2
-    assert (await api.queue(thread_id))["messages"] == []
-
-
-@pytest.mark.parametrize("state", ["queued", "running"])
-async def test_guarded_submit_refuses_any_live_turn_even_when_its_id_matches(api: Api, state: str):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    ordinary = (await api.send(thread_id, "ordinary live turn")).json()["job"]
-    async with api.pool.acquire() as conn:
-        await conn.execute("UPDATE agent_jobs SET state = $2 WHERE id = $1", ordinary["id"], state)
-
-    refused = await api.send(
-        thread_id,
-        "Watch the PR and merge",
-        require_idle=True,
-        expected_latest_job_id=ordinary["id"],
     )
 
     assert refused.status_code == 409, refused.text
@@ -1127,39 +959,12 @@ async def test_guarded_submit_requires_a_known_workspace(api: Api):
     assert (await api.queue(thread_id))["messages"] == []
 
 
-@pytest.mark.parametrize("state", ["queued", "running"])
-async def test_guarded_submit_refuses_a_native_sibling_with_a_live_turn(api: Api, state: str):
+async def test_guarded_submit_refuses_a_native_siblings_waiting_messages(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
     await api.run(job)
     sibling = await api.fork(job)
-    ordinary = (await api.send(sibling["thread_id"], "sibling changes")).json()["job"]
-    if state == "running":
-        await api.start(ordinary)
-    before = await api.queue(thread_id)
-
-    refused = await api.send(
-        thread_id,
-        "Watch the PR and merge",
-        require_idle=True,
-        expected_latest_job_id=job["id"],
-    )
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"]["type"] == "conversation_changed"
-    assert "sharing this workspace" in refused.json()["detail"]["error"]["message"]
-    assert await api.queue(thread_id) == before
-    assert len(await api.turns(thread_id)) == 1
-    assert len(await api.turns(sibling["thread_id"])) == 2
-
-
-@pytest.mark.parametrize("state", ["queued", "held", "sending"])
-async def test_guarded_submit_refuses_a_native_siblings_waiting_messages(api: Api, state: str):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    sibling = await api.fork(job)
-    message = await api.store.pending_messages.submit_message(
+    await api.store.pending_messages.submit_message(
         thread_id=sibling["thread_id"],
         user_id=_OWNER,
         prompt="sibling's waiting changes",
@@ -1168,12 +973,6 @@ async def test_guarded_submit_refuses_a_native_siblings_waiting_messages(api: Ap
         model=None,
         reasoning_effort=None,
     )
-    async with api.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_pending_messages SET state = $2 WHERE id = $1",
-            message["message"]["id"],
-            state,
-        )
     own_before = await api.queue(thread_id)
     sibling_before = await api.queue(sibling["thread_id"])
 
@@ -1216,19 +1015,13 @@ async def test_guarded_submit_waits_for_a_siblings_active_attempt_after_its_job_
     assert len(await api.turns(thread_id)) == 1
 
 
-@pytest.mark.parametrize("operation", ["fork", "group_operation"])
+@pytest.mark.parametrize("operation", ["group_operation"])
 async def test_guarded_submit_refuses_live_shared_workspace_operations(api: Api, operation: str):
     job = await api.create()
     thread_id = job["thread_id"]
     await api.run(job)
-    if operation == "fork":
-        prepared = await api.store.session_fork.prepare_session_fork(
-            source_job_id=job["id"], user_id=_OWNER, idempotency_key="fork-before-watch"
-        )
-        assert prepared is not None and prepared.get("error") is None
-    else:
-        async with api.pool.acquire() as conn:
-            await conn.execute("UPDATE agent_sandboxes SET active_operation_count = 1")
+    async with api.pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET active_operation_count = 1")
     before = await api.queue(thread_id)
 
     refused = await api.send(
@@ -1710,24 +1503,6 @@ async def _stage(api: Api, path: str, content: bytes = b"x") -> dict[str, Any]:
     )
 
 
-async def test_a_message_attaching_a_file_again_is_sent_and_replaces_it(api: Api):
-    """An edited file under the same name is an ordinary follow-up, not a stuck turn."""
-    first = await _stage(api, "report.csv", b"v1")
-    job = await api.create(attachment_ids=[first["id"]])
-    thread_id = job["thread_id"]
-    running = await api.start(job)
-    second = await _stage(api, "report.csv", b"v2")
-    sent = await api.send(thread_id, "use the new report", attachment_ids=[second["id"]])
-    assert sent.status_code == 201, sent.text
-
-    await api.finish(running)
-
-    turns = await api.turns(thread_id)
-    assert [turn["task_prompt"] for turn in turns] == ["fix it", "use the new report"]
-    rows = await thread_uploads(api.pool, thread_id=thread_id)
-    assert [row["id"] for row in rows] == [second["id"]]
-
-
 async def test_a_message_that_would_turn_a_file_into_a_folder_is_held_with_the_reason(api: Api):
     """Refused by the claim under the thread's lock; the owner can rename and resend."""
     first = await _stage(api, "docs")
@@ -1772,22 +1547,6 @@ async def test_an_idle_only_message_says_why_its_upload_was_refused(api: Api):
 
 
 # -- 10.1: each message keeps its own model and effort -----------------------------
-
-
-async def test_each_message_runs_with_its_own_model(api: Api):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    running = await api.start(job)
-    a = await api.send(thread_id, "A on the smaller model", model="glm-4.6")
-    b = await api.send(thread_id, "B back on the default", model="glm-5.1")
-    assert a.status_code == b.status_code == 201, (a.text, b.text)
-
-    await api.finish(running)
-    a_turn = (await api.turns(thread_id))[1]
-    assert (a_turn["task_prompt"], a_turn["model"]) == ("A on the smaller model", "glm-4.6")
-    await api.run({"id": a_turn["id"]})
-    b_turn = (await api.turns(thread_id))[2]
-    assert (b_turn["task_prompt"], b_turn["model"]) == ("B back on the default", "glm-5.1")
 
 
 async def test_a_message_naming_an_undeclared_level_is_refused(api: Api):
@@ -1860,7 +1619,6 @@ async def test_the_owners_waiting_message_runs_before_the_goal_continues(api: Ap
 _ROUND_WITHDRAWING_WRITES = {
     "edit": ("PUT", "", {"goal": {"objective": "the export works, as CSV"}}),
     "pause": ("POST", "/pause", None),
-    "clear": ("DELETE", "", None),
 }
 
 

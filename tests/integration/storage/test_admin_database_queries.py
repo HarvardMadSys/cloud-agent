@@ -156,11 +156,11 @@ async def test_reader_transaction_is_readonly_and_applies_local_timeout(ledger_d
             await conn.execute("DELETE FROM agent_jobs")
 
 
-async def test_locked_table_read_times_out_and_pool_recovers(ledger_db, ledger_store):
-    async with ledger_db.acquire() as blocker, blocker.transaction():
-        await blocker.execute("LOCK TABLE agent_jobs IN ACCESS EXCLUSIVE MODE")
-        with pytest.raises(DatabaseQueryTimeout):
-            await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))
+async def test_statement_timeout_is_reported_without_driver_diagnostics(ledger_db, ledger_store):
+    with pytest.raises(DatabaseQueryTimeout):
+        async with ledger_store.admin_database._read() as conn:
+            await conn.execute("SET LOCAL statement_timeout = '10ms'")
+            await conn.execute("SELECT pg_sleep(0.1)")
     assert (await ledger_store.admin_database.query(DatabaseQuery(table="agent_jobs"))).rows == []
 
 

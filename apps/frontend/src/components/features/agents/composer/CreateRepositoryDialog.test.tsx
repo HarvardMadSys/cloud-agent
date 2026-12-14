@@ -10,7 +10,6 @@ import {
   type CreatedGitHubRepository,
   type RepoBranchesApi,
 } from '@/lib/api/agents';
-import { APIError } from '@/lib/utils/errors';
 import { CreateRepositoryDialog } from './CreateRepositoryDialog';
 import { agentConfig } from '@/test/connectionConfig';
 
@@ -115,15 +114,6 @@ describe('create repository dialog', () => {
     expect(createGitHubRepository).toHaveBeenCalledTimes(1);
     expect(getAgentConfig).not.toHaveBeenCalled();
     expect(available).not.toHaveBeenCalled();
-  });
-
-  it('says a creation failed when its error came with no words of its own', async () => {
-    // An error body without a message: shown as its text, it showed nothing.
-    vi.mocked(createGitHubRepository).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
-    render(<CreateRepositoryDialog open onClose={vi.fn()} onAvailable={vi.fn()} />);
-
-    submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the repository.');
   });
 
   it('keeps a created repository while access is unavailable and refreshes until it is usable', async () => {

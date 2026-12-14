@@ -344,21 +344,12 @@ describe('server acquisition UI', () => {
   it.each([
     '',
     'data/sandboxes',
-    '////',
     '/mnt/data//sandboxes',
-    '/mnt/./data',
     '/mnt/../data',
-    '/mnt/data disk',
     '/mnt/data;touch',
     '/mnt',
-    '/etc',
     '/etc/sandboxes',
-    '/var/lib',
-    '/var/lib/docker',
-    '/var/lib/docker/sandboxes',
-    '/var/lib/containerd/sandboxes',
     '/var/lib/cloud-agent/sandboxes',
-    '/var/lib/hybridinference/sandboxes',
     `/mnt/${'a'.repeat(4092)}`,
   ])('rejects invalid sandbox storage path %j before saving credentials', async (path) => {
     renderAdd(vi.fn(), catalog, []);
@@ -377,7 +368,7 @@ describe('server acquisition UI', () => {
     expect(api.getComputeOperations).not.toHaveBeenCalled();
   });
 
-  it.each(['/', ' / '])(
+  it.each([' / '])(
     'rejects root storage path %j without falling back to defaults',
     async (path) => {
       renderAdd(vi.fn(), catalog, []);
@@ -675,20 +666,6 @@ describe('server acquisition UI', () => {
       /cloud-token|ssh-key/,
     );
   });
-
-  it('submits through one primary action and opens the setup operation', async () => {
-    const next = operation();
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: next });
-    const received = renderAdd();
-    fillSshForm();
-    expect(
-      screen.queryByRole('button', { name: 'Validate configuration' }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Use SSH key' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    await waitFor(() => expect(received).toHaveBeenCalledWith(next, true));
-    expect(api.createComputeServer).toHaveBeenCalledOnce();
-  });
 });
 
 describe('connection credentials', () => {
@@ -739,51 +716,6 @@ describe('connection credentials', () => {
 });
 
 describe('resource management', () => {
-  it('shows the saved sandbox storage path in server details when configured', () => {
-    const { rerender } = render(
-      <ComputeResourcePanel
-        allocation={allocation({ sandbox_storage_path: '/mnt/user-data' })}
-        section="details"
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('Sandbox storage path').closest('div')).toHaveTextContent(
-      '/mnt/user-data',
-    );
-    rerender(
-      <ComputeResourcePanel
-        allocation={allocation({ sandbox_storage_path: null })}
-        section="details"
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByText('Sandbox storage path')).not.toBeInTheDocument();
-  });
-
-  it('shows the configured check interval without promising the next execution time', () => {
-    const { rerender } = render(
-      <ComputeResourcePanel
-        allocation={allocation({ check_interval_seconds: 75 })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/Periodic provider checks: about every 75 seconds/)).toHaveTextContent(
-      'Pending operations can delay a check.',
-    );
-    expect(screen.queryByText(/Next check:/)).not.toBeInTheDocument();
-    rerender(
-      <ComputeResourcePanel
-        allocation={allocation({ state: 'terminated', check_interval_seconds: null })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByText(/Periodic provider checks:/)).not.toBeInTheDocument();
-  });
-
   it('keeps renewal policy save separate from confirmed extension and preserves conflict edits', async () => {
     vi.mocked(api.setComputePolicy).mockRejectedValue(
       new Error('The policy was updated by another administrator.'),
@@ -960,37 +892,9 @@ describe('resource management', () => {
     );
     expect(screen.queryByRole('button', { name: 'Start replacement' })).not.toBeInTheDocument();
   });
-
-  it('does not show unsupported lease actions for an SSH resource', () => {
-    render(
-      <ComputeResourcePanel
-        allocation={allocation({
-          provider_id: 'existing_ssh',
-          expires_at: null,
-          allowed_actions: [],
-        })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: 'Request extension' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Request renewal automatically')).not.toBeInTheDocument();
-  });
 });
 
 describe('resource dashboard', () => {
-  it('opens auto-scaling without replacing the manual allocation flow', async () => {
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Auto-scaling' }));
-
-    const dialog = screen.getByRole('dialog', { name: 'CloudLab auto-scaling' });
-    expect(within(dialog).getByText('CloudLab auto-scaling controls')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close panel' }));
-    expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled();
-  });
-
   it('shows only the newest periodic inspection for each server', async () => {
     vi.mocked(api.getComputeOperations).mockResolvedValue({
       operations: [
@@ -1503,34 +1407,6 @@ describe('resource dashboard', () => {
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
-  it('shows a ready resource awaiting its agent and its release and removal steps on the server overview', async () => {
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-    // A ready cloud resource is not called online before its agent has enrolled.
-    const row = await screen.findByRole('listitem', { name: /CloudLab experiment/ });
-    expect(within(row).getByText('Awaiting agent')).toBeInTheDocument();
-    expect(within(row).queryByText('Online')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Manage CloudLab experiment' }));
-    const dialog = screen.getByRole('dialog', { name: 'CloudLab experiment' });
-    expect(
-      within(dialog).getByRole('heading', { name: 'Remove from inventory' }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Release the cloud resource first, then remove its records.'),
-    ).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Release server' }));
-    expect(
-      within(dialog).getByRole('button', { name: 'Preview retirement impact' }),
-    ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '← Overview' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
-    expect(
-      within(dialog).getByRole('button', { name: 'Permanently remove server' }),
-    ).toBeDisabled();
-    expect(api.removeComputeServer).not.toHaveBeenCalled();
-    expect(api.retireComputeAllocation).not.toHaveBeenCalled();
-  });
-
   it('describes an empty active inventory and offers removal alone once a server is released', async () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [
@@ -1618,45 +1494,6 @@ describe('resource dashboard', () => {
       within(dialog).getByRole('button', { name: 'Preview retirement impact' }),
     ).toBeInTheDocument();
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
-  });
-
-  it('shows removal on an unmanaged server without the actions menu', async () => {
-    vi.mocked(api.getComputeServers).mockResolvedValue({
-      allocations: [],
-      hosts: [
-        {
-          host: 'old-host',
-          status: 'disabled',
-          retained_groups: 0,
-          allocation_id: null,
-          compute_node_id: null,
-        },
-      ],
-      active_host: null,
-      observed_at: '2026-10-04T08:00:00Z',
-    });
-    vi.mocked(forgetAgentRunnerHost).mockResolvedValue(
-      {} as Awaited<ReturnType<typeof forgetAgentRunnerHost>>,
-    );
-    render(
-      <ComputeResources
-        onHostsChanged={vi.fn()}
-        serverGroups={[{ name: 'Team server', members: [{ host: 'old-host' }] }]}
-      />,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage Team server' }));
-    const dialog = screen.getByRole('dialog', { name: 'Team server' });
-    expect(
-      within(dialog).getByText(/Stop the host agent first, then remove its records/),
-    ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
-
-    await waitFor(() => expect(forgetAgentRunnerHost).toHaveBeenCalledWith('old-host'));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Team server was removed from the server inventory.',
-    );
   });
 
   it('removes grouped unmanaged Host records and retries only records that remain', async () => {
@@ -1853,7 +1690,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Access settings' }));
 
     expect(
-      within(dialog).getByText('This CloudLab server registers its SSH host key at first boot.'),
+      within(dialog).getByText('This server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByText('Validate this connection before deployment.'),

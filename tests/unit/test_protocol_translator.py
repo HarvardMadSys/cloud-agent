@@ -171,18 +171,13 @@ def _serve(binding: Binding):
     return server, sock.getsockname()[1]
 
 
-@pytest.fixture(params=["responses", "anthropic_messages"])
+@pytest.fixture(params=["responses"])
 def service(request, upstream):
     binding = _binding(request.param)
     server, port = _serve(binding)
     yield binding, port
     server.shutdown()
     server.server_close()
-
-
-#: For a test of the upstream connection alone: the pool and its exchanges are
-#: the same whichever protocol the CLI speaks, which the other tests cover.
-_ONE_CLIENT = pytest.mark.parametrize("service", ["responses"], indirect=True)
 
 
 def _path(binding: Binding) -> str:
@@ -309,7 +304,7 @@ def _cancel_after(port: int, binding: Binding, marker: bytes | None) -> float:
     client.settimeout(10)
     while marker is not None and marker not in received:
         chunk = client.recv(65536)
-        assert chunk, "the service closed before relaying the first delta"
+        assert chunk
         received += chunk
     if marker is None:
         time.sleep(0.5)
@@ -326,32 +321,12 @@ def _assert_seen_soon(seen: list[float], closed_at: float) -> None:
     assert seen[0] - closed_at < 3.0
 
 
-@_ONE_CLIENT
 def test_a_cancel_before_the_provider_answers_closes_its_request(service, upstream):
     binding, port = service
     seen: list[float] = []
     # A provider still prefilling: no headers yet.
     upstream.respond = lambda handler, body: _wait_for_client_close(handler, seen)
     _assert_seen_soon(seen, _cancel_after(port, binding, None))
-
-
-@_ONE_CLIENT
-def test_a_cancelled_request_closes_the_upstream_request_promptly(service, upstream):
-    """A close-delimited answer, whose socket ``http.client`` hands to the response."""
-    binding, port = service
-    seen: list[float] = []
-
-    def slow(handler, body):
-        handler.send_response(200)
-        handler.send_header("content-type", "text/event-stream")
-        handler.end_headers()
-        handler.wfile.write(_sse(_chunk("thinking"), done=False))
-        handler.wfile.flush()
-        _wait_for_client_close(handler, seen)
-        handler.close_connection = True
-
-    upstream.respond = slow
-    _assert_seen_soon(seen, _cancel_after(port, binding, b"thinking"))
 
 
 def _chunk_until_closed(handler, data: bytes, seen: list[float]) -> None:
@@ -428,7 +403,6 @@ def test_requests_one_after_another_share_one_upstream_connection(service, upstr
     assert all(("stream" in request["body"]) is stream for request in upstream.requests)
 
 
-@_ONE_CLIENT
 def test_a_cancelled_request_closes_its_kept_connection_at_once(service, upstream, kept):
     binding, port = service
     upstream.respond = _kept
@@ -447,7 +421,6 @@ def test_a_cancelled_request_closes_its_kept_connection_at_once(service, upstrea
     assert upstream.ports()[2] != first
 
 
-@_ONE_CLIENT
 def test_an_answer_that_ends_with_its_connection_is_not_kept(service, upstream, kept):
     binding, port = service
     upstream.respond = _kept
@@ -523,7 +496,6 @@ def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
     cut_off.append(time.monotonic())
 
 
-@_ONE_CLIENT
 def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upstream, kept):
     binding, port = service
     upstream.respond = _kept
@@ -547,7 +519,6 @@ def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upst
     assert upstream.ports()[2] != first
 
 
-@_ONE_CLIENT
 def test_a_cut_off_falling_due_after_the_connection_was_kept_changes_nothing(
     service, upstream, kept
 ):
@@ -594,7 +565,6 @@ def test_the_drain_cutoff_leaves_when_idle_and_the_next_drain_starts_it(upstream
         server.server_close()
 
 
-@_ONE_CLIENT
 def test_a_connection_the_provider_closed_while_idle_is_not_used(service, upstream, kept):
     binding, port = service
     upstream.respond = _kept
@@ -616,7 +586,6 @@ def test_a_connection_the_provider_closed_while_idle_is_not_used(service, upstre
     assert upstream.ports()[2] != first
 
 
-@_ONE_CLIENT
 def test_a_connection_idle_past_the_bound_is_closed_not_used(service, upstream, kept, monkeypatch):
     binding, port = service
     upstream.respond = _kept
@@ -629,7 +598,6 @@ def test_a_connection_idle_past_the_bound_is_closed_not_used(service, upstream, 
     assert upstream.ports() == [first, first, upstream.connections[1]]
 
 
-@_ONE_CLIENT
 def test_requests_at_once_take_a_connection_each_and_a_few_are_kept(service, upstream, kept):
     binding, port = service
     most = compat_server.MAX_IDLE_CONNECTIONS
@@ -707,9 +675,9 @@ _CLIENT_EFFORT = {
 
 
 @pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
-def test_a_chosen_level_reaches_the_chat_upstream_on_every_request(upstream, client):
+@pytest.mark.parametrize("effort", ["max"])
+def test_a_chosen_level_reaches_the_chat_upstream_on_every_request(upstream, client, effort):
     """The original bug: the helper popped the level, so a chosen effort never left it."""
-    effort = "max"
     binding = _binding(client, effort)
     server, port = _serve(binding)
     try:

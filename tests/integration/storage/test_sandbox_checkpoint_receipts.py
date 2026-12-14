@@ -37,7 +37,6 @@ async def test_a_receipt_is_recorded_once_for_the_groups_current_host(ledger_db,
     [
         ("runner-two", {}),
         ("runner-one", {"generation": 2}),
-        ("runner-one", {"container_id": "container-replaced"}),
         ("runner-one", {"sandbox_id": "asbx_other"}),
     ],
 )

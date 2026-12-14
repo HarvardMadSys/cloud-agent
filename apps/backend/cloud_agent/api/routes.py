@@ -1,9 +1,10 @@
 """The agent API's single mount point: surface routers behind one prefix.
 
 The handlers live in the surface modules this mounts — ``worker_events``,
-``worker``, ``kept_logins``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
-``prompt_rewrite``, ``catalog``, ``turns`` and ``workspace`` — each owns its
-own prefix, its own dependencies and the capabilities it reaches the store for.
+``worker``, ``kept_logins``, ``native_memories``, ``threads``, ``changes``,
+``config``, ``source_control``, ``jobs``, ``prompt_rewrite``, ``catalog``,
+``turns`` and ``workspace`` — each owns its own prefix, its own dependencies
+and the capabilities it reaches the store for.
 This module exists so that ``app.py`` mounts one router, and so that the
 surfaces have a fixed order, busiest first. FastAPI 0.141.1 compares a request
 with each route in that order until one matches, and does it twice: once to
@@ -34,6 +35,7 @@ from cloud_agent.api import (
     config,
     jobs,
     kept_logins,
+    native_memories,
     prompt_rewrite,
     source_control,
     threads,
@@ -55,6 +57,7 @@ SURFACE_ROUTERS = (
     worker_events.router,
     worker.router,
     kept_logins.worker_router,
+    native_memories.worker_router,
     threads.router,
     changes.router,
     config.router,

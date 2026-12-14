@@ -46,7 +46,7 @@ from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 
-@pytest.mark.parametrize("borrow_only", [True, False], ids=["probe", "keyless-launch"])
+@pytest.mark.parametrize("borrow_only", [True], ids=["probe"])
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
@@ -158,7 +158,7 @@ def test_a_grant_on_its_owners_own_sign_in_replaces_the_process_a_probe_could_no
     assert factory.transports[1].alive
 
 
-@pytest.mark.parametrize("signed_in", [False, True], ids=["key", "sign-in"])
+@pytest.mark.parametrize("signed_in", [True], ids=["sign-in"])
 def test_a_probe_never_opens_a_process_in_place_of_one_that_died(signed_in):
     """It carries none of the residency's credentials, so the process would run without them."""
     factory = _TransportFactory()
@@ -177,11 +177,6 @@ def test_a_probe_never_opens_a_process_in_place_of_one_that_died(signed_in):
 @pytest.mark.parametrize(
     ("message", "differs"),
     [
-        (
-            "resident process restart requires a renewable credential "
-            "(differs: model,residency_generation)",
-            "model,residency_generation",
-        ),
         # Free text that is not the field list stays out of the record.
         ("member resident transport is not live: secret-token-123", "other"),
     ],

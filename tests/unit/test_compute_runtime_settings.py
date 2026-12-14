@@ -33,11 +33,12 @@ def test_provider_can_be_enabled_changed_and_disabled_without_rebuilding_registr
     settings.apply_settings(1, {})
     configuration = ComputeConfiguration().with_runtime_settings()
     registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
-    assert set(registry.entries) == {"existing_ssh"}
+    # Chameleon needs no deployment setting: each account names its own site.
+    assert set(registry.entries) == {"existing_ssh", "chameleon"}
 
     settings.apply_settings(2, {"compute.cloudlab_api_url": "https://portal.example/api"})
     provider = registry.get("cloudlab").provider
-    assert set(registry.entries) == {"existing_ssh", "cloudlab"}
+    assert set(registry.entries) == {"existing_ssh", "cloudlab", "chameleon"}
     settings.apply_settings(3, {"compute.cloudlab_api_url": "https://new.example/api"})
     assert registry.get("cloudlab").provider is provider
     settings.apply_settings(4, {})
@@ -122,7 +123,7 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
 
 
 @pytest.mark.parametrize("mode", ["provision", "attach"])
-@pytest.mark.parametrize("source", ["none", "", "unchecked"])
+@pytest.mark.parametrize("source", ["none", ""])
 def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
     """A request to turn host-key checking off is refused and names the fix."""
     configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")

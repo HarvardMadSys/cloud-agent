@@ -2,6 +2,7 @@
 // readers of Chinese download it (see `../translate.ts`).
 
 import { notFoundZh } from './notFound.zh-CN';
+import { pageTitlesZh } from './pageTitles.zh-CN';
 import { siteFooterZh } from './siteFooter.zh-CN';
 
 import type { landingEn } from './landing';
@@ -9,6 +10,7 @@ import type { landingEn } from './landing';
 export const landingZh: Record<keyof typeof landingEn, string> = {
   ...siteFooterZh,
   ...notFoundZh,
+  ...pageTitlesZh,
   'landing.nav': '账号',
   'landing.signIn': '登录',
   'landing.signUp': '注册',
@@ -77,9 +79,9 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.learnContextRequest': '请求',
   'landing.learnRewrite': '草稿变成完整提示词',
   'landing.learnRewriteDetail':
-    '「改写提示词」把简短的草稿改写成包含目标、要求和成功标准的提示词，不会编造事实。运行前由你审阅。',
+    '「自动优化提示词」把简短的草稿优化成包含目标、要求和成功标准的提示词，不会编造事实。运行前由你审阅。',
   'landing.learnPromptDraft': '给 CSV 导出补测试',
-  'landing.learnPromptRewrite': '改写提示词',
+  'landing.learnPromptRewrite': '自动优化提示词',
   'landing.learnPromptObjective': '目标',
   'landing.learnPromptCriteria': '成功标准',
   'landing.agentabilityTitleLead': '越用越会',
@@ -131,9 +133,9 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.viewPr': '查看 PR',
   'landing.demo.opening': '正在创建…',
   'landing.demo.prOpened': '草稿 PR #{number} 已创建',
-  'landing.demo.placeholder': '发消息或运行任务，/ 命令，@ 文件或会话',
-  'landing.demo.rewriting': '正在改写…',
-  'landing.demo.rewriteApplied': '提示词已改写，请检查后再发送。',
+  'landing.demo.placeholder': '发送消息或运行任务；/ 输入命令',
+  'landing.demo.rewriting': '正在优化…',
+  'landing.demo.rewriteApplied': '提示词已优化，请检查后再发送。',
   'landing.demo.review': '审查',
   'landing.demo.changes': '修改',
   'landing.demo.files': '文件',
@@ -170,8 +172,8 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
     '目标：把重复的重试逻辑抽成一个公共辅助函数。\n要求：每个调用处的行为保持不变。\n成功标准：测试证明它在 3 次尝试后会放弃。',
   'landing.demo.agentability.answer':
     '三个调用处现在共用 `withRetry`，行为与之前一致。测试证明它在 3 次尝试后会放弃；按你的记忆，`make check` 也已通过。',
-  'landing.demo.agentability.caption1': '画像建议写清成功标准，「改写提示词」把它补进了草稿。',
+  'landing.demo.agentability.caption1': '画像建议写清成功标准，「自动优化提示词」把它补进了草稿。',
   'landing.demo.agentability.caption2':
     '没人提醒，OpenCode 也会跑 make check：Claude Code 记下的规则对每个 Agent 都有效。',
-  'landing.demo.agentability.caption3': '测试验证的，正是改写后的提示词要求的成功标准。',
+  'landing.demo.agentability.caption3': '测试验证的，正是优化后的提示词要求的成功标准。',
 };

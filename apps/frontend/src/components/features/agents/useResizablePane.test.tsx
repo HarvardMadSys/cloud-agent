@@ -2,11 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-import { loadDictionary } from '@/lib/i18n/translate';
 import { PaneResizer } from './PaneResizer';
 import {
   announcePaneResize,
@@ -169,9 +166,8 @@ describe('useResizablePane', () => {
     expect(widthOf()).toBe('316px');
   });
 
-  it('resets to the default width on double-click, as its tooltip says', () => {
+  it('resets to the default width on double-click', () => {
     render(<Harness />);
-    expect(handle()).toHaveAttribute('title', 'Resize pane (double-click to reset)');
     drag(300, 460);
     expect(widthOf()).toBe('460px');
 
@@ -258,29 +254,5 @@ describe('useResizablePane', () => {
     fireEvent.pointerMove(window, { clientX: 500 });
 
     expect(widthOf()).toBe('300px');
-  });
-});
-
-describe('PaneResizer', () => {
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
-  afterEach(() => {
-    cleanup();
-    window.localStorage.clear();
-  });
-
-  it('says in its tooltip, in Chinese, that a double-click resets the width', () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <Harness label="调整任务列表宽度" />
-      </LocaleProvider>,
-    );
-    expect(screen.getByRole('separator', { name: '调整任务列表宽度' })).toHaveAttribute(
-      'title',
-      '调整任务列表宽度（双击复位）',
-    );
   });
 });

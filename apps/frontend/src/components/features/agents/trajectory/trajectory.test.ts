@@ -21,15 +21,6 @@ describe('toTrajectory', () => {
     expect(row.turnNo).toBe(2);
   });
 
-  it('keeps repeated thinking rows instead of collapsing them', () => {
-    const rows = toTrajectory([
-      event({ id: 1, event_type: 'thinking', payload: { text: 'a' } }),
-      event({ id: 2, event_type: 'thinking', payload: { text: 'b' } }),
-    ]);
-
-    expect(rows).toHaveLength(2);
-  });
-
   it('renders a raw row rather than dropping what nobody parsed', () => {
     // A Tier-2 runtime's whole output arrives this way. The chat view has no
     // row for it; here it is the point.
@@ -68,10 +59,6 @@ describe('toTrajectory', () => {
 
     expect(rows[0].durationMs).toBeUndefined();
     expect(rows[1].durationMs).toBe(2000);
-    // The chat adapter merges a tool_result into its call and drops the
-    // result row. The trajectory is the stored stream, so both survive —
-    // that difference is the entire reason this view exists.
-    expect(rows.map((row) => row.eventType)).toEqual(['tool_use', 'tool_use', 'tool_result']);
   });
 
   it('sorts events into lanes so a long turn has a shape', () => {

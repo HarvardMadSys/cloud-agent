@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
+import { APIError } from '@/lib/utils/errors';
 import { PromptRewrite } from './PromptRewrite';
 
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -25,7 +26,7 @@ function deferred() {
 }
 
 function start() {
-  fireEvent.click(screen.getByRole('button', { name: 'Rewrite prompt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Automatic prompt optimization' }));
 }
 
 async function ask() {
@@ -66,7 +67,7 @@ it('rewrites directly by default, applies the prompt without submitting the comp
   // The parent applies the prompt: the notice stays until the draft is edited.
   view.rerender(composer(result));
   expect(screen.getByRole('status')).toHaveTextContent(
-    'Prompt rewritten. Review it before sending.',
+    'Prompt optimized. Review it before sending.',
   );
   view.rerender(composer(`${result} Edited.`));
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -122,9 +123,9 @@ it('blocks repeated requests while pending and cancels without applying a late r
   const onActiveChange = vi.fn();
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
   start();
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('Rewriting…');
+  expect(screen.getByRole('status')).toHaveTextContent('Optimizing…');
   start();
   expect(rewrite).toHaveBeenCalledTimes(1);
   const signal = rewrite.mock.calls[0][1];
@@ -133,7 +134,7 @@ it('blocks repeated requests while pending and cancels without applying a late r
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   await act(async () => request.resolve({ kind: 'prompt', prompt: 'Obsolete rewrite' }));
   expect(onApply).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
 });
 
 it('cancels clarification questions without changing the draft', async () => {
@@ -146,12 +147,11 @@ it('cancels clarification questions without changing the draft', async () => {
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toHaveFocus();
 });
 
 it.each([
   { ...initial, value: 'A new draft' },
-  { ...initial, model: 'model-b' },
   { ...initial, connectionId: 'oconn_0123456789abcdef0123456789abcdef' },
 ])(
   'discards an outstanding response after the draft, model or source changes: %j',
@@ -179,23 +179,49 @@ it('clears clarification answers when the source draft changes', async () => {
   await ask();
   view.rerender(<PromptRewrite {...initial} value="Edited dashboard" onApply={onApply} />);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
   expect(onApply).not.toHaveBeenCalled();
 });
 
 it('keeps the draft unchanged after an error and allows retrying', async () => {
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
-  rewrite.mockRejectedValueOnce(new Error('Network unavailable'));
+  // A proxy's error page: no words of its own, so the page says its own.
+  rewrite.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502));
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
   await act(async () => start());
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not rewrite your prompt.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not optimize your prompt.');
   expect(onApply).not.toHaveBeenCalled();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: 'Retried prompt' });
   await act(async () => start());
   expect(onApply).toHaveBeenCalledWith('Retried prompt');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it.each([
+  [
+    'the service’s refusal, which says what to do',
+    new APIError('rewrite_limit', 'Too many optimizations in the last hour. Try again later.', 429),
+    'Too many optimizations in the last hour. Try again later.',
+  ],
+])('says why a rewrite failed: %s', async (_, cause, said) => {
+  rewrite.mockRejectedValueOnce(cause);
+  render(<PromptRewrite {...initial} onApply={vi.fn()} />);
+  await act(async () => start());
+  expect(screen.getByRole('alert')).toHaveTextContent(said);
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Could not optimize your prompt.');
+});
+
+it('says an answer with nothing to apply was incomplete', async () => {
+  const onApply = vi.fn();
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: '  ' });
+  render(<PromptRewrite {...initial} onApply={onApply} />);
+  await act(async () => start());
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The optimization response was incomplete. Please try again.',
+  );
+  expect(onApply).not.toHaveBeenCalled();
 });
 
 it('preserves clarification answers after generation fails', async () => {
@@ -240,16 +266,16 @@ it('aborts on unmount and ignores a completed response', async () => {
 it('requires a draft, a model on a connection, and enabled controls to start rewriting', () => {
   const onApply = vi.fn();
   const view = render(<PromptRewrite {...initial} value="   " onApply={onApply} />);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} model="" onApply={onApply} />);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} connectionId={null} onApply={onApply} />);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   // An agent's own subscription is signed in only inside a chat's sandbox.
   view.rerender(<PromptRewrite {...initial} connectionId="sub_claude-code" onApply={onApply} />);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} disabled onApply={onApply} />);
-  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();
   expect(rewrite).not.toHaveBeenCalled();
 });

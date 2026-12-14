@@ -8,7 +8,7 @@ import {
   type ModelConnection,
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
-import { ModelConnectionCard, type Refreshed } from './ModelConnectionCard';
+import { ModelConnectionCard, cardFocus, type Refreshed } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
@@ -103,6 +103,46 @@ function Connections() {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
+  // Opening the form removes Add connection, or disables every card's Edit,
+  // and closing it removes the form: focus would fall to the page each time.
+  // The form takes focus when it opens; when it closes, focus goes back to
+  // the control that opened it, on its card as drawn for the saved version.
+  const addButton = useRef<HTMLButtonElement>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const opener = useRef<{ edited?: string } | null>(null);
+  const closeForm = () => {
+    opener.current = { edited: editing === 'new' ? undefined : editing?.id };
+    setEditing(null);
+  };
+  useEffect(() => {
+    const from = opener.current;
+    if (editing !== null || !from) return;
+    opener.current = null;
+    const edit = from.edited ? editButtons.current.get(from.edited) : undefined;
+    (edit ?? addButton.current)?.focus();
+  }, [editing]);
+  // A card's action can take its control away: its answer draws the card
+  // anew, a confirmation closes, a delete removes the card. `refocus` names,
+  // by `data-focus`, the controls to give focus to once the cards are drawn:
+  // the first that can take it does, else Add connection. Focus the owner
+  // moved elsewhere meanwhile stays.
+  const cards = useRef<HTMLDivElement>(null);
+  const [refocus, setRefocus] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!refocus) return;
+    setRefocus(null);
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const controls = [
+      ...(cards.current?.querySelectorAll<HTMLButtonElement>('[data-focus]') ?? []),
+    ];
+    const target = refocus
+      .map((name) =>
+        controls.find((control) => control.dataset.focus === name && !control.disabled),
+      )
+      .find(Boolean);
+    (target ?? addButton.current)?.focus();
+  }, [refocus]);
   // A card is drawn anew for each version of its connection, which clears
   // what it said about the one before; a refresh's answer is such a version,
   // so what the refresh found is kept here, by connection.
@@ -201,6 +241,7 @@ function Connections() {
       />
       {available && !editing ? (
         <button
+          ref={addButton}
           type="button"
           className="ui-button ui-button-secondary mt-4 min-h-11"
           onClick={() => setEditing('new')}
@@ -216,16 +257,16 @@ function Connections() {
           operate={operate}
           onSaved={(connection) => {
             if (connection) saved(connection, { created: editing === 'new' });
-            setEditing(null);
+            closeForm();
           }}
-          onCancel={() => setEditing(null)}
+          onCancel={closeForm}
         />
       ) : null}
       {data?.connections.length === 0 && !editing ? (
         <p className="mt-4 text-sm text-muted">{t('connections.empty')}</p>
       ) : null}
-      <div className="mt-4 space-y-3">
-        {data?.connections.map((connection) => (
+      <div ref={cards} className="mt-4 space-y-3">
+        {data?.connections.map((connection, index, all) => (
           <ModelConnectionCard
             key={`${connection.id}:${connection.updated_at}`}
             connection={connection}
@@ -233,10 +274,18 @@ function Connections() {
             operate={operate}
             refreshed={refreshed[connection.id]}
             offer={offerOf(connection)}
+            editRef={(button) => {
+              if (button) editButtons.current.set(connection.id, button);
+              else editButtons.current.delete(connection.id);
+            }}
             onEdit={() => setEditing(connection)}
             onChange={(changed) => saved(changed)}
             onRefreshed={(note) => noteRefreshed(connection.id, note)}
+            onRefocus={(...controls) => setRefocus(cardFocus(connection.id, ...controls))}
             onDelete={() => {
+              // The next card's first action, else the one before's, else Add connection.
+              const neighbour = all[index + 1] ?? all[index - 1];
+              setRefocus(neighbour ? cardFocus(neighbour.id) : []);
               setData((current) => {
                 if (!current) return current;
                 return {

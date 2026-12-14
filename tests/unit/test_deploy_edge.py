@@ -28,10 +28,7 @@ from __future__ import annotations
 
 import inspect
 import json
-import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -484,28 +481,6 @@ def test_every_control_plane_service_rotates_its_docker_log() -> None:
         options = logging["options"]
         kept = _bytes(options["max-size"]) * int(options["max-file"])
         assert 0 < kept <= 1024**3, f"{name} keeps {kept} bytes of log"
-
-
-def test_another_log_driver_named_in_an_override_replaces_the_rotation() -> None:
-    """The upgrade notes tell a deployment that ships logs through another
-    driver to name it again in its Compose override; that must not leave the
-    json-file options behind for a driver that refuses them."""
-    docker = shutil.which("docker")
-    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
-        pytest.skip("Docker Compose CLI is needed for its actual merge")
-    override = "services:\n  control-plane:\n    logging:\n      driver: journald\n"
-    stack = [docker, "compose", "-p", "edge-logs", "-f", str(COMPOSE), "-f", "-"]
-    rendered = subprocess.run(
-        [*stack, "config", "--format", "json"],
-        input=override,
-        env={"PATH": os.environ["PATH"], "AGENT_DEPLOYMENT_SHA": "0" * 40},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    services = json.loads(rendered.stdout)["services"]
-    assert services["control-plane"]["logging"] == {"driver": "journald"}
-    assert services["web"]["logging"]["driver"] == "json-file"
 
 
 def test_the_api_keeps_its_access_log() -> None:

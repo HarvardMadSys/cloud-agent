@@ -1,5 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { config } from '@/config/env';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { worded } from '@/lib/utils/errors';
 
 const API_BASE = config.apiBase;
 
@@ -85,6 +87,16 @@ export interface GitHubConnectionApi {
 }
 
 /**
+ * Why the service would not finish a GitHub or GitLab authorization, said in
+ * the reader's language: each code has one sentence (`_oauth_error` in
+ * `api/source_control.py`).
+ */
+const CONNECT_REFUSALS: Readonly<Record<string, TranslationKey>> = {
+  oauth_state_invalid: 'integrations.refused.expired',
+  source_control_connect_failed: 'integrations.refused.failed',
+};
+
+/**
  * Complete the GitHub connection with the code GitHub handed the browser.
  *
  * The platform validates the one-time state, exchanges the code for a token
@@ -96,7 +108,7 @@ export async function connectGitHub(code: string, state: string): Promise<GitHub
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, state }),
   });
-  return jsonOrThrow(resp);
+  return jsonOrThrow<GitHubConnectionApi>(resp).catch(worded(CONNECT_REFUSALS));
 }
 
 export async function connectGitLab(
@@ -108,7 +120,7 @@ export async function connectGitLab(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, state }),
   });
-  return jsonOrThrow(resp);
+  return jsonOrThrow<AgentIntegrationProviderApi>(resp).catch(worded(CONNECT_REFUSALS));
 }
 
 /**

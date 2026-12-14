@@ -81,12 +81,12 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
 }
 
 /**
- * Whether an Escape in the full-screen workspace is the reader's way out. A
- * field, a dialog, a menu and a terminal each have their own use for Escape,
- * and a control that already used this one (the narrow file view going back to
- * its list) has prevented it.
+ * Whether an Escape in the workspace is the reader's way out of it. A field, a
+ * dialog, a menu and a terminal each have their own use for Escape, and a
+ * control that already used this one (the narrow file view going back to its
+ * list, a side chat stopping its run) has prevented it.
  */
-function leavesFullScreen(event: ReactKeyboardEvent<HTMLElement>): boolean {
+function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
   if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : null;
   return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], .xterm`);
@@ -293,12 +293,15 @@ function WorkspacePane({
   fullScreen,
   width,
   onExitFullScreen,
+  onClose,
   children,
 }: {
   open: boolean;
   fullScreen: boolean;
   width: number;
   onExitFullScreen: () => void;
+  /** Close the pane beside the conversation, giving focus back to what opened it. */
+  onClose: () => void;
   children: ReactNode;
 }) {
   const t = useT();
@@ -312,10 +315,14 @@ function WorkspacePane({
       // In full screen a click on text keeps focus in the pane, where its
       // Escape is handled, and the Escape that leaves is no stop for the run.
       tabIndex={fullScreen ? -1 : undefined}
+      // The pane is a layer like any other: Escape closes it first, one step
+      // at a time (full screen, then the pane), and never also reaches the
+      // run's Stop, which takes only an Escape from outside every panel.
       onKeyDown={(event) => {
-        if (!fullScreen || !leavesFullScreen(event)) return;
+        if (!leavesWorkspace(event)) return;
         event.preventDefault();
-        onExitFullScreen();
+        if (fullScreen) onExitFullScreen();
+        else onClose();
       }}
       style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
       className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
@@ -414,6 +421,7 @@ export function JobDetailSidePanels({
         fullScreen={workspaceFullScreen}
         width={workspacePane.width}
         onExitFullScreen={toggleWorkspaceFullScreen}
+        onClose={toggleWorkspace}
       >
         {workspaceInitialized ? (
           <WorkspacePanels

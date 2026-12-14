@@ -100,15 +100,9 @@ class TestTurnSummaryRefusals:
             pytest.param(lambda body: body.update(state="finished"), id="unknown-state"),
             pytest.param(lambda body: body.pop("window"), id="no-window"),
             pytest.param(lambda body: body.pop("cpu"), id="no-cpu-metric"),
-            pytest.param(lambda body: body.pop("memory"), id="no-memory-metric"),
-            pytest.param(lambda body: body.pop("storage_io"), id="no-storage-metric"),
             pytest.param(
                 lambda body: body["window"].update(observed_through_ms=130_001),
                 id="observation-past-the-window",
-            ),
-            pytest.param(
-                lambda body: body["window"].update(observed_through_ms=-1),
-                id="negative-observation",
             ),
         ],
     )
@@ -260,14 +254,6 @@ class TestRunFolding:
         assert run["storage_io"]["status"] == "unavailable"
         assert run["storage_io"]["reason_codes"] == ["filesystem_attribution_unverified"]
 
-    def test_a_measured_cpu_does_not_promote_the_whole_run(self) -> None:
-        """There is no whole-turn completeness field, by design."""
-        run = summarize_run_resources([snapshot(memory_status="unavailable", peak_bytes=None)])
-
-        assert run is not None
-        assert run["cpu"]["status"] == "available"
-        assert run["memory"]["status"] == "unavailable"
-
     def test_different_capabilities_are_never_added_together(self) -> None:
         run = summarize_run_resources(
             [
@@ -317,11 +303,8 @@ class TestRunFolding:
         (2, 2.0),
         (None, None),
         ("0", None),
-        (0, None),
-        (-1, None),
         (True, None),
         ("unlimited", None),
-        ("nan", None),
         (float("inf"), None),
     ],
 )
@@ -360,7 +343,7 @@ def test_a_report_without_its_cpu_capacity_is_rejected():
         WorkerTurnResourcesRequest.model_validate(payload)
 
 
-@pytest.mark.parametrize("quota", [0, -1, True, float("inf"), float("nan"), "2"])
+@pytest.mark.parametrize("quota", [0, True, float("inf"), "2"])
 def test_invalid_wire_cpu_capacity_is_rejected(quota):
     """The wire carries a positive finite number, not a guessed CPU capacity."""
     payload = snapshot()

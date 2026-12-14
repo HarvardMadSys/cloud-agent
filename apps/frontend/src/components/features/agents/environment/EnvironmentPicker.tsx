@@ -9,7 +9,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import type { EnvironmentConfig, EnvironmentVariable } from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
-import { Badge, TeamBadge, TestBadge } from './EnvironmentStatus';
+import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -100,7 +100,7 @@ export function EnvironmentPicker({
   const [globals, setGlobals] = useState<EnvironmentConfig | null>(null);
   const [selected, setSelected] = useState('');
   // The dialog keeps the global variables it opened with: a reload after its
-  // save clears `globals` while the list is fetched again.
+  // save replaces `globals` while it is still open.
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
@@ -119,10 +119,16 @@ export function EnvironmentPicker({
   });
   useEffect(() => {
     let active = true;
-    onChange(null);
+    // A repository is first read from nothing. A later read, such as the one
+    // after the editor closes, refreshes the list in place: the buttons that
+    // opened the editor stay enabled, so the editor can give focus back to them.
+    // The task still waits for the read, as it does for the first one.
+    if (initializedRepo.current !== scope) {
+      onChange(null);
+      setGlobals(null);
+    }
     onStatusChange?.(scope ? 'loading' : 'ready');
     setError('');
-    setGlobals(null);
     if (!scope) return;
     if (temporary) {
       void getGlobalEnvironment()
@@ -136,6 +142,7 @@ export function EnvironmentPicker({
         })
         .catch((e) => {
           if (active) {
+            onChange(null);
             onStatusChange?.('error');
             setError(getErrorMessage(e));
           }
@@ -167,6 +174,7 @@ export function EnvironmentPicker({
       })
       .catch((e) => {
         if (active) {
+          onChange(null);
           onStatusChange?.('error');
           setError(getErrorMessage(e));
         }
@@ -285,7 +293,7 @@ export function EnvironmentPicker({
                     {globals ? (
                       <TestBadge environment={item} globalRevision={globals.revision} />
                     ) : null}
-                    <span>{t('environment.variableCount', { count: item.variables.length })}</span>
+                    <span>{variableCount(t, item.variables.length)}</span>
                     {item.setup_script ? <span>· {t('environment.installScript')}</span> : null}
                     {item.start_script ? <span>· {t('environment.startScript')}</span> : null}
                   </span>,

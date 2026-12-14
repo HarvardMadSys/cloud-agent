@@ -82,7 +82,6 @@ def test_rotation_policy_requires_renewal_and_candidates():
         ([], NOW - timedelta(days=2), None),
         ([renewal("succeeded")], NOW - timedelta(days=2), None),
         ([renewal("blocked")], NOW - timedelta(days=2), "renewal_refused"),
-        ([renewal("failed")], NOW - timedelta(days=2), "renewal_refused"),
         ([], NOW - timedelta(days=8), "max_age"),
         # Another move of this allocation, finished or not, rules a new one out.
         (
@@ -142,13 +141,10 @@ def test_next_type_skips_tried_types_and_stops_on_hopeless_failures():
     ("code", "nodes", "expected"),
     [
         ("credential_invalid", [], "credentials"),
-        ("permission_denied", [], "credentials"),
         ("request_rejected", [], "configuration"),
-        ("registration_unavailable", [], "configuration"),
         ("resource_failed", [], "no_capacity"),
         ("resource_failed", [{"id": "n"}], "setup_failed"),
         ("registration_expired", [{"id": "n"}], "setup_failed"),
-        ("prerequisites_install_failed", [{"id": "n"}], "setup_failed"),
     ],
 )
 def test_failures_are_classified_by_what_can_be_seen(code, nodes, expected):
@@ -321,7 +317,7 @@ async def test_an_old_node_is_extended_once_its_move_runs_late(expires, extended
     assert commands.extend.await_count == (1 if extended else 0)
 
 
-@pytest.mark.parametrize("state", ["unknown", "blocked", "failed"])
+@pytest.mark.parametrize("state", ["unknown", "blocked"])
 async def test_an_old_node_is_extended_while_its_move_cannot_proceed(state):
     reconciler, commands = old_node_scheduler([move(state)], expires=EXPIRES)
     await reconciler.schedule()

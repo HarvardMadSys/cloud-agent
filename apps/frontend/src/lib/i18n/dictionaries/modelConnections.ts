@@ -121,6 +121,8 @@ export const modelConnectionsEn = {
   'connections.suggest.needsDetails':
     'Enter the Base URL and API key to load your provider’s models.',
   'connections.suggest.needsKey': 'Enter the API key to load models from the changed Base URL.',
+  'connections.suggest.needsUrl':
+    'To load models, use an HTTPS Base URL without a username, password, query or fragment.',
   'connections.suggest.loading': 'Loading your provider’s models…',
   'connections.suggest.listed': 'Your provider lists {total}. Pick one to add, or type any ID.',
   'connections.suggest.narrow': 'Showing {shown} of {total}. Type above to narrow the list.',

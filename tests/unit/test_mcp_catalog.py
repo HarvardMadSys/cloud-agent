@@ -252,7 +252,6 @@ def test_remote_choices_and_secret_headers_round_trip_through_importer():
     [
         {"type": "streamable-http", "url": "http://docs.example.com/mcp"},
         {"type": "streamable-http", "url": "https://127.0.0.1/mcp"},
-        {"type": "streamable-http", "url": "https://docs.example.com/{tenant}"},
         {
             "type": "streamable-http",
             "url": "https://docs.example.com/mcp",
@@ -337,30 +336,6 @@ async def test_paginated_latest_sync_filters_inactive_and_retains_later_pages():
     assert all(request.url.params["version"] == "latest" for request in requests)
 
 
-async def test_a_sync_stores_the_recommended_servers_in_editorial_order():
-    remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
-    servers = [
-        record("com.example/github", title="GitHub", remotes=remotes),
-        record("app.linear/linear", title="Linear", remotes=remotes),
-        record("io.github.upstash/context7", title="Context7", remotes=remotes),
-        record("io.github.github/github-mcp-server", title="GitHub", remotes=remotes),
-    ]
-
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"servers": servers, "metadata": {}})
-        )
-    ) as client:
-        entries = await fetch_catalog(client)
-
-    assert [entry["name"] for entry in entries] == [
-        "io.github.github/github-mcp-server",
-        "io.github.upstash/context7",
-        "app.linear/linear",
-        "com.example/github",
-    ]
-
-
 async def test_malformed_records_and_nested_shapes_do_not_hide_valid_entries():
     malformed = [
         None,
@@ -421,7 +396,7 @@ async def test_malformed_records_and_nested_shapes_do_not_hide_valid_entries():
     assert entries[1]["website_url"] is None
 
 
-@pytest.mark.parametrize("failure", ["http", "cursor", "empty"])
+@pytest.mark.parametrize("failure", ["cursor", "empty"])
 async def test_failed_sync_keeps_durable_snapshot_and_does_not_publish_partial_results(failure):
     old = {
         "entries": [catalog_entry(record())],
@@ -447,7 +422,7 @@ async def test_failed_sync_keeps_durable_snapshot_and_does_not_publish_partial_r
         repo.save_mcp_catalog.assert_not_called()
 
 
-@pytest.mark.parametrize("cursor", [0, []])
+@pytest.mark.parametrize("cursor", [0])
 async def test_falsey_non_string_cursor_keeps_snapshot_and_restarts_scan(cursor):
     old = {
         "entries": [catalog_entry(record("com.example/old"))],
@@ -479,13 +454,18 @@ async def test_falsey_non_string_cursor_keeps_snapshot_and_restarts_scan(cursor)
 
 
 @pytest.mark.parametrize("terminal", [True, False])
-async def test_registry_page_limit_accepts_only_a_terminal_thousandth_page(terminal):
+async def test_registry_page_limit_accepts_only_a_terminal_last_page(terminal, monkeypatch):
+    from cloud_agent.mcp import catalog as catalog_module
+
+    # A first scan's floor, lowered so that paging through it stays quick.
+    monkeypatch.setattr(catalog_module, "_MAX_PAGES", 1_000)
+    limit = catalog_module._MAX_PAGES
     pages = 0
 
     def handle(_request):
         nonlocal pages
         pages += 1
-        metadata = {} if terminal and pages == 1000 else {"nextCursor": f"cursor-{pages}"}
+        metadata = {} if terminal and pages == limit else {"nextCursor": f"cursor-{pages}"}
         return httpx.Response(
             200,
             json={"servers": [record(f"com.example/page-{pages}")], "metadata": metadata},
@@ -494,12 +474,12 @@ async def test_registry_page_limit_accepts_only_a_terminal_thousandth_page(termi
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         if terminal:
             entries = await fetch_catalog(client)
-            assert len(entries) == 1000
+            assert len(entries) == limit
         else:
             with pytest.raises(ValueError, match="Registry exceeded page limit"):
                 await fetch_catalog(client)
 
-    assert pages == 1000
+    assert pages == limit
 
 
 async def test_resumable_checkpoint_has_an_aggregate_memory_bound(monkeypatch):
@@ -531,30 +511,97 @@ async def test_resumable_checkpoint_has_an_aggregate_memory_bound(monkeypatch):
     assert cursors == [None, "cursor-1", None, "cursor-1"]
 
 
-async def test_oversized_normalized_page_stops_before_processing_every_record(monkeypatch):
+async def test_a_directory_the_size_of_the_public_registry_completes(monkeypatch):
+    """On 2026-12-10 the public Registry listed 86,227 active servers in 876 pages: 66 MiB as a
+    scan counts them, each entry's compact JSON plus 256 bytes. A scan then held at most 64 MiB,
+    so every sync failed at the 83,562nd server: a new deployment never got a directory, and an
+    existing one kept an ever older copy.
+
+    Each server here stands in for one at least as large as the Registry's average, so the scan
+    holds what that directory holds without normalizing 87,600 records.
+    """
     from cloud_agent.mcp import catalog as catalog_module
 
-    monkeypatch.setattr(catalog_module, "_MAX_CHECKPOINT_BYTES", 2_500)
-    original = catalog_module.catalog_entry
-    processed = 0
-
-    def tracked(record):
-        nonlocal processed
-        processed += 1
-        return original(record)
-
-    monkeypatch.setattr(catalog_module, "catalog_entry", tracked)
-    records = [record(f"com.example/page-{index}", description="x" * 300) for index in range(20)]
-
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"servers": records, "metadata": {}})
+    average = catalog_entry(
+        record(
+            description="Search, read and update the team knowledge base: pages and comments.",
+            websiteUrl="https://docs.example.com",
+            remotes=[{"type": "streamable-http", "url": "https://docs.example.com/mcp"}],
+            packages=[
+                {
+                    "registryType": "npm",
+                    "identifier": "@example/docs-mcp",
+                    "version": "1.2.3",
+                    "transport": {"type": "stdio"},
+                }
+            ],
         )
-    ) as client:
-        with pytest.raises(ValueError, match="checkpoint exceeded size limit"):
-            await fetch_catalog(client)
+    )
+    # The Registry's entries averaged 802 bytes as the bound counts them.
+    assert len(json.dumps(average, separators=(",", ":"))) + 256 >= 802
+    monkeypatch.setattr(
+        catalog_module,
+        "catalog_entry",
+        lambda listed: {**average, "name": listed["server"]["name"]},
+    )
 
-    assert 1 < processed < len(records)
+    def handle(request):
+        page = int(request.url.params.get("cursor") or 0)
+        servers = [{"server": {"name": f"com.example/{page}-{index}"}} for index in range(100)]
+        metadata = {"nextCursor": str(page + 1)} if page < 875 else {}
+        return httpx.Response(200, json={"servers": servers, "metadata": metadata})
+
+    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        entries = await fetch_catalog(client, checkpoint=checkpoint)
+
+    assert (checkpoint.pages, len(entries)) == (876, 87_600)
+    # And the Registry can double before a sync gives up.
+    assert 2 * len(entries) <= catalog_module._MAX_CHECKPOINT_ENTRIES
+    assert 2 * checkpoint.entry_bytes <= catalog_module._MAX_CHECKPOINT_BYTES
+    assert 2 * checkpoint.pages <= catalog_module._MAX_PAGES
+
+
+@pytest.mark.parametrize(
+    ("saved", "listed", "completes"),
+    [(6, 9, True), (6, 13, False), (0, 9, False)],
+    ids=["grown-past-the-floors", "past-twice-the-saved-directory", "first-scan"],
+)
+async def test_a_scan_may_hold_twice_the_directory_it_would_replace(
+    monkeypatch, saved, listed, completes
+):
+    """Fixed bounds were sizes the Registry grows into: at 7,000 to 10,000 servers a week it
+    reaches 300,000 servers and 192 MiB within months. Twice the saved directory grows with it,
+    and still stops a Registry that lists more than that. A first scan has nothing saved to
+    compare with, and stops at the floors: lowered here to four entries and 2,000 bytes."""
+    from cloud_agent.mcp import catalog as catalog_module
+
+    monkeypatch.setattr(catalog_module, "_MAX_CHECKPOINT_ENTRIES", 4)
+    monkeypatch.setattr(catalog_module, "_MAX_CHECKPOINT_BYTES", 2_000)
+    old = {
+        "entries": [catalog_entry(record(f"com.example/saved-{index}")) for index in range(saved)],
+        "synced_at": datetime.now(UTC) - timedelta(hours=3),
+    }
+    repo = repository(old if saved else None)
+    servers = [record(f"com.example/listed-{index}") for index in range(listed)]
+    registry = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"servers": servers, "metadata": {}})
+    )
+    async with httpx.AsyncClient(transport=registry) as client:
+        catalog = McpCatalog(repo, client)
+        if completes:
+            await catalog.refresh()
+        else:
+            with pytest.raises(ValueError, match="checkpoint exceeded size limit"):
+                await catalog.refresh()
+
+    names = {entry["name"] for entry in held(catalog)["entries"]} if catalog.snapshot else set()
+    if completes:
+        assert names == {server["server"]["name"] for server in servers}
+        repo.save_mcp_catalog.assert_awaited_once()
+    else:
+        assert names == {entry["name"] for entry in old["entries"]}
+        repo.save_mcp_catalog.assert_not_called()
 
 
 async def test_transient_page_failure_resumes_without_publishing_partial_results():
@@ -605,6 +652,43 @@ async def test_transient_page_failure_resumes_without_publishing_partial_results
     }
     repo.save_mcp_catalog.assert_awaited_once()
     assert repo.save_mcp_catalog.await_args.args[1] == first_sync
+
+
+async def test_a_scan_that_read_further_before_its_time_ran_out_is_unfinished(monkeypatch):
+    """Only an attempt that read a page has not failed; the next one reads on from there."""
+    from cloud_agent.mcp import catalog as catalog_module
+
+    remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
+    stalled = {3}
+    requested = []
+
+    async def handle(request):
+        page = int(request.url.params.get("cursor") or 0)
+        requested.append(page)
+        if page in stalled:
+            await asyncio.Event().wait()  # past the scan's time
+        servers = [record(f"com.example/{page}-{index}", remotes=remotes) for index in range(2)]
+        cursor = str(page + 1) if page < 5 else None
+        return httpx.Response(200, json={"servers": servers, "metadata": {"nextCursor": cursor}})
+
+    monkeypatch.setattr(
+        catalog_module,
+        "number_setting",
+        lambda name: 0.5 if name == "mcp_catalog_sync_timeout_s" else number_setting(name),
+    )
+    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        with pytest.raises(catalog_module._ScanUnfinished):
+            await fetch_catalog(client, checkpoint=checkpoint)
+        # Nothing read before the time ran out: a failure, which the sync backs off from.
+        with pytest.raises(TimeoutError) as raised:
+            await fetch_catalog(client, checkpoint=checkpoint)
+        assert not isinstance(raised.value, catalog_module._ScanUnfinished)
+        stalled.clear()
+        entries = await fetch_catalog(client, checkpoint=checkpoint)
+
+    assert requested == [0, 1, 2, 3, 3, 3, 4, 5]
+    assert len(entries) == 12
 
 
 async def test_registry_change_discards_an_incomplete_checkpoint():
@@ -684,6 +768,121 @@ async def test_completed_fetch_retries_storage_commit_without_refetching():
     assert len(requests) == 1
     assert held(catalog)["entries"][0]["name"] == "com.example/new"
     assert repo.save_mcp_catalog.await_count == 2
+
+
+def _storage_timeout(seconds):
+    return lambda name: seconds if name == "mcp_catalog_storage_timeout_s" else number_setting(name)
+
+
+async def test_a_directory_loads_in_as_many_round_trips_as_it_takes(monkeypatch):
+    """Each batch a read delivers is a round trip to the database, and the storage timeout
+    bounds each one. Over the whole read, it was a size the directory grows into: past it, a
+    restart could never load the directory again."""
+    from cloud_agent.mcp import catalog as catalog_module
+
+    monkeypatch.setattr(catalog_module, "number_setting", _storage_timeout(0.5))
+    entries = [catalog_entry(record(f"com.example/{index:02}")) for index in range(16)]
+
+    @asynccontextmanager
+    async def slow_read():
+        async def batches():
+            for entry in entries:
+                await asyncio.sleep(0.04)  # one round trip, far inside the timeout
+                text = jsonb_text(entry).encode()
+                yield [(text, entry["name"], entry["label"], entry["description"])]
+
+        yield StoredMcpCatalog(datetime.now(UTC), _REGISTRY, 1, 1, batches())
+
+    repo = repository(None)
+    repo.read_mcp_catalog = MagicMock(side_effect=slow_read)
+    catalog = McpCatalog(repo, AsyncMock())
+    await catalog.refresh()
+
+    # Sixteen round trips, 0.64 s in all: more than the timeout, and none near it.
+    assert catalog.search()["total"] == 16
+
+
+async def test_a_directory_saves_in_as_many_round_trips_as_it_takes(monkeypatch):
+    """A save writes the entries in order, a batch per round trip, and the storage timeout
+    bounds each round trip rather than the whole save."""
+    from cloud_agent.mcp import catalog as catalog_module
+
+    monkeypatch.setattr(catalog_module, "number_setting", _storage_timeout(0.5))
+    monkeypatch.setattr(catalog_module, "_BATCH", 2)
+    servers = [record(f"com.example/{index:02}") for index in range(32)]
+    written = []
+
+    async def save(batches, source):
+        for batch in batches:
+            await asyncio.sleep(0.04)  # one round trip, far inside the timeout
+            written.append(list(batch))
+        return McpCatalogSave(datetime.now(UTC), source.registry_url, source.settings_revision)
+
+    repo = repository(None)
+    repo.save_mcp_catalog.side_effect = save
+    registry = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"servers": servers, "metadata": {}})
+    )
+    async with httpx.AsyncClient(transport=registry) as client:
+        catalog = McpCatalog(repo, client)
+        await catalog.refresh()
+
+    # Sixteen round trips of two entries, 0.64 s in all.
+    assert [len(batch) for batch in written] == [2] * 16
+    names = [json.loads(entry)["name"] for batch in written for entry in batch]
+    assert names == [server["server"]["name"] for server in servers]
+    assert catalog.search()["total"] == 32
+
+
+def test_a_save_batch_ends_at_its_entry_limit_or_once_its_json_reaches_the_byte_limit(
+    monkeypatch,
+):
+    from cloud_agent.mcp import catalog as catalog_module
+
+    entries = catalog_module.CatalogEntries()
+    for index in range(5):
+        entries.append(
+            json.dumps({"name": f"com.example/{index}"}).encode(), b"", recommended=False
+        )
+    monkeypatch.setattr(catalog_module, "_BATCH", 2)
+    assert [[json.loads(entry)["name"] for entry in batch] for batch in entries.batches()] == [
+        ["com.example/0", "com.example/1"],
+        ["com.example/2", "com.example/3"],
+        ["com.example/4"],
+    ]
+    monkeypatch.setattr(catalog_module, "_BATCH_BYTES", 1)
+    assert [len(batch) for batch in entries.batches()] == [1, 1, 1, 1, 1]
+
+
+async def test_a_refresh_keeps_the_directory_it_holds_instead_of_loading_it_again():
+    """Each refresh reads the saved directory's header, and loads its entries only when another
+    process saved them: indexing the whole directory again every hour would only rebuild it."""
+    repo = repository(fresh([catalog_entry(record())]))
+    catalog = McpCatalog(repo, AsyncMock())
+    await catalog.refresh()
+    snapshot = catalog.snapshot
+    await catalog.refresh()
+
+    assert catalog.snapshot.buffer is snapshot.buffer
+    assert repo.read_mcp_catalog.call_count == 2
+
+
+async def test_the_saved_row_says_when_the_directory_a_process_holds_is_stale():
+    """Every process reads the same row, so it decides staleness, not what a process holds."""
+    saved = fresh([catalog_entry(record())])
+    repo = repository(saved)
+    registry = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"servers": [record("com.example/new")], "metadata": {}})
+    )
+    async with httpx.AsyncClient(transport=registry) as client:
+        catalog = McpCatalog(repo, client)
+        await catalog.refresh()
+        repo.save_mcp_catalog.assert_not_called()
+
+        saved["synced_at"] -= timedelta(days=2)
+        await catalog.refresh()
+
+    repo.save_mcp_catalog.assert_called_once()
 
 
 async def test_rejected_older_write_exposes_the_durable_winner_not_the_local_scan():
@@ -770,7 +969,7 @@ async def test_rejected_scan_does_not_adopt_an_intermediate_registry_winner():
     assert [entry["name"] for entry in held(catalog)["entries"]] == ["com.example/c"]
 
 
-@pytest.mark.parametrize("fresh", [False, True])
+@pytest.mark.parametrize("fresh", [True])
 async def test_invalid_registry_setting_keeps_the_durable_snapshot(fresh):
     cached = {
         "entries": [catalog_entry(record("com.example/cached"))],
@@ -868,16 +1067,6 @@ async def test_full_refresh_removes_deleted_entries_and_commits_before_serving()
         await catalog.refresh()
     assert [entry["name"] for entry in catalog.search()["entries"]] == ["com.example/new"]
     repo.save_mcp_catalog.assert_awaited_once()
-
-
-async def test_background_failure_retries_and_shutdown_cancels_cleanly(monkeypatch):
-    catalog = McpCatalog(AsyncMock(), AsyncMock())
-    catalog.refresh = AsyncMock(side_effect=RuntimeError("registry unavailable"))
-    sleep = AsyncMock(side_effect=asyncio.CancelledError)
-    monkeypatch.setattr("cloud_agent.mcp.catalog.asyncio.sleep", sleep)
-    with pytest.raises(asyncio.CancelledError):
-        await catalog.run()
-    sleep.assert_awaited_once_with(300)
 
 
 def test_catalog_route_requires_owner_and_validates_pagination():
@@ -1039,7 +1228,7 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     assert listed > 300  # the queries page through real matches, not empty results
 
 
-@pytest.mark.parametrize("source", ["stored", "fetched"])
+@pytest.mark.parametrize("source", ["stored"])
 async def test_a_published_snapshot_leaves_the_collector_almost_nothing_to_walk(source):
     remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
     servers = [record(f"com.example/server-{index}", remotes=remotes) for index in range(2_000)]

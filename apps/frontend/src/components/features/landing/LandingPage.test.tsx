@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
 import { EXAMPLES, STAGES, stageBeats, stageDuration, type DemoFrame } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe('the signed-out home page', () => {
-  it('says what the product is, offers sign-up while the deployment takes sign-ups, and thanks its supporters, each linked in a new tab', async () => {
+  it('says what the product is and offers sign-up while the deployment takes sign-ups', async () => {
     render(<LandingPage />);
     await advance(0);
 
@@ -97,6 +97,29 @@ describe('the signed-out home page', () => {
     expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
       'Where the deployment provides models',
     );
+  });
+
+  it('credits Harvard SEAS and MaDSys beside the product name, each linked in a new tab', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const header = screen.getByRole('banner');
+    // What the names are there for is read out, not shown: the header is short of room.
+    expect(header).toHaveTextContent('Built at Harvard SEAS · MaDSys');
+    const credits = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      MaDSys: 'https://madsys.seas.harvard.edu/',
+    };
+    for (const [name, href] of Object.entries(credits)) {
+      const link = within(header).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+  });
+
+  it('thanks the organizations that support the project by logo, each linked in a new tab', async () => {
+    render(<LandingPage />);
+    await advance(0);
 
     const thanks = screen.getByRole('region', { name: 'With thanks for the support of' });
     const supporters = {
@@ -111,51 +134,22 @@ describe('the signed-out home page', () => {
       const link = within(thanks).getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
+      // The logo is what shows; the name is for screen readers.
+      expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     }
   });
 
-  it('switches to the chosen feature, says what it does at each step, lights the suggestion while its draft is typed, and sends the full prompt Rewrite prompt makes of it', async () => {
+  it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
     render(<LandingPage />);
     await advance(2000);
     const second = EXAMPLES[1];
-    const focused = beatTime(1, (patch) => patch.focus === true);
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
-    const features = screen.getByRole('group', { name: 'Watch a feature' });
-    expect(
-      within(features)
-        .getAllByRole('button')
-        .map((button) => button.getAttribute('aria-pressed')),
-    ).toEqual(['true', 'false']);
-    const agentability = within(features).getByRole('button', { name: 'Agentability' });
-    expect(agentability).toHaveAccessibleDescription(
-      'Your portrait tells you what your requests miss.',
-    );
-    const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
-    expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*The task states a rule: run make check before every commit\./,
-    );
-
-    fireEvent.click(agentability);
-    await advance(1000);
-    expect(agentability).toHaveAttribute('aria-pressed', 'true');
-    expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*Your portrait’s tip asks for a success check\. Rewrite prompt adds it to the draft\./,
-    );
-    // The memory Claude Code saved in the first example, followed on another agent.
-    expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
-      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
-    );
-
-    // The suggestion this example follows lights while it is asked (1000 ms since the click).
-    await advance(CHOSEN_STARTS + focused + 600 - 1000);
-    expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()).toHaveTextContent('Make success explicit');
-    expect(composer()).toHaveTextContent('pull the');
-
-    // The draft is typed in full, under the lit suggestion; Rewrite prompt is not pressed yet.
-    await advance(pressed - 150 - focused - 600);
+    // The draft is typed in full, under the lit suggestion; Automatic prompt optimization
+    // is not pressed yet.
+    await advance(CHOSEN_STARTS + pressed - 150);
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
@@ -164,11 +158,11 @@ describe('the signed-out home page', () => {
 
     await advance(150 + 170 + 100);
     expect(rewrite()).toHaveAttribute('data-state', 'busy');
-    expect(rewrite()).toHaveTextContent('Rewriting…');
+    expect(rewrite()).toHaveTextContent('Optimizing…');
 
     await advance(done - pressed - 170);
     expect(rewrite()).toHaveAttribute('data-state', 'done');
-    expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
+    expect(rewrite()).toHaveTextContent('Prompt optimized. Review it before sending.');
     expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
     expect(composer()).toHaveTextContent(
       'Success criteria: tests show the helper gives up after 3 attempts.',
@@ -179,14 +173,13 @@ describe('the signed-out home page', () => {
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
     expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'true');
 
-    await advance(stageDuration(second, 0) - done + 700);
+    await advance(stageDuration(second, 0) - done + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
     // Sent as rewritten, a section to a line.
     expect(message()).toHaveTextContent(second.prompt, { normalizeWhitespace: false });
     expect(message()?.querySelector('b')).toHaveTextContent('Objective:');
     expect(message()).not.toHaveTextContent(second.draft ?? '');
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
   });
 
   it('offers only sign-in when sign-up is closed', async () => {
@@ -236,6 +229,26 @@ describe('the signed-out home page', () => {
     );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
     expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
+  });
+
+  it('gives its follow-up box the app’s own placeholder, which offers no @ mentions', async () => {
+    // Nothing in the app completes files or sessions after an @, so the
+    // drawing of its box must not promise it either.
+    render(<LandingPage />);
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
+    cleanup();
+
+    localStorage.setItem('agents.locale', 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LandingPage />
+      </LocaleProvider>,
+    );
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('zh-CN', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
@@ -433,6 +446,39 @@ describe('the signed-out home page', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('switches to the chosen feature, and says what it does at each step', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+
+    const features = screen.getByRole('group', { name: 'Watch a feature' });
+    expect(
+      within(features)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-pressed')),
+    ).toEqual(['true', 'false']);
+    const agentability = within(features).getByRole('button', { name: 'Agentability' });
+    expect(agentability).toHaveAccessibleDescription(
+      'Your portrait tells you what your requests miss.',
+    );
+    const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*The task states a rule: run make check before every commit\./,
+    );
+
+    fireEvent.click(agentability);
+    await advance(1000);
+    expect(agentability).toHaveAttribute('aria-pressed', 'true');
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*Your portrait’s tip asks for a success check\. Automatic prompt optimization adds it to the draft\./,
+    );
+    // The memory Claude Code saved in the first example, followed on another agent.
+    expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
+      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
+    );
+    await advance(stageDuration(EXAMPLES[1], 0) + 500);
+    expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
   });
 
   it('names the organization that runs the deployment above the headline', async () => {

@@ -59,6 +59,7 @@ from cloud_agent.mcp.net_policy import (
     sanitize_headers,
     validate_endpoint,
 )
+from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.oauth import MetadataFetcher
 from cloud_agent.mcp.protocol import (
     INITIALIZED,
@@ -90,6 +91,15 @@ NOT_STREAMABLE_HTTP = (
     "{status} to a POST). Connect the server's Streamable HTTP address instead: "
     "a server that offers only the older HTTP+SSE transport (MCP 2024-11-05) is not "
     "supported."
+)
+
+#: What a connection is told when its address answers with something that is not
+#: JSON at all. That is most often a web page: a site's home page or documentation
+#: entered as the MCP address, or a sign-in or maintenance page in front of the
+#: server. The JSON parser's own words describe the bytes, not what to change.
+NOT_JSON_REPLY = (
+    "this address answered with something other than an MCP server's JSON (a web "
+    "page, for example): check that it is the MCP server's address"
 )
 
 
@@ -126,7 +136,7 @@ async def read_bounded(response: httpx.Response) -> bytes:
             # they were recording -- an approved call's outcome, above all --
             # without a terminal state.
             raise TransportError(
-                f"the server stopped answering while it was replying: {exc}",
+                f"the server stopped answering while it was replying: {network_failure(exc)}",
                 kind="unreachable",
             ) from exc
     finally:
@@ -487,7 +497,7 @@ class _HttpCore:
             # the record it was keeping -- an approved call's outcome, above all
             # -- never gets a terminal state.
             raise TransportError(
-                f"the server stopped answering while it was replying: {exc}",
+                f"the server stopped answering while it was replying: {network_failure(exc)}",
                 kind="unreachable",
             ) from exc
         if found is not None:
@@ -551,7 +561,9 @@ async def guard_target(
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
     except OSError as exc:
-        raise TransportError(f"{endpoint.host} could not be resolved: {exc}") from exc
+        raise TransportError(
+            f"{endpoint.host} could not be resolved: {network_failure(exc)}"
+        ) from exc
     return endpoint
 
 
@@ -630,7 +642,15 @@ class StreamableHttpTransport(_HttpCore):
             if response.status_code == 202:
                 # Accepted, with no body: the only valid shape for a notification.
                 return None
-            messages = decode(payload)
+            try:
+                messages = decode(payload)
+            except JsonRpcError as exc:
+                # A body that is not text, or not JSON, is refused from the
+                # parser's error, whose words stay in the traceback.
+                cause = exc.__cause__
+                if not isinstance(cause, ValueError):
+                    raise
+                raise TransportError(NOT_JSON_REPLY, kind="protocol_incompatible") from cause
             for message in messages:
                 if message.is_response and message.key == id_key(request_id):
                     return message.result()
@@ -695,7 +715,9 @@ class StreamableHttpTransport(_HttpCore):
             # here has seen until it is already in memory.
             return await self._client.send(request, stream=True)
         except httpx.HTTPError as exc:
-            raise TransportError(f"the server could not be reached: {exc}") from exc
+            raise TransportError(
+                f"the server could not be reached: {network_failure(exc)}"
+            ) from exc
 
     async def _raise_for_status(self, response: httpx.Response, method: str) -> None:
         """Turn an HTTP failure into a diagnosis, without reading the body."""
@@ -1049,7 +1071,9 @@ class HttpMetadataFetcher(MetadataFetcher):
         except EndpointRejected as exc:
             raise TransportError(str(exc), kind=exc.kind) from exc
         except OSError as exc:
-            raise TransportError(f"{endpoint.host} could not be resolved: {exc}") from exc
+            raise TransportError(
+                f"{endpoint.host} could not be resolved: {network_failure(exc)}"
+            ) from exc
         owned = self.client is None
         timeout = httpx.Timeout(
             self.timeout if self.timeout is not None else number_setting("mcp_metadata_timeout_s")
@@ -1084,14 +1108,18 @@ class HttpMetadataFetcher(MetadataFetcher):
             finally:
                 await response.aclose()
         except httpx.HTTPError as exc:
-            raise TransportError(f"{endpoint.origin} could not be reached: {exc}") from exc
+            raise TransportError(
+                f"{endpoint.origin} could not be reached: {network_failure(exc)}"
+            ) from exc
         finally:
             if owned:
                 await client.aclose()
         try:
             document = json.loads(payload or b"{}")
         except (json.JSONDecodeError, ValueError) as exc:
-            raise TransportError(f"that metadata document is not JSON: {exc}") from exc
+            # The parser's own text -- "Expecting value: line 1 column 1 (char
+            # 0)" -- says nothing the owner can act on; the traceback keeps it.
+            raise TransportError("that metadata document is not JSON") from exc
         if not isinstance(document, Mapping):
             raise TransportError("that metadata document is not a JSON object")
         return document, response_headers

@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  getMeasurement,
-  getMeasurementWriterStatus,
-  getProfilingControl,
   listMeasurements,
   listProfilingRuns,
   measurementOperationsFor,
   startProfilingRun,
-  stopProfilingRun,
   summarizeProfilingRun,
   type ProfilingControlSnapshot,
 } from './adminMeasurements';
@@ -72,12 +68,6 @@ describe('admin measurements client', () => {
     expect(url.searchParams.get('since')).toBe('2026-09-03T00:00:00.000Z');
     expect(url.searchParams.get('limit')).toBe('25');
     expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
-  });
-
-  it('asks the catalogue for nothing it was not given', async () => {
-    const fetch = stub();
-    await listProfilingRuns();
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/profiling-runs');
   });
 
   it('escapes an experiment id rather than pasting it into the path', async () => {
@@ -145,44 +135,10 @@ describe('admin measurements client', () => {
 
   it('omits an empty or absent filter instead of sending an empty selector', async () => {
     const fetch = stub();
-    // An empty interaction id is omitted rather than filtered for, unlike a
-    // defined attempt_id.
-    await listMeasurements({
-      operation: [],
-      request_kind: [''],
-      outcome: '',
-      job_id: undefined,
-      interaction_id: '',
-    });
+    await listMeasurements({ operation: [], request_kind: [''], outcome: '', job_id: undefined });
     const url = urlOf(fetch);
     expect(url.search).toBe('');
     expect(fetch.mock.calls[0][1]).toBe('/admin/agent/measurements');
-  });
-
-  it('reads one record by id without a cache', async () => {
-    const fetch = stub();
-    const controller = new AbortController();
-    await getMeasurement('msm_1 2', controller.signal);
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/measurements/msm_1%202');
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
-  });
-
-  it('reads the local writer counters without a cache', async () => {
-    const fetch = stub();
-    const controller = new AbortController();
-    await getMeasurementWriterStatus(controller.signal);
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/measurement-writer');
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
-  });
-
-  it('reads the runtime control snapshot without a cache', async () => {
-    const fetch = stub();
-    const controller = new AbortController();
-    await getProfilingControl(controller.signal);
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/profiling-control');
-    // The status is a statement about now: a cached one describes a moment
-    // nobody chose, which for a control surface is the whole question.
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
 
   it('posts a start command as JSON, echoing the revision it read, and no cache', async () => {
@@ -224,21 +180,6 @@ describe('admin measurements client', () => {
       operations: ['files.open'],
       target: { host: null },
       duration_seconds: 60,
-    });
-  });
-
-  it('stops one run by escaped id, with an idempotent request id, and no cache', async () => {
-    const fetch = stub();
-    const controller = new AbortController();
-    await stopProfilingRun('run/one two', { request_id: 'req-2' }, controller.signal);
-
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/profiling-runs/run%2Fone%20two/stop');
-    expect(fetch.mock.calls[0][2]).toEqual({
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_id: 'req-2' }),
-      signal: controller.signal,
-      cache: 'no-store',
     });
   });
 

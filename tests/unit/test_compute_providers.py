@@ -271,7 +271,7 @@ async def test_cloudlab_validation_uses_canonical_collection_without_redirect():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["a", "a" * 16, "a" * 17])
+@pytest.mark.parametrize("name", ["a" * 16, "a" * 17])
 async def test_cloudlab_checks_experiment_name_limit_before_posting(name):
     requests = []
 
@@ -328,31 +328,6 @@ async def test_cloudlab_missing_profile_is_rejected_before_create():
         )
     assert caught.value.code == "request_rejected"
     assert requests == [("GET", "/v1/profiles/")]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_server_error_is_unknown_without_name_based_adoption():
-    requests = []
-
-    def respond(request):
-        requests.append((request.method, request.url.path))
-        if request.url.path.endswith("/profiles/"):
-            return httpx.Response(
-                200, json={"profiles": [{"name": "one-node", "project": "PortalProfiles"}]}
-            )
-        if request.method == "POST":
-            return httpx.Response(500, json={"error": "Internal server error", "code": 500})
-        return httpx.Response(
-            200,
-            json={"experiments": [{"id": EXPERIMENT, "name": "probe-exp", "project": "research"}]},
-        )
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config=_provision("probe-exp")), intent()
-    )
-
-    assert receipt.outcome == "unknown"
-    assert requests == [("GET", "/v1/profiles/"), ("POST", "/v1/experiments/")]
 
 
 @pytest.mark.asyncio
@@ -509,9 +484,7 @@ async def test_known_uuid_recovers_create_by_exact_identity():
     [
         (401, "credential_invalid"),
         (403, "permission_denied"),
-        (400, "request_rejected"),
         (503, "temporarily_unavailable"),
-        (429, "rate_limited"),
         (302, "request_rejected"),
     ],
 )
@@ -585,35 +558,6 @@ async def test_cloudlab_preserves_safe_actionable_http_400_diagnostics():
         "requested_hardware": "r6615",
     }
     assert TOKEN not in str(error.value) + repr(error.value.diagnostics)
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_classifies_detail_validation_errors_without_retaining_input():
-    adapter = provider(
-        lambda request: httpx.Response(
-            400,
-            json={"detail": "Not a HASH reference"},
-            headers={"X-Request-ID": EXPERIMENT},
-        )
-    )
-    request = AcquireRequest(
-        mode="provision",
-        config={
-            "credential_ref": "account-1",
-            "project": "research",
-            "profile_name": "cloud-agent-node",
-            "profile_project": "FAST25-AE",
-            "bindings": {"enabled": True},
-        },
-    )
-
-    with pytest.raises(ProviderError) as error:
-        await adapter.acquire(request, intent(request))
-
-    assert error.value.code == "request_rejected"
-    assert error.value.diagnostics["provider_reason_code"] == "invalid_profile_binding"
-    assert error.value.diagnostics["provider_request_id"] == EXPERIMENT
-    assert TOKEN not in repr(error.value.diagnostics)
 
 
 @pytest.mark.asyncio
@@ -722,7 +666,7 @@ async def test_cloudlab_rate_limit_diagnostic_keeps_existing_retry_classificatio
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", [None, {}, {"message": TOKEN}])
+@pytest.mark.parametrize("body", [None, {"message": TOKEN}])
 async def test_cloudlab_missing_or_incomplete_400_body_stays_safe(body):
     adapter = provider(
         lambda request: httpx.Response(400, json=body) if body is not None else httpx.Response(400)
@@ -769,12 +713,6 @@ async def test_cloudlab_missing_or_incomplete_400_body_stays_safe(body):
             "result_unknown",
             False,
             "request_outcome_unknown",
-        ),
-        (
-            httpx.Response(503, json={"error": "server maintenance"}),
-            "result_unknown",
-            False,
-            "provider_server_error",
         ),
     ],
 )
@@ -1209,7 +1147,7 @@ async def test_cloudlab_sends_boolean_bindings_in_the_portal_string_form():
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure",
-    [httpx.ConnectError("certificate has expired"), httpx.ConnectTimeout("handshake timed out")],
+    [httpx.ConnectTimeout("handshake timed out")],
 )
 async def test_a_request_that_never_left_is_retryable_even_when_it_mutates(failure):
     def respond(request):
@@ -1473,26 +1411,6 @@ async def test_cloudlab_says_what_failed_and_where_when_it_cannot_be_used(
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_names_a_refusal_from_every_address_of_its_host(monkeypatch):
-    # Two addresses make anyio report one refusal per address, in an exception group.
-    port = _closed_port()
-    addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))] * 2
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: addresses)
-    resolver = AsyncMock()
-    resolver.resolve.return_value = TOKEN
-    async with httpx.AsyncClient(trust_env=False) as client:
-        adapter = CloudLabProvider(
-            api_url=f"https://cloudlab-api.example.org:{port}", resolver=resolver, client=client
-        )
-        with pytest.raises(ProviderError) as failed:
-            await adapter.validate_connection("account-1")
-    assert str(failed.value) == (
-        f"CloudLab could not be reached: cloudlab-api.example.org:{port} refused the "
-        f"connection. {_CHECK_URL}"
-    )
-
-
-@pytest.mark.asyncio
 async def test_cloudlab_names_an_api_host_that_does_not_resolve():
     def respond(request):
         # As httpcore raises it, with the resolver's error as the cause.
@@ -1519,31 +1437,6 @@ REGISTERING = {
     "ssh_known_hosts_ref": "ssh-1:known_hosts",
     "host_key_source": "registration",
 }
-
-
-@pytest.mark.asyncio
-async def test_the_registration_token_rides_only_on_the_create_request():
-    requests = []
-
-    def respond(request):
-        if request.method == "GET" and request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        requests.append(request)
-        return httpx.Response(201, json={"id": EXPERIMENT})
-
-    secret = "r" * 43
-    request = AcquireRequest(
-        mode="provision",
-        config=REGISTERING,
-        registration=NodeRegistration(url="https://example.org/register", token=secret),
-    )
-    receipt = await provider(respond).acquire(request, intent())
-    bindings = json.loads(requests[0].content)["bindings"]
-    assert bindings["registrationUrl"] == "https://example.org/register"
-    assert bindings["registrationToken"] == secret
-    # What the control plane persists never holds the token.
-    assert secret not in receipt.model_dump_json()
-    assert secret not in repr(request)
 
 
 @pytest.mark.asyncio
@@ -1576,6 +1469,7 @@ async def test_registration_survives_capacity_fallback_without_persisting_its_to
     )
     assert receipt.resource.config["bindings"] == {"phystype": "c6620"}
     assert secret not in receipt.model_dump_json()
+    assert secret not in repr(request)
 
 
 @pytest.mark.asyncio

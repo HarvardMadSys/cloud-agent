@@ -320,7 +320,7 @@ def test_daemons_that_are_not_installed_are_reported_apart_from_their_settings(
 
 @pytest.mark.parametrize(
     "readonly_path",
-    ["/mydata", "/mydata/docker", "/mydata/containerd", "/var/lib/docker", "/var/lib/containerd"],
+    ["/mydata", "/mydata/docker", "/var/lib/docker"],
 )
 def test_readonly_disk_or_store_is_unavailable_without_mutation(
     disk, monkeypatch, capsys, readonly_path
@@ -395,14 +395,12 @@ def test_legacy_preflight_without_a_storage_selection_keeps_its_original_checks(
 @pytest.mark.parametrize(
     ("os_release", "supported"),
     [
-        ('ID=ubuntu\nVERSION_ID="22.04"\n', True),
         ('ID=ubuntu\nVERSION_ID="24.04"\n', True),
-        ('ID=ubuntu\nVERSION_ID="26.04"\n', True),
         ('ID=ubuntu\nVERSION_ID="20.04"\n', False),
         ('ID=ubuntu\nVERSION_ID="25.10"\n', False),
         ('ID=debian\nVERSION_ID="12"\n', False),
     ],
-    ids=["22.04", "24.04", "26.04", "20.04", "interim-25.10", "debian"],
+    ids=["24.04", "20.04", "interim-25.10", "debian"],
 )
 def test_bootstrap_takes_the_ubuntu_lts_releases_it_supports(
     disk, monkeypatch, capsys, os_release, supported

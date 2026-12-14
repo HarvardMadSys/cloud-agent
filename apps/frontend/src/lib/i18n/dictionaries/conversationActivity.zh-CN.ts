@@ -2,8 +2,10 @@
 // so only readers of Chinese download it (see `../translate.ts`).
 
 import type { conversationActivityEn } from './conversationActivity';
+import { conversationPageZhCN } from './conversationPage.zh-CN';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
+  ...conversationPageZhCN,
   'threadStats.region': '对话总计',
   'threadStats.turns.one': '{count} 轮',
   'threadStats.turns.other': '{count} 轮',
@@ -20,8 +22,11 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'threadStats.cache': '缓存命中 {percent}%',
   'threadStats.cacheTitle': '输入 token 中来自服务商提示词缓存的比例。',
   'threadStats.input': '输入 {count} tok',
+  'threadStats.inputCache': '输入 {count} tok（缓存读取 {cached}）',
+  'threadStats.inputCacheWrite': '输入 {count} tok（缓存读取 {cached}，缓存写入 {written}）',
   'threadStats.output': '输出 {count} tok',
   'threadStats.tokensTitle': '此对话所有轮次发送和接收的 token 总数。',
+  'threadStats.tokensSplitTitle': '此对话所有轮次发送和接收的 token 总数。缓存读取和写入计入输入。',
   'threadStats.tokensUnavailable': 'Token —',
   'threadStats.tokensUnavailableTitle': '此对话的运行时不报告 token 数，因此不显示。',
 

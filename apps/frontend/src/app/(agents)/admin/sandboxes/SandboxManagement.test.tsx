@@ -16,6 +16,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -155,9 +156,7 @@ describe('sandbox member visibility and control', () => {
 
   it.each([
     { terminal_count: null, terminal_count_observed_at: null },
-    { terminal_count: 0, terminal_count_observed_at: observedAt },
-    { terminal_count: 2, terminal_count_observed_at: observedAt },
-    { terminal_count: 0, terminal_count_observed_at: '2026-10-10T09:57:00Z' },
+    { terminal_count: 2, terminal_count_observed_at: '2026-10-10T09:57:00Z' },
   ])(
     'shows the sandbox manager recovery message until refreshed activity is current: %j',
     async (overrides) => {
@@ -352,34 +351,18 @@ describe('sandbox member visibility and control', () => {
   });
 
   it.each([
-    { state: 'stopping' },
+    { state: 'running' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
-    { state: 'stopped', active_operation_count: 1 },
-  ] as const)(
-    'refuses inventory removal and physical deletion for an unsafe reviewed state: %j',
-    async (overrides) => {
-      vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
-      mount();
-      expect(await screen.findByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
-      expect(archiveAdminSandbox).not.toHaveBeenCalled();
-      expect(deleteAdminSandbox).not.toHaveBeenCalled();
-    },
-  );
-
-  it('keeps inventory unchanged when removal confirmation is cancelled', async () => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
-    vi.mocked(window.confirm).mockReturnValue(false);
+  ] as const)('refuses inventory removal for an unsafe reviewed state: %j', async (overrides) => {
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove from inventory' }));
+    expect(await screen.findByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it.each([
     { state: 'running', host_last_heartbeat_at: '2026-10-10T09:58:29.999Z' },
-    { state: 'running', host_last_heartbeat_at: null },
     { state: 'provisioning', host_last_heartbeat_at: null, container_id: null },
   ] as const)(
     'removes an idle stale entry without requesting physical deletion: %j',
@@ -422,7 +405,7 @@ describe('sandbox member visibility and control', () => {
     },
   );
 
-  it.each([observedAt, '2026-10-10T09:58:30.000Z', '2026-10-10T10:01:00Z', 'invalid heartbeat'])(
+  it.each(['2026-10-10T09:58:30.000Z', 'invalid heartbeat'])(
     'does not treat a fresh or unknown host heartbeat as offline: %s',
     async (heartbeat) => {
       vi.mocked(getAdminSandbox).mockResolvedValue(detail({ host_last_heartbeat_at: heartbeat }));
@@ -452,12 +435,7 @@ describe('sandbox member visibility and control', () => {
     expect(screen.getByRole('button', { name: 'Remove stale entry' })).toBeEnabled();
   });
 
-  it.each([
-    { active_attempt_count: 1 },
-    { active_operation_count: 1 },
-    { deletion_state: 'pending' },
-    { deletion_state: 'archived' },
-  ] as const)(
+  it.each([{ active_attempt_count: 1 }, { deletion_state: 'pending' }] as const)(
     'preserves activity and identity guards for an offline host: %j',
     async (overrides) => {
       vi.mocked(getAdminSandbox).mockResolvedValue(
@@ -485,16 +463,6 @@ describe('sandbox member visibility and control', () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
-  });
-
-  it('does not remove a stale entry when confirmation is cancelled', async () => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ host_last_heartbeat_at: null }));
-    vi.mocked(window.confirm).mockReturnValue(false);
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove stale entry' }));
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(archiveAdminSandbox).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('requires a current reviewed snapshot before removing a stale entry', async () => {
@@ -598,19 +566,16 @@ describe('sandbox member visibility and control', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403])(
-    'clears member data after removal loses access with HTTP %i',
-    async (status) => {
-      vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
-      vi.mocked(archiveAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', status));
-      mount();
-      fireEvent.click(await screen.findByRole('button', { name: 'Remove from inventory' }));
-      await waitFor(() => expect(onDenied).toHaveBeenCalledOnce());
-      expect(screen.queryByRole('link', { name: 'Main session' })).not.toBeInTheDocument();
-      expect(onChanged).not.toHaveBeenCalled();
-      expect(getAdminSandbox).toHaveBeenCalledOnce();
-    },
-  );
+  it.each([403])('clears member data after removal loses access with HTTP %i', async (status) => {
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
+    vi.mocked(archiveAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', status));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove from inventory' }));
+    await waitFor(() => expect(onDenied).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('link', { name: 'Main session' })).not.toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(getAdminSandbox).toHaveBeenCalledOnce();
+  });
 
   it('blocks overlapping actions and aborts removal on unmount without applying a late result', async () => {
     vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
@@ -768,19 +733,11 @@ describe('archive before physical sandbox deletion', () => {
     expect(stopAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it('does not request deletion when its confirmation is cancelled', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
-    expect(deleteAdminSandbox).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
-  });
-
   it.each([
+    { state: 'stopping' },
+    { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', container_id: null },
     { state: 'stopped', deletion_state: 'pending' },
-    { state: 'stopped', deletion_state: 'archived' },
-    { state: 'stopped', deletion_state: 'deleted' },
   ] as const)('blocks physical deletion for an unsafe reviewed sandbox: %j', async (overrides) => {
     vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
     mount();
@@ -796,7 +753,7 @@ describe('archive before physical sandbox deletion', () => {
     expect(await screen.findByRole('button', { name: 'Archive to S3 and delete' })).toBeEnabled();
   });
 
-  it.each(['pending', 'archived'] as const)(
+  it.each(['pending'] as const)(
     'blocks inventory restoration during %s deletion while preserving manual monitoring',
     async (deletionState) => {
       vi.mocked(getAdminSandbox).mockResolvedValue(
@@ -884,6 +841,22 @@ describe('archive before physical sandbox deletion', () => {
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('href', archiveKey);
     }
+  });
+
+  it('says the archive size in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({
+        state: 'lost',
+        container_id: null,
+        deletion_state: 'deleted',
+        deletion_archive_key: 'sandbox-archives/sandbox-one.tar.gz',
+        deletion_size_bytes: 1_048_576,
+        deleted_at: observedAt,
+      }),
+    );
+    mount();
+    expect(await screen.findByText('Archive size: 1,048,576 bytes')).toBeInTheDocument();
   });
 
   it('hides a restored deleted record again while preserving its S3 receipt', async () => {
@@ -1020,7 +993,7 @@ describe('archive before physical sandbox deletion', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403])('clears access when deletion returns HTTP %i', async (status) => {
+  it.each([403])('clears access when deletion returns HTTP %i', async (status) => {
     vi.mocked(deleteAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', status));
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));

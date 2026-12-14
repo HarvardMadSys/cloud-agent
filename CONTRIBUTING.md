@@ -1,5 +1,19 @@
 # Contributing
 
+Code changes come from the project's core developers. If you are not one,
+open an [issue](https://github.com/HarvardMadSys/cloud-agent/issues) instead of
+a pull request: for security reasons, an unsolicited pull request is closed
+without review. We invite new code contributors only if they have already
+contributed to other open-source projects.
+
+[Development process](docs/developer/development-process.md) illustrates how a
+change is reviewed. One or more coding agents review every pull request, and
+most then merge; one that changes the architecture also waits for another core
+developer's review. Every week agents scan the system for security, efficiency
+and performance problems, and production measurements open pull requests to
+fix what they find. The team holds a lightweight human code review every week
+and a comprehensive one every month.
+
 Read [AGENTS.md](AGENTS.md) first: it holds the repository's rules and security
 boundaries. The [developer guide](docs/developer/development.md) covers local
 setup, the checks each kind of change needs, and what CI runs.

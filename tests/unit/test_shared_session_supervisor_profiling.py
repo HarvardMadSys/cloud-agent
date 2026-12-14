@@ -211,6 +211,8 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
         if checkpoint is not None:
             sequences.append(checkpoint["report_seq"])
             assert checkpoint["cpu"]["capacity_cores"] == 0.5
+            # Taking it is what makes forwarding happen once rather than repeatedly.
+            assert supervisor.take_reported_checkpoint("athr_source", turn) is None
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
     assert telemetry.turn_resources is not None
@@ -353,6 +355,56 @@ def test_ensure_resident_reports_reuse_for_a_hot_process():
     assert len(factory.opened) == 1
 
 
+def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
+    monkeypatch, tmp_path
+):
+    """With the sandbox manager's switch on, the container work comes back as durations."""
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
+    monkeypatch.setenv(
+        ENV_PROFILING_RUN,
+        json.dumps(
+            {
+                "run_id": "sandbox-manager-stages-1",
+                "operations": ["attempt.startup"],
+                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+                "max_operations": 10,
+            }
+        ),
+    )
+    forget_profiling()
+    manager = _Manager()
+    supervisor = SharedChatSessionSupervisor(manager)
+
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+        profiling={
+            "run_id": "sandbox-manager-stages-1",
+            "measurement_id": "msm_x",
+            "operation": "attempt.startup",
+            "call_id": "c7",
+            "expires_at": time.time() + 60,
+        },
+    )
+
+    # The answer says which call it belongs to and that this process collected.
+    assert lease.profiling_call_id == "c7"
+    assert lease.profiling_recorded is True
+    # The fake manager is instrumented like the real one: the container was
+    # created here and then found already running.
+    names = [item["name"] for item in lease.stages]
+    assert names == ["container_create", "service_hosts_sync"]
+    assert all(item["duration_us"] >= 0 for item in lease.stages)
+    # Only durations travel: the caller's timeline cannot place them.
+    assert all("start_offset_us" not in item for item in lease.stages)
+    assert lease.container_action == "create"
+    assert lease.profiling_truncated is False
+
+
 def _enable_sandbox_manager_profiling(monkeypatch) -> None:
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
     monkeypatch.setenv(
@@ -424,44 +476,6 @@ def test_a_selection_for_another_run_is_refused(monkeypatch):
     )
 
     assert lease.stages == []
-
-
-def test_a_live_selection_records_container_sub_stages(monkeypatch):
-    """With a matching, unexpired selection the container work comes back as durations."""
-    _enable_sandbox_manager_profiling(monkeypatch)
-    manager = _Manager()
-    supervisor = SharedChatSessionSupervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "sandbox-manager-context-1",
-            "measurement_id": "msm_x",
-            "operation": "attempt.startup",
-            "call_id": "c9",
-            "expires_at": time.time() + 60,
-        },
-    )
-
-    # The fake manager is instrumented like the real one: the container was
-    # created here and then found already running.
-    assert [item["name"] for item in lease.stages] == [
-        "container_create",
-        "service_hosts_sync",
-    ]
-    assert all(item["duration_us"] >= 0 for item in lease.stages)
-    # Only durations travel: the caller's timeline cannot place them.
-    assert all("start_offset_us" not in item for item in lease.stages)
-    # The answer says which call it belongs to and that this process collected.
-    assert lease.profiling_call_id == "c9"
-    assert lease.profiling_recorded is True
-    assert lease.profiling_truncated is False
-    assert lease.container_action == "create"
 
 
 def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):

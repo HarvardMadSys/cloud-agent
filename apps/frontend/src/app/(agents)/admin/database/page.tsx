@@ -17,7 +17,10 @@ export default function AdminDatabasePage() {
 
 function AccessDenied() {
   return (
-    <div className="flex flex-1 items-center justify-center p-6 text-sm text-gray-500 dark:text-gray-400">
+    <div
+      lang="en"
+      className="flex flex-1 items-center justify-center p-6 text-sm text-gray-500 dark:text-gray-400"
+    >
       Admin access required.
     </div>
   );
@@ -45,7 +48,7 @@ function DatabaseView() {
   if (denied) return <AccessDenied />;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Database"

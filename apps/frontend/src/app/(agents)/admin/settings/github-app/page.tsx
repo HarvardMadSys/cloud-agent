@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { callbackAlreadyUsed, markCallbackUsed } from '@/components/features/agents/githubReturn';
@@ -290,9 +291,11 @@ function SetupInner() {
 
 export default function GitHubAppSetupPage() {
   const { state } = useAuth();
+  // Outside the admin navigation, which names the other admin pages.
+  useDocumentTitle({ key: 'pageTitle.admin.githubApp' });
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return (
-      <section className={ADMIN_PAGE}>
+      <section lang="en" className={ADMIN_PAGE}>
         <p role="alert" className="mt-6 text-sm text-muted">
           Only administrators can set up the GitHub App.
         </p>
@@ -300,7 +303,7 @@ export default function GitHubAppSetupPage() {
     );
   }
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="GitHub App"

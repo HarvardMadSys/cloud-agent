@@ -1,0 +1,180 @@
+"""The text log format keeps a record's ``extra`` fields, as ``key=value``.
+
+Call sites keep the message a bare event name and pass what an operator needs
+in ``extra``. The text format, the default in both packages, used to render
+``%(message)s`` alone. A staging control plane logged
+``agent_host_sandbox_manager_unreachable`` and
+``compute_operation_needs_attention`` more than 2,000 times in ten hours, and
+not one line said which host, which operation, or why.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import logging
+
+import pytest
+
+from cloud_agent import logging_utils as control_plane
+from cloud_agent_host import logging_utils as host
+from cloud_agent_shared import logging_utils as shared
+
+
+@contextlib.contextmanager
+def _text_logger(name: str):
+    """A logger wired to a text handler over a buffer, detached from root."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(shared.TextLogFormatter())
+    logger = logging.getLogger(f"test_log_text_formatter.{name}")
+    logger.handlers = [handler]
+    logger.propagate = False
+    logger.setLevel(logging.DEBUG)
+    try:
+        yield logger, stream
+    finally:
+        logger.handlers = []
+
+
+def _line(stream: io.StringIO) -> str:
+    """The record's first line, without the timestamp the format starts with."""
+    first = stream.getvalue().splitlines()[0]
+    return first.split(" - ", 1)[1]
+
+
+def test_fields_follow_the_message_in_the_order_given() -> None:
+    with _text_logger("fields") as (logger, stream):
+        logger.warning(
+            "agent_host_sandbox_manager_unreachable",
+            extra={
+                "event": "agent_host_sandbox_manager_unreachable",
+                "host": "compute-12b5",
+                "sandbox_manager_error": "credential not configured",
+            },
+        )
+    assert _line(stream) == (
+        "test_log_text_formatter.fields - WARNING - agent_host_sandbox_manager_unreachable"
+        ' host=compute-12b5 sandbox_manager_error="credential not configured"'
+    )
+
+
+def test_an_event_that_only_repeats_the_message_is_left_out() -> None:
+    with _text_logger("event") as (logger, stream):
+        logger.info("started", extra={"event": "started"})
+        logger.info("a summary line", extra={"event": "agent_summary"})
+    lines = [line.split(" - ", 1)[1] for line in stream.getvalue().splitlines()]
+    assert lines == [
+        "test_log_text_formatter.event - INFO - started",
+        "test_log_text_formatter.event - INFO - a summary line event=agent_summary",
+    ]
+
+
+def test_a_field_the_message_already_names_is_not_repeated() -> None:
+    """A few call sites write their fields into the message in their own rendering."""
+    with _text_logger("named") as (logger, stream):
+        logger.warning(
+            "sandbox discard refused: %s",
+            "barriers=stop_archive_pending status=409",
+            extra={
+                "event": "sandbox_discard_refused",
+                "barriers": ["stop_archive_pending"],
+                "status": 409,
+                "detail": "left out of the summary",
+            },
+        )
+    assert _line(stream) == (
+        "test_log_text_formatter.named - WARNING - sandbox discard refused: "
+        "barriers=stop_archive_pending status=409 "
+        'event=sandbox_discard_refused detail="left out of the summary"'
+    )
+
+
+def test_a_record_without_fields_reads_as_it_always_did() -> None:
+    with _text_logger("plain") as (logger, stream):
+        logger.info("hello %s", "world")
+    assert _line(stream) == "test_log_text_formatter.plain - INFO - hello world"
+
+
+@pytest.mark.parametrize(
+    ("value", "rendered"),
+    [
+        ("job-7", "job-7"),
+        ("", '""'),
+        ("two words", '"two words"'),
+        ("a=b", '"a=b"'),
+        ('say "hi"', '"say \\"hi\\""'),
+        ("中文", "中文"),
+        (41, "41"),
+        (1.5, "1.5"),
+        (True, "true"),
+        (None, "null"),
+        (["a", "b"], '["a","b"]'),
+        ({"n": 1}, '{"n":1}'),
+    ],
+)
+def test_each_value_splits_unambiguously(value, rendered) -> None:
+    with _text_logger("values") as (logger, stream):
+        logger.info("probe", extra={"field": value})
+    assert _line(stream).endswith(f" probe field={rendered}")
+
+
+def test_a_value_that_json_cannot_encode_is_printed_not_raised() -> None:
+    class Opaque:
+        def __str__(self) -> str:
+            return "opaque!"
+
+    with _text_logger("opaque") as (logger, stream):
+        logger.info("probe", extra={"detail": Opaque()})
+    assert _line(stream).endswith(' probe detail="opaque!"')
+
+
+def test_fields_stay_on_the_first_line_before_a_traceback() -> None:
+    with _text_logger("exc") as (logger, stream):
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            logger.exception("agent_probe_failed", extra={"job_id": "job-7"})
+    lines = stream.getvalue().splitlines()
+    assert lines[0].endswith("agent_probe_failed job_id=job-7")
+    assert lines[1] == "Traceback (most recent call last):"
+    assert lines[-1] == "ValueError: boom"
+
+
+def test_uvicorns_coloured_copy_of_its_message_is_not_a_field() -> None:
+    with _text_logger("uvicorn") as (logger, stream):
+        logger.info("Started", extra={"color_message": "\x1b[32mStarted\x1b[0m"})
+    assert _line(stream) == "test_log_text_formatter.uvicorn - INFO - Started"
+
+
+@contextlib.contextmanager
+def _pristine_root():
+    """Run with a factory-fresh root logger, restoring the real one after."""
+    root = logging.getLogger()
+    saved_handlers, saved_level = list(root.handlers), root.level
+    root.handlers.clear()
+    root.setLevel(logging.WARNING)
+    try:
+        yield root
+    finally:
+        root.handlers.clear()
+        root.handlers.extend(saved_handlers)
+        root.setLevel(saved_level)
+
+
+@pytest.mark.parametrize("module", [control_plane, host], ids=["control_plane", "host"])
+def test_both_packages_log_text_with_its_fields(module, monkeypatch) -> None:
+    monkeypatch.delenv(module.ENV_LOG_FORMAT, raising=False)
+    with _pristine_root() as root:
+        module.configure_process_logging()
+        assert isinstance(root.handlers[0].formatter, shared.TextLogFormatter)
+    assert module.TextLogFormatter is shared.TextLogFormatter
+
+
+def test_the_control_planes_saved_setting_switches_back_to_text_with_fields(monkeypatch) -> None:
+    monkeypatch.delenv(control_plane.ENV_LOG_FORMAT, raising=False)
+    with _pristine_root() as root:
+        control_plane.configure_process_logging(log_format="json")
+        assert isinstance(root.handlers[0].formatter, shared.JsonLogFormatter)
+        assert control_plane.apply_logging_settings("INFO", "text")
+        assert isinstance(root.handlers[0].formatter, shared.TextLogFormatter)

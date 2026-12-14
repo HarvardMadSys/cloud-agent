@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AdminSetupNotice } from './AdminSetupNotice';
 
 const SECTIONS = [
@@ -32,6 +33,8 @@ export function AdminNavigation({
     | 'audit';
 }) {
   const section = current === 'runs' ? 'activity' : current;
+  // Every admin page shows this strip once, so the tab names the section it marks.
+  useDocumentTitle({ key: `pageTitle.admin.${section}` });
   const selected = useRef<HTMLAnchorElement>(null);
   const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -69,6 +72,7 @@ export function AdminNavigation({
       {current !== 'settings' && <AdminSetupNotice />}
       <nav
         ref={navigation}
+        lang="en"
         aria-label="Admin sections"
         className="mt-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
       >

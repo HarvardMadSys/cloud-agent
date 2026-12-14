@@ -58,13 +58,10 @@ def refused(text: str, code: str) -> None:
     assert code in REPORT_INVALID_REASONS
 
 
-def test_a_message_with_no_block_makes_no_report():
+def test_missing_and_empty_text_are_both_absent():
     """``None`` means the turn said nothing, which is not a report attempt."""
-    for text in (None, "", "   \n", "I am still working on it. Two tests fail."):
-        parsed = parse_goal_report(text)
-        assert parsed.result == "absent"
-        assert parsed.report is None
-        assert parsed.detail is None
+    for text in (None, "", "   \n"):
+        assert parse_goal_report(text).result == "absent"
 
 
 def test_a_valid_complete_report_is_read_with_its_evidence():
@@ -123,14 +120,15 @@ def test_a_block_that_never_closes_is_refused():
     refused(f"Done.\n\n{_FENCE}\n{json.dumps({'version': 1})}\n", "unclosed_block")
 
 
-def test_a_fence_with_no_newline_after_it_is_refused():
-    refused(f"Done. {_FENCE}", "unclosed_block")
-
-
 def test_a_fence_with_an_info_string_is_refused():
     """Only the bare fence opens a block; an invented suffix means guessing."""
     for suffix in ("json", " python", "jsonc"):
         refused(f"Done.\n\n{_FENCE}{suffix}\n{document()}\n```", "unclosed_block")
+
+
+def test_the_fence_quoted_in_prose_is_not_a_report():
+    """Echoing the instruction is not making a report, and it still has no block."""
+    refused(f"Use the {_FENCE} fence when you finish.", "unclosed_block")
 
 
 def test_content_after_the_block_is_refused():

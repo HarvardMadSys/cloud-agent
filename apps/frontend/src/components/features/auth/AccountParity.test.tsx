@@ -15,6 +15,8 @@ import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
+vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
 const sync = vi.hoisted(() => ({
   handlers: [] as ((message: { userId: string | null }) => void)[],
 }));
@@ -201,12 +203,6 @@ describe('sign-up', () => {
     expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
   });
-  it('leaves the email check out when only phone sign-up is open', async () => {
-    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, signup_enabled: false });
-    render(<SignupPage />);
-    await screen.findByRole('button', { name: 'Read and agree' });
-    expect(steps()).toEqual(['Account', 'Get access']);
-  });
   it('says sign-up is closed when neither method is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
       ...OPTIONS,
@@ -277,6 +273,41 @@ describe('the accounts on this browser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     await waitFor(() => expect(api.switchAccount).toHaveBeenCalledWith('b'));
     expect(assign).toHaveBeenCalledWith('/');
+  });
+  it('marks the account in use as signed out once its session has ended', async () => {
+    // Its session ended elsewhere (a password change, an expiry) while it was
+    // still this browser's active account: the row offers Sign in, so it must
+    // not also say the account is in use.
+    vi.mocked(api.listBrowserAccounts).mockResolvedValue({
+      active_account_id: 'a',
+      max_accounts: 5,
+      accounts: [
+        {
+          id: 'a',
+          label: 'a@example.edu',
+          user_name: null,
+          active: true,
+          signed_in: false,
+          agent_access: null,
+        },
+        {
+          id: 'b',
+          label: 'b@example.edu',
+          user_name: null,
+          active: false,
+          signed_in: true,
+          agent_access: true,
+        },
+      ],
+    });
+    render(<BrowserAccounts />);
+    const row = (await screen.findByText('a@example.edu')).closest('li')!;
+    expect(within(row).getByText('Signed out')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?add=1',
+    );
+    expect(screen.queryByText('In use')).toBeNull();
   });
   it('reloads the list when another tab changes the accounts (review F10)', async () => {
     sync.handlers.length = 0;
@@ -353,11 +384,17 @@ describe('account security', () => {
     fill('Current password', 'Oldpass123');
     fill('Password', 'Newpass123');
     fill('Confirm password', 'Newpass123');
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled();
+    const save = screen.getByRole('button', { name: 'Save password' });
+    fireEvent.click(save);
+    // Waiting, not disabled: a disabled button would lose focus.
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cancel);
     fireEvent.keyDown(screen.getByLabelText('Current password'), { key: 'Escape' });
+    fireEvent.click(save);
     expect(screen.getByLabelText('Current password')).toBeInTheDocument();
+    expect(self.changePassword).toHaveBeenCalledTimes(1);
     answer({ ok: true });
     expect(await screen.findByText(/Password saved/)).toBeInTheDocument();
   });
@@ -502,6 +539,9 @@ const saveButton = () => screen.getByRole('button', { name: 'Save and continue' 
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
 describe('first-run setup', () => {
+  afterEach(() => {
+    auth.state.user = null;
+  });
   it('creates the administrator with the setup code, then asks for the site address, which can be skipped to add a server', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     await createAdministrator();
@@ -583,5 +623,31 @@ describe('first-run setup', () => {
       4,
     );
     expect(adminSettings.getAgentAdminSettings).toHaveBeenCalledTimes(2);
+  });
+  it('takes the administrator, signed in, back to the site address after a reload', async () => {
+    // The administrator exists, so a reload no longer offers step 1.
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
+      settingsSnapshot('https://saved.example.edu'),
+    );
+    auth.state.user = { is_local_admin: true };
+    render(<FirstRunSetup />);
+    await screen.findByRole('heading', { name: 'Confirm the site address' });
+    expect(currentStep()).toBe('Site address');
+    await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
+    fireEvent.click(await readySaveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    expect(screen.queryByText(/already has an administrator/)).toBeNull();
+  });
+  it.each([
+    ['signed out', null],
+    ['signed in without administration', { is_local_admin: false }],
+  ])('tells someone %s that the administrator exists', async (_who, user) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    auth.state.user = user;
+    render(<FirstRunSetup />);
+    expect(await screen.findByText(/already has an administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Confirm the site address' })).toBeNull();
+    expect(adminSettings.getAgentAdminSettings).not.toHaveBeenCalled();
   });
 });

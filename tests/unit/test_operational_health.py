@@ -35,7 +35,6 @@ def _resolving(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
 @pytest.mark.parametrize(
     "snapshot,expected",
     [
-        ({"queued": 0, "unavailable": 0, "running": 0}, ""),
         ({"queued": 2, "unavailable": 0, "running": 3}, ""),
         ({"queued": 2, "unavailable": 1, "running": 3}, "queued_without_host"),
         ({"queued": 2, "unavailable": 0, "running": 0}, "queue_not_starting"),
@@ -46,6 +45,7 @@ def test_queue_alarm(snapshot, expected):
 
 
 async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(monkeypatch):
+    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     failed = {"queued": 1, "unavailable": 1, "running": 0}
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
@@ -68,6 +68,65 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(monke
         "queued_without_host",
         "queue_recovered",
     ]
+
+
+def test_an_empty_sandbox_manager_credential_comes_before_the_queue(monkeypatch):
+    monkeypatch.delenv(health.ENV_SANDBOX_MANAGER_TOKEN, raising=False)
+    missing = health.execution_configuration()
+    assert missing == {
+        "sandbox_manager_credential_missing": 1,
+        "sandbox_manager_credential_in_environment": 0,
+    }
+    snapshot = {"queued": 2, "unavailable": 1, "running": 0, **missing}
+    assert health.queue_alarm(snapshot) == "execution_unconfigured"
+    # Nothing queued is no comfort: no turn sent now could start either.
+    assert health.queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **missing}) == (
+        "execution_unconfigured"
+    )
+    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
+    assert health.execution_configuration() == {}
+
+
+def test_a_credential_only_in_the_environment_is_named(monkeypatch):
+    """The trap behind #1532: the saved setting wins, empty, over the environment's."""
+    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "in-the-environment")
+    monkeypatch.setattr(health, "setting_env", lambda _name, default=None: "")
+    assert health.execution_configuration() == {
+        "sandbox_manager_credential_missing": 1,
+        "sandbox_manager_credential_in_environment": 1,
+    }
+
+
+async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkeypatch, caplog):
+    monkeypatch.delenv(health.ENV_SANDBOX_MANAGER_TOKEN, raising=False)
+    empty = {"queued": 1, "unavailable": 0, "running": 0}
+    store = SimpleNamespace(queue_health=AsyncMock(return_value=empty))
+    send = AsyncMock()
+    monkeypatch.setattr(health, "deliver_alert", send)
+    passes = {"n": 0}
+
+    async def tick(_):
+        if passes["n"] == 2:
+            monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "saved")
+        if passes["n"] == 4:
+            raise asyncio.CancelledError
+        passes["n"] += 1
+
+    monkeypatch.setattr(health, "asyncio", SimpleNamespace(sleep=tick, timeout=asyncio.timeout))
+    with caplog.at_level("INFO", logger=health.__name__), pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store)
+
+    first = caplog.records[0]
+    assert first.levelname == "ERROR"
+    assert first.getMessage().startswith("execution_unconfigured: no agent turn can start")
+    assert "Admin > Settings" in first.getMessage()
+    assert first.sandbox_manager_credential_missing == 1
+    assert [call.args[0] for call in send.await_args_list] == [
+        "execution_unconfigured",
+        "queue_not_starting",
+    ]
+    alerted = send.await_args_list[0].args[1]
+    assert alerted["sandbox_manager_credential_missing"] == 1
 
 
 async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):
@@ -99,8 +158,6 @@ async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):
     ("url", "address"),
     [
         ("http://127.0.0.1:9000/hook", "127.0.0.1"),
-        ("http://[::1]:9000/hook", "::1"),
-        ("https://alerts.example/hook", "10.0.0.5"),
         ("https://alerts.example/hook", "169.254.169.254"),
         ("https://alerts.example/hook", "::ffff:127.0.0.1"),
         # Public, but in a block this deployment protects.

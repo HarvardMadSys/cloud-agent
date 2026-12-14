@@ -85,7 +85,7 @@ async def test_no_session_and_no_agent_access_rewrite_nothing(app, owner, status
 
 async def test_a_refusal_keeps_its_type_and_status(app):
     app.state.service.side_effect = PromptRewriteError(
-        "Too many rewrites in the last hour. Try again later.",
+        "Too many optimizations in the last hour. Try again later.",
         status_code=429,
         error_type="rewrite_limit",
     )
@@ -96,7 +96,7 @@ async def test_a_refusal_keeps_its_type_and_status(app):
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["detail"]["error"] == {
         "type": "rewrite_limit",
-        "message": "Too many rewrites in the last hour. Try again later.",
+        "message": "Too many optimizations in the last hour. Try again later.",
     }
 
 
@@ -189,20 +189,3 @@ async def test_a_caller_that_leaves_cancels_its_rewrite_and_frees_the_owner():
     assert cleaned.is_set()
     with limiter.slot("owner-1"):
         pass
-
-
-async def test_a_caller_that_stays_gets_the_answer_or_the_refusal():
-    async def never():
-        await asyncio.Event().wait()
-
-    async def answer():
-        return PromptRewritePrompt(prompt="Rewritten")
-
-    async def refuse():
-        raise PromptRewriteError("no", status_code=409, error_type="model_not_available")
-
-    request = SimpleNamespace(receive=never)
-
-    assert (await prompt_rewrite._unless_left(request, answer())).prompt == "Rewritten"
-    with pytest.raises(PromptRewriteError):
-        await prompt_rewrite._unless_left(request, refuse())

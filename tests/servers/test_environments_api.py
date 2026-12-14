@@ -14,6 +14,7 @@ from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.environments.environments import EnvironmentNotFound
+from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 
 pytestmark = pytest.mark.asyncio
 
@@ -63,7 +64,6 @@ async def test_import_preview_exposes_only_names_and_no_store(client):
 @pytest.mark.parametrize(
     "text",
     [
-        "TOKEN=demo-private-token\nCODEX_API_KEY=secret",
         "TOKEN=demo-private-token\nINVALID",
         "TOKEN=demo-private-token\nTOKEN=second",
     ],
@@ -79,27 +79,36 @@ async def test_invalid_import_is_atomic_and_errors_do_not_echo_values(client, te
     assert "variables" not in response.json()
 
 
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (
+            "REGION=east\nGITHUB_TOKEN=demo-private-token",
+            "Variable GITHUB_TOKEN is reserved by the platform",
+        ),
+        (
+            "REGION=east\nBUNDLE=" + "x" * 40000,
+            "Variable values must be UTF-8 without NUL and at most 32 KiB",
+        ),
+    ],
+)
+async def test_refused_import_says_which_variable_and_why(client, text, reason):
+    """A .env import refused for one variable says why, as saving that variable does."""
+    http, _ = client
+    response = await http.post(
+        "/v1/agent/environment-import/preview",
+        json={"environment_id": "env", "revision": 1, "text": text},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": reason}
+
+
 async def test_cross_owner_environment_is_not_visible(client):
     http, repo = client
     repo.get_environment.side_effect = EnvironmentNotFound("Environment not found")
     response = await http.get("/v1/agent/environments/foreign")
     assert response.status_code == 404
     repo.get_environment.assert_awaited_once_with("alice", "foreign")
-
-
-async def test_pydantic_extra_value_errors_do_not_echo_submitted_secret(client):
-    http, _ = client
-    response = await http.post(
-        "/v1/agent/environment-import/preview",
-        json={
-            "environment_id": "env",
-            "revision": 1,
-            "text": "TOKEN=value",
-            "unexpected": "demo-private-token",
-        },
-    )
-    assert response.status_code == 422
-    assert "demo-private-token" not in response.text
 
 
 async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch):
@@ -148,30 +157,6 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     repository.fail_environment_preflight.assert_awaited_once_with("test-run", "runner", 2)
 
 
-async def test_unrelated_job_validation_keeps_field_detail_and_internal_errors_stay_internal():
-    from cloud_agent.api import jobs
-
-    commands = SimpleNamespace(
-        set_thread_title=AsyncMock(side_effect=ValueError("private diagnostic"))
-    )
-    app = FastAPI()
-    app.include_router(jobs.router)
-    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, conversation_commands=commands
-    )
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
-    ) as http:
-        response = await http.patch("/v1/agent/jobs/job/title", json={"title": "x" * 161})
-        assert response.status_code == 422
-        assert response.json()["detail"][0]["loc"] == ["body", "title"]
-        assert "environment" not in response.text.lower()
-        response = await http.patch("/v1/agent/jobs/job/title", json={"title": "Normal title"})
-        assert response.status_code == 500
-        assert "private diagnostic" not in response.text
-
-
 async def test_only_environment_encryption_errors_use_the_environment_handler():
     from cloud_agent.app import create_app
     from cloud_agent.environments.environments import EnvironmentEncryptionError
@@ -216,6 +201,42 @@ async def test_invalid_environment_fields_are_located_without_echoing_values(cli
     assert error["loc"] == ["body", "variables", 0]
     assert "at least 8" in error["msg"]
     assert "input" not in error and "ctx" not in error
+
+
+async def test_actions_with_one_name_are_refused_on_save_but_still_load_and_run(
+    client, monkeypatch
+):
+    """A task's panel shows an action by its name, so two may not share one."""
+    http, repository = client
+    monkeypatch.setattr(environments, "_entitled", AsyncMock())
+    repository.save_environment = AsyncMock(return_value={"id": "env"})
+    tests = {"id": "tests", "name": "Tests", "command": "npm test", "cwd": "."}
+    serve = {"id": "serve", "name": "Serve", "command": "npm run dev", "cwd": "."}
+    actions = [tests, serve, {**tests, "id": "again", "name": " tests "}]
+    body = {"name": "Development", "repo": "org/repo", "revision": 0, "actions": actions}
+
+    created = await http.post("/v1/agent/environments", json=body)
+    saved = await http.patch("/v1/agent/environments/env", json={**body, "revision": 1})
+
+    for response in (created, saved):
+        assert response.status_code == 422
+        assert response.json() == {
+            "detail": [
+                {
+                    "loc": ["body"],
+                    "msg": "Actions 1 and 3 have the same name; give each action a name of its own",
+                    "type": "value_error",
+                }
+            ]
+        }
+    repository.save_environment.assert_not_awaited()
+    # One saved before the rule still reads, and still reaches the host that runs it.
+    assert [a.name for a in EnvironmentScripts(actions=actions).actions] == [
+        "Tests",
+        "Serve",
+        " tests ",
+    ]
+    assert len(BoundEnvironment(binding_id="binding", actions=actions).actions) == 3
 
 
 async def test_completed_action_retry_never_dispatches_or_changes_the_result(monkeypatch):

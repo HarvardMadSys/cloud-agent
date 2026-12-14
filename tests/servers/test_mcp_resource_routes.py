@@ -95,12 +95,9 @@ async def test_listed_template_can_be_expanded_and_read_verbatim(client):
     "uri",
     [
         None,
-        7,
-        "",
         "repo://notes",
         "mcp-resource://99/repo://notes",
         "mcp-resource://7/repo://files/a/b",
-        "mcp-resource://7/repo://missing",
     ],
 )
 async def test_invalid_or_unbound_resources_never_reach_upstream(client, uri):

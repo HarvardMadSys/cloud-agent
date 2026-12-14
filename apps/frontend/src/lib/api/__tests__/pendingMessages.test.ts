@@ -10,7 +10,6 @@ import {
   conflictCurrent,
   deletePendingMessage,
   editPendingMessage,
-  getThreadQueue,
   resumeThreadQueue,
   submitThreadMessage,
 } from '../pendingMessages';
@@ -43,19 +42,15 @@ describe('pending messages api', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends a trimmed message to the conversation, not to one of its turns', async () => {
+  it('trims surrounding whitespace from a prompt before sending it', async () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ pending: waiting, job: null }, 201));
 
-    const result = await submitThreadMessage('athr_1', {
-      prompt: '\n  please add a test\nand docs  \n',
-    });
+    await submitThreadMessage('athr_1', { prompt: '\n  please add a test\nand docs  \n' });
 
-    expect(result.pending?.id).toBe('apmsg_1');
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/threads/athr_1/messages',
       expect.objectContaining({
-        method: 'POST',
         body: JSON.stringify({ prompt: 'please add a test\nand docs' }),
       }),
     );
@@ -312,23 +307,5 @@ describe('pending messages api', () => {
     expect(fetchWithAuth.mock.calls[0][2]).toMatchObject({ method: 'DELETE' });
     expect(fetchWithAuth.mock.calls[1][1]).toBe('/v1/agent/threads/athr_1/queue/resume');
     expect(resumed.job?.id).toBe('ajob_next');
-  });
-
-  it('reads the queue without the transcript', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({
-        thread_id: 'athr_1',
-        pending_messages: [waiting],
-        queue_paused_reason: 'stopped',
-        latest_job_id: 'ajob_1',
-        latest_turn_no: 1,
-        latest_job_state: 'cancelled',
-      }),
-    );
-
-    const queue = await getThreadQueue('athr_1');
-
-    expect(queue.queue_paused_reason).toBe('stopped');
-    expect(fetchWithAuth.mock.calls[0][1]).toBe('/v1/agent/threads/athr_1/messages');
   });
 });

@@ -4,7 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { setPageHidden } from '@/test/pageVisibility';
 
 import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
@@ -135,18 +138,16 @@ describe('LedgerUsage', () => {
     expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
   });
 
-  it('never substitutes a conversation total for the current run nor bills a personal turn to the deployment', async () => {
-    // A personal turn's response that also carries a conversation's sum.
+  it('never substitutes a conversation total for the current run', async () => {
+    // A response that also carries a conversation's sum.
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       ...usage(),
-      source: 'personal',
       conversation: { totals: { tokens_in: 2800, tokens_out: 900 }, turn_count: 3 },
     } as AgentJobUsageApi);
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2k input tokens');
     expect(screen.queryByText(/2\.8k|900/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Conversation usage')).not.toBeInTheDocument();
-    expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
   });
 
   it('reads a running turn every fifteen seconds without a push stream, keeping its values through a failed read', async () => {
@@ -326,7 +327,25 @@ it('says a turn on a provided model ran on the deployment’s key, not the owner
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
 });
 
-it('shows nothing before any usage response arrives', () => {
-  render(<UsageView usage={null} />);
-  expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
+it('reads the turn’s usage line in the reader’s language, counts where Chinese puts them', async () => {
+  await loadDictionary('zh-CN');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  try {
+    await act(async () => {
+      render(
+        <LocaleProvider>
+          <LedgerUsage job={job} />
+        </LocaleProvider>,
+      );
+    });
+    expect(screen.getByRole('region', { name: '用量' })).toBeInTheDocument();
+    expect(screen.getByLabelText('本轮用量')).toHaveTextContent('输入 1.2k Token · 输出 80 Token');
+    expect(screen.getByTitle('输入 1,200 Token')).toHaveTextContent('输入 1.2k Token');
+    expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Codex 子智能体'),
+    );
+  } finally {
+    localStorage.clear();
+  }
 });

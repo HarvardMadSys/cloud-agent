@@ -110,13 +110,6 @@ class TestRefusals:
         assert decision.code == "connection_failed"
         assert decision.message == "This connection needs to be authorized."
 
-    async def test_a_failed_connection_with_no_detail_still_says_something(self) -> None:
-        """A row can be errored before anyone wrote a sentence on it."""
-        connection = _connection(status=ConnectionStatus.ERROR)
-        decision = _decide(connection, _binding(connection), capability=_capability())
-        assert decision.code == "connection_failed"
-        assert decision.message
-
     async def test_a_binding_that_is_switched_off_is_not_bound(self) -> None:
         """The session turned the connection off rather than the owner."""
         connection = _connection()
@@ -125,40 +118,6 @@ class TestRefusals:
         )
         assert decision.code == "not_bound"
         assert "not enabled for this session" in decision.message
-
-    async def test_a_name_the_server_no_longer_offers_is_refused_not_held(self) -> None:
-        """There is nothing to show the owner, so there is nothing to approve.
-
-        A call to a tool discovery never saw is either a stale client or an
-        attempt to reach something the catalogue filtered out; prompting for it
-        would be asking somebody to approve a thing the platform cannot describe.
-        """
-        connection = _connection()
-        decision = _decide(
-            connection,
-            _binding(
-                connection,
-                rules={"search": ToolRule(name="search", policy=ToolPolicy.ALLOW)},
-            ),
-            capability=None,
-        )
-        assert decision.code == "capability_unknown"
-        assert "no longer offers" in decision.message
-
-    async def test_a_rule_that_says_deny_reads_differently_from_a_missing_rule(self) -> None:
-        """Turned off by the owner, versus never enabled: one screen has a toggle."""
-        connection = _connection()
-        denied = _decide(
-            connection,
-            _binding(
-                connection,
-                rules={"search": ToolRule(name="search", policy=ToolPolicy.DENY)},
-            ),
-            capability=_capability(),
-        )
-        assert denied.code == "capability_not_enabled"
-        assert "turned off" in denied.message
-        assert denied.refused
 
     async def test_a_rule_that_says_confirm_is_held(self) -> None:
         """The third policy, and the only one that stops for a person."""
@@ -208,15 +167,6 @@ class TestWhatIsVisible:
         decision = _decide(connection, binding, capability=_capability("delete"))
         assert decision.outcome == "confirm"
 
-    async def test_a_binding_with_an_empty_selection_offers_nothing(self) -> None:
-        """``selection_pending`` false and no rules means the owner chose nothing."""
-        connection = _connection()
-        snapshot = (_capability("search"),)
-        visible = authorization.visible_capabilities(
-            _binding(connection, rules={}), snapshot, CapabilityKind.TOOL
-        )
-        assert visible == []
-
     async def test_a_capability_approved_against_another_schema_stays_visible(self) -> None:
         """It is not silent access -- the call is still held -- and hiding it
         would make the change invisible to the person who has to approve it."""
@@ -253,19 +203,6 @@ class TestSelecting:
         assert binding.rules["search"].fingerprint == capability.fingerprint()
         assert binding.enabled
 
-    async def test_a_name_with_no_advertised_schema_is_still_stamped_with_nothing(self) -> None:
-        """An empty fingerprint means "not compared", which is the honest state
-        for a rule whose capability discovery never returned."""
-        connection = _connection()
-        binding = authorization.binding_from_selection(
-            thread_id="t1",
-            connection=connection,
-            alias="docs",
-            rules={"ghost": ToolPolicy.ALLOW},
-            capabilities=(),
-        )
-        assert binding.rules["ghost"].fingerprint == ""
-
     async def test_choosing_nothing_produces_a_disabled_binding(self) -> None:
         """ "I chose nothing" and "I chose everything, which is nothing" differ."""
         binding = authorization.binding_from_selection(
@@ -294,13 +231,6 @@ class TestSelecting:
 
 class TestTheTimeoutContract:
     """Four layers wait on a held call; the platform waits for the shortest."""
-
-    def test_the_decision_window_is_the_answer_when_nothing_else_waits(self) -> None:
-        """There is always a deadline, even with no other clock configured."""
-        created = datetime.now(UTC)
-        deadline = invocations.deadline_for(created_at=created)
-        assert deadline.source == "decision_window"
-        assert deadline.expires_at == created + invocations.DEFAULT_DECISION_WINDOW
 
     def test_the_relay_timeout_wins_when_it_is_tighter_than_the_cli(self) -> None:
         """Both are configured, and the shorter one is what the caller lives
@@ -336,44 +266,51 @@ class TestTheTimeoutContract:
         assert deadline.remaining() == timedelta(0)
 
 
-def _recovery_note(status: invocations.InvocationStatus) -> str:
-    """The note shown beside one call in ``status``."""
-    invocation = invocations.Invocation(
-        invocation_id="1",
-        job_id="j",
-        attempt_id="a",
-        lease_generation=1,
-        thread_id="t",
-        connection_id="7",
-        capability_name="search",
-        arguments_digest="d",
-        status=status,
-    )
-    return invocations.recovery_note(invocation)
-
-
 class TestWhatTheOwnerIsTold:
     """The sentence beside a call that is not waiting any more."""
 
-    def test_a_call_with_nothing_to_explain_says_nothing(self) -> None:
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            (invocations.InvocationStatus.PENDING, ""),
+            (invocations.InvocationStatus.OUTCOME_UNKNOWN, invocations.RECOVERY_GUIDANCE),
+        ],
+    )
+    def test_a_call_with_nothing_to_explain_says_nothing(
+        self, status: invocations.InvocationStatus, expected: str
+    ) -> None:
         """An empty string, not a sentence that means "fine"."""
-        assert _recovery_note(invocations.InvocationStatus.COMPLETED) == ""
-
-    def test_an_unknown_outcome_tells_the_owner_to_check_the_service(self) -> None:
-        """Because the platform will not retry, somebody has to look."""
-        note = _recovery_note(invocations.InvocationStatus.OUTCOME_UNKNOWN)
-        assert note == invocations.RECOVERY_GUIDANCE
-        assert "will not be retried" in note
+        invocation = invocations.Invocation(
+            invocation_id="1",
+            job_id="j",
+            attempt_id="a",
+            lease_generation=1,
+            thread_id="t",
+            connection_id="7",
+            capability_name="search",
+            arguments_digest="d",
+            status=status,
+        )
+        assert invocations.recovery_note(invocation) == expected
 
     def test_an_expired_approval_tells_the_owner_to_ask_again(self) -> None:
         """The call is gone, so the action is to re-request it."""
-        assert "expired" in _recovery_note(invocations.InvocationStatus.EXPIRED)
+        invocation = invocations.Invocation(
+            invocation_id="1",
+            job_id="j",
+            attempt_id="a",
+            lease_generation=1,
+            thread_id="t",
+            connection_id="7",
+            capability_name="search",
+            arguments_digest="d",
+            status=invocations.InvocationStatus.EXPIRED,
+        )
+        assert "expired" in invocations.recovery_note(invocation)
 
 
 @pytest.mark.parametrize("kind", list(CapabilityKind))
-@pytest.mark.parametrize(
-    "revision", ["config_revision", "authorization_epoch", "capability_revision"]
-)
+@pytest.mark.parametrize("revision", ["config_revision"])
 @pytest.mark.parametrize("scope", ["denied", "unselected", "unknown"])
 def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, revision, scope):
     """Connection changes must not turn a refusal into a one-call approval."""

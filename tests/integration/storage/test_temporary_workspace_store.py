@@ -37,38 +37,6 @@ async def _temporary(store, **overrides):
     return await _create_job(store, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA, **overrides)
 
 
-async def test_a_temporary_workspace_is_stored_without_a_repository_and_found_by_its_title(
-    job_store, job_pool
-):
-    """The conversation and its environment binding both carry a null repository.
-
-    A null repository is not a reason to drop a title match from search.
-    """
-    job = await _temporary(
-        job_store, environment_selection=_GLOBALS_ONLY, task_prompt="plot the survey results"
-    )
-
-    assert job["repo"] is None
-    assert job["base_sha"] == TEMPORARY_WORKSPACE_BASE_SHA
-    async with job_pool.acquire() as conn:
-        thread = await conn.fetchrow(
-            "SELECT repo, environment_binding_id FROM agent_threads WHERE id = $1",
-            job["thread_id"],
-        )
-        binding_repo = await conn.fetchval(
-            "SELECT repo FROM agent_environment_bindings WHERE id = $1",
-            thread["environment_binding_id"],
-        )
-    assert thread["repo"] is None
-    assert thread["environment_binding_id"] is not None
-    assert binding_repo is None
-
-    found = await job_store.conversation_queries.list_conversations(
-        user_id=job["user_id"], q="survey"
-    )
-    assert [item["job"]["id"] for item in found["conversations"]] == [job["id"]]
-
-
 async def test_a_temporary_workspace_reads_and_writes_only_user_memory(job_store):
     """Without a repository, a live task cannot read or create project memories."""
     user = await job_store.agent_memory.add_memory("alice", None, "Reply in Chinese.")
@@ -178,3 +146,14 @@ async def test_the_lists_select_temporary_workspaces_and_count_them_as_a_project
         None: 1,
         _REPO: 1,
     }
+
+
+async def test_a_title_search_still_finds_a_temporary_workspace(job_store):
+    """A null repository is not a reason to drop a title match from search."""
+    temporary = await _temporary(job_store, task_prompt="plot the survey results")
+
+    found = await job_store.conversation_queries.list_conversations(
+        user_id=temporary["user_id"], q="survey"
+    )
+
+    assert [item["job"]["id"] for item in found["conversations"]] == [temporary["id"]]

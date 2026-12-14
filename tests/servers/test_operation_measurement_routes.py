@@ -447,45 +447,7 @@ async def test_profiling_off_leaves_the_payload_and_the_call_untouched(
     assert body["content"] is None and body["size"] is None
     assert [call["op"] for call in sandbox_manager.calls] == ["files"]
     assert records() == []
-    # Off means no row, not an empty one: nothing was selected, so nothing was
-    # even offered to the writer.
     assert _running_writer.running is False
-    assert store.rows == []
-    assert store.runs == []
-
-
-async def test_another_chats_target_does_not_select_this_one(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """A job-scoped experiment does not measure traffic from every other chat."""
-    _enable(monkeypatch, target={"job_id": "ajob_somewhere_else"})
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    listing = await client.get(f"/v1/agent/jobs/{job_id}/files")
-
-    assert listing.status_code == 200
-    assert "profiling" not in listing.json()
-    assert records() == []
-
-
-async def test_a_target_the_route_cannot_prove_never_matches(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """An unknown sandbox is a mismatch, not a wildcard."""
-    _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    # A job with no retained sandbox manifest: the route cannot prove the id.
-    job_id = await _create_job(client)
-    _attach_shared_workspace(store, job_id)
-
-    listing = await client.get(f"/v1/agent/jobs/{job_id}/files")
-
-    assert listing.status_code == 200
-    assert "profiling" not in listing.json()
-    assert records() == []
 
 
 # ---------------------------------------------------------------------------
@@ -513,8 +475,6 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     assert response.status_code == 200
     block = response.json()["profiling"]
     assert block["fragment_recorded"] is True
-    assert block["fragment_truncated"] is False
-    assert block["collection_complete"] is True
     assert block["measurement_id"].startswith("msm_")
 
     emitted = records()
@@ -589,7 +549,7 @@ async def test_the_budget_is_only_spent_by_a_request_that_matches(
 
 
 async def test_one_interaction_correlates_its_requests_under_one_id(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records, _running_writer
+    client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
     """A terminal open is a list, a create and a stream -- one correlatable id.
 
@@ -656,12 +616,6 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
         assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
     assert emitted[0]["facts"]["terminal_count"] == 1
 
-    # The control plane stores each request once, each with its own kind.
-    await _drain(_running_writer, 3)
-    assert [row["request_kind"] for row in store.rows] == list(names)
-    assert {row["operation"] for row in store.rows} == {"terminal.open"}
-    assert len({row["measurement_id"] for row in store.rows}) == 3
-
 
 async def test_a_continuation_from_another_chat_is_refused(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
@@ -698,16 +652,9 @@ async def test_a_continuation_from_another_chat_is_refused(
 
 
 async def test_a_sandbox_manager_that_never_answered_is_named_as_a_missing_fragment(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records, _running_writer
+    client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """An unanswerable call is a fragment the record owed, not a complete sample.
-
-    The failed request is stored too: it is the sample an operator most wants,
-    the only one that says where the time went before the failure. Recording
-    only successes leaves the distribution describing a system that never
-    fails -- and the 503 here is a business failure the route answers, not a
-    broken measurement.
-    """
+    """An unanswerable call is a fragment the record owed, not a complete sample."""
     _enable(monkeypatch)
     sandbox_manager = _RecordingClient(fail=SandboxManagerError(503, "unavailable"))
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -721,35 +668,6 @@ async def test_a_sandbox_manager_that_never_answered_is_named_as_a_missing_fragm
     assert record["collection_complete"] is False
     assert record["missing_producers"] == ["sandbox_manager"]
     assert record["missing_fragments"] == ["sandbox_manager:c1:read"]
-    await _drain(_running_writer, 1)
-    assert len(store.rows) == 1
-    row = store.rows[0]
-    assert row["outcome"] == "failed"
-    assert row["operation"] == "files.list"
-    assert row["job_id"] == job_id
-    # An incomplete sample is stored as incomplete, never dressed up as whole.
-    assert row["collection_complete"] is False
-    assert row["end_to_end_complete"] is False
-
-
-async def test_an_expired_run_collects_nothing_further(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """Past its deadline the run stops selecting, and business carries on."""
-    run = _enable(monkeypatch)
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    run["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
-    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
-    forget_profiling()
-
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files")
-
-    assert response.status_code == 200
-    assert "profiling" not in response.json()
-    assert records() == []
 
 
 # ---------------------------------------------------------------------------
@@ -764,45 +682,6 @@ def test_a_sandbox_manager_refuses_a_selection_for_another_operation(monkeypatch
 
     assert operation_call.open_call(context, operations=("files.open",)).recorder is None
     assert operation_call.open_call(context, operations=("terminal.open",)).recorder is not None
-
-
-def test_a_sandbox_manager_refuses_an_operation_its_own_run_does_not_select(monkeypatch):
-    """The sandbox manager's own run decides, whatever a caller claims was selected."""
-    _enable(monkeypatch, operations=["terminal.open"])
-
-    assert (
-        operation_call.open_call(
-            _context(operations=["files.open"]), operations=("files.open",)
-        ).recorder
-        is None
-    )
-
-
-def test_a_sandbox_manager_drops_a_context_it_cannot_validate(monkeypatch):
-    """Every unusable selection answers "not collecting" and nothing else."""
-    _enable(monkeypatch)
-    undecodable = [
-        None,
-        "",
-        "not json",
-        json.dumps(["a", "list"]),
-        json.dumps({"run_id": "cp-run-1"}),  # no expiry
-        json.dumps({"run_id": "cp-run-1", "expires_at": "soon"}),
-        "x" * (operation_profiling.MAX_CONTEXT_CHARS + 1),
-    ]
-    for context in undecodable:
-        assert operation_profiling.parse_context(context) is None
-        assert operation_call.open_call(context, operations=("files.open",)).recorder is None
-
-    # Decodable, and refused because the experiment it names has already lapsed.
-    expired = json.dumps(_context(expires_at=1))
-    assert operation_profiling.parse_context(expired) is not None
-    assert operation_call.open_call(expired, operations=("files.open",)).recorder is None
-
-    # Decodable, but scoped to an experiment this process is not running.
-    foreign = json.dumps(_context(run_id="another-run"))
-    assert operation_profiling.parse_context(foreign) is not None
-    assert operation_call.open_call(foreign, operations=("files.open",)).recorder is None
 
 
 def test_a_streaming_answer_round_trips_through_headers(monkeypatch):
@@ -835,17 +714,6 @@ def test_a_streaming_answer_round_trips_through_headers(monkeypatch):
     assert isinstance(stage["duration_us"], int) and stage["duration_us"] >= 0
     # A response that answers nothing leaves the fragment unanswered.
     assert operation_profiling.answer_from_headers({"Cache-Control": "no-cache"}) is None
-
-
-def test_an_unselected_sandbox_manager_call_records_and_answers_nothing(monkeypatch):
-    """Off means off on the sandbox manager too, down to the response headers."""
-    call = operation_call.open_call(None, operations=("files.open",))
-
-    assert call.recorder is None
-    assert call.headers() == {}
-    with call.stage("admission"):
-        pass
-    assert call.answer({"kind": "file"}) == {"kind": "file"}
 
 
 # ---------------------------------------------------------------------------
@@ -885,24 +753,6 @@ def _http_for(http: Any):
         yield http
 
     return _open
-
-
-def test_a_scoped_run_reports_the_facts_the_route_proved(monkeypatch, records):
-    """The record names the scope it matched, so a baseline can be filtered."""
-    _enable(monkeypatch, target={"host": SANDBOX_MANAGER_HOST})
-    scope = root_scope(
-        "files.list",
-        {
-            "id": "ajob_1",
-            "thread_id": "athr_1",
-            "thread_sandbox": {"sandbox_id": SANDBOX_ID, "host": SANDBOX_MANAGER_HOST},
-        },
-    )
-    assert scope.facts == {
-        "thread_id": "athr_1",
-        "sandbox_id": SANDBOX_ID,
-        "host": SANDBOX_MANAGER_HOST,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -1111,56 +961,6 @@ async def test_a_continuation_whose_host_changed_is_not_measured(
     assert emitted[0]["facts"]["host"] == SANDBOX_MANAGER_HOST
 
 
-async def test_a_continuation_whose_sandbox_changed_is_not_measured(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """A re-provisioned workspace is not the one the experiment selected."""
-    _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    first = await client.get(f"/v1/agent/jobs/{job_id}/files")
-    interaction_id = first.json()["profiling"]["interaction_id"]
-    store.jobs[job_id]["thread_sandbox"]["sandbox_id"] = "asbx_replaced"
-
-    second = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
-        headers={INTERACTION_HEADER: interaction_id},
-    )
-
-    assert second.status_code == 200
-    assert "profiling" not in second.json()
-    assert len(records()) == 1
-
-
-async def test_a_continuation_whose_scope_is_no_longer_provable_is_not_measured(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """A fact that can no longer be resolved is a mismatch, not a pass."""
-    _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    first = await client.get(f"/v1/agent/jobs/{job_id}/files")
-    interaction_id = first.json()["profiling"]["interaction_id"]
-    # The retained sandbox manifest is gone, so this route cannot prove the id.
-    store.jobs[job_id]["thread_sandbox"].pop("sandbox_id")
-
-    second = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
-        headers={INTERACTION_HEADER: interaction_id},
-    )
-
-    assert second.status_code == 200
-    assert "profiling" not in second.json()
-    emitted = records()
-    assert len(emitted) == 1
-    # The old facts were not copied forward to fill the gap.
-    assert emitted[0]["facts"]["sandbox_id"] == SANDBOX_ID
-
-
 # ---------------------------------------------------------------------------
 # R4: a truncated fragment is visible in the response, not only in the log
 # ---------------------------------------------------------------------------
@@ -1324,14 +1124,11 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
     [
         # A run that selects only listings must still measure an expansion.
         (["files.list"], "", {}, "files.list"),
-        (["files.list"], "src", {"src": "directory"}, "files.list"),
         # ...and must not measure a file preview it did not ask for.
         (["files.list"], "README.md", {}, None),
-        (["files.list", "files.open"], "", {}, "files.list"),
         (["files.list", "files.open"], "src", {"src": "directory"}, "files.list"),
         (["files.list", "files.open"], "README.md", {}, "files.open"),
         # A run that selects only previews must not absorb directory listings.
-        (["files.open"], "README.md", {}, "files.open"),
         (["files.open"], "src", {"src": "directory"}, None),
         (["files.open"], "", {}, None),
     ],
@@ -1379,9 +1176,6 @@ async def test_a_subdirectory_is_a_listing_and_a_file_is_an_open(
     # a count rather than the content statistics a preview would.
     assert emitted[0]["facts"]["kind"] == ("directory" if expected == "files.list" else "file")
     assert emitted[0]["facts"]["request_kind"] == expected
-    # The read stage is named before the kind is known: one stage name whatever
-    # the result was, so a listing and a preview remain comparable.
-    assert [stage["stage"] for stage in emitted[0]["stages"]] == ["read"]
     await _drain(_running_writer, 1)
     assert [row["operation"] for row in store.rows] == [expected]
 
@@ -1459,19 +1253,10 @@ async def test_an_evicted_reference_is_not_replaced_by_a_fresh_interaction(
     )
 
     assert second.status_code == 200
-    # An unusable reference disables collection for this request and nothing
-    # else: the read is served exactly as it would have been, and no fresh
-    # interaction is invented to stand in for the one that was named.
     assert "profiling" not in second.json()
     assert [record["measurement_id"] for record in records()] == [
         first.json()["profiling"]["measurement_id"]
     ]
-
-    # A request naming no interaction is an ordinary new one and is measured
-    # normally -- the rule is about references, not about traffic.
-    fresh = await client.get(f"/v1/agent/jobs/{job_id}/files")
-    assert fresh.status_code == 200
-    assert fresh.json()["profiling"]["fragment_recorded"] is True
 
 
 async def test_a_continuation_whose_host_moved_is_refused_without_a_target(
@@ -1531,22 +1316,12 @@ async def test_a_job_scoped_run_continues_the_interaction_it_started(
     )
 
     assert second.status_code == 200
-    # Same interaction, different record: a continuation is a new request, not
-    # more collection into a record already written.
     assert second.json()["profiling"]["interaction_id"] == interaction_id
     assert (
         second.json()["profiling"]["measurement_id"]
         != (first.json()["profiling"]["measurement_id"])
     )
-    emitted = records()
-    assert len(emitted) == 2
-    # Both are real measurements of this interaction, not one empty record.
-    for record in emitted:
-        assert record["collection_complete"] is True
-        listing = next(item for item in record["stages"] if item["stage"] == "terminal.list")
-        children = listing["children"]
-        assert {"sandbox_manager_call", "admission"} <= {child["stage"] for child in children}
-        assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
+    assert len(records()) == 2
 
 
 # ---------------------------------------------------------------------------

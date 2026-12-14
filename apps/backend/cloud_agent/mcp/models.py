@@ -147,6 +147,10 @@ class CapabilityKind(StrEnum):
 #: in a tool name the model then cannot call.
 ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 
+#: The most characters a connection's label may have, however the server is
+#: named: added or edited by hand, or imported from a pasted configuration.
+MAX_LABEL_CHARS = 120
+
 #: Version negotiation outcome for one optional capability.
 SupportState = Literal["native", "platform-bridge", "unsupported"]
 
@@ -578,6 +582,7 @@ class McpServer:
 
 __all__ = [
     "ALIAS_PATTERN",
+    "MAX_LABEL_CHARS",
     "PREFERRED_PROTOCOL_VERSION",
     "STATELESS_PROTOCOL_VERSIONS",
     "SUPPORTED_PROTOCOL_VERSIONS",

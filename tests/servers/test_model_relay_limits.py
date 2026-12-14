@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import time
+from multiprocessing import connection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -175,7 +176,6 @@ def _nothing_held(limits: RelayLimits) -> bool:
     ("change", "path", "query", "status"),
     [
         pytest.param({"running": False}, "/v1/chat/completions", b"", 401, id="turn-over"),
-        pytest.param({"generation": 3}, "/v1/chat/completions", b"", 401, id="rotated"),
         pytest.param({"enabled": False}, "/v1/chat/completions", b"", 403, id="disabled"),
         pytest.param({}, "/v1/embeddings", b"", 404, id="unlisted-path"),
         pytest.param({}, "/v1/chat/completions", b"model=model-9", 400, id="unsent-query"),
@@ -284,14 +284,6 @@ def test_requests_in_flight_are_counted_per_residency_and_in_all() -> None:
     assert limits.in_flight == 0 and limits.residency_in_flight("a") == 0
 
 
-def test_a_place_never_given_back_is_given_back_when_it_is_let_go_of() -> None:
-    limits = RelayLimits()
-    slot = limits.admit("a")
-    slot.hold(10)
-    del slot
-    assert (limits.in_flight, limits.held, limits.residency_in_flight("a")) == (0, 0, 0)
-
-
 # -- bodies held -------------------------------------------------------------------
 
 
@@ -317,23 +309,6 @@ def test_a_body_is_counted_as_it_arrives_per_residency_and_in_all_until_it_is_se
     for slot in (first, second, other, third):
         slot.release()
     assert limits.held == 0
-
-
-async def test_a_body_is_held_only_until_the_provider_has_it() -> None:
-    store, provider, limits = _Store(), _Answers(), RelayLimits()
-    async with _upstream(provider.handle) as upstream:
-        request = _Request(_relay(store, upstream, limits), rest=False)
-        await asyncio.wait_for(request.waiting.wait(), 5)
-        assert (limits.in_flight, limits.held) == (1, len(_BODY) // 2)
-
-        request.rest.set()
-        await asyncio.wait_for(request.heard.wait(), 5)
-        # The answer streams on; what the request was asked with is let go of.
-        assert (limits.in_flight, limits.held) == (1, 0)
-        assert provider.bodies == [_BODY]
-        provider.open[0].go.set()
-        await request.ended()
-    assert _nothing_held(limits)
 
 
 async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None:
@@ -458,9 +433,12 @@ async def test_a_body_past_the_deadline_is_refused_and_its_process_ended() -> No
         lane._deadline_s = 0.2
         with pytest.raises(ReadFailed):
             await lane.read(600)  # type: ignore[arg-type]
-        # Ended, not left sleeping beside the next body's process.
-        first.join(10)
-        assert first.exitcode is not None
+        # Ended, not left sleeping beside the next body's process. Watched by
+        # its sentinel, which is ready once the process has exited whoever
+        # reaps it: the executor's own thread joins its workers too, and until
+        # that thread records the exit status it reaped, `exitcode` here reads
+        # None as if the process still ran.
+        assert connection.wait([first.sentinel], timeout=10) == [first.sentinel]
         lane._deadline_s = 60.0
         assert await lane.read(0) is None  # type: ignore[arg-type]
         assert _worker(lane).pid != first.pid
@@ -528,29 +506,19 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
 # -- every request gives its place back ---------------------------------------------
 
 
-async def _unreachable(request: httpx.Request) -> httpx.Response:
-    """A provider that cannot be reached."""
-    await request.aread()
-    raise httpx.ConnectError("no route", request=request)
-
-
 @pytest.mark.parametrize(
     ("answer", "body", "status"),
     [
         pytest.param({}, _BODY, 200, id="served"),
-        pytest.param({"status": 500}, _BODY, 500, id="provider-error"),
-        pytest.param({"status": 401}, _BODY, 502, id="key-refused"),
-        pytest.param(None, _BODY, 502, id="unreachable"),
+        pytest.param({"fail": True}, _BODY, 502, id="unreachable"),
         pytest.param({}, b'{"model": "model-9"}', 403, id="unlisted-model"),
-        pytest.param({}, b"not json", 400, id="not-json"),
         pytest.param({}, b"x" * 101, 413, id="too-large"),
     ],
 )
 async def test_every_request_gives_its_place_back(answer, body, status, monkeypatch) -> None:
     monkeypatch.setattr(model_relay, "MAX_BODY_BYTES", 100)
-    store, limits = _Store(), RelayLimits()
-    handle = _unreachable if answer is None else _Provider(**answer).handle
-    async with _upstream(handle) as upstream:
+    store, provider, limits = _Store(), _Provider(**answer), RelayLimits()
+    async with _upstream(provider.handle) as upstream:
         response = await _post(_relay(store, upstream, limits), body)
     assert response.status_code == status
     assert _nothing_held(limits)

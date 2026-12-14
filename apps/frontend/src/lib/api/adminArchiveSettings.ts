@@ -1,4 +1,5 @@
 import { config } from '@/config/env';
+import { APIError } from '@/lib/utils/errors';
 
 import { fetchWithAuth, jsonOrThrow } from './client';
 
@@ -43,6 +44,37 @@ export interface SandboxArchiveSettingsUpdate {
   multipart_part_bytes: number;
   revision: number;
   checkpoints_enabled: boolean;
+}
+
+/** The `error.type` of a refused bucket change: the bucket is set once. */
+export const ARCHIVE_BUCKET_LOCKED = 'archive_bucket_locked';
+
+/**
+ * A bucket change the control plane refused: the bucket the update named, the
+ * server's reason, and the settings revision the update was made against.
+ */
+export interface ArchiveBucketRefusal {
+  bucket: string;
+  message: string;
+  revision: number;
+}
+
+/** The bucket an `s3://<bucket>/...` destination names, however the rest is spelled. */
+function bucketNamed(s3Uri: string): string {
+  return /^s3:\/\/([^/]+)/.exec(s3Uri)?.[1] ?? s3Uri;
+}
+
+/**
+ * The refusal a failed save carries when the bucket change itself was refused,
+ * or `null` for any other failure. The message is the server's, shown as sent.
+ */
+export function archiveBucketRefusal(
+  cause: unknown,
+  update: SandboxArchiveSettingsUpdate,
+): ArchiveBucketRefusal | null {
+  return cause instanceof APIError && cause.code === ARCHIVE_BUCKET_LOCKED && update.s3_uri
+    ? { bucket: bucketNamed(update.s3_uri), message: cause.message, revision: update.revision }
+    : null;
 }
 
 export async function getSandboxArchiveSettings(

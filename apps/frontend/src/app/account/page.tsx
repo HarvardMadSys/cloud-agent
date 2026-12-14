@@ -3,12 +3,15 @@
 // still waiting for approval (or no longer has Agent use) and cannot open
 // Settings: it can still change its password or email, or delete itself.
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
 import { LocalAccountGate } from '@/components/features/auth/LocalAccountGate';
 import { useAuth, useT } from '@/components/providers';
+import { accountSignInUrl } from '@/lib/auth/signin';
 
 export default function AccountPage() {
   const t = useT();
+  useDocumentTitle({ key: 'security.title' });
   const { state } = useAuth();
   return (
     <LocalAccountGate>
@@ -20,7 +23,8 @@ export default function AccountPage() {
         ) : state.user ? (
           <AccountSecurity isAdmin={state.user.is_local_admin === true} />
         ) : (
-          <Link className="text-accent underline" href="/login">
+          // Signed out, the page is still the reader's goal: sign-in comes back here.
+          <Link className="text-accent underline" href={accountSignInUrl('/account')}>
             {t('account.login')}
           </Link>
         )}

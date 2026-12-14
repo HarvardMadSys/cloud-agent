@@ -190,7 +190,7 @@ async def set_cloudlab_autoscaling(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Compare and replace the singleton CloudLab autoscaling policy."""
+    """Compare and replace the singleton autoscaling policy."""
     result = await commands.set_cloudlab_autoscaling(payload, actor=actor)
     await _audit(request, actor, "cloudlab_autoscaling.set")
     return result

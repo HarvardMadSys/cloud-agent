@@ -49,23 +49,33 @@ afterEach(() => {
 });
 
 describe('LiveAgentStatus', () => {
-  it('exposes the complete phase text in the status and title beside an updating timer using its recorded start', () => {
+  it('retains the complete phase text and exposes it in the status and title', () => {
     const liveNote = 'Waiting for LLM response';
     render(<LiveAgentStatus job={job({ liveNote })} />);
+
     const status = screen.getByRole('status', { name: 'Agent status' });
-    const timer = screen.getByRole('timer', { name: 'Elapsed activity time' });
     expect(status).toHaveTextContent(liveNote);
     expect(status).toHaveAttribute('title', liveNote);
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveAttribute('aria-atomic', 'true');
-    expect(timer).toHaveTextContent(/^58s$/);
-    expect(status.parentElement).toBe(timer.parentElement);
-    // The clock is readable without announcing every tick as a status update.
-    expect(timer).toHaveAttribute('aria-live', 'off');
-
-    act(() => vi.advanceTimersByTime(3000));
-    expect(timer).toHaveTextContent(/^1m 1s$/);
   });
+
+  it.each<LiveNote>(['Running tool call'])(
+    'shows an updating timer beside %s using its recorded start',
+    (liveNote) => {
+      render(<LiveAgentStatus job={job({ liveNote })} />);
+      const status = screen.getByRole('status', { name: 'Agent status' });
+      const timer = screen.getByRole('timer', { name: 'Elapsed activity time' });
+      expect(status).toHaveTextContent(liveNote);
+      expect(timer).toHaveTextContent(/^58s$/);
+      expect(status.parentElement).toBe(timer.parentElement);
+      // The clock is readable without announcing every tick as a status update.
+      expect(timer).toHaveAttribute('aria-live', 'off');
+
+      act(() => vi.advanceTimersByTime(3000));
+      expect(timer).toHaveTextContent(/^1m 1s$/);
+    },
+  );
 
   it('keeps elapsed time across ordinary job updates and a remount', () => {
     const current = job();
@@ -139,20 +149,19 @@ describe('LiveAgentStatus', () => {
 });
 
 describe('the live note in Chinese', () => {
-  it.each<[LiveNote, string]>([
-    ['Running tool call', '正在运行工具调用'],
-    ['Waiting for LLM response', '正在等待 LLM 响应'],
-    ['Receiving LLM response', '正在接收 LLM 响应'],
-  ])('says %s in the reader’s language', async (liveNote, words) => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <LiveAgentStatus job={job({ liveNote })} />
-      </LocaleProvider>,
-    );
-    expect(screen.getByText(words)).toBeInTheDocument();
-    expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
-    localStorage.clear();
-  });
+  it.each<[LiveNote, string]>([['Running tool call', '正在运行工具调用']])(
+    'says %s in the reader’s language',
+    async (liveNote, words) => {
+      await loadDictionary('zh-CN');
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+      render(
+        <LocaleProvider>
+          <LiveAgentStatus job={job({ liveNote })} />
+        </LocaleProvider>,
+      );
+      expect(screen.getByText(words)).toBeInTheDocument();
+      expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
+      localStorage.clear();
+    },
+  );
 });

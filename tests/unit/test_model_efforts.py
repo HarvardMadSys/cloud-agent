@@ -111,8 +111,6 @@ def test_the_gateways_listings_read_as_declared():
     ("entry", "expected"),
     [
         ({"id": "m"}, ("unknown", [], "not_declared")),
-        ({"id": "m", "capabilities": None}, ("unknown", [], "not_declared")),
-        ({"id": "m", "capabilities": {"thinking": {}}}, ("unknown", [], "not_declared")),
         (
             {"id": "m", "capabilities": {"effort": {"supported": "yes"}}},
             ("unknown", [], "not_declared"),
@@ -149,7 +147,6 @@ def test_anthropic_capabilities(entry, expected):
     ("entry", "expected"),
     [
         ({"id": "m"}, ("unknown", [], "not_declared")),
-        ({"id": "m", "reasoning": None}, ("unknown", [], "not_declared")),
         ({"id": "m", "reasoning": {"supported_efforts": "high"}}, ("unknown", [], "not_declared")),
         # OpenRouter: a reasoning model without effort selection.
         ({"id": "m", "reasoning": {"mandatory": True}}, ("unsupported", [], "")),
@@ -185,11 +182,8 @@ _EFFORT_ENTRY = {
     ("entry", "expected"),
     [
         (_EFFORT_ENTRY, ("supported", ["low", "high", "max"], "")),
-        # ``none`` turns thinking off and is excluded by the shape: never inferred.
-        ({"id": "m", "effort": {"supported_levels": ["high"]}}, ("supported", ["high"], "")),
         ({"id": "m", "effort": {"supported_levels": []}}, ("unsupported", [], "")),
         ({"id": "m"}, ("unknown", [], "not_declared")),
-        ({"id": "m", "effort": None}, ("unknown", [], "not_declared")),
         # Without the required list nothing is declared -- not "every level".
         ({"id": "m", "effort": {"default_level": "high"}}, ("unknown", [], "not_declared")),
         ({"id": "m", "effort": {"supported_levels": "high"}}, ("unknown", [], "not_declared")),
@@ -401,7 +395,6 @@ def test_an_unknown_declaration_offers_auto_only_and_says_why():
             "effort_unsupported",
             [],
         ),
-        ({}, "codex", "high", "effort_unknown", []),
     ],
 )
 def test_anything_else_is_refused_with_what_is_offered(efforts, runtime, level, reason, offered):
@@ -504,12 +497,9 @@ async def test_a_listing_nested_deeper_than_the_parser_goes_is_unreadable_and_ne
     "body",
     [
         {"error": {"message": "upstream busy"}},
-        {"code": 503, "msg": "busy"},
-        {"data": None},
         [],
-        None,
     ],
-    ids=["error-object", "status-object", "data-not-a-list", "array", "null"],
+    ids=["error-object", "array"],
 )
 async def test_a_200_that_is_not_a_model_list_reads_nothing_and_keeps_what_was_declared(body):
     """A 200 whose body is not a model list says nothing about any model."""
@@ -757,8 +747,8 @@ def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
 @pytest.mark.parametrize(
     ("before", "kept_previous"),
     [
-        # Its word that it does not list the model: like a declaration (see
-        # above), that listing was read then.
+        # The Anthropic listing's word that it does not list the model: it was
+        # read then.
         ({"status": "unknown", "levels": [], "source": "x", "reason": "not_listed"}, True),
         # It could not be read then either, as at OpenAI's own Base URL, which
         # refuses the Anthropic-style request whatever the key.

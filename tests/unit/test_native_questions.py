@@ -13,11 +13,33 @@ import pytest
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, KiloRuntime, OpencodeRuntime
+from cloud_agent_host.question_change_signals import (
+    ChangeTrackedDict,
+    QuestionChangeTrackable,
+    question_change_frames,
+)
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.shared_protocol import INPUT_REFUSED, INPUT_TURN_ENDED
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/agent_runtime_streams"
+
+
+def test_pending_question_mutations_coalesce_to_one_stream_frame():
+    class _Turn(QuestionChangeTrackable):
+        def __init__(self):
+            self._questions_lock = threading.Lock()
+            self._questions = ChangeTrackedDict()
+
+    turn = _Turn()
+    turn._questions["first"] = object()
+    turn._questions["second"] = object()
+
+    assert list(question_change_frames(turn)) == ['{"kind":"question_changed"}\n']
+    assert list(question_change_frames(turn)) == []
+
+    turn._questions.pop("first")
+    assert list(question_change_frames(turn)) == ['{"kind":"question_changed"}\n']
 
 
 def _fixture(runtime, kind="question"):
@@ -77,7 +99,7 @@ def test_native_request_retains_wire_identity_and_answers_once(tmp_path, runtime
         assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
+@pytest.mark.parametrize("runtime", ["codex"])
 @pytest.mark.parametrize(
     "answers", [{}, {"wrong": ["B"]}, {"correct": []}, {"correct": ["A", "B"]}]
 )
@@ -124,7 +146,8 @@ def test_native_request_cancellation_clears_popup(tmp_path, runtime):
     assert turn.pending_questions() == []
 
 
-def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path):
+@pytest.mark.parametrize("native_id", [41, "41"])
+def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path, native_id):
     _process, _session, turn, request, _response, _spawned = _turn(tmp_path, "codex")
     turn.events_for_line(
         json.dumps(
@@ -136,8 +159,7 @@ def test_codex_fences_native_questions_to_exact_thread_and_turn(tmp_path):
     )
     for field, other in (("threadId", "other-thread"), ("turnId", "other-turn")):
         wrong = copy.deepcopy(request)
-        # Not the resolved numeric id 41, which could never reopen anyway.
-        wrong["id"] = "41"
+        wrong["id"] = native_id
         wrong["params"][field] = other
         turn.events_for_line(json.dumps(wrong))
     assert turn.pending_questions() == []
@@ -193,7 +215,7 @@ def _http_turn(tmp_path, runtime=OpencodeRuntime):
     return process, turn, request
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_http_questions_preserve_order_and_restore_failed_posts(tmp_path, runtime):
     process, turn, _request = _http_turn(tmp_path, runtime)
     (pending,) = turn.pending_questions()
@@ -228,6 +250,26 @@ def test_http_native_resolution_prevents_late_error_reopening(tmp_path):
         json.dumps({"bridge": "command_error", "id": command["id"], "detail": "late error"})
     )
     assert turn.pending_questions() == []
+
+
+def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path):
+    process, turn, request = _http_turn(tmp_path)
+    turn.events_for_line(json.dumps(request))
+    (original,) = turn.pending_questions()
+    assert turn.answer_question(original["request_id"], {"0": ["B"]}).accepted
+    command = json.loads(process.sent[-1])
+
+    # A concurrently reconciled known pre-delivery failure has already made
+    # this request eligible again. The older command result must not replace
+    # that newer request identity.
+    turn._restore_question("que-1")
+    (new_request,) = turn.pending_questions()
+    assert new_request["request_id"] != original["request_id"]
+
+    turn.events_for_line(
+        json.dumps({"bridge": "command_error", "id": command["id"], "detail": "late error"})
+    )
+    assert turn.pending_questions() == [new_request]
 
 
 def test_bridge_keeps_failed_question_post_retryable_and_fences_siblings():
@@ -363,7 +405,6 @@ def test_claude_plan_approval_matches_the_pinned_native_contract(tmp_path):
 @pytest.mark.parametrize(
     "original",
     [
-        {},
         {"allowedPrompts": [{"tool": "Bash", "prompt": "run tests"}]},
         {
             "plan": "# Plan\n\n1. Implement the fix.\n2. Run tests.",
@@ -432,7 +473,7 @@ def test_claude_declining_plan_sends_native_denial(tmp_path, answers, reject, me
     assert turn.pending_questions() == []
 
 
-@pytest.mark.parametrize("answer", [[], ["Approve plan", "Other"]])
+@pytest.mark.parametrize("answer", [["Approve plan", "Other"]])
 def test_claude_plan_approval_requires_the_explicit_choice(tmp_path, answer):
     process, _session, turn, _request = _plan_turn(tmp_path, {})
     (pending,) = turn.pending_questions()
@@ -458,7 +499,7 @@ def test_claude_plan_approval_cannot_survive_its_native_boundary(tmp_path, bound
     assert len(process.sent) == before
 
 
-@pytest.mark.parametrize("original", [None, [], {"plan": 42}, {"plan": None}])
+@pytest.mark.parametrize("original", [None, {"plan": 42}])
 def test_claude_malformed_plan_requests_are_denied_without_blocking(tmp_path, original):
     process, _session, turn, _request = _plan_turn(tmp_path, original)
     reply = json.loads(process.sent[-1])

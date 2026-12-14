@@ -8,6 +8,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import {
@@ -132,6 +133,7 @@ export function JoinTeamView() {
       : 'closed'
     : 'invite';
   const heading = request ? t(`teams.join.heading.${request.state}`) : t('teams.join.title');
+  useDocumentTitle(heading);
   let body: React.ReactNode;
   if (request) {
     body = (

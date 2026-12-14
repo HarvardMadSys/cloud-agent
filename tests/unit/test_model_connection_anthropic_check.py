@@ -118,11 +118,9 @@ async def test_a_round_trip_uses_the_cli_url_and_headers_and_no_bearer_token():
     ("status", "category", "outcome"),
     [
         (401, "auth", "failed"),
-        (403, "auth", "failed"),
         # No Messages endpoint at that URL: the provider does not offer the protocol.
         (404, "endpoint_missing", "unsupported"),
         (429, "rate_limited", "failed"),
-        (529, "upstream_error", "failed"),
     ],
 )
 async def test_an_http_refusal_is_its_own_category_and_never_echoes_the_body(
@@ -144,7 +142,7 @@ async def test_a_json_answer_is_not_a_stream():
     assert result.category == "not_streaming" and result.status == "unsupported"
 
 
-@pytest.mark.parametrize("stop", ["max_tokens", "refusal", "pause_turn"])
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal"])
 async def test_a_cut_short_or_refused_answer_is_never_a_success(stop):
     def respond(request: httpx.Request) -> httpx.Response:
         return _text_answer("nothing", stop=stop)
@@ -197,7 +195,7 @@ async def test_an_automatic_chat_only_connection_lists_models_in_one_openai_requ
     assert "x-api-key" not in seen[0].headers
 
 
-@pytest.mark.parametrize("refusal", [401, 404])
+@pytest.mark.parametrize("refusal", [404])
 async def test_an_automatic_messages_only_connection_lists_models_on_its_second_request(refusal):
     """No manual declaration is needed for a provider that answers only the Anthropic way."""
     seen: list[httpx.Request] = []

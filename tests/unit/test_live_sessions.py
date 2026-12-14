@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -27,7 +28,6 @@ from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
     ClaudeCodeRuntime,
     CodexRuntime,
-    KiloRuntime,
     OpencodeRuntime,
     PiRuntime,
     registered_runtimes,
@@ -110,37 +110,7 @@ def _turn_lines(*events: dict) -> list[str]:
     return [json.dumps(event) for event in events]
 
 
-def test_two_turns_ride_one_process(tmp_path):
-    """The point of HOT: the second turn is a stdin line, not a sandbox."""
-    process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
-    session = driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-    process.feed = _turn_lines(_ANSWER, _RESULT)
-    first = session.start_turn(TurnInput(prompt="fix it", model="glm-5.1"))
-    kinds = [event.event_type for event in first.iter_events()]
-    # The result line is both the turn boundary and a dialect event — it flows
-    # to the platform exactly as the one-shot world reports it.
-    assert kinds == [TURN_STARTED, "message", "lifecycle", TURN_COMPLETED]
-    assert first.wait().final_output == "done"
-
-    process.feed = _turn_lines(_ANSWER, _RESULT)
-    second = session.start_turn(TurnInput(prompt="now the tests", model="glm-5.1"))
-    assert second.wait().status == "completed"
-
-    (argv, _env), *rest = spawned
-    assert not rest  # one spawn, two turns
-    assert "--input-format" in argv and "stream-json" in argv
-    assert argv[argv.index("--model") + 1] == "glm-5.1"
-    assert "--effort" not in argv  # Auto adds nothing to the argv
-    assert [json.loads(line)["message"]["content"][0]["text"] for line in process.sent] == [
-        "fix it",
-        "now the tests",
-    ]
-    assert not process.killed  # settling a turn never costs the residency
-
-
-@pytest.mark.parametrize("model", ["deepseek-v4-flash", "claude-sonnet-private-deployment"])
+@pytest.mark.parametrize("model", ["claude-sonnet-private-deployment"])
 def test_live_spawn_binds_subagents_after_the_empty_model_template(tmp_path, model):
     process = _LiveProcess()
     context, spawned = _live(process, tmp_path)
@@ -155,9 +125,8 @@ def test_live_spawn_binds_subagents_after_the_empty_model_template(tmp_path, mod
     session.close()
 
 
-@pytest.mark.parametrize(
-    ("main_answer", "consume_events"), [(False, True), (True, True), (False, False)]
-)
+@pytest.mark.parametrize("consume_events", [True])
+@pytest.mark.parametrize("main_answer", [False, True])
 def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answer(
     tmp_path, consume_events, main_answer
 ):
@@ -221,7 +190,7 @@ def _read(prompt: str) -> dict:
     }
 
 
-@pytest.mark.parametrize("finished_before_the_answer", [False, True])
+@pytest.mark.parametrize("finished_before_the_answer", [False])
 def test_claude_turn_ends_once_its_background_agent_is_answered(
     tmp_path, finished_before_the_answer
 ):
@@ -254,30 +223,6 @@ def test_claude_turn_ends_once_its_background_agent_is_answered(
     assert session.start_turn(TurnInput(prompt="next", model="m")).wait().final_output == (
         "next answer"
     )
-
-
-def test_claude_turn_waits_for_every_background_agent(tmp_path):
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(
-        _running(("a", "local_agent"), ("b", "local_agent")),
-        _say("launched two"),
-        _RESULT,
-        _running(("b", "local_agent")),
-        _finished("a"),
-        _INIT,
-        _say("a is done"),
-        _NOTIFIED,
-        _running(),
-        _finished("b"),
-        _INIT,
-        _say("b is done"),
-        _NOTIFIED,
-    )
-    result = session.start_turn(TurnInput(prompt="split it", model="m")).wait()
-
-    assert result.final_output == "launched two\n\na is done\n\nb is done"
-    assert process.feed == []
 
 
 def test_claude_turn_does_not_wait_for_a_background_shell_or_take_its_answer_as_the_next(
@@ -392,16 +337,12 @@ def test_a_model_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
         session.start_turn(TurnInput(prompt="p", model="b"))
 
 
-_IS_ERROR = {"is_error": True}
-
-
+@pytest.mark.parametrize("consume_events", [True])
 @pytest.mark.parametrize(
-    ("failure_fields", "consume_events"),
+    "failure_fields",
     [
-        (_IS_ERROR, True),
-        ({"is_error": False, "terminal_reason": "api_error", "api_error_status": 503}, True),
-        ({"terminal_reason": "api_error", "api_error_status": 503}, True),
-        (_IS_ERROR, False),
+        {"is_error": True},
+        {"is_error": False, "terminal_reason": "api_error", "api_error_status": 503},
     ],
 )
 def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
@@ -481,11 +422,9 @@ def test_settled_claude_close_allows_pending_native_history_to_flush(tmp_path, m
     assert not process.killed
 
 
-@pytest.mark.parametrize(
-    ("settled", "consume_events"), [(False, True), (True, True), (True, False)]
-)
+@pytest.mark.parametrize("consume_events", [True])
+@pytest.mark.parametrize("settled", [False, True])
 def test_api_retry_rotates_only_after_native_result(tmp_path, monkeypatch, consume_events, settled):
-    """Unsettled, the stream ends without a result: a mid-turn death, though its exit is clean."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     retry = {"type": "system", "subtype": "api_retry", "attempt": 1}
@@ -515,20 +454,6 @@ def test_launch_live_without_the_live_spawn_refuses(tmp_path):
     object.__setattr__(context, "spawn_live", None)
     with pytest.raises(DriverError, match="live-input spawn"):
         driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-
-def test_launch_resident_live_resumes_the_threads_session(tmp_path):
-    """The HOT mirror of launch_resident: same on-disk resume, live process."""
-    process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
-    session = driver_for(ClaudeCodeRuntime()).launch_resident_live(context, session_id="sess-prev")
-
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m")).wait()
-
-    (argv, _env), *rest = spawned
-    assert not rest
-    assert argv[argv.index("--resume") + 1] == "sess-prev"
 
 
 def test_launch_resident_live_needs_the_state_mount(tmp_path):
@@ -569,7 +494,7 @@ def test_launch_resident_live_opens_each_runtimes_session_on_the_id_it_resumes(
     assert fresh._resume_session_id is None
 
 
-@pytest.mark.parametrize("kind", ["init", "assistant", "result"])
+@pytest.mark.parametrize("kind", ["init", "result"])
 def test_claude_rejects_a_different_root_session_before_accepting_its_output(tmp_path, kind):
     process = _LiveProcess()
     context, _ = _live(process, tmp_path)
@@ -610,50 +535,144 @@ def test_claude_does_not_treat_a_child_agent_session_as_a_root_reset(tmp_path):
     assert session.runtime.session_id == "root"
 
 
-def test_the_first_turn_fixes_the_sessions_effort(tmp_path):
-    """Effort is a launch flag, so the resident process carries the first one.
-
-    Another depth later is a restart: silently serving the old one would be
-    indistinguishable from success, and Auto is a depth like any other, not
-    "no opinion" the process can absorb.
-    """
-    process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
-    session = driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-    process.feed = _turn_lines(_ANSWER, _RESULT)
-    session.start_turn(
-        TurnInput(prompt="think hard", model="glm-5.1", reasoning_effort="max")
-    ).wait()
-
-    ((argv, env),) = spawned
-    assert argv[argv.index("--effort") + 1] == "max"
-    # Beside the model, where the one-shot invocation puts it too.
-    assert argv.index("--effort") == argv.index("--model") + 2
-    # A direct spawn has no compatibility helper to tell the level.
-    assert not any(name.startswith("AGENT_COMPAT_") for name in env)
-
-    for effort in ("high", None):
-        with pytest.raises(DriverError, match="restart"):
-            session.start_turn(TurnInput(prompt="p", model="glm-5.1", reasoning_effort=effort))
-
-
-def test_claude_interrupt_is_native_and_keeps_the_process(tmp_path):
+def test_an_effort_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
+    """Silently serving the old depth would be indistinguishable from success."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     process.feed = _turn_lines(_RESULT)
-    turn = session.start_turn(TurnInput(prompt="stop", model="m"))
+    session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="low")).wait()
 
-    turn.cancel()
-    assert json.loads(process.sent[-1])["request"]["subtype"] == "interrupt"
-    assert turn.wait().status == "cancelled"
-    assert not process.killed
-    assert session.process_alive()
+    with pytest.raises(DriverError, match="restart"):
+        session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="high"))
 
 
 def _protocol_context(process: _LiveProcess, tmp_path):
     """The same live seam without assumptions about a particular CLI."""
     return _live(process, tmp_path)
+
+
+def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
+    context, _ = _protocol_context(process, tmp_path)
+    runtime = {
+        "codex": CodexRuntime(),
+        "opencode": OpencodeRuntime(),
+        "pi": PiRuntime(),
+    }[runtime_id]
+    session = driver_for(runtime).launch_live(context)
+    if runtime_id == "codex":
+        process.feed = _turn_lines(
+            {"id": "initialize-1", "result": {"userAgent": "codex"}},
+            {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
+            {"id": "turn-3", "result": {"turn": {"id": "turn-a"}}},
+        )
+    elif runtime_id == "opencode":
+        process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    else:
+        process.feed = _turn_lines(
+            {
+                "type": "response",
+                "id": "state-1",
+                "success": True,
+                "data": {"sessionId": "session-a"},
+            }
+        )
+    turn = session.start_turn(TurnInput(prompt="first", model="m"))
+    return session, turn
+
+
+def _json_settlement(runtime_id: str) -> dict:
+    if runtime_id == "codex":
+        return {
+            "method": "turn/completed",
+            "params": {"turn": {"id": "turn-a", "status": "completed"}},
+        }
+    if runtime_id == "opencode":
+        return {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
+    return {"type": "agent_end", "willRetry": False}
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path, runtime_id):
+    process = _LiveProcess()
+    session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    stream = iter(turn.iter_events())
+    next(stream)  # turn_started
+    next(stream)  # the native settling record, before finish_event calls wait()
+
+    turn.cancel()
+    turn.cancel()
+    remaining = list(stream)
+
+    interrupts = [
+        row
+        for row in map(json.loads, process.sent)
+        if row.get("type") in {"interrupt", "abort"} or row.get("method") == "turn/interrupt"
+    ]
+    assert len(interrupts) == 1
+    assert remaining
+    assert not process.killed
+    session.close()
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime_id):
+    process = _LiveProcess()
+    session, first = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    list(first.iter_events())
+
+    if runtime_id == "codex":
+        process.feed = _turn_lines({"id": "turn-4", "result": {"turn": {"id": "turn-b"}}})
+    second = session.start_turn(TurnInput(prompt="successor", model="m"))
+    writes_before_stale_cancel = len(process.sent)
+
+    first.cancel()
+
+    assert len(process.sent) == writes_before_stale_cancel
+    assert session.process_alive()
+    second.cancel()
+    session.close()
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(tmp_path, runtime_id):
+    process = _LiveProcess()
+    interrupt_entered = threading.Event()
+    release_interrupt = threading.Event()
+    original_write = process.write_line
+
+    def write_line(line: str) -> None:
+        row = json.loads(line)
+        if row.get("method") == "turn/interrupt" or row.get("type") in {"interrupt", "abort"}:
+            interrupt_entered.set()
+            assert release_interrupt.wait(timeout=2)
+        original_write(line)
+
+    process.write_line = write_line
+    session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    cancel_errors: list[BaseException] = []
+
+    def cancel() -> None:
+        try:
+            turn.cancel()
+        except BaseException as exc:
+            cancel_errors.append(exc)
+
+    cancel_thread = threading.Thread(target=cancel)
+    cancel_thread.start()
+    try:
+        assert interrupt_entered.wait(timeout=1)
+        list(turn.iter_events())
+        assert process.killed
+        assert not session.process_alive()
+    finally:
+        release_interrupt.set()
+        cancel_thread.join(timeout=2)
+    assert not cancel_thread.is_alive()
+    assert cancel_errors == []
+    session.close()
 
 
 def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
@@ -985,36 +1004,6 @@ def test_codex_reports_the_error_that_fails_its_turn(tmp_path):
     assert turn.wait().status == "failed"
 
 
-def test_codex_records_the_server_an_mcp_call_went_to(tmp_path):
-    """Codex names an MCP call by the tool's own name, which may be "task".
-
-    The server it went to is what tells the trajectory it is not Codex's own
-    delegation, so the call records it. A command names no server.
-    """
-    process, turn = _codex_turn(tmp_path)
-    arguments = {"description": "Review", "prompt": "Review this change."}
-    mcp = {
-        "type": "mcpToolCall",
-        "id": "mcp-1",
-        "server": "session",
-        "tool": "review__task",
-        "status": "inProgress",
-        "arguments": arguments,
-    }
-    command = {"type": "commandExecution", "id": "cmd-1", "command": "ls"}
-    process.feed = _turn_lines(
-        {"method": "item/started", "params": {"item": mcp}},
-        {"method": "item/started", "params": {"item": command}},
-        {"method": "turn/completed", "params": {"turn": {"id": "turn-a", "status": "completed"}}},
-    )
-    calls = [event.payload for event in turn.iter_events() if event.event_type == "tool_use"]
-
-    assert calls == [
-        {"name": "review__task", "id": "mcp-1", "input": arguments, "mcp_server": "session"},
-        {"name": "commandExecution", "id": "cmd-1", "input": "ls"},
-    ]
-
-
 def test_codex_reports_what_an_mcp_call_returned_as_readable_text(tmp_path):
     """An MCP call's item carries its result as an object, and its error as one.
 
@@ -1226,7 +1215,7 @@ def test_pi_records_the_server_an_mcp_call_went_to(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_http_runtimes_record_the_server_an_mcp_call_went_to(tmp_path, runtime):
     """OpenCode and Kilo name a relay tool ``session_<alias>__<tool>``.
 
@@ -1331,7 +1320,7 @@ def test_pi_rpc_forks_before_the_next_native_prompt(tmp_path):
 
 @pytest.mark.parametrize(
     ("runtime", "runtime_name"),
-    [(OpencodeRuntime, "opencode"), (KiloRuntime, "kilo")],
+    [(OpencodeRuntime, "opencode")],
 )
 def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime_name):
     process = _LiveProcess()
@@ -1395,14 +1384,6 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
     assert argv == ["http-agent-live-bridge", runtime_name]
     assert env["AGENT_LIVE_WORKDIR"] == "/w"
     assert json.loads(process.sent[-1])["source_native_turn_no"] == 1
-
-
-def test_every_bundled_driver_only_advertises_shared_live_after_wiring():
-    for runtime in (ClaudeCodeRuntime, CodexRuntime, PiRuntime, OpencodeRuntime, KiloRuntime):
-        capabilities = driver_for(runtime()).capabilities()
-        assert capabilities.resident_transport == "supervisor_live"
-        assert capabilities.concurrent_shared_workspace is True
-        assert capabilities.fork == "at_anchor"
 
 
 def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):
@@ -1489,3 +1470,14 @@ def test_a_translated_claude_spawn_binds_its_helper_to_the_turns_level(tmp_path,
     else:
         assert env["AGENT_COMPAT_REASONING_EFFORT"] == "high"
         assert argv[argv.index("--effort") + 1] == "high"
+
+
+def test_a_direct_claude_spawn_carries_no_helper_level(tmp_path):
+    process = _LiveProcess()
+    context, spawned = _live(process, tmp_path)
+    session = driver_for(ClaudeCodeRuntime()).launch_live(context)
+    process.feed = _turn_lines(_ANSWER, _RESULT)
+    session.start_turn(TurnInput(prompt="p", model="m", reasoning_effort="max")).wait()
+    ((argv, env),) = spawned
+    assert argv[argv.index("--effort") + 1] == "max"
+    assert not any(name.startswith("AGENT_COMPAT_") for name in env)

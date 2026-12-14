@@ -1,19 +1,58 @@
+import { en } from '@/lib/i18n/dictionaries/en';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+
+const english: Translator = (key) => en[key];
+
+/**
+ * The language the client's own words for an error are said in: the one on
+ * screen, once the LocaleProvider has named it (`speakErrorsIn`), and English
+ * until then, as on the server and wherever no provider is mounted.
+ */
+let speak: Translator = english;
+
+/**
+ * Say the client's words for an error with `t`, the translator of the language
+ * on screen. The LocaleProvider calls it whenever that language changes. The
+ * function it returns goes back to English, unless another `t` took over since.
+ */
+export function speakErrorsIn(t: Translator): () => void {
+  speak = t;
+  return () => {
+    if (speak === t) speak = english;
+  };
+}
+
 // Product copy for the codes the client assigns itself: from a response's
 // status when its body is not JSON, or from a request that never got one. A
 // code the control plane sends shows its own message, and jsonOrThrow infers
 // nothing from message wording.
-export const ERROR_MESSAGES: Record<string, string> = {
+//
+// Each entry is said in the language on screen, and read when it is used, so
+// code that compares a message with one compares two strings in one language.
+export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   // Rate limiting
-  RATE_LIMIT_EXCEEDED: 'Too many requests. Please try again later',
+  get RATE_LIMIT_EXCEEDED() {
+    return speak('common.tooManyRequests');
+  },
 
   // Network errors
-  NETWORK_ERROR: 'Network error. Please check your connection',
-  TIMEOUT_ERROR: 'Request timeout. Please try again',
-  SERVICE_UNAVAILABLE: 'Service temporarily unavailable. Please try again shortly',
-  SERVER_ERROR: 'Server error. Please try again in a moment',
+  get NETWORK_ERROR() {
+    return speak('common.networkError');
+  },
+  get TIMEOUT_ERROR() {
+    return speak('common.timedOut');
+  },
+  get SERVICE_UNAVAILABLE() {
+    return speak('common.unavailable');
+  },
+  get SERVER_ERROR() {
+    return speak('common.serverError');
+  },
 
   // Default
-  UNKNOWN_ERROR: 'An unknown error occurred. Please try again',
+  get UNKNOWN_ERROR() {
+    return speak('common.unknownError');
+  },
 };
 
 // Map an HTTP status to a curated error code for responses whose body is not
@@ -50,6 +89,7 @@ function clientWorded(code: unknown): code is string {
 
 export function getErrorMessage(error: unknown): string {
   if (error instanceof APIError) {
+    if (error.wording) return speak(error.wording);
     if (clientWorded(error.code)) return ERROR_MESSAGES[error.code];
     return error.message || ERROR_MESSAGES.UNKNOWN_ERROR;
   }
@@ -68,9 +108,11 @@ export function getErrorMessage(error: unknown): string {
  * message that is empty or only spaces would be shown as nothing. Nor are the
  * words the client made up for a code it gave the error itself (see
  * `clientWorded`) the service's: "HTTP 502: " or "Failed to fetch" says less
- * than the page's own message, and only in English.
+ * than the page's own message, and only in English. A refusal the client words
+ * itself (`worded`) says the client's words, in the language on screen.
  */
 export function ownWords(cause: unknown): string | null {
+  if (cause instanceof APIError && cause.wording) return speak(cause.wording);
   if (!(cause instanceof Error) || !cause.message.trim()) return null;
   return clientWorded((cause as Error & { code?: unknown }).code) ? null : cause.message;
 }
@@ -96,6 +138,13 @@ export function failureText(cause: unknown, fallback: string): string {
 }
 
 export class APIError extends Error {
+  /**
+   * The client's own words for this refusal, said in the reader's language in
+   * place of the service's English sentence. Set by `worded`, where a call
+   * knows its endpoint's codes.
+   */
+  wording?: TranslationKey;
+
   constructor(
     public code: string,
     message: string,
@@ -105,4 +154,19 @@ export class APIError extends Error {
     super(message);
     this.name = 'APIError';
   }
+}
+
+/**
+ * For a request's `.catch`: give a refusal whose code `refusals` names the
+ * client's own words for it, then throw it on. A code is an endpoint's own, so
+ * each call passes its endpoint's table, as `ProviderCallback` keeps its own;
+ * a code the table does not name keeps the service's words.
+ */
+export function worded(refusals: Readonly<Record<string, TranslationKey>>) {
+  return (cause: unknown): never => {
+    if (cause instanceof APIError && Object.hasOwn(refusals, cause.code)) {
+      cause.wording = refusals[cause.code];
+    }
+    throw cause;
+  };
 }

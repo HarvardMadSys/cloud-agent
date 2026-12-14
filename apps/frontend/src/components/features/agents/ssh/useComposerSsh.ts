@@ -23,8 +23,13 @@ export interface SshChoice {
   /** `user@address:port`, as the agent will log in. */
   login: string;
   selected: boolean;
-  /** Not checked yet: shown, but offered no switch. */
+  /** Not ready (never checked, or its check failed): shown, but offered no switch. */
   blocked: boolean;
+  /**
+   * Its last check failed. The control plane clears that once a check passes
+   * or the address changes, so a server without it has not been checked since.
+   */
+  checkFailed: boolean;
 }
 
 export interface ComposerSsh {
@@ -100,6 +105,7 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[]; clear: ()
       login: login(server),
       selected: chosen.has(server.id),
       blocked: server.status !== 'ready',
+      checkFailed: Boolean(server.last_check_error),
     })),
     loading,
     saving: false,
@@ -190,6 +196,7 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
       selected: enabled.has(server.id),
       // A server that is on stays switchable, so it can always be turned off.
       blocked: server.status !== 'ready' && !enabled.has(server.id),
+      checkFailed: Boolean(server.last_check_error),
     })),
     loading: serversLoading || loading,
     saving,

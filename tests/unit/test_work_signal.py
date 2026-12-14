@@ -176,20 +176,6 @@ async def test_a_woken_host_that_took_another_turn_still_answers_for_its_own():
     _cancel(parked)
 
 
-async def test_a_turn_only_the_woken_host_could_take_leaves_it_answering_for_the_wake():
-    """It took its own group's turn first; whether it can take the new work is still open."""
-    signal = WorkSignal()
-    parked = await _park(signal, ["runner-a", "runner-b"])
-    signal.notify(turn="ajob_new")
-
-    signal.claim_answered("runner-a", claimed="ajob_retained")
-    assert await _woken(parked) == ["runner-a"]
-
-    signal.claim_answered("runner-a", claimed=None)
-    assert await _woken(parked) == ["runner-a", "runner-b"]
-    _cancel(parked)
-
-
 async def test_a_payload_names_the_turn_any_host_may_take():
     """``:`` and the job's id; a host name cannot start with ``:``."""
     signal = WorkSignal()

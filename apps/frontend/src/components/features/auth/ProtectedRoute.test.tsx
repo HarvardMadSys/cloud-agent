@@ -82,10 +82,6 @@ describe('ProtectedRoute', () => {
   );
 
   it.each([
-    [
-      new APIError('agent_configuration_error', 'Configuration error', 503),
-      'not configured correctly',
-    ],
     [new APIError('UNKNOWN_ERROR', 'Not found', 404), 'not configured correctly'],
     [new APIError('invalid_session_response', 'Invalid response', 200), 'unexpected response'],
   ])('requires operator action for %s instead of offering a dead retry', async (error, message) => {

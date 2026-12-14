@@ -2,6 +2,9 @@
 
 import { useRef, useState } from 'react';
 
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+
 import { searchSettingsItems, type SettingsSearchItem } from './settingsSearchIndex';
 
 export function SettingsSearch({
@@ -16,6 +19,9 @@ export function SettingsSearch({
   onSelect: (item: SettingsSearchItem) => void;
 }) {
   const [query, setQuery] = useState('');
+  // An item that names itself does so in the interface's language, which the
+  // page around the results need not be in.
+  const ownLang = LOCALE_HTML_LANG[useLocale().locale];
   const input = useRef<HTMLInputElement>(null);
   const searching = query.trim() !== '';
   const results = searchSettingsItems(items, query);
@@ -97,16 +103,20 @@ export function SettingsSearch({
                 <li key={item.id}>
                   <button
                     type="button"
-                    aria-label={`Open ${item.label} in ${item.section}`}
+                    aria-label={item.opens ?? `Open ${item.label} in ${item.section}`}
+                    lang={item.opens ? ownLang : undefined}
                     onClick={() => select(item)}
                     className="ui-focus-ring w-full px-4 py-3 text-left transition-colors hover:bg-surface-hover"
                   >
-                    <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <span
+                      lang={item.lang}
+                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+                    >
                       <span className="text-sm font-medium text-foreground">{item.label}</span>
                       <span className="text-xs text-muted">{item.section}</span>
                     </span>
                     {item.description && (
-                      <span className="mt-1 block text-sm leading-6 text-muted">
+                      <span lang={item.lang} className="mt-1 block text-sm leading-6 text-muted">
                         {item.description}
                       </span>
                     )}

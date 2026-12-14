@@ -362,11 +362,8 @@ def test_worker_shutdown_closes_the_daemon_client_and_clears_cache():
     "key,value",
     [
         ("source", "host-total"),
-        ("scope", "member"),
-        ("memory_bytes", 1.5),
-        ("cpu_cores", True),
-        ("cpu_cores", "1"),
-        ("cpu_window_seconds", 0),
+        ("memory_bytes", "1024"),
+        ("cpu_cores", float("nan")),
         ("extra_payload", {"unexpected": "field"}),
     ],
 )

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers';
 import { McpInvocationCard } from './McpInvocationCard';
 import { useMcpApprovals } from './McpApprovalsProvider';
@@ -33,6 +34,7 @@ export function McpApprovalsLink({ current, className }: { current: boolean; cla
 export function McpApprovalsView() {
   const approvals = useMcpApprovals();
   const t = useT();
+  useDocumentTitle({ key: 'approvals.title' });
   return (
     <div className="mx-auto max-w-3xl px-4 py-4 sm:px-5">
       <div className="flex items-center justify-between gap-3">

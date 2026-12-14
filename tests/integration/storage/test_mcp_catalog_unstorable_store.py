@@ -1,7 +1,7 @@
 """A Registry record Postgres cannot store leaves the rest of the directory syncing.
 
 Postgres's jsonb refuses U+0000 and an unpaired surrogate, and the directory is
-saved as one document. Such a record used to fail every save, while each later
+saved in one transaction. Such a record used to fail every save, while each later
 sync fetched it again: the directory froze until the Registry dropped it. Now
 its display text is saved with each such character replaced by U+FFFD, a link
 or address holding one is left out, and a name holding one drops the record.
@@ -59,7 +59,7 @@ _PAGE = json.dumps(
 async def _stored(pool):
     return await pool.fetchrow(
         """SELECT generation,
-                  ARRAY(SELECT entry ->> 'name' FROM jsonb_array_elements(entries) AS entry
+                  ARRAY(SELECT entry ->> 'name' FROM agent_mcp_catalog_entries
                         ORDER BY 1) AS names
            FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE"""
     )

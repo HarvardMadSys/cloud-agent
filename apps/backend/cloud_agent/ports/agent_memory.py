@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from cloud_agent.domain.agent_memory import MemoryTask
+    from cloud_agent.domain.agent_memory import MemoryTask, NativeMemory
 
 
 class AgentMemoryRepository(Protocol):
@@ -49,6 +49,14 @@ class AgentMemoryRepository(Protocol):
         """Turn one scope's memory on or off; its memories are kept either way."""
         ...
 
+    async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
+        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
+        ...
+
+    async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
+        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
+        ...
+
     async def memory_projects(self, user_id: str) -> list[str]:
         """Repositories the owner worked in or keeps memories or a switch for."""
         ...
@@ -79,6 +87,21 @@ class AgentMemoryRepository(Protocol):
 
     async def archive_agent_memory(self, task: MemoryTask, memory_id: str) -> dict[str, Any]:
         """Archive a memory the task can see; the owner can restore it."""
+        ...
+
+    async def import_native_memories(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        memories: list[NativeMemory],
+    ) -> dict[str, Any] | None:
+        """Import memories made from a sandbox's own notes into the job's repository.
+
+        Only while the attempt holds the job's live lease: ``None`` when it
+        does not. Otherwise what happened, by ``state`` and counts.
+        """
         ...
 
     async def purge_memories(self) -> None:

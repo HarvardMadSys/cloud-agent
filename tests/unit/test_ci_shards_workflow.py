@@ -4,8 +4,8 @@ Every event splits the slow tiers over two hosted VMs. The split itself is `scri
 and is tested there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
 commit run in one shard or in a job without shards, and a shard cannot report
-checks it skipped as green. The step that builds the Host move's node image
-first builds the image its test builds, so the test's own build is a cached one.
+checks it skipped as green. Each step that builds a node image first builds the
+image its test builds, so the test's own build is a cached one.
 """
 
 from __future__ import annotations
@@ -17,7 +17,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from tests.external.test_host_move_out_two_nodes import NODE_CONTEXT, NODE_IMAGE
+from tests.external.test_host_move_out_two_nodes import (
+    NODE_CONTEXT as MOVE_CONTEXT,
+    NODE_IMAGE as MOVE_IMAGE,
+)
+from tests.external.test_host_release_real_docker import (
+    NODE_CONTEXT as RELEASE_CONTEXT,
+    NODE_IMAGE as RELEASE_IMAGE,
+)
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 SHARDED = ("test", "test-db", "check")
@@ -77,8 +84,6 @@ def test_each_shard_asks_for_its_pytest_tier_and_never_falls_back_to_the_whole_s
     ("job", "step"),
     [
         ("check", "ESLint"),
-        ("check", "Prettier"),
-        ("check", "TypeScript"),
     ],
 )
 def test_once_per_commit_steps_run_in_the_first_shard(job: str, step: str) -> None:
@@ -90,6 +95,7 @@ DOCKER_CHECKS = (
     "Build the node image for the Host move",
     "A Host moves between two nodes over SSH",
     "A restored chat starts from its checkpoint",
+    "Build the node image for releasing a node",
     "A released node stops its runner and inventories clean",
     "Set up Node for native CLI regression",
     "Install the sandbox's pinned Claude CLI",
@@ -122,19 +128,37 @@ def test_the_real_docker_checks_run_once_per_commit_beside_pytest() -> None:
     assert "uv run pytest -q -n 4 --dist load -m external" in released["run"]
 
 
-def test_the_host_move_image_step_builds_the_image_its_test_builds() -> None:
-    """Built from other inputs, the image would be built again in the test's 300 s (#985)."""
+@pytest.mark.parametrize(
+    ("build_step", "test_step", "image", "context"),
+    [
+        (
+            "Build the node image for the Host move",
+            "A Host moves between two nodes over SSH",
+            MOVE_IMAGE,
+            MOVE_CONTEXT,
+        ),
+        (
+            "Build the node image for releasing a node",
+            "A released node stops its runner and inventories clean",
+            RELEASE_IMAGE,
+            RELEASE_CONTEXT,
+        ),
+    ],
+)
+def test_a_node_image_step_builds_the_image_its_test_builds(
+    build_step: str, test_step: str, image: str, context: Path
+) -> None:
+    """Built from other inputs, the image would be built again by its test.
+
+    The Host move's build would spend the test's 300 s (#985), and the four
+    workers releasing nodes would create their image at once.
+    """
     names = [step.get("name") for step in _jobs()["test-docker"]["steps"]]
-    build = names.index("Build the node image for the Host move")
-    assert names[build + 1] == "A Host moves between two nodes over SSH"
-    context = NODE_CONTEXT.relative_to(WORKFLOW.parents[2]).as_posix()
-    command = ["docker", "build", "-t", NODE_IMAGE, context]
-    assert _step("test-docker", names[build])["run"].split() == command
-
-
-def test_vitest_runs_this_shard_of_the_frontend_tests() -> None:
-    assert _step("check", "Tests")["run"] == 'npm run test -- --shard="${SHARD}"'
-    assert "if" not in _step("check", "Tests")
+    build = names.index(build_step)
+    assert names[build + 1] == test_step
+    relative = context.relative_to(WORKFLOW.parents[2]).as_posix()
+    command = ["docker", "build", "-t", image, relative]
+    assert _step("test-docker", build_step)["run"].split() == command
 
 
 @pytest.mark.parametrize(
@@ -166,8 +190,7 @@ def test_a_shard_cannot_report_checks_it_skipped(
 
 
 @pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
-# 2/2 takes 1/2's branch; the failed collection above runs it there.
-@pytest.mark.parametrize("shard", ["1/1", "1/2"])
+@pytest.mark.parametrize("shard", ["1/1", "2/2"])
 def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     tmp_path: Path, job: str, step: str, shard: str
 ) -> None:

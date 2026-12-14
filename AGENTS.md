@@ -121,6 +121,10 @@ Complexity and size limits only ratchet down (#771):
 
 - Branch off `dev` as `<user>/<scope>/<name>`; pull requests target `dev`.
   Keep each one to a single feature, fix or documentation change.
+- Every pull request gets one or more agent reviews before it merges, and one
+  that changes the architecture also gets another core developer's review.
+  Address each finding; see
+  [development-process.md](docs/developer/development-process.md).
 - Never commit secrets. This repository is public.
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record
@@ -596,6 +600,24 @@ a deployment may turn it on
   it can also change the login that the owner's other chats start with. A
   login that is not kept is lost when the sandbox stops, and the owner signs
   in again.
+
+### Memory imported from the sandbox
+
+- On for each repository until its owner turns it off (`native_import`, under
+  **Settings > Memory**). At the end of each settled turn of a Claude Code chat
+  with such a repository, the host reads Claude Code's own notes (its
+  auto memory) as the member, never following a link, and the control plane
+  imports them into that repository's memory alone: never the owner's user
+  memory, never from a chat without a repository
+  ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). The claim
+  tells the host whether to read the notes, and the import checks the switch
+  again. A note holding a claim secret is not sent, and text with a credential
+  pattern is not imported.
+- Accepted unless the owner turns it off: anything that runs as the member can
+  write a note, and it becomes a memory that the owner's later tasks in that
+  repository receive, as data without system authority. The repository's own
+  `AGENTS.md` and `CLAUDE.md` already reach those tasks. The owner sees each
+  imported memory, marked as imported, and can remove it.
 
 ### Archive storage
 

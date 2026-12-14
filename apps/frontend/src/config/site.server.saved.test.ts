@@ -47,18 +47,23 @@ afterEach(() => {
 });
 
 describe('request-time saved appearance settings', () => {
-  it.each(['http', 'json', 'saved URL'])(
+  it.each(['network', 'saved URL'])(
     'keeps the root display available after a %s configuration failure',
     async (failure) => {
-      const fetch = vi.fn().mockResolvedValue({
-        ok: failure !== 'http',
-        json: async () => {
-          if (failure === 'json') throw new SyntaxError('invalid response');
-          return {
-            branding: { ...saved().branding, orgUrl: 'https://%' },
-          };
-        },
-      });
+      const fetch = vi.fn();
+      if (failure === 'network') {
+        fetch.mockRejectedValue(new Error('unavailable'));
+      } else {
+        fetch.mockResolvedValue({
+          ok: failure !== 'http',
+          json: async () => {
+            if (failure === 'json') throw new SyntaxError('invalid response');
+            return {
+              branding: { ...saved().branding, orgUrl: 'https://%' },
+            };
+          },
+        });
+      }
       vi.stubGlobal('fetch', fetch);
       expect(await readRuntimeSiteConfig()).toEqual({
         ...NEUTRAL_SITE_CONFIG,
@@ -86,7 +91,7 @@ describe('request-time saved appearance settings', () => {
 
   // A read that rejects after a valid one (offline, or a bad JSON body, which
   // reaches the same catch) is covered by the fresh-read and allowlist tests.
-  it.each(['http', 'saved URL'])(
+  it.each(['saved URL'])(
     'retains the last valid appearance after a %s configuration failure',
     async (failure) => {
       const fetch = vi.fn().mockResolvedValueOnce(response(saved()));

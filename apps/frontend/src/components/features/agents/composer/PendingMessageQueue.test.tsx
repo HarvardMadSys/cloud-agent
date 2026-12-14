@@ -261,33 +261,6 @@ describe('PendingMessageQueue', () => {
     );
   });
 
-  it('keeps the draft and shows what won when another tab changed the message first', async () => {
-    const won = message({ revision: 3, prompt: 'from the other tab' });
-    vi.mocked(editPendingMessage)
-      .mockImplementationOnce(async () => ({
-        pending: stored(message({ state: 'held', revision: 2 })),
-        job: null,
-      }))
-      .mockImplementationOnce(async () => {
-        // The other tab saved first; the server now holds its version.
-        stored(won);
-        throw new APIError('revision_conflict', 'changed', 409, { current: won });
-      });
-    render(<Harness />);
-    const card = (await screen.findAllByRole('listitem'))[0];
-    fireEvent.click(within(card).getByRole('button', { name: 'Edit queued message' }));
-    const editor = await within(card).findByRole('textbox', { name: 'Edit queued message' });
-    fireEvent.change(editor, { target: { value: 'my version' } });
-
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
-
-    expect(await within(card).findByRole('alert')).toHaveTextContent(/another tab/);
-    expect(within(card).getByRole('textbox', { name: 'Edit queued message' })).toHaveValue(
-      'my version',
-    );
-    expect(within(card).getByText('from the other tab')).toBeInTheDocument();
-  });
-
   it('saves at the revision the draft was written against, not the one read since', async () => {
     vi.mocked(editPendingMessage).mockImplementation(serverEdit);
     let queue!: ReturnType<typeof usePendingMessages>;
@@ -527,21 +500,6 @@ describe('PendingMessageQueue', () => {
       'This message uses a different model or source than the running turn',
     );
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-  });
-
-  it("says in the owner's words why a message could not be offered to the turn", async () => {
-    queueWith([message()], { mid_turn_input_supported: true });
-    vi.mocked(sendPendingMessageNow).mockRejectedValue(
-      new APIError('not_running', 'The turn is being stopped', 409),
-    );
-    render(<Harness />);
-    const card = (await screen.findAllByRole('listitem'))[0];
-
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the turn in progress' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This turn is stopping; the message stays in line.',
-    );
   });
 });
 

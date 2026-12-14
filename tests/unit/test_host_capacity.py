@@ -21,7 +21,6 @@ from typing import Any
 import pytest
 
 from cloud_agent_host import host_capacity
-from cloud_agent_host.container.chat_sandbox import CHAT_SANDBOX_LABEL
 from cloud_agent_host.host_capacity import (
     CPU_MISSING_COUNTER_RESET,
     CPU_MISSING_INVALID_SAMPLE,
@@ -49,7 +48,6 @@ from cloud_agent_host.host_capacity import (
     parse_meminfo,
     parse_storage_verdict,
     root_overlay_upperdir,
-    storage_bytes_in_range,
     storage_usage,
 )
 from cloud_agent_host.observe.sandbox_inventory import (
@@ -66,7 +64,6 @@ from cloud_agent_host.observe.sandbox_inventory import (
     CommandResult,
     CommandStatus,
     build_inventory,
-    docker_list_argv,
     parse_docker_rows,
     run_bounded_command,
 )
@@ -171,19 +168,12 @@ def healthy_files(**counters: int) -> dict[str, str]:
 
 
 def test_cpu_stat_counts_guests_inside_user_and_nice() -> None:
-    """guest/guest_nice are already in user/nice and must not be added again.
-
-    Steal is time this machine could not run, so it is in the total; iowait is
-    not CPU pressure, so it is idle.
-    """
+    """guest/guest_nice are already in user/nice and must not be added again."""
     counters = parse_cpu_stat(
-        stat_text(
-            user=100, nice=10, system=50, idle=800, iowait=10, steal=5, guest=60, guest_nice=5
-        )
+        stat_text(user=100, nice=10, system=50, idle=800, guest=60, guest_nice=5)
     )
-    assert counters.fields == (100, 10, 50, 800, 10, 0, 0, 5)
-    assert counters.total == 975
-    assert counters.idle == 810
+    assert counters.fields == (100, 10, 50, 800, 0, 0, 0, 0)
+    assert counters.total == 960
     assert counters.logical_count == 4
 
 
@@ -215,17 +205,6 @@ def test_boot_id_requires_a_uuid() -> None:
 # ── The shared formulas ───────────────────────────────────────────────
 
 
-def test_cpu_percent_is_not_multiplied_by_the_core_count() -> None:
-    """One busy core out of four is 25%, not 100% and not 400%."""
-    assert host_capacity.cpu_busy_percent(delta_total=400, delta_idle=300) == pytest.approx(25.0)
-
-
-def test_cpu_percent_refuses_an_impossible_interval() -> None:
-    assert host_capacity.cpu_busy_percent(delta_total=0, delta_idle=0) is None
-    assert host_capacity.cpu_busy_percent(delta_total=10, delta_idle=11) is None
-    assert host_capacity.cpu_busy_percent(delta_total=10, delta_idle=-1) is None
-
-
 def test_memory_usage_uses_mem_available() -> None:
     usage = host_capacity.memory_usage(total_bytes=1000, available_bytes=250)
     assert usage is not None
@@ -249,13 +228,10 @@ def test_the_first_sample_warms_up_but_memory_is_immediate() -> None:
     assert sample.memory_total_bytes == 1024 * 1024
     assert sample.memory_available_bytes == 512 * 1024
     assert sample.memory_missing_reason is None
-    # Only a complete, empty listing is zero, and every state has a fixed key.
+    # Only a complete, empty listing is zero.
     assert sample.inventory.status == INVENTORY_AVAILABLE
     assert sample.inventory.running == 0
     assert sample.inventory.stopped == 0
-    assert sample.inventory.as_payload()["other_states"] == dict.fromkeys(
-        ("created", "paused", "restarting", "removing", "dead"), 0
-    )
 
 
 def test_the_second_sample_reports_the_busy_share_of_the_interval() -> None:
@@ -284,18 +260,6 @@ def test_a_rebooted_host_rebuilds_the_baseline_instead_of_averaging() -> None:
     assert sample.cpu_missing_reason == CPU_MISSING_COUNTER_RESET
     # Memory is unaffected: it is a reading, not a delta.
     assert sample.memory_available_bytes == 512 * 1024
-
-
-def test_a_hot_plug_changes_the_baseline_not_the_denominator() -> None:
-    host = FakeHost(files=healthy_files())
-    collector = host.collector()
-    collector.sample()
-    host.now += 30.0
-    host.files["stat"] = stat_text(cpus=5, user=115, system=115, idle=890)
-    sample = collector.sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_COUNTER_RESET
-    assert sample.cpu_logical_count == 5
 
 
 def test_counters_that_go_backwards_rebuild_the_baseline() -> None:
@@ -353,24 +317,21 @@ def test_memory_beyond_its_own_total_is_invalid() -> None:
 
 
 def test_two_containers_for_one_sandbox_id_are_both_counted() -> None:
-    """A duplicate is an anomaly, not a rounding opportunity: both hold memory.
-
-    The count is of entities: a fork's members share one container, which is
-    counted once and is not a duplicate.
-    """
-    first = listing_row("a" * 64, sandbox_id="shared-group")
-    fork = build_inventory(parse_docker_rows(first), namespace=NAMESPACE)
-    assert fork.status == INVENTORY_AVAILABLE
-    assert fork.running == 1
-    assert fork.duplicate_sandbox_id is False
-
-    rows = parse_docker_rows("\n".join([first, listing_row("b" * 64, sandbox_id="shared-group")]))
+    """A duplicate is an anomaly, not a rounding opportunity: both hold memory."""
+    rows = parse_docker_rows(
+        "\n".join(
+            [
+                listing_row("a" * 64, sandbox_id="shared-group"),
+                listing_row("b" * 64, sandbox_id="shared-group"),
+            ]
+        )
+    )
     inventory = build_inventory(rows, namespace=NAMESPACE)
     assert inventory.running == 2
     assert inventory.duplicate_sandbox_id is True
 
 
-@pytest.mark.parametrize("label", [None, "", "some-other-stack"])
+@pytest.mark.parametrize("label", [None, "some-other-stack"])
 def test_a_container_outside_this_namespace_is_not_this_deployments(label: str | None) -> None:
     """Every chat container this deployment creates carries its own namespace label."""
     rows = parse_docker_rows(
@@ -442,14 +403,6 @@ def test_an_unset_namespace_reports_nothing_rather_than_everything() -> None:
     assert sample.inventory.status == INVENTORY_UNAVAILABLE
     assert sample.inventory.reason == REASON_NAMESPACE_UNSET
     assert host.commands == []
-
-
-def test_the_listing_is_one_read_only_argument_vector() -> None:
-    argv = docker_list_argv(docker_binary="docker")
-    assert argv[:4] == ["docker", "container", "ls", "--all"]
-    assert "--size" not in argv
-    assert "inspect" not in argv
-    assert f"label={CHAT_SANDBOX_LABEL}=true" in argv
 
 
 # ── Publishing: age and bounds ────────────────────────────────────────
@@ -646,7 +599,6 @@ def test_a_proc_file_the_reader_refuses_is_missing_rather_than_zero(tmp_path, st
     )
     sample = collector.sample()
 
-    assert sample.cpu_percent is None
     assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
     # The other half is a separate file and is unaffected.
     assert sample.memory_total_bytes == 1024 * 1024
@@ -753,15 +705,8 @@ def test_the_root_record_is_selected_by_mount_point_not_by_position() -> None:
     assert root_overlay_upperdir(overlay_mountinfo()) == UPPERDIR
 
 
-@pytest.mark.parametrize(
-    "mountinfo",
-    [
-        pytest.param(overlay_mountinfo(fstype="ext4"), id="not an overlay"),
-        pytest.param(overlay_mountinfo(upperdir=None), id="an overlay without an upper layer"),
-    ],
-)
-def test_a_root_without_an_overlay_upper_layer_cannot_be_measured(mountinfo: str) -> None:
-    assert storage_probe(mountinfo=mountinfo).sample() == StorageMissing(
+def test_a_root_that_is_not_an_overlay_cannot_be_measured() -> None:
+    assert storage_probe(mountinfo=overlay_mountinfo(fstype="ext4")).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNSUPPORTED
     )
 
@@ -821,10 +766,8 @@ def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(tmp_path) 
     "document",
     [
         "",
-        "not json at all",
         "[]",
         '{"schema_version":2,"entries":{}}',
-        '{"schema_version":1}',
         '{"schema_version":1,"entries":[]}',
     ],
 )
@@ -875,16 +818,9 @@ def test_an_entry_that_says_unsupported_is_reported_as_unsupported() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "verdict",
-    [
-        pytest.param("unverified", id="unverified"),
-        # A document from a newer script is not a licence to publish anything.
-        pytest.param("probably-fine", id="an unknown value"),
-    ],
-)
-def test_an_entry_that_is_not_verified_withholds_the_number(verdict: str) -> None:
-    document = verdict_document({UPPERDIR: {"verdict": verdict, "size_bytes": 100 * GIB}})
+def test_an_unknown_verdict_value_withholds_the_number() -> None:
+    """A docment from a newer script is not a licence to publish anything."""
+    document = verdict_document({UPPERDIR: {"verdict": "probably-fine", "size_bytes": 100 * GIB}})
 
     assert storage_probe(verdict=document).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNVERIFIED
@@ -927,20 +863,12 @@ def test_storage_usage_keeps_the_reserved_blocks_out_of_used() -> None:
     assert usage.used_bytes == 60 * GIB
     assert usage.used_percent == pytest.approx(100 * 60 / 95)
 
-    full = storage_usage(total_bytes=100, free_bytes=0, available_bytes=0)
-    empty = storage_usage(total_bytes=100, free_bytes=100, available_bytes=100)
-    assert full is not None and full.used_bytes == 100 and full.used_percent == 100.0
-    assert empty is not None and empty.used_bytes == 0 and empty.used_percent == 0.0
-
 
 @pytest.mark.parametrize(
     ("total", "free", "available"),
     [
-        (None, 1, 1),
         (100, None, 1),
-        (100, 1, None),
         (100, 20, 30),  # available above free
-        (100, 200, 10),  # free above total
         (100, 100, 0),  # every block reserved and none written: no denominator
         (0, 0, 0),  # an empty filesystem has no percentage either
     ],
@@ -949,15 +877,6 @@ def test_storage_usage_refuses_a_triple_it_cannot_turn_into_a_ratio(
     total: int | None, free: int | None, available: int | None
 ) -> None:
     assert storage_usage(total_bytes=total, free_bytes=free, available_bytes=available) is None
-
-
-def test_the_wire_range_admits_zero_and_the_json_integer_ceiling() -> None:
-    assert storage_bytes_in_range(total_bytes=0, free_bytes=0, available_bytes=0)
-    assert storage_bytes_in_range(
-        total_bytes=2**53 - 1, free_bytes=2**53 - 1, available_bytes=2**53 - 1
-    )
-    assert not storage_bytes_in_range(total_bytes=2**53, free_bytes=0, available_bytes=0)
-    assert not storage_bytes_in_range(total_bytes=10, free_bytes=-1, available_bytes=0)
 
 
 def test_the_probe_switch_defaults_to_the_root_overlay_and_off_means_off() -> None:

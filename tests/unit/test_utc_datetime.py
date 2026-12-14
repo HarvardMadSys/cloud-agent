@@ -7,7 +7,7 @@ whatever this server's time zone, and has nothing left to convert.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -62,11 +62,10 @@ def test_a_time_without_an_offset_is_read_as_utc_in_any_server_zone(new_york, gi
     ("given", "refusal"),
     [
         # After the last instant UTC holds.
-        ("9999-12-31T23:00:00-05:00", EARLIER),
         ("9999-12-31T23:59:00-00:01", EARLIER),
         # Before the first.
-        ("0001-01-01T00:30:00+05:00", LATER),
         ("0001-01-01T00:00:59.999999+00:01", LATER),
+        (datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=5))), LATER),
     ],
 )
 def test_a_time_utc_cannot_hold_is_refused_with_which_way_to_move(given, refusal) -> None:

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+
 import type {
   ResourceMetricBriefApi,
   RunResourceSummaryApi,
@@ -238,6 +240,13 @@ describe('attempt coverage', () => {
     );
     // One of one executions is the whole run and needs no note.
     expect(attemptCoverageNote(1, 1)).toBeNull();
+  });
+
+  it('counts the executions in English in a German browser', () => {
+    setBrowserNumberLocale('de-DE');
+    expect(attemptCoverageNote(1_234, 5_678)).toBe(
+      '1,234 of 5,678 executions measured; this is not the run\u2019s total.',
+    );
   });
 });
 

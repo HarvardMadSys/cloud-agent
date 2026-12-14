@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
@@ -10,6 +11,7 @@ import { AccountField, AccountNotice } from './AccountFrame';
 export function WaitlistPanel() {
   const { state, refreshUser, logout } = useAuth();
   const t = useT();
+  useDocumentTitle({ key: 'waitlist.title' });
   const [entry, setEntry] = useState<WaitlistEntry | null>(state.user?.waitlist ?? null);
   const [purpose, setPurpose] = useState(state.user?.waitlist?.purpose ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +73,10 @@ export function WaitlistPanel() {
   return (
     <div className="mx-auto w-full max-w-lg space-y-5 p-6">
       <div>
-        <p className="break-all text-sm text-muted">{state.user?.email}</p>
+        {/* Its email, else the name it signs in with: a login name or a phone. */}
+        <p className="break-all text-sm text-muted">
+          {state.user?.email || state.user?.identity?.label}
+        </p>
         <h1 className="mt-2 text-2xl font-semibold">{t('waitlist.title')}</h1>
         <p className="mt-2 text-sm leading-6 text-muted">{t('waitlist.description')}</p>
       </div>

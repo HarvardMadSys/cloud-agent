@@ -107,6 +107,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '可选，计入每小时检查次数。不会保存任何内容，选中的模型会在保存时验证。',
   'connections.suggest.needsDetails': '填写 Base URL 和 API key 后即可获取服务商的模型。',
   'connections.suggest.needsKey': 'Base URL 已修改，请填写 API key 后再获取模型。',
+  'connections.suggest.needsUrl':
+    '要获取模型，请使用 HTTPS Base URL，不含用户名、密码、查询参数或片段。',
   'connections.suggest.loading': '正在获取服务商的模型…',
   'connections.suggest.listed': '服务商提供 {total} 个模型。点击即可添加，也可以手动输入任意 ID。',
   'connections.suggest.narrow': '显示 {total} 个中的 {shown} 个，可在上方输入以筛选。',

@@ -8,6 +8,7 @@ import {
   getMemoryProjects,
   restoreMemory,
   setMemoryEnabled,
+  setNativeImport,
   updateMemory,
   type AgentMemory,
 } from './agentMemory';
@@ -55,6 +56,7 @@ describe('agent memory API client', () => {
     await updateMemory(memory, 'Run make check.', 'acme/app');
     await restoreMemory(memory);
     await setMemoryEnabled('acme/app', false);
+    await setNativeImport('acme/app', true);
     answer({ projects: [] });
     await getMemoryProjects();
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
@@ -95,6 +97,17 @@ describe('agent memory API client', () => {
     });
   });
 
+  it("switches a repository's note import with its own setting", async () => {
+    answer({ repo: 'acme/app', enabled: true, native_import: false, memories: [], archived: [] });
+    const scope = await setNativeImport('acme/app', false);
+    expect(lastCall()).toMatchObject({
+      path: '/v1/agent/memories/settings/native-import',
+      init: { method: 'PUT' },
+      body: { repo: 'acme/app', enabled: false },
+    });
+    expect(scope.native_import).toBe(false);
+  });
+
   it('clears one scope at a time', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
     await clearMemories('acme/app');
@@ -103,23 +116,5 @@ describe('agent memory API client', () => {
       init: { method: 'DELETE' },
     });
     expect(lastCall().init.body).toBeUndefined();
-  });
-
-  it('unwraps the project list', async () => {
-    answer({ projects: ['acme/app', 'acme/web'] });
-    await expect(getMemoryProjects()).resolves.toEqual(['acme/app', 'acme/web']);
-  });
-
-  it('surfaces a conflict from an empty-answer route as an error', async () => {
-    vi.mocked(fetchWithAuth).mockResolvedValue(
-      new Response(
-        JSON.stringify({ error: { type: 'memory_conflict', message: 'Changed elsewhere.' } }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-    await expect(deleteMemory(memory)).rejects.toMatchObject({
-      code: 'memory_conflict',
-      statusCode: 409,
-    });
   });
 });

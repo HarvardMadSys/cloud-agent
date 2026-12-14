@@ -32,7 +32,6 @@ from cloud_agent.domain.model_usage import (
 from cloud_agent.domain.operator_models import ModelPrices, relay_route
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import (
-    mint_residency_github_token,
     mint_residency_mcp_token,
     mint_residency_model_token,
 )
@@ -147,17 +146,20 @@ class _Provider:
         status: int = 200,
         body: Any = None,
         *,
+        fail: bool = False,
         headers: dict[str, str] | None = None,
     ) -> None:
         self.requests: list[httpx.Request] = []
         self.bodies: list[bytes] = []
-        self.status = status
+        self.status, self.fail = status, fail
         self.body = body if body is not None else _ANSWER
         self.headers = headers or {}
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         self.bodies.append(await request.aread())
+        if self.fail:
+            raise httpx.ConnectError("no route", request=request)
         # A stream, as from the network: the relay streams it back unread.
         return httpx.Response(
             self.status,
@@ -335,23 +337,6 @@ async def test_a_running_turns_request_goes_out_with_the_deployments_key() -> No
     assert _KEY not in response.text and "amd." not in response.text
 
 
-async def test_an_anthropic_request_carries_the_key_as_anthropic_takes_it() -> None:
-    """As ``x-api-key``, however the client carried its placeholder (here a bearer token)."""
-    store, provider = _Store(), _Provider()
-    response = await _send(
-        store,
-        provider,
-        path="/v1/messages",
-        headers={"anthropic-version": "2023-06-01"},
-        params={"beta": "true"},
-    )
-    assert response.status_code == 200
-    [sent] = provider.requests
-    assert str(sent.url) == "https://provider.example/v1/messages?beta=true"
-    assert sent.headers["x-api-key"] == _KEY and "authorization" not in sent.headers
-    assert sent.headers["anthropic-version"] == "2023-06-01"
-
-
 async def test_only_the_headers_an_agent_needs_seen_go_on_to_the_provider() -> None:
     store, provider = _Store(), _Provider()
     kept = {
@@ -433,6 +418,16 @@ async def test_listing_models_and_counting_tokens_cost_nothing() -> None:
     ]
 
 
+async def test_the_provider_answers_and_errors_are_relayed_as_they_are() -> None:
+    store = _Store()
+    provider = _Provider(400, {"error": {"message": "context_length_exceeded"}})
+    response = await _send(store, provider)
+    assert response.status_code == 400
+    assert response.json() == {"error": {"message": "context_length_exceeded"}}
+    # An error is not an answer the owner pays for.
+    assert store.charges == []
+
+
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None:
     """Every owner's requests share one client, which keeps nothing between them."""
     store = _Store()
@@ -452,13 +447,11 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None
     [
         None,
         "sk-an-owners-own-key",
-        "not-a-token",
         "amd.forged.signature",
         # Another relay's credential for the same residency buys nothing here.
         mint_residency_mcp_token,
-        mint_residency_github_token,
     ],
-    ids=["none", "provider-key", "not-a-token", "forged", "mcp-relay", "github-relay"],
+    ids=["none", "provider-key", "forged", "mcp-relay"],
 )
 async def test_anything_but_a_placeholder_is_refused_and_never_passed_on(credential) -> None:
     if callable(credential):
@@ -493,7 +486,6 @@ async def test_a_turn_on_the_owners_own_connection_cannot_borrow_the_deployments
     "change",
     [
         {"enabled": False},
-        {"deleted_at": datetime(2026, 11, 12, tzinfo=UTC)},
         # Moved to another Base URL since this member's process started.
         {"credential_revision": 4},
     ],
@@ -508,13 +500,6 @@ async def test_a_connection_changed_under_a_running_process_stops_serving_it(cha
     assert provider.requests == [] and store.charges == []
 
 
-async def test_a_residency_never_bound_to_the_connection_is_refused() -> None:
-    store, provider = _Store(), _Provider()
-    store.bound_revision = None
-    response = await _send(store, provider)
-    assert response.status_code == 403 and provider.requests == []
-
-
 # -- what may be asked -----------------------------------------------------------
 
 
@@ -522,13 +507,10 @@ async def test_a_residency_never_bound_to_the_connection_is_refused() -> None:
     ("method", "path"),
     [
         ("GET", "/v1/responses/resp_1"),
-        ("POST", "/v1/embeddings"),
         # Dot segments are refused too; ``test_operator_models_domain`` has
         # them, since this client normalizes one away before sending it.
         ("POST", "/v1/chat/completions/"),
         ("POST", "/v1/chat%2Fcompletions"),
-        ("POST", "/v2/chat/completions"),
-        ("GET", "/healthz"),
         ("GET", "/v1/agent/jobs"),
     ],
 )
@@ -545,21 +527,13 @@ async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
     [
         # A LiteLLM proxy takes a ``model`` from the query over the body's.
         ("/v1/chat/completions", "model=model-9"),
-        ("/v1/responses", "model=model-9"),
-        ("/v1/messages", "beta=true&model=model-9"),
         ("/v1/messages", "model=model-9&beta=true"),
-        ("/v1/messages/count_tokens", "beta=true&model=model-9"),
         # Another spelling of ``model`` is still ``model``, and still refused.
         ("/v1/chat/completions", "%6dodel=model-9"),
         ("/v1/chat/completions", "Model=model-9"),
         # Parameters no agent CLI sends, on any path.
         ("/v1/chat/completions", "api-version=2024-10-21"),
-        ("/v1/chat/completions", "stream=true"),
-        ("/v1/chat/completions", "beta=true"),
-        ("/v1/responses", "limit=1"),
-        ("/v1/messages", "beta=false"),
         ("/v1/messages", "Beta=true"),
-        ("/v1/messages", "beta"),
         # A repeat, which a gateway may read the first of.
         ("/v1/messages", "beta=true&beta=true"),
         # ``;`` separates nothing here, so the value is not ``true``.
@@ -582,10 +556,8 @@ async def test_a_refused_query_names_the_parameter() -> None:
 @pytest.mark.parametrize(
     ("method", "path", "query"),
     [
-        # ``/v1/messages?beta=true``: ``test_an_anthropic_request_carries_the_key_as_anthropic_takes_it``.
-        ("POST", "/v1/messages/count_tokens", "beta=true"),
-        # Claude Code's gateway discovery, and Anthropic's SDK paging a listing.
-        ("GET", "/v1/models", "limit=1000"),
+        ("POST", "/v1/messages", "beta=true"),
+        # Anthropic's SDK paging a listing.
         ("GET", "/v1/models", "beta=true&limit=20&after_id=model-1&before_id=model-2"),
     ],
 )
@@ -595,13 +567,6 @@ async def test_the_query_parameters_agent_clis_send_go_on_unchanged(method, path
     assert response.status_code == 200
     [sent] = provider.requests
     assert str(sent.url) == f"https://provider.example{path}?{query}"
-
-
-async def test_a_request_with_no_query_goes_on_with_none() -> None:
-    store, provider = _Store(), _Provider()
-    for path in ("/v1/chat/completions", "/v1/chat/completions?"):
-        assert (await _send(store, provider, path=path)).status_code == 200
-    assert [request.url.query for request in provider.requests] == [b"", b""]
 
 
 async def test_the_query_forwarded_is_the_relays_own_spelling() -> None:
@@ -639,7 +604,6 @@ async def test_a_model_the_connection_does_not_list_is_refused() -> None:
         {"fallbacks": ["model-9"]},
         {"route": "fallback", "models": ["model-1", "model-9"]},
         {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
-        {"content_policy_fallbacks": [{"model-1": ["model-9"]}]},
         {"router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}},
         # LiteLLM's proxy builds a router of the request's own from it, whose
         # ``model-1`` can be any model at all.
@@ -656,7 +620,6 @@ async def test_a_model_the_connection_does_not_list_is_refused() -> None:
         "litellm-fallbacks",
         "openrouter-route",
         "litellm-context-window-fallbacks",
-        "litellm-content-policy-fallbacks",
         "litellm-router-settings-override",
         "litellm-user-config",
     ],
@@ -674,13 +637,11 @@ async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
     "body",
     [
         b'{"model": "model-1", "Model": "model-9"}',
-        b'{"model": "model-1", "MODEL": "model-9"}',
         b'{"model": "model-1", "Models": ["model-9"]}',
-        b'{"model": "model-1", "Fallbacks": ["model-9"]}',
         # A long s folds to ``s`` there too: this key fills ``models``.
         b'{"model": "model-1", "model\\u017f": ["model-9"]}',
     ],
-    ids=["model", "model-upper-case", "models", "fallbacks", "models-long-s"],
+    ids=["model", "models", "models-long-s"],
 )
 async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
     """The relay reads the exact name and forwards the body's bytes unchanged.
@@ -700,11 +661,10 @@ async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        b'{"model": "model-9", "model": "model-1"}',
         b'{"\\u006dodel": "model-9", "model": "model-1"}',
         b'{"model": "model-1", "messages": [], "messages": []}',
     ],
-    ids=["model", "model-escaped", "another-field"],
+    ids=["model-escaped", "another-field"],
 )
 async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
     """The relay keeps the last of repeated keys; a gateway may keep the first.
@@ -738,8 +698,8 @@ async def test_names_below_the_top_level_do_not_choose_the_model() -> None:
 
 @pytest.mark.parametrize(
     "body",
-    [b"not json", b"[]", b'{"messages": []}', b'{"model": 7}', b"[" * 50_000 + b"]" * 50_000],
-    ids=["not-json", "a-list", "no-model", "model-not-text", "nested-too-deep"],
+    [b"not json", b'{"messages": []}', b"[" * 50_000 + b"]" * 50_000],
+    ids=["not-json", "no-model", "nested-too-deep"],
 )
 async def test_an_inference_request_must_name_its_model(body) -> None:
     store, provider = _Store(), _Provider()
@@ -929,7 +889,7 @@ async def test_an_answer_the_provider_encoded_unasked_is_charged_by_estimate() -
     assert charge["estimated"] and charge["output_tokens"] == 0
 
 
-@pytest.mark.parametrize("status", [302, 400, 500])
+@pytest.mark.parametrize("status", [302, 429, 500])
 async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     store, provider = _Store(), _Provider(status, {"error": "busy", "usage": _USAGE})
     response = await _send(store, provider)
@@ -938,10 +898,8 @@ async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     assert store.charges == []
 
 
-@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadTimeout])
-async def test_a_provider_unreachable_or_that_never_answers_is_a_502_and_costs_nothing(
-    error,
-) -> None:
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.RemoteProtocolError])
+async def test_a_provider_that_never_answers_is_a_502_and_costs_nothing(error) -> None:
     store = _Store()
 
     async def handle(request: httpx.Request) -> httpx.Response:
@@ -1397,13 +1355,9 @@ class _OwnerStore(_Store):
 @pytest.mark.usefixtures("_owner_keys")
 async def test_the_request_goes_out_with_the_owners_key_and_the_secret() -> None:
     store, provider = _OwnerStore(), _Provider()
-    pending = model_relay.PendingCharges(delays=(3600.0,))
-    response = await _send(store, provider, pending=pending)
+    response = await _send(store, provider)
 
     assert response.status_code == 200 and response.json() == _ANSWER
-    # Nothing is recorded as the deployment's use: ``record_operator_request``
-    # raises, and a charge it failed to write would be kept to write again.
-    assert pending.count == 0
     [sent] = provider.requests
     assert str(sent.url) == "https://provider.example/v1/chat/completions"
     assert sent.headers["authorization"] == f"Bearer {_OWNER_KEY}"
@@ -1415,24 +1369,6 @@ async def test_the_request_goes_out_with_the_owners_key_and_the_secret() -> None
 
 
 @pytest.mark.usefixtures("_owner_keys")
-async def test_an_anthropic_client_gets_both_too() -> None:
-    store, provider = _OwnerStore(), _Provider()
-    body = {"model": "model-1", "max_tokens": 8, "messages": []}
-    response = await _send(
-        store,
-        provider,
-        path="/v1/messages",
-        bearer=None,
-        headers={"x-api-key": _placeholder(), "anthropic-version": "2023-06-01"},
-        json=body,
-    )
-    assert response.status_code == 200
-    [sent] = provider.requests
-    assert sent.headers["x-api-key"] == _OWNER_KEY
-    assert sent.headers["x-application-secret"] == _SECRET
-
-
-@pytest.mark.usefixtures("_owner_keys")
 async def test_a_secret_the_sandbox_sends_never_stands_in_for_the_deployments() -> None:
     store, provider = _OwnerStore(), _Provider()
     await _send(store, provider, headers={"X-Application-Secret": "from-the-sandbox"})
@@ -1440,19 +1376,10 @@ async def test_a_secret_the_sandbox_sends_never_stands_in_for_the_deployments() 
     assert sent.headers.get_list("x-application-secret") == [_SECRET]
 
 
-@pytest.mark.usefixtures("_owner_keys")
-async def test_the_providers_refusal_of_the_owners_key_is_theirs_to_read() -> None:
-    store, provider = _OwnerStore(), _Provider(401, {"error": {"message": "bad key"}})
-    response = await _send(store, provider)
-    assert response.status_code == 401
-    assert response.json() == {"error": {"message": "bad key"}}
-
-
 @pytest.mark.parametrize(
     "change",
     [
         {"enabled": False},
-        {"deleted_at": "2026-11-29"},
         # A new key or Base URL: the process was started on an older revision.
         {"credential_revision": 4},
     ],

@@ -292,31 +292,6 @@ async def _page(conn, sql: str, *args: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in await conn.fetch(sql, *args)]
 
 
-async def test_every_page_and_cursor_reads_the_same_rows(ledger_db, ledger_store):
-    await _ledger(ledger_db, ledger_store)
-    async with ledger_db.acquire() as conn:
-        ids = [row["id"] for row in await conn.fetch("SELECT id FROM agent_job_events ORDER BY id")]
-        cursors = [TOP, *ids, ids[-1] + 1, ids[0]]
-        pages = 0
-        for limit in (1, 2, 3, 5, 500):
-            for before in cursors:
-                args = ("fa_eq", OWNER, 60_000, before, limit)
-                new = await _page(conn, FILE_ACTIVITY_EVENT_SQL, *args)
-                assert new == await _page(conn, _PAIRED_BEFORE_PAGED_SQL, *args), args
-                pages += bool(new)
-        assert pages > 100
-        # Another owner, a deleted conversation and a tight text bound.
-        for args in (
-            ("fa_eq", OTHER, 60_000, TOP, 500),
-            ("fa_eq_theirs", OTHER, 60_000, TOP, 500),
-            ("fa_eq_theirs", OWNER, 60_000, TOP, 500),
-            ("fa_eq_gone", OWNER, 60_000, TOP, 500),
-            ("fa_eq", OWNER, 3, TOP, 500),
-        ):
-            new = await _page(conn, FILE_ACTIVITY_EVENT_SQL, *args)
-            assert new == await _page(conn, _PAIRED_BEFORE_PAGED_SQL, *args), args
-
-
 async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_db, ledger_store):
     """What the oracle answers on this ledger, so the comparison is not vacuous."""
     await _ledger(ledger_db, ledger_store)

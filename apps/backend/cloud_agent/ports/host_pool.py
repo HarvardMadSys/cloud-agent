@@ -535,7 +535,13 @@ class HostPoolRepository(Protocol):
         expected_revision: int,
         settings: Mapping[str, Any],
     ) -> dict[str, Any] | None:
-        """Atomically replace the archive policy, or return ``None`` on a stale revision."""
+        """Atomically replace the archive policy, or return ``None`` on a stale revision.
+
+        The bucket is set once. A change raises ``Refused`` (``conflict``,
+        ``archive_bucket_locked``) while the bucket holds a checkpoint of a
+        group that is not lost and whose deletion has not completed, or an
+        environment snapshot that is being built, offered or being deleted.
+        """
         ...
 
     # -- What a host may reach in the archive bucket, read when it asks.

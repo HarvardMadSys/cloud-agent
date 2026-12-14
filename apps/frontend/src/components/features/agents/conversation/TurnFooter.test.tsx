@@ -180,9 +180,9 @@ describe('TurnFooter', () => {
   });
 
   it.each<Partial<AgentJob>>([
+    { contextStatus: 'restored', continuityMode: 'warm_native' },
     { contextStatus: 'lost' },
     { continuityMode: 'hot' },
-    { contextStatus: 'restored', continuityMode: 'warm_native' },
   ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
@@ -202,13 +202,12 @@ describe('TurnFooter', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('calls a partly sampled turn a floor and closes the explanation on a second click', () => {
+  it('closes a resource explanation when its chip is clicked again', () => {
     render(<TurnFooter job={job({ resources: { ...RESOURCES, coverage: 0.4 } })} />);
     const badge = screen.getByRole('button', { name: 'Partial usage' });
 
     fireEvent.click(badge);
     expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
-    expect(screen.getByText(/Actual usage may be higher/)).toBeInTheDocument();
     fireEvent.click(badge);
 
     expect(screen.queryByText(/Usage is available for 40% of this turn/)).toBeNull();
@@ -237,27 +236,6 @@ describe('TurnFooter', () => {
     expect(screen.getByText('12s')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/^0/)).toBeNull();
-  });
-
-  it('omits an empty footer when historical resource totals are unavailable', () => {
-    const { container } = render(
-      <TurnFooter
-        job={job({
-          resources: {
-            ...RESOURCES,
-            cpuUsec: null,
-            memPeakBytes: null,
-            memAvgBytes: null,
-            netRxBytes: null,
-            netTxBytes: null,
-            sampleCount: 0,
-            coverage: 0,
-          },
-        })}
-      />,
-    );
-
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders nothing at all when there is nothing honest to say', () => {

@@ -135,6 +135,14 @@ class MemorySetting(_Repo):
     enabled: bool
 
 
+class NativeImportSetting(BaseModel):
+    """Turn importing one repository's sandbox notes into its memory on or off."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    repo: str = Field(min_length=1, max_length=140, pattern=r"\S")
+    enabled: bool
+
+
 class MemoryProjects(BaseModel):
     """Repositories that can have project memory."""
 
@@ -159,6 +167,23 @@ async def set_memory_enabled(
 ) -> AgentMemoryScopeView:
     """Turn a scope off to stop showing its memories to tasks and refuse agent writes."""
     values = await require_store(store).agent_memory.set_memory_enabled(
+        user["user_id"], body.repo, body.enabled
+    )
+    return AgentMemoryScopeView.model_validate(values)
+
+
+@router.put("/settings/native-import", response_model=AgentMemoryScopeView)
+async def set_native_import(
+    body: NativeImportSetting,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _MemoryStorage | None = Depends(get_storage),
+) -> AgentMemoryScopeView:
+    """Import the notes Claude Code keeps in this repository's chats, or stop.
+
+    On until the owner turns it off. Turning it off stops the imports; the
+    memories already imported stay until the owner removes them.
+    """
+    values = await require_store(store).agent_memory.set_native_import(
         user["user_id"], body.repo, body.enabled
     )
     return AgentMemoryScopeView.model_validate(values)

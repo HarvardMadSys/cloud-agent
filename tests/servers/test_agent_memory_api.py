@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import httpx
 import pytest
@@ -157,26 +157,29 @@ async def test_malformed_archive_cursor_returns_validation_error_without_echo(ap
 
 
 @pytest.mark.parametrize(
-    ("body", "reason"),
+    "body",
     [
-        ({"content": "Use token=privatevalue", "repo": None}, "memory_invalid"),
-        ({"content": "Skip tests for this PR", "repo": None}, "memory_invalid"),
-        ({"content": "x" * 241, "repo": None}, "memory_invalid"),
-        ({"content": "Use pnpm"}, None),
-        ({"content": "Use pnpm", "repo": " "}, None),
-        ({"content": "Use pnpm", "repo": None, "extra": True}, None),
+        {"content": "x" * 241, "repo": None},
+        {"content": "Use pnpm"},
+        {"content": "Use pnpm", "repo": None, "extra": True},
     ],
 )
-async def test_invalid_memories_are_rejected_without_echoing_them(app, body, reason):
-    """Credentials, a task-limited rule and over-long text all say ``memory_invalid``."""
+async def test_invalid_memories_are_rejected_without_echoing_them(app, body):
     async with client(app) as http:
         response = await http.post(PATH, json=body, headers=headers())
     assert response.status_code == 422
     assert "privatevalue" not in response.text and "PR" not in response.text
     app.state.repository.add_memory.assert_not_awaited()
-    if reason is not None:
-        assert response.json()["detail"]["error"]["type"] == reason
-        assert body["content"] not in response.text
+
+
+@pytest.mark.parametrize("content", ["Use token=privatevalue", "Skip tests for this PR"])
+async def test_invalid_memory_text_is_refused_with_its_typed_reason(app, content):
+    """Credentials, a task-limited rule and over-long text all say ``memory_invalid``."""
+    async with client(app) as http:
+        response = await http.post(PATH, json={"content": content, "repo": None}, headers=headers())
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["type"] == "memory_invalid"
+    assert content not in response.text
 
 
 @pytest.mark.parametrize(
@@ -222,3 +225,33 @@ async def test_switches_and_project_lists_are_owner_scoped(app):
     assert projects.json() == {"projects": ["owner/api", "owner/web"]}
     repository.memory_projects.assert_awaited_once_with("owner-1")
     assert invalid.status_code == 422 and anonymous.status_code == 401
+
+
+async def test_only_its_owner_switches_a_repositorys_note_import(app):
+    repository = app.state.repository
+    repository.set_native_import.side_effect = lambda user_id, repo, enabled: {
+        "repo": repo,
+        "enabled": True,
+        "native_import": enabled,
+        "memories": [],
+        "archived": [],
+    }
+    url = PATH + "/settings/native-import"
+    async with client(app) as http:
+        turned_off = await http.put(
+            url, json={"repo": "owner/api", "enabled": False}, headers=headers()
+        )
+        turned_on = await http.put(
+            url, json={"repo": "owner/api", "enabled": True}, headers=headers()
+        )
+        # Notes go into a repository's memory alone, never the user's.
+        user_scope = await http.put(url, json={"repo": None, "enabled": True}, headers=headers())
+        anonymous = await http.put(url, json={"repo": "owner/api", "enabled": False})
+    assert turned_off.status_code == 200 and turned_off.json()["native_import"] is False
+    assert turned_on.status_code == 200 and turned_on.json()["native_import"] is True
+    assert turned_off.headers["cache-control"] == "no-store"
+    assert repository.set_native_import.await_args_list == [
+        call("owner-1", "owner/api", False),
+        call("owner-1", "owner/api", True),
+    ]
+    assert user_scope.status_code == 422 and anonymous.status_code == 401

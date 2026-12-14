@@ -32,6 +32,7 @@ vi.mock('@/lib/api/agentMemory', () => ({
   restoreMemory: vi.fn(),
   clearMemories: vi.fn(),
   setMemoryEnabled: vi.fn(),
+  setNativeImport: vi.fn(),
 }));
 
 const repo = 'alice/toolbox';
@@ -40,6 +41,8 @@ function scope(scopeRepo: string | null, content: string): AgentMemoryScope {
   return {
     repo: scopeRepo,
     enabled: true,
+    // As the server sends it: a repository imports Claude Code's notes until its owner chooses.
+    native_import: scopeRepo !== null,
     memories: [
       {
         id: `m-${scopeRepo ?? 'user'}`,
@@ -111,9 +114,17 @@ describe('memory settings card', () => {
     const project = within(screen.getByRole('tabpanel', { name: 'Project memory' }));
     await project.findByText('Use pnpm.');
 
+    // Only a repository's memory can take Claude Code's notes.
+    expect(project.getByRole('switch', { name: 'Import Claude Code notes' })).toBeChecked();
+    expect(
+      account.queryByRole('switch', { name: 'Import Claude Code notes', hidden: true }),
+    ).not.toBeInTheDocument();
+
     vi.mocked(getMemories).mockResolvedValueOnce({ ...scope(repo, 'Use pnpm.'), enabled: false });
     fireEvent.click(project.getByRole('switch', { name: 'Use memory' }));
-    await waitFor(() => expect(project.getByRole('switch')).not.toBeChecked());
+    await waitFor(() =>
+      expect(project.getByRole('switch', { name: 'Use memory' })).not.toBeChecked(),
+    );
     expect(setMemoryEnabled).toHaveBeenCalledWith(repo, false, expect.any(AbortSignal));
     expect(account.getByRole('switch', { name: 'Use memory', hidden: true })).toBeChecked();
 

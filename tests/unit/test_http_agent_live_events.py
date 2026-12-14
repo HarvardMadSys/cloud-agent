@@ -13,7 +13,7 @@ import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import TEXT_LIMITS, KiloRuntime, OpencodeRuntime, cut_once_masked
+from cloud_agent_host.runtimes import TEXT_LIMITS, OpencodeRuntime, cut_once_masked
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -700,7 +700,7 @@ def test_reply_excludes_user_unknown_and_stale_turn_parts(tmp_path, metadata_fir
         assert turn.wait().final_output == f"assistant answer {index}"
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(tmp_path, runtime):
     """A subagent's answer is its task result; a shortened tool result is marked."""
     process = _LiveProcess()

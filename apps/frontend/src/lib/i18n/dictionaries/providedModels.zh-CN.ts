@@ -17,6 +17,7 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.empty': '还没有提供的连接。',
   'adminModels.search.label': '提供的模型',
   'adminModels.search.description': '本部署向所有账号提供的连接，以及它们的 key 列出的模型。',
+  'adminModels.search.open': '打开「{section}」中的「{label}」',
   'adminModels.error.nameTaken': '已有同名的提供的连接。',
   'adminModels.error.modelTaken':
     '这把 key 列出了 {model}，而「{name}」已经提供了这个模型。一个模型只能由一个连接提供，请在服务商那边限定其中一把 key 的模型，让两边不重叠。',

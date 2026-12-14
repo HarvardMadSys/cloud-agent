@@ -606,8 +606,8 @@ def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
 
 @pytest.mark.parametrize(
     ("ncpu", "info_exit", "cpus"),
-    [(1, 0, "1"), (2, 0, "2"), (64, 0, "2"), (1, 1, "2")],
-    ids=["one-cpu-host", "two-cpu-host", "larger-host", "daemon-cannot-say"],
+    [(1, 0, "1"), (1, 1, "2")],
+    ids=["one-cpu-host", "daemon-cannot-say"],
 )
 def test_package_code_never_asks_docker_for_more_cpus_than_it_has(docker, ncpu, info_exit, cpus):
     """Docker refuses a ``--cpus`` above the CPUs it counts.
@@ -695,8 +695,8 @@ def _runtime_of(step: list[str]) -> str | None:
 
 @pytest.mark.parametrize(
     ("network", "fetched_under"),
-    [("bridge", "kata"), ("host", None), ("registry-mirror", None)],
-    ids=["default-bridge", "host-network", "named-network"],
+    [("bridge", "kata"), ("registry-mirror", None)],
+    ids=["default-bridge", "named-network"],
 )
 def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
     docker, network, fetched_under

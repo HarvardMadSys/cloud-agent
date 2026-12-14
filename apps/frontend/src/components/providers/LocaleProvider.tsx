@@ -23,6 +23,7 @@ import {
   translate,
   type Translator,
 } from '@/lib/i18n/translate';
+import { speakErrorsIn } from '@/lib/utils/errors';
 
 interface LocaleContextValue {
   /** The language on screen: the one `t` translates into. */
@@ -157,6 +158,12 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
   );
 
   const t = useCallback<Translator>((key, vars) => translate(locale, key, vars), [locale]);
+
+  // The client's own words for a failed request (`ERROR_MESSAGES`, and the
+  // refusals it words itself) follow the language on screen too, also where a
+  // page keeps them as text. Only the browser runs this effect, so a server
+  // render says them in English, as does a page after the provider unmounts.
+  useEffect(() => speakErrorsIn(t), [t]);
 
   const value = useMemo(
     () => ({ locale, requestedLocale, settling, setLocale, t }),

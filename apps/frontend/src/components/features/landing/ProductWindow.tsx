@@ -58,7 +58,10 @@ function localizeTyped(rawPrompt: string, localizedPrompt: string, typed: string
   return localizedPrompt.slice(0, count);
 }
 
-/** What the composer holds: part of the draft until Rewrite prompt replaces it, else the prompt. */
+/**
+ * What the composer holds: part of the draft until Automatic prompt optimization
+ * replaces it, else the prompt.
+ */
 function composerText(example: DemoExample, localized: DemoExample, frame: DemoFrame): string {
   const drafting = example.draft !== undefined && frame.rewrite !== 'done';
   return drafting

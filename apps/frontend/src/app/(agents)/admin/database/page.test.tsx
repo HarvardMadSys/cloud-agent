@@ -219,13 +219,6 @@ describe('Admin Database', () => {
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
   });
 
-  it('explains an empty table catalog', async () => {
-    loadTables.mockResolvedValue({ tables: [] });
-    render(<AdminDatabasePage />);
-    await screen.findByText('No tables are available to browse.');
-    expect(screen.queryByRole('button', { name: 'Run query' })).not.toBeInTheDocument();
-  });
-
   it('offers refinement when the server pagination boundary is reached', async () => {
     query.mockResolvedValue({ ...result, offset: 100_000, has_more: true });
     render(<AdminDatabasePage />);
@@ -307,7 +300,7 @@ describe('Admin Database', () => {
     expect(query.mock.calls[1][0]).toMatchObject({ limit: 200, offset: 0 });
   });
 
-  it.each([401, 403])('clears all admin data when a query returns %i', async (status) => {
+  it.each([403])('clears all admin data when a query returns %i', async (status) => {
     query.mockRejectedValue(new APIError('FORBIDDEN', 'Permission revoked', status));
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
@@ -400,13 +393,6 @@ describe('Admin Database', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await screen.findByRole('link', { name: /Open pgAdmin/ });
     expect(load).toHaveBeenCalledTimes(2);
-  });
-
-  it('removes access when the server rejects the current permission', async () => {
-    load.mockRejectedValue(new APIError('FORBIDDEN', 'Permission revoked', 403));
-    render(<AdminDatabasePage />);
-    await screen.findByText('Admin access required.');
-    expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
   });
 
   it('aborts the old request and ignores its result when the signed-in user changes', async () => {

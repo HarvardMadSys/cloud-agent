@@ -20,7 +20,21 @@ interface FileSystemEntryLike {
 }
 
 /** A cap on how deep a dropped tree is followed, against a pathological drop. */
-const MAX_DEPTH = 16;
+export const MAX_DROP_DEPTH = 16;
+
+/** What a drop carried but could not add, counted by why. */
+export interface DropSkipped {
+  /** Files the browser could not read, and folders it could not list. */
+  unreadable: number;
+  /** Items more than `MAX_DROP_DEPTH` folders down, which are not followed. */
+  tooDeep: number;
+}
+
+/** The files a drop carries, and what it skipped. */
+export interface DroppedFiles {
+  files: File[];
+  skipped: DropSkipped;
+}
 
 function readFile(entry: FileSystemEntryLike): Promise<File | null> {
   return new Promise((resolve) => {
@@ -39,30 +53,41 @@ function readFile(entry: FileSystemEntryLike): Promise<File | null> {
  * with more than about a hundred entries.
  */
 function readBatch(reader: ReturnType<FileSystemEntryLike['createReader']>) {
-  return new Promise<FileSystemEntryLike[]>((resolve) => {
+  return new Promise<FileSystemEntryLike[] | null>((resolve) => {
     reader.readEntries(
       (entries) => resolve(entries),
-      () => resolve([]),
+      () => resolve(null),
     );
   });
 }
 
-async function walk(entry: FileSystemEntryLike, depth: number, into: File[]): Promise<void> {
-  if (depth > MAX_DEPTH) return;
+async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFiles): Promise<void> {
+  if (depth > MAX_DROP_DEPTH) {
+    into.skipped.tooDeep += 1;
+    return;
+  }
   if (entry.isFile) {
     const file = await readFile(entry);
-    if (!file) return;
+    if (!file) {
+      into.skipped.unreadable += 1;
+      return;
+    }
     // `fullPath` starts at the drop root with a leading slash; the relative
     // path is what the folder picker would have reported.
     const relative = entry.fullPath.replace(/^\/+/, '');
     Object.defineProperty(file, 'webkitRelativePath', { value: relative });
-    into.push(file);
+    into.files.push(file);
     return;
   }
   if (!entry.isDirectory) return;
   const reader = entry.createReader();
   for (;;) {
     const batch = await readBatch(reader);
+    // What it listed before failing is kept; the folder counts as unread.
+    if (batch === null) {
+      into.skipped.unreadable += 1;
+      return;
+    }
     if (batch.length === 0) return;
     for (const child of batch) await walk(child, depth + 1, into);
   }
@@ -71,10 +96,14 @@ async function walk(entry: FileSystemEntryLike, depth: number, into: File[]): Pr
 /**
  * Every file a drop carries, folders expanded, relative paths preserved.
  *
+ * What it leaves out is counted for the caller to report, rather than lost
+ * without a word: a file the browser could not read, a folder it could not
+ * list, and anything nested more than `MAX_DROP_DEPTH` folders deep.
+ *
  * Falls back to `DataTransfer.files` where `webkitGetAsEntry` is unavailable,
  * which loses folders but keeps plain files working rather than nothing.
  */
-export async function filesFromDataTransfer(transfer: DataTransfer): Promise<File[]> {
+export async function filesFromDataTransfer(transfer: DataTransfer): Promise<DroppedFiles> {
   const items = Array.from(transfer.items ?? []);
   const entries = items
     .filter((item) => item.kind === 'file')
@@ -84,8 +113,8 @@ export async function filesFromDataTransfer(transfer: DataTransfer): Promise<Fil
         : null,
     )
     .filter((entry): entry is FileSystemEntryLike => entry !== null);
-  if (entries.length === 0) return Array.from(transfer.files ?? []);
-  const found: File[] = [];
-  for (const entry of entries) await walk(entry, 0, found);
-  return found;
+  const dropped: DroppedFiles = { files: [], skipped: { unreadable: 0, tooDeep: 0 } };
+  if (entries.length === 0) return { ...dropped, files: Array.from(transfer.files ?? []) };
+  for (const entry of entries) await walk(entry, 0, dropped);
+  return dropped;
 }

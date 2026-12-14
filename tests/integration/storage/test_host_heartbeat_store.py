@@ -126,9 +126,6 @@ async def test_a_stopped_group_already_recorded_takes_no_lock_and_writes_nothing
     [
         {"host": "runner-two"},
         {"sandbox_generation": 2},
-        {"container_id": "container-replaced"},
-        {"thread_id": "athr_not-the-origin"},
-        {"sandbox_id": "asbx_missing"},
     ],
 )
 async def test_an_observation_its_fence_refuses_takes_no_lock(

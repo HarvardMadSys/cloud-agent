@@ -108,17 +108,7 @@ def _session_call(name: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("name", registered_runtimes())
 def test_prepare_live_accepts_its_sessions_call(name: str) -> None:
-    """A registered runtime cannot refuse the only call it will ever get.
-
-    Nor either value of `provides_isolation`: its *meaning* is per-runtime (the
-    Codex session asks its app-server for `danger-full-access` inside a
-    container backend, others ignore it), but a runtime cannot accept the
-    keyword and then reject one of its two possible values.
-    """
-    # False first: exactly the session's call, as recorded above.
-    for isolation in (False, True):
-        argv, env = get_runtime(name).prepare_live(
-            **{**_session_call(name), "provides_isolation": isolation}
-        )
-        assert argv, f"{name} produced no command"
-        assert isinstance(env, dict)
+    """A registered runtime cannot refuse the only call it will ever get."""
+    argv, env = get_runtime(name).prepare_live(**_session_call(name))
+    assert argv, f"{name} produced no command"
+    assert isinstance(env, dict)

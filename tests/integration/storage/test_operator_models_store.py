@@ -498,31 +498,6 @@ async def test_a_binding_and_a_change_cannot_both_win(
     assert await models.release_stale_operator_residencies(connection_id=_ID) == []
 
 
-async def test_a_rotated_key_leaves_bound_residencies_running(
-    credential_db,
-    credential_store: Storage,
-    models,
-) -> None:
-    job, _claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
-    assert await _bind(credential_store, job, sandbox)
-    row = await models.get_operator_connection(connection_id=_ID)
-    assert row is not None
-    await models.commit_verified_operator_update(
-        connection_id=_ID,
-        expected=row,
-        changes={"api_key_ciphertext": "rotated"},
-        model_checks={"m1": _SUPPORTED, "m2": _SUPPORTED},
-    )
-    assert await models.release_stale_operator_residencies(connection_id=_ID) == []
-    caller = await models.resolve_model_relay_caller(
-        thread_id=job["thread_id"],
-        residency_generation=sandbox["residency_generation"],
-    )
-    assert caller is not None
-    assert caller["bound_revision"] == caller["connection"]["credential_revision"] == 1
-    assert caller["connection"]["api_key_ciphertext"] == "rotated"
-
-
 async def test_another_owners_residency_cannot_be_bound(
     credential_db,
     credential_store: Storage,

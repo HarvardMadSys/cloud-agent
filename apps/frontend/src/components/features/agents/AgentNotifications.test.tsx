@@ -12,6 +12,7 @@ import {
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
 import { APIError } from '@/lib/utils/errors';
 import {
+  receiveHint,
   receiveJobChange,
   receiveThreadChange,
   receiveSync,
@@ -108,10 +109,12 @@ function snapshot(jobId = 'job-1', attemptId = 10, requestId = 'request-1'): Age
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
     resolve = yes;
+    reject = no;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 async function mount(options = preferences) {
   let result!: ReturnType<typeof renderHook>;
@@ -155,6 +158,24 @@ afterEach(() => {
 });
 
 describe('owner-wide agent notifications', () => {
+  it('keeps failed question reads on the 12-second polling cadence', async () => {
+    const slow = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(slow.promise);
+    await mount();
+
+    expect(questions).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS));
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      slow.reject(new Error('question host unavailable'));
+    });
+    expect(questions).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS - 1_000));
+    expect(questions).toHaveBeenCalledTimes(2);
+  });
+
   it('uses the server request baseline when the browser is behind and the response is delayed', async () => {
     const pending = deferred<AgentNotificationStateApi>();
     list.mockReturnValueOnce(pending.promise);
@@ -810,22 +831,6 @@ describe('owner-wide agent notifications', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it('catches a short turn after bootstrap from one telemetry-complete delta', async () => {
-    list.mockResolvedValueOnce(page([]));
-    await mount();
-    const terminal = job({
-      state: 'succeeded',
-      revision: 2,
-      finished_at: new Date().toISOString(),
-    });
-    list.mockResolvedValue(page([terminal], null, { mode: 'delta' }));
-    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
-    expect(get).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'succeeded' }));
-    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
-    expect(notify).toHaveBeenCalledTimes(1);
-  });
-
   it('ignores copied fork history from a full job push but still reports an observed turn', async () => {
     list.mockResolvedValue(page([]));
     await mount({ ...preferences, questions: false });
@@ -1090,4 +1095,65 @@ it('opens the notified job on click without requesting permission automatically'
   constructed[0].onclick?.();
   expect(push).toHaveBeenCalledTimes(1);
   focus.mockRestore();
+});
+
+it('names a chat with no title or repository in the reader’s language', async () => {
+  const notification = vi.fn(
+    class {
+      close = vi.fn();
+    },
+  );
+  Object.assign(notification, { permission: 'granted' });
+  vi.stubGlobal('Notification', notification);
+  // A temporary workspace has no repository; this one has no title yet either.
+  const untitled = page([job({ repo: null })]);
+  untitled.jobs[0].title = '';
+  list.mockResolvedValue(untitled);
+  questions.mockResolvedValue(snapshot());
+  await act(async () => {
+    render(<AgentNotifications />);
+  });
+  expect(notification).toHaveBeenCalledWith(
+    'notifications.question',
+    expect.objectContaining({ body: 'notifications.untitled' }),
+  );
+});
+
+describe('a hinted refresh racing an in-flight question read', () => {
+  it('re-reads promptly after the aborted read settles instead of waiting for the next poll', async () => {
+    // AgentNotifications.readQuestions holds readingQuestions for the whole
+    // await. invalidate(threadId, true) aborts the read and then calls
+    // clocks.refresh, whose tick calls readQuestions synchronously: that call
+    // used to return early (the flag is still set) and the aborted read only
+    // settled later, so the hint's notification waited for the next 12 s poll.
+    // Intentionally never settled: holding the first read open is what forces
+    // the hint to race it. The abort from invalidate settles it inside act.
+    const pending = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot());
+
+    // The hook mounts inside the real provider, so the hint's invalidate has
+    // its listener and the hook's watch is the reader the race runs on.
+    await act(async () => {
+      renderHook(() => useAgentNotifications(userId, preferences, notify), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <AgentReadProvider userId={userId}>{children}</AgentReadProvider>
+        ),
+      });
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    // The hint fires while the first read is still in flight: it aborts that
+    // read and asks the clock for a refresh in the same synchronous turn.
+    // The aborted read's finally block runs the retained re-read immediately,
+    // so the notification does not wait for the next 12 s poll.
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'question', jobId: 'job-1', attemptId: 10 }),
+    );
+  });
 });

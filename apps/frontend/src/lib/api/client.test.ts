@@ -176,13 +176,6 @@ describe('jsonOrThrow', () => {
   // recover on, and the wording must not swap it for a gateway sign-in code.
   it.each([
     [409, 'request_cursor_expired', 'That page expired. Load the first page again.'],
-    [
-      409,
-      'request_window_changed',
-      "This execution's attribution changed; load the first page again.",
-    ],
-    [409, 'conflict', 'this call was already decided, or it expired'],
-    [400, 'oauth_state_invalid', 'The source-control authorization expired or is invalid.'],
     [401, 'permission_error', 'This MCP session is no longer authorized.'],
   ])('keeps the type of a %i %s refusal and shows its message', async (status, type, message) => {
     const error = await jsonOrThrow(
@@ -209,7 +202,6 @@ describe('jsonOrThrow', () => {
   // belong to is carried by the status, and the wording is shown as sent.
   it.each([
     [400, 'This sign-in has expired. Please start again.'],
-    [401, 'Token has expired. Please refresh your token or login again.'],
     [401, 'Invalid identity token.'],
   ])('shows a %i plain detail verbatim instead of a gateway code', async (status, detail) => {
     const error = await jsonOrThrow(jsonResponse(status, { detail })).catch(

@@ -134,7 +134,12 @@ export function AccountRow({
   );
 }
 
-/** Submit and Cancel. Cancel waits while a request is out, as does Esc. */
+/**
+ * Submit and Cancel. While a request is out both wait, as does Esc: they are
+ * marked aria-disabled, not disabled, and a press does nothing. A browser takes
+ * focus from a disabled button, so the owner would lose their place in the form
+ * the request leaves open when it fails.
+ */
 export function FormActions({
   submit,
   busy,
@@ -151,18 +156,25 @@ export function FormActions({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
+      {/* Busy, a filled button keeps its colour: it is working, not unavailable. */}
       <button
         type="submit"
-        className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
-        disabled={busy || disabled}
+        className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'} aria-disabled:cursor-not-allowed aria-disabled:opacity-80`}
+        disabled={disabled}
+        aria-disabled={busy}
+        onClick={(event) => {
+          if (busy) event.preventDefault();
+        }}
       >
         {submit}
       </button>
       <button
         type="button"
-        className="ui-button ui-button-ghost"
-        disabled={busy}
-        onClick={onCancel}
+        className="ui-button ui-button-ghost aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        aria-disabled={busy}
+        onClick={() => {
+          if (!busy) onCancel();
+        }}
       >
         {t('security.cancel')}
       </button>
@@ -227,16 +239,23 @@ export function OwnerProofFields({
   return <p className="text-sm text-muted">{t('security.noProof')}</p>;
 }
 
-/** A form's request: busy while out, and its failure described by `describe`. */
+/**
+ * A form's request: busy while out, and its failure described by `describe`.
+ * One at a time: a second submit while one is out sends nothing.
+ */
 export function useAction(describe: (cause: unknown) => string = getErrorMessage) {
   const [failed, setFailed] = useState<{ error: string | null; code: string | null }>({
     error: null,
     code: null,
   });
   const [busy, setBusy] = useState(false);
+  // Set at once, where `busy` waits for the next render: two quick submits see it.
+  const out = useRef(false);
   // An error the form finds itself has no refusal type.
   const setError = (error: string | null) => setFailed({ error, code: null });
   async function run(action: () => Promise<void>) {
+    if (out.current) return;
+    out.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -245,6 +264,7 @@ export function useAction(describe: (cause: unknown) => string = getErrorMessage
       // The refusal's type, for a form that offers a way past it.
       setFailed({ error: describe(cause), code: cause instanceof APIError ? cause.code : null });
     } finally {
+      out.current = false;
       setBusy(false);
     }
   }

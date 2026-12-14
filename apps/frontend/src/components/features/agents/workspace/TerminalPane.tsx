@@ -6,8 +6,7 @@ import type { ITheme, Terminal } from '@xterm/xterm';
 import { loadTerminalRuntime } from './terminalRuntime';
 
 import { useT, useTheme } from '@/components/providers';
-import type { Translator } from '@/lib/i18n/translate';
-import { failureText } from '@/lib/utils/errors';
+import { failure, say, type Translator } from '@/lib/i18n/translate';
 import type { ResolvedTheme } from '@/lib/theme';
 import {
   resizeAgentTerminal,
@@ -216,6 +215,9 @@ export function TerminalPane({
   autoFocusRef.current = autoFocus;
   const inputLimitRef = useRef(maxInputBytes);
   inputLimitRef.current = maxInputBytes;
+  // What the terminal writes itself, in the reader's language as it is then.
+  const tRef = useRef(t);
+  tRef.current = t;
   // Set once the shell has exited or its stream is gone for good.
   const endedRef = useRef(terminal.state !== 'running');
   const resizeRef = useRef<(() => void) | null>(null);
@@ -378,7 +380,7 @@ export function TerminalPane({
           } catch (cause: unknown) {
             pendingInput = [];
             if (!disposed) {
-              const message = failureText(cause, 'Could not send terminal input');
+              const message = say(tRef.current, failure(cause, 'terminal.inputFailed'));
               xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
             }
           } finally {
@@ -437,15 +439,13 @@ export function TerminalPane({
           },
           onReset: (event) => {
             if (disposed) return;
-            write('\x1bc\x1b[90m[Earlier output truncated]\x1b[0m\r\n', event.seq);
+            write(`\x1bc\x1b[90m${tRef.current('terminal.truncated')}\x1b[0m\r\n`, event.seq);
           },
           onExit: (event) => {
             if (disposed) return;
             end();
-            write(
-              `\r\n\x1b[90m[process exited with code ${event.exit_code}]\x1b[0m\r\n`,
-              event.seq,
-            );
+            const exited = tRef.current('terminal.processExited', { code: event.exit_code });
+            write(`\r\n\x1b[90m${exited}\x1b[0m\r\n`, event.seq);
             onExitRef.current?.(terminalId, event.exit_code);
           },
         }).catch((cause: unknown) => {
@@ -453,14 +453,14 @@ export function TerminalPane({
           // The stream will not come back (the terminal is gone), so neither
           // will any reply to input.
           end();
-          const message = failureText(cause, 'Terminal stream disconnected');
+          const message = say(tRef.current, failure(cause, 'terminal.streamLost'));
           xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
         });
       })
-      .catch((cause: unknown) => {
-        if (!disposed) {
-          mount.textContent = failureText(cause, 'Could not load terminal');
-        }
+      .catch(() => {
+        // The terminal's own code did not load or start. The browser's words
+        // for that name a script file, nothing the reader can act on.
+        if (!disposed) mount.textContent = tRef.current('terminal.runtimeFailed');
       });
 
     return () => {

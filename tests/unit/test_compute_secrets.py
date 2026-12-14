@@ -88,3 +88,22 @@ async def test_stored_profile_resolver_decrypts_assets_and_returns_bundle() -> N
     assert await resolver.resolve("stored-profile:profile:file:.compute-secrets/key") == "secret"
     with pytest.raises(ComputeSecretError, match="credential"):
         await resolver.resolve("stored-profile:profile:file:missing")
+
+
+@pytest.mark.asyncio
+async def test_an_openstack_account_resolves_its_site_and_credential_id() -> None:
+    connections = Connections()
+    secrets = ComputeSecretStore(connections, key="k" * 32)
+    connections.rows["chi"] = {
+        "provider_id": "chameleon",
+        "configuration": {
+            "auth_url": "https://chi.tacc.chameleoncloud.org:5000/v3",
+            "application_credential_id": "abc123",
+        },
+        "secret_ciphertext": secrets.encrypt("chi", "chameleon", "app-secret"),
+    }
+    assert await secrets.resolve("chi") == "app-secret"
+    assert await secrets.resolve("chi:auth_url") == "https://chi.tacc.chameleoncloud.org:5000/v3"
+    assert await secrets.resolve("chi:application_credential_id") == "abc123"
+    with pytest.raises(ComputeSecretError, match="not been configured"):
+        await secrets.resolve("chi:known_hosts")

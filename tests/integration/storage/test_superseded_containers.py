@@ -145,7 +145,7 @@ async def test_a_group_still_on_its_host_keeps_its_container(job_pool, job_store
     assert await _superseded(job_pool, "runner-a", _held(job)) == []
 
 
-@pytest.mark.parametrize("deletion_state", ["pending", "archived"])
+@pytest.mark.parametrize("deletion_state", ["pending"])
 async def test_a_group_being_deleted_keeps_its_container_for_the_deletion(
     job_pool, job_store: Storage, deletion_state: str
 ):

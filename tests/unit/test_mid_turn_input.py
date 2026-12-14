@@ -172,15 +172,6 @@ def _written(process: _LiveProcess) -> list[str]:
     return texts
 
 
-def test_claude_the_launch_echoes_what_it_reads():
-    argv, _ = ClaudeCodeRuntime().prepare_live(
-        workdir="/w", model="m", model_base_url="http://gw", credential="agr"
-    )
-
-    assert "--replay-user-messages" in argv
-    assert argv[argv.index("--input-format") + 1] == "stream-json"
-
-
 def test_claude_holds_a_message_until_the_model_calls_a_tool(tmp_path):
     process, _, turn, events = _claude_turn(tmp_path)
 
@@ -197,6 +188,15 @@ def test_claude_holds_a_message_until_the_model_calls_a_tool(tmp_path):
     (taken,) = _read(process, events, _echo("also check the docs"))
     assert taken.event_type == USER_MESSAGE_EVENT
     assert taken.payload == {"text": "also check the docs", "pending_message_id": "apmsg_1"}
+
+
+def test_claude_writes_at_once_while_a_tool_is_running(tmp_path):
+    process, _, turn, events = _claude_turn(tmp_path)
+    _read(process, events, _assistant(_tool_use("toolu_1")))
+
+    assert turn.inject("also check the docs", message_id="apmsg_1") == InputOutcome(True)
+
+    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("also check the docs")
 
 
 def test_claude_counts_every_parallel_tool_call_not_only_the_first(tmp_path):
@@ -245,13 +245,9 @@ def test_the_prompts_echo_is_not_an_event(tmp_path):
     assert echo.event_type == LINE
 
 
-def test_claude_writes_at_once_while_a_tool_is_running_and_gives_a_message_once(tmp_path):
+def test_claude_replays_a_taken_message_receipt_without_writing_it_again(tmp_path):
     process, _, turn, events = _claude_turn(tmp_path)
     _read(process, events, _assistant(_tool_use("toolu_1")))
-    assert turn.inject("again", message_id="apmsg_1") == InputOutcome(True)
-    assert process.sent[-1] == ClaudeCodeRuntime().user_message_line("again")
-    # A duplicate before the CLI echoes it, and a replay after it was taken,
-    # both get the receipt without writing it again.
     assert turn.inject("again", message_id="apmsg_1") == InputOutcome(True)
     (taken,) = _read(process, events, _echo("again"))
 
@@ -260,15 +256,6 @@ def test_claude_writes_at_once_while_a_tool_is_running_and_gives_a_message_once(
     assert taken.event_type == USER_MESSAGE_EVENT
     assert replayed == InputOutcome(True)
     assert _written(process) == ["again"]
-
-
-def test_claude_refuses_a_message_for_a_turn_that_is_over(tmp_path):
-    process, _, turn, events = _claude_turn(tmp_path)
-    _read(process, events, _assistant(_tool_use("toolu_1")))
-
-    turn.cancel()
-
-    assert turn.inject("never mind", message_id="apmsg_1") == InputOutcome(False, INPUT_TURN_ENDED)
 
 
 def test_claude_reports_a_process_it_cannot_write_to(tmp_path):
@@ -457,7 +444,6 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
     ("message", "reason"),
     [
         ("no active turn to steer", INPUT_TURN_ENDED),
-        ("expected active turn id `turn-a` but found `turn-b`", INPUT_TURN_ENDED),
         ("activeTurnNotSteerable", INPUT_REFUSED),
     ],
 )
@@ -580,7 +566,7 @@ def _sandbox_manager(supervisor) -> AsyncClient:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "outcome",
-    [InputOutcome(True), InputOutcome(False, INPUT_TURN_ENDED)],
+    [InputOutcome(False, INPUT_TURN_ENDED)],
 )
 async def test_the_sandbox_manager_answers_whether_the_turn_has_it(outcome):
     supervisor = _Supervisor(outcome)

@@ -292,6 +292,14 @@ for these hosts; they take new chats again when they report the new commit. A
 rollout that took the running generation down and then failed restores the
 previous stored bundle. File-backed profiles are never rewritten.
 
+An update that has to wait, for example because the control plane cannot reach
+the Host's sandbox manager, tries again after 30 seconds and then twice as long
+after each further try that fails for the same reason, up to every 10 minutes;
+`compute_operation_needs_attention` is logged once for each new reason. When a
+newer control-plane release replaces the one that queued an update, that
+update ends as cancelled (step `superseded`), keeping the reason it was still
+waiting, and the newer release queues its own.
+
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
 `compute_host_release_blocked` alerts once per release. Release the fence from
@@ -527,6 +535,53 @@ checks the response shape and refuses redirects. See the
 [Portal API manual](https://docs.cloudlab.us/advanced-topics.html) and its
 [OpenAPI source](https://gitlab.flux.utah.edu/emulab/portal-api/-/blob/master/openapi.json).
 
+## Chameleon bare-metal servers
+
+Chameleon Cloud's bare-metal sites, CHI@TACC and CHI@UC, are a second testbed
+next to CloudLab. KVM@TACC and the edge site are not supported. Each Chameleon
+server is one node: a lease with one host reservation and one reserved
+floating IP, and one instance booted on that reservation. The design record is
+[`2026-12-13-chameleon-provider.md`](../agents/specs/2026-12-13-chameleon-provider.md).
+
+1. In Chameleon, open the site's **Identity → Application Credentials**, create
+   a credential with **Unrestricted** checked and an expiry after the servers'
+   last lease, and keep its ID and secret. A restricted credential cannot
+   create leases, because the reservation service creates trusts for you.
+2. Under a server's **Accounts & SSH keys**, add a Chameleon account: its site,
+   the credential ID and the secret, then press **Check**. Validation lists the
+   project's leases and accepts only the site's own HTTPS endpoints.
+3. Provide a public HTTPS control-plane address, as for
+   [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
+   The node posts its host keys to it at first boot.
+4. Add a server with the provider **Chameleon** and a verified SSH key. The
+   control plane installs that key's public half for the user `cc`; an extra
+   public key is optional. Node types are tried from top to bottom until one
+   has a free node. The image `CC-Ubuntu24.04`, the flavor `baremetal`, the
+   network `sharednet1` and the floating-IP network `public` are the defaults
+   under Advanced.
+
+The server's operation moves through the lease (`pending`, then `active`),
+the instance boot and the floating-IP association before registration. A
+lease commonly takes a few minutes and a bare-metal boot ten or more. A lease
+may last at most seven days, and Chameleon extends it only within 48 hours of
+its end, so renewal and replacement work as for CloudLab within those limits.
+**Retire/release** deletes the lease, which removes the instance and the
+floating IP.
+
+A lease name you choose under Advanced must not already be taken in the
+project. If a lease create times out, the control plane looks for exactly one
+lease with the saved name and adopts it. With none or several it leaves the outcome
+unknown: check the project's leases on the site, delete any stray one, and
+then use **Nothing was created**. To attach a node created outside the control
+plane, give its lease and instance UUIDs; an attached server keeps its own
+host-key setting.
+
+To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
+**Provider** in the Servers page's **Auto-scaling** panel, with a verified
+Chameleon account. The pool uses one provider at a time and changes it only
+while it has no member: release every autoscaled server first. A Chameleon pool
+tries its node types in order and has no profile parameter that pins one.
+
 ## Day-to-day workflow
 
 In **Admin → Settings → CloudLab**, set the project, initial duration, template
@@ -575,7 +630,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
@@ -663,7 +718,7 @@ another Host; the user sees that message wait a little longer. A sandbox whose
 deletion failed before its archive moves like any other; a pending or verified
 deletion is left to finish.
 
-In an autoscaled CloudLab pool, a moving-out member stops counting toward
+In an autoscaled pool, a moving-out member stops counting toward
 `min_hosts`, so its replacement is acquired while it still serves. It still
 counts toward `max_hosts`: keep `max_hosts` at least one above `min_hosts`, with
 a spare deployment profile, or the replacement waits. The Servers page shows the

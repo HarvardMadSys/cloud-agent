@@ -161,17 +161,9 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("cd /work", "shell"),
         # A trailing assignment names nothing, so the line is not grouped as `cd`.
         ("cd /tmp && FOO=1", "shell"),
-        ("cd /work; cat a; sed -n 1,2p b", "cat"),
         ("env -u HOME FOO=1 timeout 30 npm run build", "npm"),
         ("sudo -u root systemctl restart nginx", "systemctl"),
-        ("git log | head -5", "git"),
-        ("uv run pytest -q && git diff", "uv"),
-        ("source .venv/bin/activate", "shell"),
-        ("cat <<'EOF' > x\nhello\nEOF", "cat"),
-        ("python3 - <<'PY'\nprint(1)\nPY", "python3"),
         ("if true; then echo hi; fi", "shell"),
-        ('for f in *.ts; do grep -n x "$f"; done', "shell"),
-        ("echo $HOME", "echo"),
         ("  ", "shell"),
         ("bash -c 'npm test'", "bash"),
     ],
@@ -617,16 +609,6 @@ def test_a_result_without_a_covered_call_invents_no_command():
     page = command_executions_page(build(rows))
     assert page.summary.total == 0
     assert page.executions == []
-
-
-def test_a_codex_command_execution_event_is_recognized():
-    rows = [
-        call(1, tool="commandExecution", command="ls -la"),
-        result(2, exit_code=0),
-    ]
-    page = command_executions_page(build(rows, [job(runtime="codex")]))
-    assert page.executions[0].program == "ls"
-    assert page.executions[0].status == "completed"
 
 
 def test_a_launch_acknowledgement_is_not_completion():

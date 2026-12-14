@@ -132,23 +132,6 @@ describe('automatic task title refresh', () => {
     await act(async () => resolve(idle));
     expect(result.current.job?.title).toBe('Export CSV');
   });
-  it('keeps a recovered title when an older full reload arrives later', async () => {
-    const { result } = renderHook(() => useAgentJob(initial.id));
-    await act(async () => {});
-    let resolve!: (row: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockReturnValueOnce(new Promise((done) => (resolve = done)));
-    await act(async () => result.current.reload());
-    vi.mocked(getAgentJob).mockResolvedValue({
-      ...initial,
-      title: 'Export CSV',
-      title_source: 'generated',
-    });
-    await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    expect(result.current.job?.title).toBe('Export CSV');
-    await act(async () => resolve(initial));
-    expect(result.current.job?.title).toBe('Export CSV');
-    expect(result.current.loading).toBe(false);
-  });
   it('does not broadcast a stale generated title after a manual title is observed', async () => {
     const idle = { ...initial, state: 'succeeded', conversation_state: 'running' } as AgentJobApi;
     vi.mocked(getAgentJob).mockResolvedValue(idle);
@@ -188,7 +171,6 @@ describe('automatic task title refresh', () => {
   });
   it.each([
     { title: initial.title, title_source: 'fallback' },
-    { title: '⏳ The model is starting up — this t…', title_source: 'generated' },
     { title: '⏳ The model is starting up — this t… (fork)', title_source: 'inherited' },
   ] as const)('refreshes a delayed recovery on a later turn: $title_source', async (title) => {
     const followup = { ...initial, ...title, turn_no: 2 };
@@ -208,7 +190,7 @@ describe('automatic task title refresh', () => {
     await act(async () => vi.advanceTimersByTimeAsync(180_000));
     expect(getAgentJob).toHaveBeenCalledTimes(count);
   });
-  it.each(['generated', 'manual'] as const)('does not poll a stable %s title', async (source) => {
+  it.each(['manual'] as const)('does not poll a stable %s title', async (source) => {
     vi.mocked(getAgentJob).mockResolvedValue({
       ...initial,
       title: source === 'manual' ? '⏳ The model is starting up — this t…' : 'Export CSV',

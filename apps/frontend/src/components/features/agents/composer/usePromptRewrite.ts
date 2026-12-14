@@ -6,9 +6,8 @@ import {
   type PromptClarificationAnswer,
   type RewritePromptResult,
 } from '@/lib/api/promptRewrite';
+import { failure, type Message } from '@/lib/i18n/translate';
 import { isSubscriptionId } from './providedModels';
-
-export type RewriteError = 'rewrite.error' | 'rewrite.invalidResponse';
 
 export interface RewriteSource {
   value: string;
@@ -41,7 +40,9 @@ export function usePromptRewrite(source: RewriteSource) {
   const [pending, setPending] = useState(false);
   const [questions, setQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
-  const [error, setError] = useState<RewriteError | null>(null);
+  // Why the last rewrite failed. The service's own refusal says what to do
+  // (choose another model, wait for the hourly limit), so it is kept as said.
+  const [error, setError] = useState<Message | null>(null);
   const [appliedPrompt, setAppliedPrompt] = useState<string | null>(null);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
@@ -159,9 +160,9 @@ export function usePromptRewrite(source: RewriteSource) {
       );
       if (!current()) return;
       if (adopt(result, asked)) waitingForAnswers = result.kind === 'questions';
-      else setError('rewrite.invalidResponse');
-    } catch {
-      if (current()) setError('rewrite.error');
+      else setError({ key: 'rewrite.invalidResponse' });
+    } catch (cause) {
+      if (current()) setError(failure(cause, 'rewrite.error'));
     } finally {
       if (current()) {
         controller.current = null;

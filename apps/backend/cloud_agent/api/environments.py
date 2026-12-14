@@ -34,6 +34,7 @@ from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAP
 from cloud_agent_shared.environment import (
     MAX_IMPORT_BYTES,
     MIN_SECRET_CHARS,
+    EnvironmentInputError,
     EnvironmentScripts,
     VariableEdit,
     environment_payload,
@@ -71,6 +72,25 @@ class SaveEnvironment(EnvironmentScripts):
     #: Creates the environment for this team, as its owner or an admin.
     #: An existing environment's owner never changes; saving one ignores it.
     team_id: str | None = Field(None, min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def distinct_action_names(self) -> SaveEnvironment:
+        """Refuse two actions that a task's panel would show under one name.
+
+        Names are compared trimmed and in any case, as the editor compares
+        them. Only a save is refused: a version saved before this rule still
+        loads and runs, and its next save needs the names changed.
+        """
+        numbers: dict[str, int] = {}
+        for number, action in enumerate(self.actions, start=1):
+            name = action.name.strip().lower()
+            if name in numbers:
+                raise EnvironmentInputError(
+                    f"Actions {numbers[name]} and {number} have the same name; "
+                    "give each action a name of its own"
+                )
+            numbers[name] = number
+        return self
 
 
 class GlobalInput(RevisionInput):

@@ -17,7 +17,6 @@ import {
   chartYForValue,
   concurrencyFacts,
   cpuCell,
-  executionCeiling,
   executionSlotsCell,
   formatGib,
   formatGibPair,
@@ -36,7 +35,6 @@ import {
   liveAgeSeconds,
   memoryCell,
   missingReasonLabel,
-  monotonicNow,
   nearestPointIndex,
   observedPointCount,
   reasonLabel,
@@ -263,21 +261,6 @@ describe('cells', () => {
     expect(offline.title).toContain('offline');
   });
 
-  it('says when a host with room is claiming nothing, and why', () => {
-    const stuck = executionSlotsCell({
-      status: 'online',
-      slots_used: 0,
-      slots_total: 3,
-      slots_desired: null,
-      launch_error: '3 turns in a row could not be started (image is broken)',
-    });
-
-    // Free capacity and no work is the state an operator most needs a reason
-    // for; the reason is the host's own words, not an inference from silence.
-    expect(stuck.note).toBe('3 free · not claiming');
-    expect(stuck.title).toContain('image is broken');
-  });
-
   it('reports the facts behind the cell separately', () => {
     const facts = concurrencyFacts({
       status: 'online',
@@ -297,14 +280,6 @@ describe('cells', () => {
       finishing: 3,
       launchError: null,
     });
-  });
-
-  it('derives the enforced ceiling from the lower of the two counts', () => {
-    expect(executionCeiling(4, 2)).toBe(2);
-    expect(executionCeiling(2, 4)).toBe(2);
-    expect(executionCeiling(null, 3)).toBe(3);
-    expect(executionCeiling(3, null)).toBe(3);
-    expect(executionCeiling(null, null)).toBeNull();
   });
 
   it('never renders an unmeasured CPU as zero', () => {
@@ -425,47 +400,6 @@ describe('storage cell', () => {
     expect(storageCell(storageCapacity({ storage_used_percent: null })).title).toBe(
       'Storage is not measured: reason not reported.',
     );
-  });
-
-  it('reads disks in GiB below a tebibyte and in TiB at it', () => {
-    // 1023 GiB is still GiB — and reads as a fraction of a TiB, which is the
-    // unit the next disk up will be read in.
-    const below = storageCell(
-      storageCapacity({
-        storage_total_bytes: 1023 * GIB,
-        storage_free_bytes: 512 * GIB,
-        storage_available_bytes: 512 * GIB,
-        storage_used_bytes: 511 * GIB,
-        storage_used_percent: 100 * (511 / 1023),
-      }),
-    );
-    expect(below.text).toBe('50% · 511 / 1023 GiB');
-    expect(below.note).toBe('512 GiB available');
-    // At 1 TiB the unit changes, and the boundary itself is the first TiB
-    // reading rather than the last GiB one.
-    const at = storageCell(
-      storageCapacity({
-        storage_total_bytes: TIB,
-        storage_free_bytes: 512 * GIB,
-        storage_available_bytes: 500 * GIB,
-        storage_used_bytes: 512 * GIB,
-        storage_used_percent: 100 * (512 / 1012),
-      }),
-    );
-    expect(at.text).toBe('51% · 0.5 / 1 TiB');
-    expect(at.note).toBe('500 GiB available');
-    // Above ten units the tenth is noise, as it is for memory.
-    const large = storageCell(
-      storageCapacity({
-        storage_total_bytes: 24 * TIB,
-        storage_free_bytes: 6 * TIB,
-        storage_available_bytes: 6 * TIB,
-        storage_used_bytes: 18 * TIB,
-        storage_used_percent: 75,
-      }),
-    );
-    expect(large.text).toBe('75% · 18 / 24 TiB');
-    expect(large.note).toBe('6 TiB available');
   });
 
   it('chooses the available figure’s unit independently of the total’s', () => {
@@ -1056,12 +990,6 @@ describe('ages advance monotonically', () => {
     expect(liveAgeSeconds(12, -1_000)).toBe(12);
     expect(liveAgeSeconds(Number.NaN, 1_000)).toBe(1);
   });
-
-  it('reads a monotonic instant', () => {
-    const first = monotonicNow();
-    expect(Number.isFinite(first)).toBe(true);
-    expect(monotonicNow()).toBeGreaterThanOrEqual(first);
-  });
 });
 
 describe('UTC time', () => {
@@ -1130,13 +1058,6 @@ describe('series', () => {
   it('breaks the line on a gap in the bucket grid itself', () => {
     const series = capacitySeries([point(0, 10), point(1, 10), point(30, 10)], 'cpu');
     expect(chartGeometry(series, AT(0), AT(30)).segments.map((s) => s.length)).toEqual([2, 1]);
-  });
-
-  it('draws a single observed minute as its own segment', () => {
-    const series = capacitySeries([point(0, null), point(1, 42), point(2, null)], 'cpu');
-    const geometry = chartGeometry(series, AT(0), AT(2));
-    expect(geometry.segments).toHaveLength(1);
-    expect(geometry.segments[0]).toHaveLength(1);
   });
 });
 

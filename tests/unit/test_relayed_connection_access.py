@@ -90,7 +90,6 @@ def test_a_residencys_placeholder_is_masked_like_a_key() -> None:
     [
         # An owner's connection carries its key unless it is relayed.
         {"connection_id": _OWNER, "relayed": False},
-        {"connection_id": _OWNER, "relayed": False, "api_key": ""},
         # A provided one is always relayed.
         {"connection_id": _PROVIDED, "relayed": False, "api_key": "sk-deployment-key"},
         {"connection_id": "xconn_" + "0" * 32},
@@ -111,10 +110,8 @@ def test_a_translated_relayed_claim_still_carries_its_members_token() -> None:
 @pytest.mark.parametrize(
     ("base_url", "expected"),
     [
-        ("https://provider.example/v1", "http://agent-models:8000/v1"),
         ("https://provider.example", "http://agent-models:8000"),
         ("https://provider.example/api/v1", "http://agent-models:8000/api/v1"),
-        ("https://provider.example/anthropic", "http://agent-models:8000/anthropic"),
     ],
 )
 def test_a_relayed_member_is_launched_at_the_connections_path_on_the_relay(

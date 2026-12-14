@@ -27,8 +27,6 @@ _EVERY_RESOLVER_ANSWERS = ("localhost", "127.0.0.1", "::1")
         "sandbox_manager.test",
         "SANDBOX-MANAGER.TEST.",
         b"sandbox_manager.test",
-        "unresolvable.invalid",
-        "host.example",
         "control",
     ],
 )

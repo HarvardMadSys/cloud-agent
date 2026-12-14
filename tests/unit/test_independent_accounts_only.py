@@ -8,6 +8,7 @@ that names no model connection is refused rather than run anywhere else.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,17 +51,6 @@ class _UntouchablePool:
         "cloud_agent.gateway",
         "cloud_agent.identity",
         "cloud_agent.grants",
-        "cloud_agent.visible_models",
-        "cloud_agent.model_ttft",
-        "cloud_agent.prompt_rewrite",
-        "cloud_agent.api.model_preferences",
-        "cloud_agent.api.admin_llm_requests",
-        "cloud_agent.api.admin_steps",
-        "cloud_agent.api.service_jobs",
-        "cloud_agent.application.grant_revocation",
-        "cloud_agent.storage.repositories.grants",
-        "cloud_agent.ports.grants",
-        "cloud_agent.providers.compute.host_inference",
         "cloud_agent_host.inference",
     ],
 )
@@ -89,6 +79,22 @@ async def test_the_app_serves_no_gateway_route():
         if "oncall" in path or "llm-request" in path or path.endswith("/model-ttft")
     ]
     assert not [path for path in paths if path.startswith("/admin/agent/steps")]
+
+
+async def test_the_prompt_rewrite_that_came_back_runs_on_a_model_connection():
+    """The Gateway-grant rewrite stays removed; this one calls the owner's chosen connection.
+
+    See "Automatic prompt optimization" in ``docs/developer/web-app.md``.
+    """
+    from cloud_agent.api import prompt_rewrite as api
+    from cloud_agent.application import prompt_rewrite as service
+
+    source = (inspect.getsource(api) + inspect.getsource(service)).lower()
+    assert "gateway" not in source and "grant" not in source
+    assert "/v1/agent/prompts/rewrite" in {
+        route.path
+        for route in api.router.routes  # type: ignore[attr-defined]
+    }
 
 
 async def test_startup_needs_the_account_key(monkeypatch):

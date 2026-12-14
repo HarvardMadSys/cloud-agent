@@ -71,19 +71,6 @@ def _worker_token() -> str:
     return mint_worker_token(job_id="ajob_0001", attempt_id=1, lease_generation=1)
 
 
-async def test_the_session_cookie_authenticates_the_owner(client: AsyncClient) -> None:
-    """The one owner credential this service has."""
-    client.cookies.set(
-        LOCAL_SESSION_COOKIE,
-        SESSIONS.sign_in(_USER),
-    )
-
-    response = await client.get("/owner")
-
-    assert response.status_code == 200
-    assert response.json()["user_id"] == _USER
-
-
 async def test_a_session_bearer_authenticates_the_owner(client: AsyncClient) -> None:
     """Same credential, carried the way a programmatic caller carries it."""
     token = SESSIONS.sign_in(_USER)

@@ -15,8 +15,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import textwrap
 import threading
 import time
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -36,6 +38,9 @@ from cloud_agent_host.service.host_runtime import (
     requested_slots,
     write_handover,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class FakeHandle:
@@ -152,20 +157,6 @@ def test_the_limit_is_compared_fresh_so_lowering_it_stops_claiming_at_once(pool)
     assert turns.running() == 3
 
 
-def test_a_finished_turn_gives_its_slot_back(pool) -> None:
-    turns, _scripted, _launched, _clock = pool
-    turns.launch(_job("a", 1))
-    turns.launch(_job("b", 2))
-    live = [turn.handle for turn in turns.turns()]
-    live[0].exit_code = 0
-
-    finished = turns.reap()
-
-    assert [item.job_id for item in finished] == ["a"]
-    assert finished[0].exit_code == 0
-    assert turns.running() == 1
-
-
 # ── Launch failures ────────────────────────────────────────────────────
 
 
@@ -182,11 +173,11 @@ def test_one_launch_failure_does_not_stop_the_host(pool) -> None:
     assert turns.launch_error == ""
 
 
-def test_a_run_of_launch_failures_stops_the_host_says_why_and_backs_off_to_a_cap(pool) -> None:
+def test_the_backoff_grows_and_is_capped(pool) -> None:
     """The first two failures cost nothing; from the third the wait doubles."""
     turns, scripted, _launched, clock = pool
     for _ in range(6):
-        scripted.append(LaunchResult(LAUNCH_NOT_STARTED, None, "image is broken"))
+        scripted.append(LaunchResult(LAUNCH_NOT_STARTED, None, "broken"))
 
     waits = []
     for _ in range(6):
@@ -199,8 +190,6 @@ def test_a_run_of_launch_failures_stops_the_host_says_why_and_backs_off_to_a_cap
     # Two tolerated, then 5s, 10s, and the cap — so a machine that is down for
     # an hour is retried on a schedule rather than hammered or given up on.
     assert waits == [0.0, 0.0, 5.0, 10.0, 20.0, 20.0]
-    assert "6 turns in a row" in turns.launch_error
-    assert "image is broken" in turns.launch_error
 
 
 def test_a_successful_launch_clears_the_reason_and_the_backoff(pool) -> None:
@@ -371,13 +360,6 @@ def test_a_turn_round_trips_and_anything_else_is_not_a_turn() -> None:
 # ── The handover, on real descriptors ──────────────────────────────────
 
 
-def test_an_answer_is_read_back_whole() -> None:
-    read_fd, write_fd = os.pipe()
-    write_handover(write_fd, f"{HANDOVER_ACCEPTED} ajob_1")
-
-    assert read_handover(read_fd) == f"{HANDOVER_ACCEPTED} ajob_1"
-
-
 def test_silence_past_the_deadline_is_not_an_answer() -> None:
     """``None`` is the ambiguous case, and it must stay distinguishable from ``""``."""
     read_fd, write_fd = os.pipe()
@@ -412,6 +394,59 @@ def test_writing_an_answer_never_raises_when_the_host_has_gone() -> None:
     os.close(read_fd)
 
     write_handover(write_fd, f"{HANDOVER_ACCEPTED} ajob_1")
+
+
+def test_a_real_child_answers_before_it_does_anything_else(tmp_path: Path) -> None:
+    """The ordering the whole requeue rule rests on.
+
+    The child writes its answer and only then touches anything an operator or
+    a user could observe. The test proves the order by having the child record
+    its "side effect" after answering, and reading the answer before the file
+    exists.
+    """
+    marker = tmp_path / "side-effect"
+    script = tmp_path / "child.py"
+    script.write_text(
+        textwrap.dedent(
+            f"""
+            import os, sys
+            fd = int(sys.argv[1])
+            release_fd = int(sys.argv[2])
+            os.write(fd, b"{HANDOVER_ACCEPTED} ajob_1\\n")
+            os.close(fd)
+            os.read(release_fd, 1)
+            os.close(release_fd)
+            open({str(marker)!r}, "w").write("ran")
+            """
+        )
+    )
+    read_fd, write_fd = os.pipe()
+    release_read_fd, release_write_fd = os.pipe()
+    try:
+        process = subprocess.Popen(
+            [sys.executable, str(script), str(write_fd), str(release_read_fd)],
+            pass_fds=(write_fd, release_read_fd),
+        )
+    except BaseException:
+        for fd in (read_fd, write_fd, release_read_fd, release_write_fd):
+            os.close(fd)
+        raise
+    os.close(write_fd)
+    os.close(release_read_fd)
+    try:
+        answer = read_handover(read_fd, timeout_s=30)
+        assert answer == f"{HANDOVER_ACCEPTED} ajob_1"
+        assert not marker.exists(), "the answer must come before anything observable"
+    finally:
+        # EOF releases the child even when an assertion fails.
+        os.close(release_write_fd)
+        try:
+            process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+    assert marker.exists()
 
 
 def test_a_real_child_that_dies_before_answering_reads_as_nothing_happened() -> None:

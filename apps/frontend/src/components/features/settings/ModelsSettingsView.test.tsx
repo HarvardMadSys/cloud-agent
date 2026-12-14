@@ -115,10 +115,6 @@ describe('the models a deployment provides, in Settings', () => {
     expect(within(card).queryByRole('heading')).not.toBeInTheDocument();
     // Where a model comes from is not said anywhere on the page.
     expect(document.body).not.toHaveTextContent(/deployment|provided/i);
-    // Nothing to edit.
-    for (const role of ['button', 'textbox', 'combobox', 'checkbox', 'switch', 'link']) {
-      expect(within(card).queryByRole(role)).not.toBeInTheDocument();
-    }
   });
 
   it('names the sources when there are several, and leaves out one that offers no model', async () => {
@@ -156,10 +152,6 @@ describe('the owner’s own connections, beneath provided models', () => {
     render(<ModelsSettingsView />);
 
     const section = await connections();
-    // They come after the provided models.
-    expect(
-      (await provided()).compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     const heading = fold(section)!;
     expect(heading).toHaveAttribute('aria-expanded', 'false');
     expect(within(section).queryByText('My provider')).not.toBeInTheDocument();

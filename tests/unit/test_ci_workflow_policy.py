@@ -124,8 +124,10 @@ def _cells(job: dict) -> list[dict]:
 
 
 def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
-    # The x64 image cells and Kata qualification use `chameleon` only.
-    # The rest prefer their self-hosted pool and fall back to a hosted VM.
+    # The x64 image cells and `mcp` run where the catalog says: `chameleon`
+    # for the runner and tunnel, a hosted VM for the sandbox. The arm64 cells
+    # prefer the arm64 pool. Kata qualification uses `chameleon` only. The
+    # rest prefer their self-hosted pool and fall back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
         "kata": ["self-hosted", "Linux", "X64", "chameleon"],
@@ -167,8 +169,6 @@ def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
 ) -> None:
     pools = POOLS_ONLINE if online else POOLS_OFFLINE
     for name, job in _document()["jobs"].items():
-        if name == "mcp":
-            continue  # pull requests only
         for cell in _cells(job):
             expected = _trusted_labels(name, cell, pools)
             assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
@@ -248,16 +248,15 @@ def test_the_cache_warmer_cannot_delay_ci() -> None:
     assert set(re.findall(r"workflow_id:\s*'([^']+)'", scripts)) == {WORKFLOW.name}
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_only_a_hosted_pull_request_imports_the_sandbox_layers(
-    event: str, runner_environment: str
-) -> None:
+def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_environment: str) -> None:
     """A cold hosted VM imports what dev exported; a warm persistent builder never does.
 
     On a persistent builder the import downloads layers it already holds. No cell
     exports, either: a pull request must not be able to write what another one
-    restores, and the persistent pools' uploads are too slow to carry it.
+    restores, and the persistent pools' uploads are too slow to carry it. A
+    push's cell imports from dev's scope, which no pull request can write.
     """
     jobs = _document()["jobs"]
     for name in ("artifacts", "mcp"):
@@ -268,9 +267,7 @@ def test_only_a_hosted_pull_request_imports_the_sandbox_layers(
             for cell in _cells(jobs[name]):
                 expected = (
                     SANDBOX_CACHE
-                    if event == "pull_request"
-                    and runner_environment == "github-hosted"
-                    and cell["name"] == "sandbox"
+                    if runner_environment == "github-hosted" and cell["name"] == "sandbox"
                     else ""
                 )
                 imported = _expression(
@@ -294,6 +291,51 @@ def test_the_gate_waits_for_every_ci_job() -> None:
     )
     for need in gate["needs"]:
         assert f"${{{{ needs.{need}.result }}}}" in report["env"]["RESULTS"], need
+
+
+@pytest.mark.parametrize(
+    ("event", "cancels"), [("pull_request", True), ("push", False), ("workflow_dispatch", False)]
+)
+def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bool) -> None:
+    """A dev push waits for the run in progress instead of cancelling it.
+
+    A pull request's new head supersedes the old one. A dev run is what releases
+    its commits, and cancelling it on every push released nothing while merges
+    kept arriving. GitHub keeps one run pending per group and replaces it with
+    each newer push, so a burst still comes down to two runs.
+    """
+    concurrency = _document()["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.event_name }}-${{ github.ref }}"
+    decides = concurrency["cancel-in-progress"]
+    assert isinstance(decides, str), "a fixed value cannot treat the events differently"
+    assert _expression(decides, event, {}) is cancels
+
+
+def test_every_ci_job_stops_within_an_hour() -> None:
+    """A queued push waits for the run in progress, however long a job in it takes.
+
+    Without a limit, a job stuck on a broken runner would hold every later push
+    for GitHub's 360-minute default. Cancelling on the next push used to be
+    what freed one.
+    """
+    for name, job in _document()["jobs"].items():
+        limit = job.get("timeout-minutes")
+        assert isinstance(limit, int) and 0 < limit <= 60, (name, limit)
+
+
+def test_the_release_waits_for_a_queued_ci_run_and_the_one_ahead_of_it() -> None:
+    """A push's CI run can wait for the whole run ahead of it, then take its own.
+
+    So the publish job's wait covers two runs at CI's largest job limit. A commit
+    that outlasts it is published by `workflow_run` instead, which attests no
+    sandbox once dev has moved past the commit, and Hosts refuse that release.
+    """
+    longest = max(job["timeout-minutes"] for job in _document()["jobs"].values())
+    wait = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]["ci"]
+    (verdict,) = [step for step in wait["steps"] if step.get("id") == "verdict"]
+    (deadline,) = re.findall(r"Date\.now\(\) \+ (\d+) \* 60 \* 1000", verdict["with"]["script"])
+    assert int(deadline) >= 2 * longest
+    assert wait["timeout-minutes"] > int(deadline)
 
 
 def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
@@ -701,9 +743,9 @@ def test_pull_request_builder_is_always_removed_after_the_artifact_job() -> None
     assert steps[-1] is cleanup[0]
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_sandbox_disk_cleanup_runs_only_for_hosted_pull_request_cells(
+def test_sandbox_disk_cleanup_runs_only_for_hosted_sandbox_cells(
     event: str, runner_environment: str
 ) -> None:
     """Persistent runners and other artifact cells must retain their SDKs and caches."""
@@ -711,11 +753,7 @@ def test_sandbox_disk_cleanup_runs_only_for_hosted_pull_request_cells(
     cleanup = [step for step in artifacts["steps"] if step.get("name", "").startswith("Free ")]
     assert len(cleanup) == 2
     for cell in _cells(artifacts):
-        expected = (
-            event == "pull_request"
-            and runner_environment == "github-hosted"
-            and cell["name"] == "sandbox"
-        )
+        expected = runner_environment == "github-hosted" and cell["name"] == "sandbox"
         for step in cleanup:
             assert (
                 _expression(step["if"], event, cell, runner_environment=runner_environment)
@@ -748,9 +786,8 @@ FREED = [
         (None, FREED),  # a df that says nothing is treated as a full disk
         (39 * GIB_IN_KIB, FREED),  # a private repository's runner
         (41 * GIB_IN_KIB, []),
-        (100 * GIB_IN_KIB, []),  # a public repository's runner after the build
     ],
-    ids=["unreadable", "tight", "just-enough", "public"],
+    ids=["unreadable", "tight", "just-enough"],
 )
 def test_sandbox_disk_cleanup_keeps_loaded_images_and_other_builder_caches(
     tmp_path: Path, available_kib: int | None, expected: list[str]
@@ -892,8 +929,9 @@ def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp
             assert reachable is False, where
             guarded += 1
     if path == WORKFLOW:
-        # The hosted sandbox cells' SDK cleanup, in `artifacts` and `mcp`: the
-        # check above did see the steps it exists for.
+        # The SDK cleanup that `artifacts` runs only on its hosted sandbox cell,
+        # seen through the image cells that run on a pool: the check above did
+        # see the step it exists for.
         assert guarded > 0
 
 

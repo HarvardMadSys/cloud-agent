@@ -16,8 +16,9 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useT } from '@/components/providers/LocaleProvider';
-import { keepInView, popoverContainer, useAnchoredPopover } from './anchoredPopover';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import {
   MENU_EMPTY,
@@ -276,6 +277,8 @@ interface MenuProps<T extends string> {
   current?: Entry<T>;
   value: T;
   listName: { label?: string; labelledBy?: string };
+  /** The page's language around the trigger, which its options are in. */
+  lang?: string;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onActive: (value: T) => void;
   onChoose: (entry: Entry<T>) => void;
@@ -292,17 +295,22 @@ function SelectMenu<T extends string>({
   current,
   value,
   listName,
+  lang,
   onKeyDown,
   onActive,
   onChoose,
   style,
 }: MenuProps<T>) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const activeId = current ? `${ids.base}option-${current.index}` : undefined;
+  // The menu's own words (its search box, "no results") are the interface's;
+  // its options are the page's.
+  const own = LOCALE_HTML_LANG[locale];
   return (
     <div
       ref={refs.popup}
       {...{ [MODAL_POPUP]: ids.trigger }}
+      lang={own}
       style={style}
       className={POPUP_CLASS}
       onKeyDown={onKeyDown}
@@ -325,6 +333,7 @@ function SelectMenu<T extends string>({
         ref={refs.list}
         id={ids.list}
         role="listbox"
+        lang={lang}
         aria-label={listName.label}
         aria-labelledby={listName.label ? undefined : listName.labelledBy}
         tabIndex={searchable ? undefined : 0}
@@ -361,7 +370,7 @@ function SelectMenu<T extends string>({
           );
         })}
         {!matches.length ? (
-          <p role="status" className={MENU_EMPTY}>
+          <p role="status" lang={own} className={MENU_EMPTY}>
             {t('picker.noResults')}
           </p>
         ) : null}
@@ -516,6 +525,7 @@ function SelectImpl<T extends string>(
   const [active, setActive] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [listLabel, setListLabel] = useState<string>();
+  const [listLang, setListLang] = useState<string>();
 
   const entries = flatten(options);
   const selected = entries.find((entry) => entry.value === value);
@@ -542,6 +552,7 @@ function SelectImpl<T extends string>(
     const node = trigger.current;
     if (!node || disabled) return;
     setListLabel(menuName(node, props['aria-label']));
+    setListLang(pageLanguage(node));
     // Inside a modal dialog the menu stays in its panel, so the dialog's
     // isolation and focus containment treat it as the dialog's own.
     setContainer(popoverContainer(node));
@@ -636,6 +647,7 @@ function SelectImpl<T extends string>(
         current={view.current}
         value={value}
         listName={{ label: listLabel, labelledBy: props['aria-labelledby'] }}
+        lang={listLang}
         onKeyDown={onPopupKeyDown}
         onActive={setActive}
         onChoose={choose}

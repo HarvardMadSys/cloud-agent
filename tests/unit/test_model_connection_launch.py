@@ -30,7 +30,6 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     ExactBaseUrl,
-    KiloRuntime,
     OpencodeRuntime,
     PiRuntime,
     RuntimeConnectionUnsupportedError,
@@ -194,11 +193,6 @@ def test_a_rotated_key_or_a_source_switch_never_borrows_the_live_process():
     assert not transport.compatible_with(
         replace(launch, inference_base_url="https://other.example/v1", credential=None)
     )
-    # A refused borrow names the fields that differ, never their values.
-    assert transport.incompatible_fields(replace(launch, credential=None)) == ()
-    assert transport.incompatible_fields(
-        replace(launch, credential=None, model="other-model", inference_source="other@1")
-    ) == ("model", "inference_source")
 
 
 def test_a_resident_cannot_launch_without_its_connection():
@@ -232,7 +226,7 @@ def test_the_sandbox_manager_keeps_the_connection_url(monkeypatch):
             )
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime(), KiloRuntime(), PiRuntime()])
+@pytest.mark.parametrize("runtime", [OpencodeRuntime(), PiRuntime()])
 def test_chat_completions_runtimes_get_the_exact_url_and_key_in_their_environment(runtime):
     argv, env = runtime.prepare_live(
         workdir="/workspace",

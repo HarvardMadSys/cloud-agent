@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelConnectionList, ModelSignInOffer } from '@/lib/api/modelConnections';
@@ -79,5 +79,29 @@ describe('ModelSignInCard', () => {
   it('offers nothing while a connection is being edited', () => {
     const { container } = render(<ModelSignInCard list={list(oneClick)} editing />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('keeps focus on the button while it works, ignoring a second press, and after a failure', async () => {
+    let fail!: (cause: Error) => void;
+    api.create.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    render(<ModelSignInCard list={list(oneClick)} editing={false} />);
+    const button = screen.getByRole('button', { name: 'Set up models' });
+    button.focus();
+    fireEvent.click(button);
+    // Disabled, it would lose focus to the page while the models are set up.
+    expect(button).toHaveTextContent('Setting up your models…');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error('Verifying your models took too long.')));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(button).toHaveAttribute('aria-disabled', 'false');
+    expect(button).toHaveFocus();
   });
 });

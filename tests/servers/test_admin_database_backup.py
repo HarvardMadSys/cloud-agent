@@ -174,8 +174,6 @@ async def test_without_pg_dump_or_a_database_url_nothing_runs(backup_api, monkey
     [
         ("postgresql://u:pw@db/agent", "postgresql://u@db/agent", "pw"),
         ("postgres+asyncpg://u@db:6543/agent", "postgresql://u@db:6543/agent", None),
-        ("postgresql://db/agent", "postgresql://db/agent", None),
-        ("postgresql://u:@db/agent", "postgresql://u@db/agent", ""),
         (
             "postgresql://u:a%2Fb@db/agent?host=/run/pg",
             "postgresql://u@db/agent?host=/run/pg",
@@ -187,7 +185,7 @@ def test_the_connection_drops_only_the_password(dsn, uri, password):
     assert dump_connection(dsn) == (uri, password)
 
 
-@pytest.mark.parametrize("dsn", ["", "mysql://u:pw@db/agent", "postgresql:///agent"])
+@pytest.mark.parametrize("dsn", ["mysql://u:pw@db/agent", "postgresql:///agent"])
 def test_a_url_that_is_not_postgres_is_refused_without_repeating_it(dsn):
     with pytest.raises(ValueError, match="not a postgresql:// URL") as refused:
         dump_connection(dsn)

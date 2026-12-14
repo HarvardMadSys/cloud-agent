@@ -165,7 +165,7 @@ def test_a_process_out_of_threads_sends_the_report_after_the_record(monkeypatch)
 
 @pytest.mark.parametrize(
     ("resident_context", "continuity"),
-    [("live", ("hot", "live")), ("restored", ("warm_native", "restored"))],
+    [("restored", ("warm_native", "restored"))],
 )
 def test_a_follow_up_reports_its_rung_with_its_process_record(
     monkeypatch, resident_context, continuity

@@ -1,7 +1,8 @@
 // A conversation's composer: its send, queue and steer actions, the options
 // that hold its secondary prompt controls, and the To-dos strip above it; and
 // the task page's frame around it: the view switcher, run controls, workspace
-// toggle and tabs, and the line a queued turn shows before it starts.
+// toggle and tabs, the line a queued turn shows before it starts, and what the
+// page says while a task loads or when it cannot.
 
 export const composerEn = {
   'composer.send': 'Send',
@@ -12,7 +13,7 @@ export const composerEn = {
   'composer.steerHint': 'Send into the current turn — {keys}',
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
-  'composer.followUpPlaceholder': 'Message or run a task, / commands, @ files or sessions',
+  'composer.followUpPlaceholder': 'Message or run a task, / commands',
   'composer.contextLost': 'Unable to reconnect this chat',
   'composer.runtimeNew': 'Start a new chat · {runtime}',
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
@@ -22,6 +23,20 @@ export const composerEn = {
   'composer.todosPending': '{count} pending',
   'composer.todosCompleted': '{count} completed',
   'composer.todosCount': '{count} total',
+  // Why the service would not optimize a prompt, by its codes
+  // (`lib/api/promptRewrite.ts`): in English, as the service says it.
+  'rewrite.refused.running': 'An optimization of yours is still running. Wait for it or cancel it.',
+  'rewrite.refused.limit': 'Too many optimizations in the last hour. Try again later.',
+  'rewrite.refused.quota':
+    "The model's quota or request limit was reached. Please try again later.",
+  'rewrite.refused.unavailable':
+    'Prompt optimization is temporarily unavailable. Please try again.',
+  'rewrite.refused.model':
+    'The selected model cannot be used for prompt optimization. Choose another model.',
+  'rewrite.refused.starting': 'The selected model is starting up. Please try again shortly.',
+  'rewrite.refused.incomplete':
+    'The model did not return a complete optimized prompt. Please try again.',
+  'rewrite.refused.request': 'Check the draft, the model and the answers.',
   'jobPage.views': 'Run views',
   // The buttons capitalize these with CSS, so their accessible names stay
   // lowercase, as people's screen readers and the page's tests already know them.
@@ -40,4 +55,9 @@ export const composerEn = {
   'jobPage.waitingToStart': 'Waiting to start',
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
+  'jobPage.loading': 'Loading job…',
+  'jobPage.loadFailed': 'Could not load this job',
+  'jobPage.notFound': 'Job not found',
+  'jobPage.notFoundBody': 'It may have been pruned, or the link is stale.',
+  'jobPage.backHome': 'Back to Agents',
 };

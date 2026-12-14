@@ -157,6 +157,9 @@ class ClaimedJob:
     turn_attachment_count: int = 0
     #: What the platform wrapped the prompt in, by size (``started`` carries it).
     context_injections: tuple[dict[str, Any], ...] = ()
+    #: Whether settlement gives the control plane the notes the chat's CLI
+    #: keeps: unless the repository's owner turned importing them off.
+    native_memory_import: bool = False
 
     @classmethod
     def from_response(cls, body: dict[str, Any]) -> ClaimedJob:
@@ -207,6 +210,7 @@ class ClaimedJob:
             thread_attachment_count=int(body["thread_attachment_count"]),
             turn_attachment_count=int(body["turn_attachment_count"]),
             context_injections=_context_injections(body.get("context_injections")),
+            native_memory_import=body.get("native_memory_import") is True,
         )
 
     def started_context_fields(self) -> dict[str, Any]:

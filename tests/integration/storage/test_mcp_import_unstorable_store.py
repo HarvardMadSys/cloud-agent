@@ -14,7 +14,12 @@ from typing import Any
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.unit.test_mcp_import_unstorable_text import CHARACTERS, FIELDS
+from tests.unit.test_mcp_import_unstorable_text import (
+    CHARACTERS,
+    FIELDS,
+    TOML_NUL,
+    TOML_NUL_REFUSAL,
+)
 
 from cloud_agent.api import mcp_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -66,6 +71,14 @@ async def test_a_paste_postgres_cannot_store_saves_nothing(
     assert response.json()["detail"]["error"]["message"] == (
         f"{where} holds {what}, which cannot be saved"
     )
+    assert await _labels(job_store) == []
+
+
+async def test_a_nul_escaped_in_toml_saves_nothing(job_store) -> None:
+    response = await _save(job_store, TOML_NUL)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"]["error"]["message"] == TOML_NUL_REFUSAL
     assert await _labels(job_store) == []
 
 

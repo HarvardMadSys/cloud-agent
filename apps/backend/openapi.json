@@ -452,7 +452,8 @@
           "provider_id": {
             "enum": [
               "existing_ssh",
-              "cloudlab"
+              "cloudlab",
+              "chameleon"
             ],
             "title": "Provider Id",
             "type": "string"
@@ -660,7 +661,8 @@
           "provider_id": {
             "enum": [
               "existing_ssh",
-              "cloudlab"
+              "cloudlab",
+              "chameleon"
             ],
             "title": "Provider Id",
             "type": "string"
@@ -5909,6 +5911,11 @@
             "title": "Memories",
             "type": "array"
           },
+          "native_import": {
+            "default": false,
+            "title": "Native Import",
+            "type": "boolean"
+          },
           "repo": {
             "anyOf": [
               {
@@ -5975,7 +5982,8 @@
           "origin": {
             "enum": [
               "agent",
-              "manual"
+              "manual",
+              "native"
             ],
             "title": "Origin",
             "type": "string"
@@ -8447,6 +8455,17 @@
             ],
             "title": "Cache Read Tokens"
           },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
           "failed_tool_calls": {
             "title": "Failed Tool Calls",
             "type": "integer"
@@ -8522,6 +8541,17 @@
           "turns": {
             "title": "Turns",
             "type": "integer"
+          },
+          "uncached_input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncached Input Tokens"
           },
           "wall_seconds": {
             "title": "Wall Seconds",
@@ -10407,7 +10437,7 @@
       },
       "CloudLabAutoscalingPolicy": {
         "additionalProperties": false,
-        "description": "Desired singleton policy; provider secrets remain connection references.",
+        "description": "Desired singleton policy; provider secrets remain connection references.\n\nOne provider at a time grows the pool: CloudLab experiments or Chameleon\nleases. The provider can change only while the pool has no live member.",
         "properties": {
           "configuration": {
             "additionalProperties": true,
@@ -10461,6 +10491,15 @@
             "minimum": 0.0,
             "title": "Min Hosts",
             "type": "integer"
+          },
+          "provider_id": {
+            "default": "cloudlab",
+            "enum": [
+              "cloudlab",
+              "chameleon"
+            ],
+            "title": "Provider Id",
+            "type": "string"
           },
           "renewal_policy": {
             "$ref": "#/components/schemas/RenewalPolicy"
@@ -16834,7 +16873,10 @@
             "type": "string"
           },
           "provider_id": {
-            "const": "cloudlab",
+            "enum": [
+              "cloudlab",
+              "chameleon"
+            ],
             "title": "Provider Id",
             "type": "string"
           },
@@ -18934,6 +18976,52 @@
           "runtimes"
         ],
         "title": "ModelStatusView",
+        "type": "object"
+      },
+      "NativeImportSetting": {
+        "additionalProperties": false,
+        "description": "Turn importing one repository's sandbox notes into its memory on or off.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "repo": {
+            "maxLength": 140,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "enabled"
+        ],
+        "title": "NativeImportSetting",
+        "type": "object"
+      },
+      "NativeMemoryNote": {
+        "additionalProperties": false,
+        "description": "One note as the host read it: its file name and its text.",
+        "properties": {
+          "content": {
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\\.md$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "NativeMemoryNote",
         "type": "object"
       },
       "NodeRegistrationRequest": {
@@ -23652,7 +23740,7 @@
                 "type": "null"
               }
             ],
-            "description": "s3://<bucket>/cloud-agent/sandbox. Omit it to keep the stored destination. Checkpoints and environment snapshots are read back by object version, so those stored in a previous bucket are not restored after a change.",
+            "description": "s3://<bucket>/cloud-agent/sandbox. Omit it to keep the stored destination. The bucket is set once: checkpoints and environment snapshots are read back by object version from the bucket the policy names, so a change is refused (409, archive_bucket_locked) while the bucket holds one that may still be read back or deleted. Moving a deployment to another bucket is not supported.",
             "title": "S3 Uri"
           }
         },
@@ -27230,11 +27318,15 @@
         "type": "object"
       },
       "WorkSuggestion": {
-        "description": "An actionable improvement supported by recent requests.",
+        "description": "An actionable improvement supported by recent requests.\n\nThe text is English. ``count`` is the number its reason gives, so a client\ncan word a suggestion it knows by ``id`` in its reader's language.",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -27253,7 +27345,8 @@
           "id",
           "title",
           "reason",
-          "action"
+          "action",
+          "count"
         ],
         "title": "WorkSuggestion",
         "type": "object"
@@ -27643,6 +27736,11 @@
                 "type": "null"
               }
             ]
+          },
+          "native_memory_import": {
+            "default": false,
+            "title": "Native Memory Import",
+            "type": "boolean"
           },
           "parent_job_id": {
             "anyOf": [
@@ -28132,6 +28230,82 @@
           "result"
         ],
         "title": "WorkerMeasurementResponse",
+        "type": "object"
+      },
+      "WorkerNativeMemoriesRequest": {
+        "additionalProperties": false,
+        "description": "The notes a chat's agent keeps in its sandbox, as the turn left them.",
+        "properties": {
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/NativeMemoryNote"
+            },
+            "maxItems": 64,
+            "title": "Notes",
+            "type": "array"
+          },
+          "runtime": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "notes"
+        ],
+        "title": "WorkerNativeMemoriesRequest",
+        "type": "object"
+      },
+      "WorkerNativeMemoriesResponse": {
+        "description": "What became of the notes.\n\n``state`` is ``imported``, or why nothing was: the chat has no repository\n(``no_repository``), its repository's memory is off (``memory_off``), its\nowner turned importing off for that repository (``import_off``), or the\njob was stopped or its chat deleted (``stopped``). Once imported, how many\nnotes made a new memory (``imported``), replaced their own earlier import\n(``replaced``), matched an active memory (``linked``), were imported\nbefore (``known``), or found the repository's memory full of the owner's\nown (``full``). ``unusable`` notes made no memory.",
+        "properties": {
+          "full": {
+            "default": 0,
+            "title": "Full",
+            "type": "integer"
+          },
+          "imported": {
+            "default": 0,
+            "title": "Imported",
+            "type": "integer"
+          },
+          "known": {
+            "default": 0,
+            "title": "Known",
+            "type": "integer"
+          },
+          "linked": {
+            "default": 0,
+            "title": "Linked",
+            "type": "integer"
+          },
+          "replaced": {
+            "default": 0,
+            "title": "Replaced",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "imported",
+              "no_repository",
+              "memory_off",
+              "import_off",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unusable": {
+            "default": 0,
+            "title": "Unusable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "WorkerNativeMemoriesResponse",
         "type": "object"
       },
       "WorkerProcessObservation": {
@@ -30176,7 +30350,7 @@
         "summary": "Cloudlab Autoscaling"
       },
       "put": {
-        "description": "Compare and replace the singleton CloudLab autoscaling policy.",
+        "description": "Compare and replace the singleton autoscaling policy.",
         "operationId": "set_cloudlab_autoscaling_admin_agent_compute_autoscaling_cloudlab_put",
         "parameters": [
           {
@@ -34522,7 +34696,7 @@
         "summary": "Get Sandbox Archive Settings"
       },
       "put": {
-        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. The control plane signs every archive request a host\nmakes, with a saved access key, which is encrypted at rest and never\nreturned or sent to a host, or else with its own workload identity, which\nstill requires the bucket owner and KMS key.",
+        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. The bucket is set once: a change is refused (409,\n``archive_bucket_locked``) while the current bucket holds a checkpoint of a\nsandbox that is not lost and whose deletion has not completed, or an\nenvironment snapshot. Moving a deployment to another bucket is not\nsupported. The control plane signs every archive request a host makes, with\na saved access key, which is encrypted at rest and never returned or sent\nto a host, or else with its own workload identity, which still requires the\nbucket owner and KMS key.",
         "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
         "parameters": [
           {
@@ -37341,7 +37515,7 @@
     },
     "/v1/agent/changes": {
       "get": {
-        "description": "Stream the caller's changed jobs and conversations as SSE.\n\nEvents: ``hello`` and ``resync`` carry ``{\"live\": bool}``; ``job`` and\n``thread`` carry the row's current values and its ``revision``, or\n``{\"id\": ..., \"deleted\": true}`` once it is gone; ``usage`` carries the\njob's ``{\"id\": ..., \"usage\": ...}`` as ``GET /v1/agent/jobs/{id}/usage``\nreturns it; ``mcp`` (a job) and ``queue`` (a conversation) carry only\n``{\"id\": ...}``: read that again. 404 where this\nprocess pushes nothing, which a tab treats as \"keep reading on a clock\".\nThe stream ends after at most ``OWNER_STREAM_MAX_S`` (15 minutes); the tab\nreconnects, is admitted again, and its ``hello`` has it read its lists.\n429 when the account already holds as many streams as this process allows\none account (:mod:`cloud_agent.api._stream_slots`).",
+        "description": "Stream the caller's changed jobs and conversations as SSE.\n\nEvents: ``hello`` and ``resync`` carry ``{\"live\": bool}``; ``job`` and\n``thread`` carry the row's current values and its ``revision``, or\n``{\"id\": ..., \"deleted\": true}`` once it is gone; ``usage`` carries the\njob's ``{\"id\": ..., \"usage\": ...}`` as ``GET /v1/agent/jobs/{id}/usage``\nreturns it; ``mcp`` (a job) and ``queue`` and ``question`` (a conversation) carry only\n``{\"id\": ...}``: read that again. 404 where this\nprocess pushes nothing, which a tab treats as \"keep reading on a clock\".\nThe stream ends after at most ``OWNER_STREAM_MAX_S`` (15 minutes); the tab\nreconnects, is admitted again, and its ``hello`` has it read its lists.\n429 when the account already holds as many streams as this process allows\none account (:mod:`cloud_agent.api._stream_slots`).",
         "operationId": "stream_owner_changes_v1_agent_changes_get",
         "parameters": [
           {
@@ -44647,6 +44821,66 @@
         ]
       }
     },
+    "/v1/agent/memories/settings/native-import": {
+      "put": {
+        "description": "Import the notes Claude Code keeps in this repository's chats, or stop.\n\nOn until the owner turns it off. Turning it off stops the imports; the\nmemories already imported stay until the owner removes them.",
+        "operationId": "set_native_import_v1_agent_memories_settings_native_import_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeImportSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMemoryScopeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Native Import",
+        "tags": [
+          "agent-memory"
+        ]
+      }
+    },
     "/v1/agent/memories/{memory_id}": {
       "delete": {
         "description": "Delete one memory permanently.",
@@ -50727,6 +50961,121 @@
           }
         },
         "summary": "Worker Record Measurement"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/native-memories": {
+      "post": {
+        "description": "Import the memories a turn's sandbox notes make into its chat's repository memory.",
+        "operationId": "worker_import_native_memories_v1_agent_worker_jobs__job_id__native_memories_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerNativeMemoriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerNativeMemoriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Import Native Memories"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/questions:changed": {
+      "post": {
+        "description": "Wake owner question readers for this attempt's exact conversation.",
+        "operationId": "worker_notify_question_change_v1_agent_worker_jobs__job_id__questions_changed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Notify Question Change"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/release": {

@@ -4,12 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import {
   getCloudLabAutoscaling,
-  getCloudLabPreferredNodes,
   updateCloudLabAutoscaling,
   type CloudLabAutoscalingMember,
   type CloudLabAutoscalingPolicy,
   type CloudLabAutoscalingSnapshot,
-  type CloudLabPreferredNodesSnapshot,
   type ComputeCatalog,
   type ComputeConnection,
   type RenewalPolicy,
@@ -17,6 +15,20 @@ import {
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { Select } from '@/components/ui/Select';
 
+import {
+  AUTOSCALING_PROVIDERS,
+  connectionOptions,
+  defaultNodeTypes as providerNodeTypes,
+  fieldDefault,
+  NumericField,
+  Section,
+  type AutoscalingProviderId,
+} from './autoscaling-ui';
+import ChameleonLeaseSettings, { CHAMELEON_OPTIONAL_KEYS } from './ChameleonLeaseSettings';
+import CloudLabExperimentSettings, {
+  bindingsHaveValues,
+  parseBindings,
+} from './CloudLabExperimentSettings';
 import {
   absoluteTime,
   buttonClass,
@@ -44,62 +56,18 @@ const PROVISIONING_STATES = new Set([
 ]);
 const RETIRING_STATES = new Set(['releasing', 'retiring']);
 
-function asDraft(policy: CloudLabAutoscalingPolicy, defaultNodeTypes: string[]): Draft {
+type NodeTypeDefaults = Record<AutoscalingProviderId, string[]>;
+
+function asDraft(policy: CloudLabAutoscalingPolicy, defaults: NodeTypeDefaults): Draft {
   return {
     policy,
     bindings: JSON.stringify(policy.configuration.bindings ?? {}, null, 2),
-    nodeTypes: (policy.configuration.node_types ?? defaultNodeTypes).join('\n'),
+    nodeTypes: (policy.configuration.node_types ?? defaults[policy.provider_id]).join('\n'),
   };
 }
 
 function signature(draft: Draft): string {
   return JSON.stringify(draft);
-}
-
-function parseBindings(value: string): Record<string, unknown> {
-  const parsed = JSON.parse(value) as unknown;
-  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') {
-    throw new Error('Profile parameters must be a JSON object.');
-  }
-  return parsed as Record<string, unknown>;
-}
-
-function bindingsHaveValues(value: string): boolean {
-  try {
-    return Object.keys(parseBindings(value)).length > 0;
-  } catch {
-    return value.trim().length > 0;
-  }
-}
-
-function selectedNodeType(value: string, binding: string): string | null {
-  try {
-    const selected = parseBindings(value)[binding];
-    return typeof selected === 'string' ? selected : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Saved connections to choose from; one not yet verified is listed but cannot be chosen. */
-function connectionOptions(connections: ComputeConnection[]) {
-  return [
-    { value: '', label: 'Select…' },
-    ...connections.map((connection) => ({
-      value: connection.id,
-      label: `${connection.name}${connection.status === 'verified' ? '' : ' (not verified)'}`,
-      disabled: connection.status !== 'verified',
-    })),
-  ];
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-4 border-t border-border pt-5" aria-label={title}>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  );
 }
 
 function Count({ label, value }: { label: string; value: ReactNode }) {
@@ -108,37 +76,6 @@ function Count({ label, value }: { label: string; value: ReactNode }) {
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-1 text-lg font-semibold">{value}</dd>
     </div>
-  );
-}
-
-function NumericField({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <Field label={label}>
-      <input
-        className={inputClass}
-        type="number"
-        required
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </Field>
   );
 }
 
@@ -197,23 +134,16 @@ export default function CloudLabAutoscaling({
   connections: ComputeConnection[];
   activeHost: string | null;
 }) {
-  const cloudLabFields = catalog.providers.find((provider) => provider.id === 'cloudlab')?.fields;
-  const nodeTypesDefault = cloudLabFields?.find((field) => field.key === 'node_types')?.default;
-  const defaultNodeTypes = useMemo(
-    () =>
-      Array.isArray(nodeTypesDefault)
-        ? nodeTypesDefault.filter((item): item is string => typeof item === 'string')
-        : [],
-    [nodeTypesDefault],
+  const nodeTypeDefaults = useMemo<NodeTypeDefaults>(
+    () => ({
+      cloudlab: providerNodeTypes(catalog, 'cloudlab'),
+      chameleon: providerNodeTypes(catalog, 'chameleon'),
+    }),
+    [catalog],
   );
-  const bindingDefault = cloudLabFields?.find(
-    (field) => field.key === 'node_type_binding',
-  )?.default;
+  const bindingDefault = fieldDefault(catalog, 'cloudlab', 'node_type_binding');
   const defaultNodeTypeBinding = typeof bindingDefault === 'string' ? bindingDefault : 'phystype';
   const [snapshot, setSnapshot] = useState<CloudLabAutoscalingSnapshot | null>(null);
-  const [availability, setAvailability] = useState<CloudLabPreferredNodesSnapshot | null>(null);
-  const [availabilityLoading, setAvailabilityLoading] = useState(true);
-  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -224,7 +154,6 @@ export default function CloudLabAutoscaling({
   const draftRef = useRef<Draft | null>(null);
   const baseline = useRef<string | null>(null);
   const loadGeneration = useRef(0);
-  const availabilityGeneration = useRef(0);
   const savingRef = useRef(false);
 
   const updateDraft = useCallback((change: (current: Draft) => Draft) => {
@@ -241,14 +170,14 @@ export default function CloudLabAutoscaling({
       const current = draftRef.current;
       const unchanged = current !== null && signature(current) === baseline.current;
       if (replaceDraft || current === null || unchanged) {
-        const nextDraft = asDraft(next.policy, defaultNodeTypes);
+        const nextDraft = asDraft(next.policy, nodeTypeDefaults);
         draftRef.current = nextDraft;
         baseline.current = signature(nextDraft);
         setDraft(nextDraft);
         setConflict(false);
       }
     },
-    [defaultNodeTypes],
+    [nodeTypeDefaults],
   );
 
   const load = useCallback(
@@ -274,29 +203,6 @@ export default function CloudLabAutoscaling({
     [acceptSnapshot],
   );
 
-  const loadAvailability = useCallback(async (signal?: AbortSignal) => {
-    const generation = ++availabilityGeneration.current;
-    try {
-      const next = await getCloudLabPreferredNodes(signal);
-      if (!mounted.current || generation !== availabilityGeneration.current) return;
-      setAvailability(next);
-      setAvailabilityError(null);
-    } catch (nextError) {
-      if (
-        !mounted.current ||
-        generation !== availabilityGeneration.current ||
-        (nextError instanceof DOMException && nextError.name === 'AbortError')
-      )
-        return;
-      setAvailability(null);
-      setAvailabilityError(getErrorMessage(nextError));
-    } finally {
-      if (mounted.current && generation === availabilityGeneration.current) {
-        setAvailabilityLoading(false);
-      }
-    }
-  }, []);
-
   useEffect(() => {
     mounted.current = true;
     const controller = new AbortController();
@@ -310,16 +216,6 @@ export default function CloudLabAutoscaling({
       clearInterval(timer);
     };
   }, [load]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadAvailability(controller.signal);
-    const timer = setInterval(() => document.hidden || void loadAvailability(), 60_000);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [loadAvailability]);
 
   const changePolicy = (
     change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy,
@@ -337,6 +233,22 @@ export default function CloudLabAutoscaling({
       ...policy,
       configuration: change(policy.configuration),
     }));
+  const changeDraftText = (key: 'nodeTypes' | 'bindings', value: string) => {
+    updateDraft((current) => ({ ...current, [key]: value }));
+    setSaved(false);
+    setError(null);
+  };
+  /** A pool changes provider only while empty; the old provider's settings do not carry over. */
+  const changeProvider = (provider: AutoscalingProviderId) => {
+    updateDraft((current) => ({
+      ...current,
+      policy: { ...current.policy, provider_id: provider, connection_id: null, configuration: {} },
+      bindings: '{}',
+      nodeTypes: nodeTypeDefaults[provider].join('\n'),
+    }));
+    setSaved(false);
+    setError(null);
+  };
   const changeRenewalPolicy = (change: (renewal: RenewalPolicy) => RenewalPolicy) =>
     changePolicy((policy) => ({
       ...policy,
@@ -356,8 +268,10 @@ export default function CloudLabAutoscaling({
     minutes: number,
   ) => changeRenewalPolicy((renewal) => ({ ...renewal, [field]: minutes * 60 }));
 
+  const providerId = draft?.policy.provider_id ?? 'cloudlab';
+  const providerLabel = providerId === 'chameleon' ? 'Chameleon' : 'CloudLab';
   const accountConnections = connections.filter(
-    (connection) => connection.provider_id === 'cloudlab',
+    (connection) => connection.provider_id === providerId,
   );
   const sshConnections = connections.filter(
     (connection) => connection.provider_id === 'existing_ssh',
@@ -371,7 +285,7 @@ export default function CloudLabAutoscaling({
   }, [catalog.deployment_profiles, draft?.policy.deployment_profiles]);
 
   if (loading && !draft) {
-    return <p role="status">Loading CloudLab auto-scaling settings…</p>;
+    return <p role="status">Loading auto-scaling settings…</p>;
   }
   if (!draft || !snapshot) {
     return (
@@ -393,7 +307,8 @@ export default function CloudLabAutoscaling({
     !policy.enabled &&
     JSON.stringify({ ...policy, enabled: true }) === JSON.stringify(snapshot.policy) &&
     bindingsDraft === JSON.stringify(snapshot.policy.configuration.bindings ?? {}, null, 2) &&
-    nodeTypesDraft === (snapshot.policy.configuration.node_types ?? defaultNodeTypes).join('\n');
+    nodeTypesDraft ===
+      (snapshot.policy.configuration.node_types ?? nodeTypeDefaults[providerId]).join('\n');
   const configurationStarted = Boolean(
     policy.enabled ||
     policy.max_hosts ||
@@ -403,7 +318,7 @@ export default function CloudLabAutoscaling({
     Object.entries(policy.configuration).some(
       ([key, value]) => key !== 'bindings' && value !== '' && value !== null && value !== undefined,
     ) ||
-    draft.nodeTypes !== defaultNodeTypes.join('\n') ||
+    draft.nodeTypes !== nodeTypeDefaults[providerId].join('\n') ||
     bindingsHaveValues(bindingsDraft),
   );
   const requiredProfiles = policy.max_hosts;
@@ -432,7 +347,7 @@ export default function CloudLabAutoscaling({
     );
   }
   if (configurationStarted && account?.status !== 'verified') {
-    configurationBlockers.push('Select a verified CloudLab account connection.');
+    configurationBlockers.push(`Select a verified ${providerLabel} account connection.`);
   }
   if (configurationStarted && ssh?.status !== 'verified') {
     configurationBlockers.push('Select a verified SSH key connection.');
@@ -446,7 +361,7 @@ export default function CloudLabAutoscaling({
     );
   }
   if (!configurationStarted && account?.status !== 'verified') {
-    enableBlockers.push('Select a verified CloudLab account connection.');
+    enableBlockers.push(`Select a verified ${providerLabel} account connection.`);
   }
   if (!configurationStarted && ssh?.status !== 'verified') {
     enableBlockers.push('Select a verified SSH key connection.');
@@ -473,33 +388,10 @@ export default function CloudLabAutoscaling({
     });
   }
   const dirty = signature(draft) !== baseline.current;
+  // Released members stay listed; any other member keeps the provider it was created with.
+  const providerLocked = snapshot.members.some((member) => member.state !== 'released');
   const profileSet = new Set(policy.deployment_profiles);
   const nodeTypeBinding = policy.configuration.node_type_binding ?? defaultNodeTypeBinding;
-  const selectedType = selectedNodeType(bindingsDraft, nodeTypeBinding);
-
-  function choosePreferredNode(nodeType: string) {
-    try {
-      const bindings = parseBindings(bindingsDraft);
-      const nextBindings = JSON.stringify({ ...bindings, [nodeTypeBinding]: nodeType }, null, 2);
-      updateDraft((current) => ({ ...current, bindings: nextBindings }));
-      setSaved(false);
-      setError(null);
-    } catch {
-      setError('Fix Profile parameters JSON before selecting a preferred node type.');
-    }
-  }
-
-  function useOrderedPreferences() {
-    try {
-      const bindings = parseBindings(bindingsDraft);
-      delete bindings[nodeTypeBinding];
-      updateDraft((current) => ({ ...current, bindings: JSON.stringify(bindings, null, 2) }));
-      setSaved(false);
-      setError(null);
-    } catch {
-      setError('Fix Profile parameters JSON before restoring the preferred order.');
-    }
-  }
 
   async function submit() {
     if (savingRef.current) return;
@@ -515,26 +407,23 @@ export default function CloudLabAutoscaling({
       }
       if (saveBlockers.length) throw new Error(saveBlockers[0]);
       if (policy.enabled && enableBlockers.length) throw new Error(enableBlockers[0]);
-      const parsed = parseBindings(bindingsDraft);
+      const chameleon = providerId === 'chameleon';
+      const parsed = chameleon ? {} : parseBindings(bindingsDraft);
       const { revision, ...writePolicy } = policy;
       let configuration: CloudLabAutoscalingPolicy['configuration'] = {};
       if (configurationStarted) {
         const cleanedConfiguration = { ...writePolicy.configuration };
-        for (const key of [
-          'project',
-          'group',
-          'profile_project',
-          'profile_name',
-          'ssh_username',
-        ] as const) {
+        const optional = chameleon
+          ? CHAMELEON_OPTIONAL_KEYS
+          : (['project', 'group', 'profile_project', 'profile_name', 'ssh_username'] as const);
+        for (const key of optional) {
           if (cleanedConfiguration[key] === '') delete cleanedConfiguration[key];
         }
         configuration = {
           ...cleanedConfiguration,
-          bindings: parsed,
           node_types: parseStringList(nodeTypesDraft),
-          node_type_binding: nodeTypeBinding,
           host_key_source: 'registration',
+          ...(chameleon ? {} : { bindings: parsed, node_type_binding: nodeTypeBinding }),
         };
       }
       let requestPolicy = writePolicy;
@@ -578,12 +467,13 @@ export default function CloudLabAutoscaling({
         <div className="rounded-xl border border-border bg-surface p-4 text-sm leading-6">
           <p>
             Manual servers stay independent from this pool. Turning auto-scaling off only pauses new
-            decisions; it does not release experiments or change manually allocated servers.
+            decisions; it does not release experiments or leases, or change manually allocated
+            servers.
           </p>
           <p className="mt-2 text-muted">
-            CloudLab nodes use first-boot host-key registration. Each concurrent Host needs its own
-            deployment profile. Lease rotation is not available for auto-scaled members in this
-            version.
+            Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
+            concurrent Host needs its own deployment profile. Lease rotation is not available for
+            auto-scaled members in this version.
           </p>
         </div>
 
@@ -664,9 +554,9 @@ export default function CloudLabAutoscaling({
               }
             />
             <span>
-              <span className="block font-medium">Enable CloudLab auto-scaling</span>
+              <span className="block font-medium">Enable {providerLabel} auto-scaling</span>
               <span className="mt-1 block text-xs text-muted">
-                The control plane creates pool experiments only after sustained queue pressure.
+                The control plane adds pool Hosts only after sustained queue pressure.
               </span>
             </span>
           </label>
@@ -696,7 +586,25 @@ export default function CloudLabAutoscaling({
         </Section>
 
         <Section title="Credentials and deployment profiles">
-          <Field label="Verified CloudLab account">
+          <Field label="Provider">
+            <Select
+              className={inputClass}
+              value={providerId}
+              disabled={providerLocked}
+              onValueChange={(next) => changeProvider(next as AutoscalingProviderId)}
+              options={AUTOSCALING_PROVIDERS.map((id) => ({
+                value: id,
+                label: catalog.providers.find((entry) => entry.id === id)?.label ?? id,
+                disabled: !catalog.providers.some((entry) => entry.id === id),
+              }))}
+            />
+          </Field>
+          {providerLocked && (
+            <p className="text-xs text-muted">
+              Release every auto-scaled Host before the pool grows with another provider.
+            </p>
+          )}
+          <Field label={`Verified ${providerLabel} account`}>
             <Select
               className={inputClass}
               required={configurationStarted && !isPausing}
@@ -722,6 +630,20 @@ export default function CloudLabAutoscaling({
                 }))
               }
               options={connectionOptions(sshConnections)}
+            />
+          </Field>
+          <Field label="Sandbox storage path (optional)">
+            <input
+              className={inputClass}
+              maxLength={4096}
+              autoComplete="off"
+              value={policy.sandbox_storage_path ?? ''}
+              onChange={(event) =>
+                changePolicy((current) => ({
+                  ...current,
+                  sandbox_storage_path: event.target.value || null,
+                }))
+              }
             />
           </Field>
           <fieldset className="space-y-2">
@@ -764,236 +686,27 @@ export default function CloudLabAutoscaling({
           )}
         </Section>
 
-        <Section title="CloudLab experiment">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="CloudLab project">
-              <input
-                className={inputClass}
-                required={configurationStarted && !isPausing}
-                maxLength={128}
-                value={policy.configuration.project ?? ''}
-                onChange={(event) =>
-                  changeConfiguration((current) => ({ ...current, project: event.target.value }))
-                }
-              />
-            </Field>
-            <Field label="Project group (optional)">
-              <input
-                className={inputClass}
-                maxLength={128}
-                value={policy.configuration.group ?? ''}
-                onChange={(event) =>
-                  changeConfiguration((current) => ({ ...current, group: event.target.value }))
-                }
-              />
-            </Field>
-            <Field label="Template project">
-              <input
-                className={inputClass}
-                required={configurationStarted && !isPausing}
-                maxLength={128}
-                value={policy.configuration.profile_project ?? ''}
-                onChange={(event) =>
-                  changeConfiguration((current) => ({
-                    ...current,
-                    profile_project: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-            <Field label="Template name">
-              <input
-                className={inputClass}
-                required={configurationStarted && !isPausing}
-                maxLength={128}
-                value={policy.configuration.profile_name ?? ''}
-                onChange={(event) =>
-                  changeConfiguration((current) => ({
-                    ...current,
-                    profile_name: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-            <NumericField
-              label="Initial duration (hours)"
-              value={policy.configuration.duration ?? 4}
-              min={1}
-              max={168}
-              onChange={(value) =>
-                changeConfiguration((current) => ({ ...current, duration: value }))
-              }
-            />
-            <Field label="CloudLab SSH user">
-              <input
-                className={inputClass}
-                required={configurationStarted && !isPausing}
-                maxLength={128}
-                autoComplete="off"
-                value={policy.configuration.ssh_username ?? ''}
-                onChange={(event) =>
-                  changeConfiguration((current) => ({
-                    ...current,
-                    ssh_username: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-            <Field label="Sandbox storage path (optional)">
-              <input
-                className={inputClass}
-                maxLength={4096}
-                autoComplete="off"
-                value={policy.sandbox_storage_path ?? ''}
-                onChange={(event) =>
-                  changePolicy((current) => ({
-                    ...current,
-                    sandbox_storage_path: event.target.value || null,
-                  }))
-                }
-              />
-            </Field>
-          </div>
-          <Field label="Preferred node types (top to bottom)">
-            <textarea
-              className={`${inputClass} font-mono`}
-              rows={6}
-              spellCheck={false}
-              value={draft.nodeTypes}
-              onChange={(event) => {
-                updateDraft((current) => ({ ...current, nodeTypes: event.target.value }));
-                setSaved(false);
-                setError(null);
-              }}
-            />
-          </Field>
-          <p className="text-xs text-muted">
-            Allocations try each type from top to bottom. Enter one type per line, or separate with
-            commas. Free counts below do not change this order. Leave blank to use the
-            profile&apos;s hardware.
-          </p>
-          <Field label="Node type profile parameter">
-            <input
-              className={inputClass}
-              required={configurationStarted && !isPausing}
-              maxLength={64}
-              pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
-              value={nodeTypeBinding}
-              onChange={(event) =>
-                changeConfiguration((current) => ({
-                  ...current,
-                  node_type_binding: event.target.value,
-                }))
-              }
-            />
-          </Field>
-          {selectedType && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-3 text-sm">
-              <span>
-                Hardware pinned to {selectedType} by profile parameter {nodeTypeBinding}.
-              </span>
-              <button className={buttonClass} type="button" onClick={useOrderedPreferences}>
-                Use ordered preferences
-              </button>
-            </div>
-          )}
-          <section
-            className="space-y-3 rounded-xl border border-border bg-surface p-3"
-            aria-label="Preferred CloudLab node types"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h4 className="text-sm font-medium">Preferred node inventory</h4>
-                <p className="mt-1 text-xs text-muted">
-                  Newer general-purpose types with more than 20 total nodes, at least 16 physical
-                  cores, and 128 GiB RAM. Types remain listed when none are free. Use pins one type
-                  for this pool.
-                </p>
-              </div>
-              {availability && (
-                <span className="text-xs text-muted">
-                  Observed {absoluteTime(availability.observed_at)}
-                </span>
-              )}
-            </div>
-            {availabilityLoading && !availability && (
-              <p role="status" className="text-sm text-muted">
-                Loading preferred-node availability…
-              </p>
-            )}
-            {availabilityError && (
-              <p role="status" className="text-sm text-status-warning">
-                Preferred-node availability is temporarily unavailable. Existing settings are
-                unaffected.
-              </p>
-            )}
-            {availability && availability.nodes.length === 0 && (
-              <p className="text-sm text-muted">
-                No node types currently pass the preferred-node filters.
-              </p>
-            )}
-            {availability && availability.nodes.length > 0 && (
-              <ul className="divide-y divide-border" aria-label="Preferred node availability">
-                {availability.nodes.map((node) => (
-                  <li
-                    key={`${node.site}:${node.node_type}`}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <div>
-                      <p className="text-sm font-medium">
-                        {node.node_type} · {node.available} free of {node.total}
-                      </p>
-                      <p className="text-xs text-muted">
-                        {node.site} · {node.physical_cores} cores / {node.logical_threads} threads ·{' '}
-                        {node.memory_gib} GiB RAM · {node.introduced_year}
-                      </p>
-                    </div>
-                    <button
-                      className={buttonClass}
-                      type="button"
-                      aria-label={`Use ${node.node_type}`}
-                      aria-pressed={selectedType === node.node_type}
-                      onClick={() => choosePreferredNode(node.node_type)}
-                    >
-                      {selectedType === node.node_type ? 'Selected' : 'Use'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-xs text-muted">
-              Live counts from{' '}
-              <a
-                className="underline"
-                href="https://www.cloudlab.us/portal-hardware.php"
-                target="_blank"
-                rel="noreferrer"
-              >
-                CloudLab public hardware inventory
-              </a>
-              .
-            </p>
-          </section>
-          <Field label="Profile parameters (JSON object)">
-            <textarea
-              className={inputClass}
-              rows={4}
-              spellCheck={false}
-              value={draft.bindings}
-              onChange={(event) => {
-                updateDraft((current) => ({ ...current, bindings: event.target.value }));
-                setSaved(false);
-                setError(null);
-              }}
-            />
-          </Field>
-          <div className="rounded-xl border border-border bg-surface p-3 text-sm">
-            <span className="font-medium">SSH host-key checking</span>
-            <span className="mt-1 block text-muted">
-              Registered by each node at first boot (required)
-            </span>
-          </div>
-        </Section>
+        {policy.provider_id === 'chameleon' ? (
+          <ChameleonLeaseSettings
+            catalog={catalog}
+            configuration={policy.configuration}
+            nodeTypes={nodeTypesDraft}
+            onConfiguration={changeConfiguration}
+            onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
+          />
+        ) : (
+          <CloudLabExperimentSettings
+            configuration={policy.configuration}
+            required={configurationStarted && !isPausing}
+            nodeTypes={nodeTypesDraft}
+            bindings={bindingsDraft}
+            nodeTypeBinding={nodeTypeBinding}
+            onConfiguration={changeConfiguration}
+            onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
+            onBindings={(value) => changeDraftText('bindings', value)}
+            onError={setError}
+          />
+        )}
 
         <Section title="Lease renewal">
           <label className="flex items-start gap-3 text-sm">
@@ -1011,7 +724,8 @@ export default function CloudLabAutoscaling({
             <span>
               <span className="block font-medium">Request renewal automatically</span>
               <span className="mt-1 block text-xs text-muted">
-                Extend controller-owned CloudLab experiments before their leases expire.
+                Extend controller-owned {providerLabel}{' '}
+                {providerId === 'chameleon' ? 'leases' : 'experiments'} before they expire.
               </span>
             </span>
           </label>

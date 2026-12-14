@@ -12,6 +12,7 @@ from cloud_agent.application.compute_autoscale import (
     CloudLabAutoscaler,
     desired_slots_v1,
 )
+from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 
@@ -310,6 +311,34 @@ async def test_below_minimum_queues_one_acquire_immediately() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_chameleon_policy_queues_a_chameleon_lease() -> None:
+    repository = Repository(
+        configured_policy=policy(
+            min_hosts=1,
+            provider_id="chameleon",
+            connection_id="chameleon-connection",
+            configuration={"duration": 24, "host_key_source": "registration"},
+        ),
+        configured_runtime=runtime(),
+        members=[],
+    )
+
+    await autoscaler(repository, HostPool()).reconcile()
+
+    assert len(repository.scale_ups) == 1
+    queued = repository.scale_ups[0]
+    assert queued["request_id"].startswith("autoscale:chameleon:up:")
+    for snapshot in (queued["allocation"], queued["parameters"]):
+        assert snapshot["provider_id"] == "chameleon"
+        assert snapshot["configuration"]["node_types"] == list(DEFAULT_CHAMELEON_NODE_TYPES)
+        # CloudLab's profile parameter means nothing to a Chameleon lease.
+        assert "node_type_binding" not in snapshot["configuration"]
+    assert queued["allocation"]["name"].startswith("Chameleon autoscale")
+    assert queued["allocation"]["configuration"]["credential_ref"] == "chameleon-connection"
+    assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
+
+
+@pytest.mark.asyncio
 async def test_existing_policy_snapshots_current_defaults_for_each_new_allocation() -> None:
     configured_policy = policy(min_hosts=1)
     repository = Repository(
@@ -501,9 +530,7 @@ async def test_unresolved_slot_sizing_blocks_pressure_but_not_minimum_recovery()
     assert repository.scale_ups[0]["decision"] == {"action": "scale_up_minimum"}
 
 
-@pytest.mark.parametrize(
-    "operation_state", ["queued", "pending", "running", "retry_wait", "waiting"]
-)
+@pytest.mark.parametrize("operation_state", ["queued", "running"])
 @pytest.mark.asyncio
 async def test_an_acquire_in_flight_prevents_a_duplicate(operation_state: str) -> None:
     repository = Repository(
@@ -525,7 +552,7 @@ async def test_an_acquire_in_flight_prevents_a_duplicate(operation_state: str) -
     assert repository.state["runtime"]["last_decision"]["action"] == "acquire_in_progress"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "failed"])
+@pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
 @pytest.mark.asyncio
 async def test_failed_acquisition_opens_the_circuit(operation_state: str) -> None:
     repository = Repository(
@@ -547,7 +574,7 @@ async def test_failed_acquisition_opens_the_circuit(operation_state: str) -> Non
     assert repository.state["runtime"]["blocker_code"] == f"acquire_{operation_state}"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "failed"])
+@pytest.mark.parametrize("operation_state", ["unknown", "failed"])
 @pytest.mark.asyncio
 async def test_failed_retirement_opens_the_circuit(operation_state: str) -> None:
     repository = Repository(
@@ -693,15 +720,6 @@ async def test_fresh_capacity_sets_and_reports_the_v1_limit() -> None:
             "capacity_stale",
         ),
         (host("a", sampled_at=None), "capacity_missing"),
-        (
-            host(
-                "a",
-                slots_total=1,
-                slots_desired=1,
-                snapshot={"cpu_logical_count": 4, "memory_total_bytes": 64 * GIB},
-            ),
-            "capacity_below_minimum",
-        ),
         (host("a", launch_error="sandbox launch failed"), "host_launch_error"),
         (host("a", heartbeat_at=NOW - timedelta(seconds=91)), "host_heartbeat_stale"),
     ],

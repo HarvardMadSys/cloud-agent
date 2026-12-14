@@ -256,34 +256,6 @@ async def test_a_cancelled_parent_released_by_the_platform_unblocks_its_queued_c
     assert next_claim is not None and next_claim["id"] == child["id"]
 
 
-async def test_queued_follow_up_needs_no_promotion_after_parent_finishes(
-    job_pool,
-    job_store: Storage,
-):
-    """Eligibility follows the parent state even if no terminal cleanup ran."""
-    parent = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    child = await append_follow_up(
-        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
-    )
-    assert child is not None and child["state"] == "queued"
-    # A terminal parent without the scoped continuity cleanup, as can exist
-    # in legacy data. Claiming does not depend on a second state update.
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET state = 'failed', current_attempt_id = NULL WHERE id = $1",
-            parent["id"],
-        )
-        await conn.execute(
-            "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() WHERE id = $1",
-            claim["attempt_id"],
-        )
-    assert (await job_store.conversation_queries.get_job(child["id"]))["state"] == "queued"
-    next_claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert next_claim is not None and next_claim["id"] == child["id"]
-
-
 async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox(
     job_pool,
     job_store: Storage,

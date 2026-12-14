@@ -46,12 +46,17 @@ _REVIEW_REQUEST = re.compile(r"\b(?:review|audit)\b", re.I)
 
 
 class WorkSuggestion(BaseModel):
-    """An actionable improvement supported by recent requests."""
+    """An actionable improvement supported by recent requests.
+
+    The text is English. ``count`` is the number its reason gives, so a client
+    can word a suggestion it knows by ``id`` in its reader's language.
+    """
 
     id: str
     title: str
     reason: str
     action: str
+    count: int
 
 
 class WorkInsights(BaseModel):
@@ -60,6 +65,11 @@ class WorkInsights(BaseModel):
     focus_areas: list[str] = Field(default_factory=list)
     suggestions: list[WorkSuggestion] = Field(default_factory=list)
     avatar: UserAvatar
+
+
+def _recent(count: int, noun: str) -> str:
+    """``count`` recent ``noun``, in the plural unless there is one."""
+    return f"{count} recent {noun}" if count == 1 else f"{count} recent {noun}s"
 
 
 def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
@@ -77,8 +87,9 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
             WorkSuggestion(
                 id="acceptance-checks",
                 title="Make success explicit",
-                reason=f"{missing_success} recent change requests did not include clear success checks.",
+                reason=f"{_recent(missing_success, 'change request')} did not include clear success checks.",
                 action="Include the expected behavior and one edge case in your next change request.",
+                count=missing_success,
             )
         )
     if missing_verification:
@@ -86,8 +97,9 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
             WorkSuggestion(
                 id="verification",
                 title="Ask for verification",
-                reason=f"{missing_verification} recent change requests did not mention verification.",
+                reason=f"{_recent(missing_verification, 'change request')} did not mention verification.",
                 action="Name the relevant test or check command and ask the agent to report its result.",
+                count=missing_verification,
             )
         )
     if missing_reproduction:
@@ -95,8 +107,9 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
             WorkSuggestion(
                 id="reproduction",
                 title="Include a failure reproduction",
-                reason=f"{missing_reproduction} recent requests mentioned failures without reproduction steps.",
+                reason=f"{_recent(missing_reproduction, 'request')} mentioned failures without reproduction steps.",
                 action="Provide the triggering input, steps to reproduce, and expected versus actual behavior.",
+                count=missing_reproduction,
             )
         )
     if reviews and len(suggestions) < 3:
@@ -104,8 +117,9 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
             WorkSuggestion(
                 id="review-scope",
                 title="Give reviews a clear scope",
-                reason=f"You requested reviews or audits in {reviews} recent messages.",
+                reason=f"You requested reviews or audits in {_recent(reviews, 'message')}.",
                 action="Name the files or pull request and the risks you want the review to examine.",
+                count=reviews,
             )
         )
     return suggestions[:3]

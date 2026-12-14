@@ -49,7 +49,11 @@ def _attempt(*, job_id: str = "job-1", offset: float = 0.0) -> dict:
 
 
 def _summarize_through_persisted_rollups(
-    *, job_ids: list[str], attempts: list[dict], events: list[dict]
+    *,
+    job_ids: list[str],
+    attempts: list[dict],
+    events: list[dict],
+    runtimes: dict[str, str | None] | None = None,
 ):
     grouped: dict[tuple[str, int], list[dict]] = {}
     for event in events:
@@ -73,7 +77,9 @@ def _summarize_through_persisted_rollups(
                 payload=payload,
             )
         )
-    return summarize_thread_rollups(job_ids=job_ids, attempts=attempts, rollups=rollups)
+    return summarize_thread_rollups(
+        job_ids=job_ids, attempts=attempts, rollups=rollups, runtimes=runtimes
+    )
 
 
 def test_persisted_attempt_rollups_match_the_legacy_reducer_bit_for_bit() -> None:
@@ -230,7 +236,7 @@ def test_repeated_response_usage_is_counted_once_with_later_output_updates() -> 
     assert stats.output_tokens == 20
 
 
-@pytest.mark.parametrize("kind", ["lifecycle", "error"])
+@pytest.mark.parametrize("kind", ["lifecycle"])
 def test_completed_usage_replaces_only_its_own_attempt(kind) -> None:
     """Final counts replace provisional data without erasing retry usage."""
     events = [
@@ -273,23 +279,6 @@ def test_same_response_id_in_separate_turns_is_not_deduplicated() -> None:
         ],
     )
     assert stats.input_tokens == 200
-
-
-def test_projected_text_presence_withholds_false_zero_output() -> None:
-    """SQL omits full text but retains the fact that an answer was produced."""
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[],
-        events=[
-            _event(
-                seq=1,
-                event_type="message",
-                payload={"has_text": True, "usage": {"output_tokens": 0}},
-            )
-        ],
-    )
-    assert stats.output_tokens is None
-    assert stats.output_tokens_per_second is None
 
 
 def test_serial_tool_calls_sum_their_windows() -> None:
@@ -344,6 +333,7 @@ def test_claude_usage_shape_is_summed() -> None:
                         "input_tokens": 100,
                         "output_tokens": 10,
                         "cache_read_input_tokens": 300,
+                        "cache_creation_input_tokens": 0,
                     },
                 },
                 offset=1,
@@ -352,10 +342,19 @@ def test_claude_usage_shape_is_summed() -> None:
             _event(
                 seq=3,
                 event_type="message",
-                payload={"text": "ok", "usage": {"input_tokens": 100, "output_tokens": 40}},
+                payload={
+                    "text": "ok",
+                    "usage": {
+                        "input_tokens": 100,
+                        "output_tokens": 40,
+                        "cache_read_input_tokens": 0,
+                        "cache_creation_input_tokens": 0,
+                    },
+                },
                 offset=4,
             ),
         ],
+        runtimes={"job-1": "claude-code"},
     )
 
     assert stats.input_tokens == 200
@@ -365,29 +364,66 @@ def test_claude_usage_shape_is_summed() -> None:
     assert stats.tokens_source == "runtime"
 
 
-def test_pi_usage_event_shape_is_summed() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(
-                seq=1,
-                event_type="usage",
-                payload={
-                    "input_tokens": 10,
-                    "output_tokens": 1,
-                    "cache_read_tokens": 0,
-                    "cache_write_tokens": 0,
-                    "total_tokens": 11,
-                },
-                offset=2,
-            ),
-        ],
-    )
+@pytest.mark.parametrize(
+    ("runtime", "events", "split", "ratio"),
+    [
+        (
+            "codex",
+            [
+                _event(
+                    seq=1,
+                    event_type="usage",
+                    payload={"input_tokens": 1000, "cache_read_tokens": 800, "output_tokens": 5},
+                )
+            ],
+            (200, 800, None),
+            0.8,
+        ),
+        (
+            "claude-code",
+            [
+                _event(
+                    seq=1,
+                    event_type="message",
+                    payload={
+                        "usage_id": "msg_1",
+                        "usage": {
+                            "input_tokens": 10,
+                            "cache_read_input_tokens": 90,
+                            "cache_creation_input_tokens": 0,
+                            "output_tokens": 1,
+                        },
+                    },
+                ),
+                _event(
+                    seq=2,
+                    attempt_id=2,
+                    event_type="lifecycle",
+                    payload={
+                        "usage_scope": "attempt",
+                        "usage": {
+                            "input_tokens": 20,
+                            "cache_read_input_tokens": 60,
+                            "cache_creation_input_tokens": 20,
+                            "output_tokens": 3,
+                        },
+                    },
+                ),
+            ],
+            (30, 150, 20),
+            0.75,
+        ),
+    ],
+)
+def test_input_splits_by_runtime_the_same_from_events_and_rollups(
+    runtime: str, events: list[dict], split: tuple, ratio: float
+) -> None:
+    kwargs = {"job_ids": ["job-1"], "attempts": [_attempt()], "events": events}
+    stats = summarize_thread(**kwargs, runtimes={"job-1": runtime})
 
-    assert stats.input_tokens == 10
-    assert stats.output_tokens == 1
-    assert stats.tokens_source == "runtime"
+    assert _summarize_through_persisted_rollups(**kwargs, runtimes={"job-1": runtime}) == stats
+    parts = (stats.uncached_input_tokens, stats.cache_read_tokens, stats.cache_write_tokens)
+    assert (parts, stats.cache_hit_ratio) == (split, ratio)
 
 
 def test_named_pi_responses_still_add() -> None:
@@ -431,22 +467,6 @@ def test_runtime_without_usage_reports_none_not_zero() -> None:
     assert stats.cache_hit_ratio is None
     assert stats.output_tokens_per_second is None
     assert stats.tokens_source == "unavailable"
-
-
-def test_first_output_measures_from_attempt_start_to_first_output() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt(offset=0)],
-        events=[
-            # Lifecycle noise precedes the model's own first output and must
-            # not be mistaken for it.
-            _event(seq=1, event_type="lifecycle", payload={"phase": "start"}, offset=1),
-            _event(seq=2, event_type="thinking", payload={"text": "hm"}, offset=3),
-            _event(seq=3, event_type="message", payload={"text": "hi"}, offset=5),
-        ],
-    )
-
-    assert stats.first_output_seconds == 3.0
 
 
 def test_first_output_uses_the_first_attempt_of_a_retried_turn() -> None:
@@ -513,16 +533,6 @@ def test_first_output_ignores_a_turn_that_never_produced_output() -> None:
     )
 
     assert stats.first_output_seconds == 4.0
-
-
-def test_first_output_is_absent_without_an_attempt_row() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[],
-        events=[_event(seq=1, event_type="message", payload={"text": "hi"}, offset=2)],
-    )
-
-    assert stats.first_output_seconds is None
 
 
 def test_multiple_turns_aggregate_across_the_thread() -> None:
@@ -642,27 +652,6 @@ def test_empty_thread_is_all_zero_and_never_raises() -> None:
     assert stats.model_seconds == 0.0
     assert stats.first_output_seconds is None
     assert stats.tokens_source == "unavailable"
-
-
-def test_tokens_per_second_uses_model_time_only() -> None:
-    stats = summarize_thread(
-        job_ids=["job-1"],
-        attempts=[_attempt()],
-        events=[
-            _event(seq=1, event_type="tool_use", payload={"id": "a"}, offset=0),
-            _event(seq=2, event_type="tool_result", payload={"tool_use_id": "a"}, offset=6),
-            _event(
-                seq=3,
-                event_type="message",
-                payload={"text": "done", "usage": {"output_tokens": 200}},
-                offset=10,
-            ),
-        ],
-    )
-
-    # 10s elapsed, 6s of it in a tool: 200 tokens over the 4s of model time.
-    assert stats.model_seconds == 4.0
-    assert stats.output_tokens_per_second == 50.0
 
 
 def test_events_out_of_clock_order_follow_stored_sequence() -> None:

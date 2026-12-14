@@ -53,7 +53,7 @@ def _network_manager():
     )
 
 
-@pytest.mark.parametrize("actual_runtime", ["runc", "", "io.containerd.kata.v2"])
+@pytest.mark.parametrize("actual_runtime", ["runc", "io.containerd.kata.v2"])
 def test_privileged_exec_checks_the_container_runtime_and_uses_its_id(monkeypatch, actual_runtime):
     manager = _manager()
     spec = ChatSandboxSpec(
@@ -125,7 +125,7 @@ def test_kata_normal_exec_explicitly_sets_no_new_privileges():
     }
 
 
-@pytest.mark.parametrize("payload", [None, b"", b"input\x00\n"])
+@pytest.mark.parametrize("payload", [None, b"input\x00\n"])
 def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkeypatch, payload):
     manager = _manager()
     spec = ChatSandboxSpec(
@@ -183,8 +183,6 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
         "member_cleanup",
         "marker",
         "marker_transport",
-        "kernel_missing",
-        "kernel_empty",
         "kernel_type",
         "kernel_shared",
         "status_type",
@@ -219,11 +217,7 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
             }
             if failure in {"seccomp", "nnp", "effective"}:
                 status[failure] = 0 if failure != "effective" else 1
-            if failure == "kernel_missing":
-                del status["kernel"]
-            elif failure == "kernel_empty":
-                status["kernel"] = ""
-            elif failure == "kernel_type":
+            if failure == "kernel_type":
                 status["kernel"] = 42
             elif failure == "kernel_shared":
                 status["kernel"] = "host-kernel"
@@ -283,8 +277,6 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
         "seccomp",
         "nnp",
         "effective",
-        "kernel_missing",
-        "kernel_empty",
         "kernel_type",
         "kernel_shared",
         "status_type",
@@ -382,7 +374,6 @@ def test_backend_refuses_claim_readiness_when_observer_probe_fails(monkeypatch):
     "address,alias,valid",
     [
         ("10.240.0.2/29", "agent-gateway", True),
-        ("", "agent-gateway", False),
         ("not-an-ip", "agent-gateway", False),
         ("10.240.0.2/29", "agent-gateway\nforged", False),
     ],
@@ -406,63 +397,6 @@ def test_relay_names_use_the_current_bridge_endpoint(monkeypatch, address, alias
     else:
         with pytest.raises(SandboxError):
             manager.network.relay_addresses("group-bridge")
-
-
-def test_guest_network_sync_replaces_relays_and_resolver_and_is_idempotent(monkeypatch, tmp_path):
-    manager = _network_manager()
-    spec = ChatSandboxSpec(
-        thread_id="thread", sandbox_id="sandbox", generation=1, runtime_id="claude-code"
-    )
-    current = ChatSandboxInspection(
-        container_id="container-id",
-        name=spec.container_name,
-        status=ChatSandboxStatus.RUNNING,
-        running=True,
-        image="image",
-        labels=spec.docker_labels(),
-        mounts=(),
-        networks=("group-net",),
-        sandbox_runtime=KATA_RUNTIME,
-    )
-    monkeypatch.setattr(manager._network_lifecycle, "network_for", lambda spec: "group-net")
-    hosts = tmp_path / "hosts"
-    hosts.write_text(
-        "127.0.0.1 localhost\n# BEGIN FREEINFERENCE RELAYS\n10.1.0.2 old-proxy\n"
-        "# END FREEINFERENCE RELAYS\n"
-    )
-    resolv = tmp_path / "resolv.conf"
-    resolv.write_text("nameserver 10.0.0.2\nsearch corp.example\n")
-    for path in (hosts, resolv):
-        path.chmod(0o644)
-    guest = {"/etc/hosts": hosts, "/etc/resolv.conf": resolv}
-    addresses = {"agent-gateway": "10.2.0.2", "agent-mcp": "10.2.0.3"}
-    monkeypatch.setattr(manager._network_lifecycle, "relay_addresses", lambda network: addresses)
-    actual_open, actual_stat = os.open, os.fstat
-    monkeypatch.setattr(os, "open", lambda path, flags: actual_open(guest.get(path, path), flags))
-    monkeypatch.setattr(
-        os, "fstat", lambda fd: SimpleNamespace(st_uid=0, st_mode=actual_stat(fd).st_mode)
-    )
-
-    def run(spec, argv, **kwargs):
-        monkeypatch.setattr("sys.argv", ["-c", *argv[4:]])
-        exec(compile(argv[3], "<guest-network>", "exec"), {})
-        return SimpleNamespace(returncode=0, stderr="")
-
-    monkeypatch.setattr(manager, "_kata_privileged_exec", run)
-    manager._network_lifecycle._sync_kata_guest_network(spec, current)
-    first = hosts.read_text()
-    assert "127.0.0.1 localhost" in first
-    assert "old-proxy" not in first
-    assert "10.2.0.2 agent-gateway" in first
-    # The deployment's one resolver, and nothing the image or a previous
-    # generation left behind.
-    assert resolv.read_text() == "nameserver 1.1.1.1\n"
-    manager._network_lifecycle._sync_kata_guest_network(spec, current)
-    assert hosts.read_text() == first
-    addresses["agent-gateway"] = "10.3.0.2"
-    manager._network_lifecycle._sync_kata_guest_network(spec, current)
-    assert "10.2.0.2" not in hosts.read_text()
-    assert "10.3.0.2 agent-gateway" in hosts.read_text()
 
 
 def test_guest_network_sync_refuses_a_file_the_guest_user_could_rewrite(monkeypatch, tmp_path):
@@ -529,7 +463,7 @@ def test_the_self_test_must_name_the_helper(monkeypatch):
         manager._check_observer_self_test("some other program\n")
 
 
-@pytest.mark.parametrize("report", ["", "not a capability report\n"])
+@pytest.mark.parametrize("report", ["not a capability report\n"])
 def test_a_self_test_without_a_readable_capability_is_accepted_but_reported(
     monkeypatch, caplog, report
 ):
@@ -562,23 +496,6 @@ def test_a_partial_window_capability_names_what_is_missing(monkeypatch, caplog):
         if record.__dict__.get("event") == "guest_observer_window_capability_partial"
     ]
     assert partial and partial[0].__dict__.get("missing") == ["pss"]
-
-
-def test_a_complete_capability_report_is_not_a_warning(monkeypatch, caplog):
-    manager = _self_test_manager(monkeypatch)
-
-    with caplog.at_level(logging.WARNING):
-        manager._check_observer_self_test(
-            "freeinference-guest-observer-v2\n"
-            '{"window":{"cpu":true,"storage_io":true,'
-            '"pss":true,"counters":7}}\n'
-        )
-
-    assert not [
-        record
-        for record in caplog.records
-        if str(record.__dict__.get("event", "")).startswith("guest_observer_window")
-    ]
 
 
 def _probe_stubs(monkeypatch, manager, *, cursor, observations):

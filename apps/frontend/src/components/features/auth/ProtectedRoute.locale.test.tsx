@@ -46,7 +46,6 @@ beforeEach(() => {
   auth.state = SIGNED_IN;
 });
 afterEach(() => {
-  vi.useRealTimers();
   cleanup();
   vi.doUnmock('@/lib/i18n/dictionaries/zh-CN');
   window.localStorage.clear();
@@ -113,18 +112,13 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
 const spinner = () => document.querySelector('.animate-spin');
 
 describe('ProtectedRoute and the reader’s language', () => {
-  it('holds the page while a stored Chinese is loading, then opens it in Chinese, never in English first, leaving no timer behind', async () => {
+  it('opens it in Chinese once the dictionary loads, never in English first', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount({ fakeTimers: true });
-    expect(spinner()).toBeInTheDocument();
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(page.seen).toEqual([]);
-    expect(vi.getTimerCount()).toBe(1);
+    const page = await mount();
     await page.deliver();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(new Set(page.seen)).toEqual(new Set(['我的设置']));
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('opens it in English when the dictionary cannot load', async () => {
@@ -133,14 +127,6 @@ describe('ProtectedRoute and the reader’s language', () => {
     await page.fail();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
-  });
-
-  it('does not hold a reader of English, nor start a timer for one', async () => {
-    await mount({ fakeTimers: true });
-    expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
-    expect(chunk.requests).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('keeps the page, and what was typed, when a language is chosen after it opens', async () => {
@@ -171,7 +157,46 @@ describe('ProtectedRoute and the reader’s language', () => {
   });
 });
 
+// Every signed-in page opens through this gate, so what it says when it cannot
+// open one (an outage, a deployment set up wrong) is the whole page.
+describe('what the gate says when it cannot open the page', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it.each([
+    ['unavailable', 'Agent 暂时不可用', '暂时无法确认你的访问权限，请稍后重试。', 'button', '重试'],
+  ] as const)(
+    'explains the %s failure in Chinese',
+    async (error, heading, reason, control, name) => {
+      auth.state = { ...SIGNED_OUT, error };
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+      const page = await mount();
+      await page.deliver();
+      expect(screen.getByRole('heading')).toHaveTextContent(heading);
+      expect(screen.getByRole('alert')).toHaveTextContent(reason);
+      if (control) expect(screen.getByRole(control, { name })).toBeInTheDocument();
+      expect(page.seen).toEqual([]);
+    },
+  );
+
+  it('says in Chinese that this deployment cannot sign anyone in', async () => {
+    auth.state = SIGNED_OUT;
+    window.history.replaceState(null, '', '/settings?sign_in_error=unavailable');
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount();
+    await page.deliver();
+    expect(screen.getByRole('heading')).toHaveTextContent('无法登录');
+    expect(screen.getByRole('alert')).toHaveTextContent('此部署尚未配置登录。');
+    expect(screen.getByRole('link', { name: '管理员设置' })).toHaveAttribute('href', '/setup');
+  });
+});
+
 describe('the limit on the hold', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('opens the page in English when the dictionary hangs, and switches it in place when it lands', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount({ fakeTimers: true });
@@ -191,5 +216,22 @@ describe('the limit on the hold', () => {
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(screen.getByLabelText('Draft')).toHaveValue('half a prompt');
     expect(page.mounts()).toBe(1);
+  });
+
+  it('leaves no timer behind once the language arrives in time', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount({ fakeTimers: true });
+    expect(vi.getTimerCount()).toBe(1);
+    await page.deliver();
+    expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts no timer for a reader of English', async () => {
+    await mount({ fakeTimers: true });
+    expect(spinner()).toBeNull();
+    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(chunk.requests).toBe(0);
   });
 });

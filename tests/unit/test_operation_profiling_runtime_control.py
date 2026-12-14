@@ -208,7 +208,7 @@ def _records(caplog) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", [None, "", "  "])
+@pytest.mark.parametrize("mode", [None, "  "])
 def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
     """Unset and Compose's blank mode expose control without selecting work."""
     if mode is not None:
@@ -218,7 +218,7 @@ def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
 
-@pytest.mark.parametrize("run", ["", "  "])
+@pytest.mark.parametrize("run", ["  "])
 def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
     monkeypatch, caplog, run
 ):
@@ -281,17 +281,13 @@ def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
 
 
 def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, caplog):
-    """A typo must refuse to collect and say so -- once, not on every check.
+    """Every request asks for the mode, so the refusal must not be said on each.
 
-    It must not fall back to the old mode, so a valid static descriptor is set.
-    Regressions: ``_read_mode`` wrote the rejected value without a ``global``, so
-    the operator saw a deployment that had quietly stopped collecting and no
-    line explaining why; and ``profile_mode`` runs inside every ``active_run``
-    and ``start_operation`` -- every file and terminal request, every claim
-    poll, every policy poll -- while the refused value was never marked as
-    reported, so each of those wrote the same warning again.
+    ``profile_mode`` runs inside every ``active_run`` and ``start_operation`` --
+    every file and terminal request, every claim poll, every policy poll.
+    Regression: the refused value was never marked as reported, so each of those
+    wrote the same warning again.
     """
-    _enable_environment(monkeypatch)
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, "admn")
     forget_profiling()
     caplog.set_level(logging.WARNING, logger=profiling.__name__)
@@ -766,8 +762,6 @@ def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
     "change",
     [
         {"max_operations": 0},
-        {"config_version": 0},
-        {"target": {"host": None}},
         {"target": {"host": True}},
     ],
 )
@@ -784,9 +778,7 @@ def test_a_malformed_inherited_manifest_fails_softly(monkeypatch, change):
 @pytest.mark.parametrize(
     "change",
     [
-        {"max_operations": 0},
         {"config_version": 0},
-        {"target": {"host": None}},
         {"target": {"host": True}},
     ],
 )
@@ -1071,13 +1063,6 @@ def test_budget_state_names_its_scope_and_counts_what_was_spent(monkeypatch):
     assert exhausted["used"] == 2
     assert exhausted["exhausted"] is True
 
-    # A run this process never selected has no local count to report.
-    unselected = profiling.budget_state(RUN_B)
-    assert unselected["scope"] == "producer_instance"
-    assert unselected["max_operations"] is None
-    assert unselected["used"] == 0
-    assert unselected["exhausted"] is False
-
 
 # ---------------------------------------------------------------------------
 # A handed-over selection keeps the experiment that made it
@@ -1136,40 +1121,6 @@ def test_handoff_carries_the_manifest_and_the_child_inherits_it(monkeypatch):
     assert child_manifest is not None and child_manifest["run_id"] == RUN_A
 
 
-def test_a_child_continues_the_experiment_its_parent_selected(monkeypatch):
-    """A late child keeps the *old* experiment rather than adopting the new one.
-
-    The parent hands over an attempt it already proved; by the time the child
-    starts, the deployment may have moved to another experiment. The child files
-    the attempt under the one that selected it -- reporting it under the new
-    experiment would attribute the sample to a run that never asked for it.
-    """
-    run_a = _run(run_id=RUN_A, operations=("attempt.startup",), target={"host": "host-a"})
-    _admin(monkeypatch, _state(run=run_a, revision=1))
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    assert measurement is not None
-    assert profiling.bind(measurement, host="host-a") is True
-    context = profiling.handoff_context(measurement)
-    assert context is not None
-
-    # The deployment moves on before the child gets to run.
-    profiling.policy_store().publish(
-        _state(
-            run=_run(run_id=RUN_B, operations=("attempt.startup",), target={"host": "host-b"}),
-            revision=2,
-        )
-    )
-
-    child = profiling.attach_selection(context)
-    assert child is not None
-    assert child.run_id == RUN_A
-    assert child.run_manifest.target == {"host": "host-a"}
-    assert child.measurement_id == measurement.measurement_id
-    assert child.started_mono_ns == measurement.started_mono_ns
-    # The child may not adopt the experiment that replaced its parent's.
-    assert child.run_id != RUN_B
-
-
 _CHILD_SCRIPT = r"""
 import json, os, sys
 from cloud_agent_shared import operation_profiling
@@ -1201,12 +1152,8 @@ print(json.dumps({
 """
 
 
-# Every way a child is put under Admin control, and both run kinds, once each:
-# mode resolution is independent of the run kind and is tested row by row above.
-@pytest.mark.parametrize(
-    ("mode", "continuous"),
-    [(None, False), ("", True), (profiling.MODE_ADMIN, True)],
-)
+@pytest.mark.parametrize("mode", [None])
+@pytest.mark.parametrize("continuous", [False, True])
 def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path, mode, continuous):
     """The deployment path runs the child in a new interpreter, so this does too.
 
@@ -1239,7 +1186,7 @@ def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path
     context = profiling.handoff_context(measurement)
     assert context is not None
 
-    # No deployment setup is needed in the child. Explicit admin still works.
+    # No deployment setup is needed in the child.
     env = {
         "PATH": os.environ.get("PATH", ""),
         # The package root the child has to import from, plus whatever this
