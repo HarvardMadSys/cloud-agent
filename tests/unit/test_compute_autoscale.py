@@ -137,7 +137,6 @@ class Repository:
         members: list[dict[str, Any]],
         slot_results: dict[str, dict[str, Any]] | None = None,
         cloudlab_defaults: dict[str, Any] | None = None,
-        chameleon_defaults: dict[str, Any] | None = None,
     ) -> None:
         self.state: dict[str, Any] = {
             "policy": configured_policy,
@@ -151,12 +150,9 @@ class Repository:
         self.slot_target_writes: list[dict[str, Any]] = []
         self.slot_results = slot_results or {}
         self.cloudlab_defaults = cloudlab_defaults or {}
-        self.chameleon_defaults = chameleon_defaults or {}
 
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
-        assert provider_id in {"cloudlab", "chameleon"}
-        if provider_id == "chameleon":
-            return deepcopy(self.chameleon_defaults)
+        assert provider_id == "cloudlab"
         return deepcopy(self.cloudlab_defaults)
 
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
@@ -340,33 +336,6 @@ async def test_a_chameleon_policy_queues_a_chameleon_lease() -> None:
     assert queued["allocation"]["name"].startswith("Chameleon autoscale")
     assert queued["allocation"]["configuration"]["credential_ref"] == "chameleon-connection"
     assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
-
-
-@pytest.mark.asyncio
-async def test_a_chameleon_lease_takes_saved_defaults_for_what_its_policy_leaves_blank() -> None:
-    repository = Repository(
-        configured_policy=policy(
-            min_hosts=1,
-            provider_id="chameleon",
-            connection_id="chameleon-connection",
-            configuration={"duration": 6, "host_key_source": "registration"},
-        ),
-        configured_runtime=runtime(),
-        members=[],
-        chameleon_defaults={"duration": 48, "node_types": ["compute_zen3"], "image": "CC-Ubuntu22"},
-    )
-
-    await autoscaler(repository, HostPool()).reconcile()
-
-    (queued,) = repository.scale_ups
-    for snapshot in (queued["allocation"], queued["parameters"]):
-        configuration = snapshot["configuration"]
-        assert configuration["duration"] == 6
-        assert configuration["node_types"] == ["compute_zen3"]
-        assert configuration["image"] == "CC-Ubuntu22"
-        assert configuration["flavor"] == "baremetal"
-        # A blank extra key adds none.
-        assert "ssh_public_key" not in configuration
 
 
 @pytest.mark.asyncio

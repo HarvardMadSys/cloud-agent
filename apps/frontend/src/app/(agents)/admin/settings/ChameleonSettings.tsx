@@ -35,14 +35,17 @@ const inputClass = 'ui-input min-h-11 w-full';
 const hintClass = 'block text-xs text-gray-500 dark:text-gray-400';
 
 /**
- * Settings' defaults for new Chameleon servers and auto-scaled leases. Add
- * server's form starts from them, and auto-scaling uses one for each field its
- * policy leaves blank.
+ * Settings' defaults for new Chameleon servers and auto-scaling policies. A new
+ * server, or a policy when it is saved, takes one for each field it leaves out;
+ * a saved policy keeps those values until it is saved again. `maxDuration` is
+ * the catalog's bound for a lease, when the catalog has loaded.
  */
 export default function ChameleonSettings({
   onAccessDenied,
+  maxDuration,
 }: {
   onAccessDenied?: (cause: unknown) => void;
+  maxDuration?: number;
 }) {
   const [saved, setSaved] = useState<ChameleonDefaults | null>(null);
   const [draft, setDraft] = useState<ChameleonDefaults | null>(null);
@@ -94,8 +97,16 @@ export default function ChameleonSettings({
 
   async function submit() {
     if (!draft || busy) return;
-    if (!Number.isInteger(draft.duration) || draft.duration < 1 || draft.duration > 168) {
-      setError('Initial duration must be a whole number from 1 to 168 hours.');
+    if (
+      !Number.isInteger(draft.duration) ||
+      draft.duration < 1 ||
+      (maxDuration !== undefined && draft.duration > maxDuration)
+    ) {
+      setError(
+        maxDuration === undefined
+          ? 'Initial duration must be a whole number of hours, at least 1.'
+          : `Initial duration must be a whole number from 1 to ${maxDuration} hours.`,
+      );
       return;
     }
     const keyError = sshPublicKeyError(draft.ssh_public_key);
@@ -108,7 +119,9 @@ export default function ChameleonSettings({
     setNotice(null);
     try {
       show((await saveChameleonDefaults(draft)).defaults);
-      setNotice('Chameleon defaults saved. New servers and auto-scaled leases start from them.');
+      setNotice(
+        'Chameleon defaults saved. New servers start from them, and an auto-scaling policy takes them the next time it is saved.',
+      );
     } catch (cause) {
       fail(cause);
     } finally {
@@ -122,8 +135,9 @@ export default function ChameleonSettings({
     <div id={CHAMELEON_DEFAULTS_SECTION} className="mt-10 scroll-mt-6">
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Chameleon defaults</h2>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        What new Chameleon servers and auto-scaled leases start from. Add server can still change
-        any value, and auto-scaling uses these only for the fields its policy leaves blank.
+        What new Chameleon servers and auto-scaling policies start from. Add server can still change
+        any value. An auto-scaling policy takes these for the fields it leaves out when it is saved
+        and keeps them, so save it again to take changed defaults.
       </p>
       {error && (
         <div
@@ -164,6 +178,7 @@ export default function ChameleonSettings({
             <DefaultsFields
               draft={draft}
               nodeTypes={nodeTypes}
+              maxDuration={maxDuration}
               onChange={(update) => setDraft((current) => current && { ...current, ...update })}
               onNodeTypes={(value) => {
                 setNodeTypes(value);
@@ -191,11 +206,13 @@ export default function ChameleonSettings({
 function DefaultsFields({
   draft,
   nodeTypes,
+  maxDuration,
   onChange,
   onNodeTypes,
 }: {
   draft: ChameleonDefaults;
   nodeTypes: string;
+  maxDuration?: number;
   onChange: (update: Partial<ChameleonDefaults>) => void;
   onNodeTypes: (value: string) => void;
 }) {
@@ -213,15 +230,15 @@ function DefaultsFields({
               className={inputClass}
               type="number"
               min={1}
-              max={168}
+              max={maxDuration}
               step={1}
               required
               value={draft.duration}
               onChange={(event) => onChange({ duration: Number(event.target.value) })}
             />
             <span className={hintClass}>
-              Chameleon allows at most seven days, and extends a lease only within 48 hours of its
-              end.
+              {maxDuration === undefined ? '' : `A lease lasts at most ${maxDuration} hours. `}
+              Chameleon extends a lease only within 48 hours of its end.
             </span>
           </label>
           <label className="block space-y-2 text-sm">

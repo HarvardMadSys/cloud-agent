@@ -68,13 +68,14 @@ describe('Chameleon defaults', () => {
     expect(save()).toBeDisabled();
   });
 
-  it('refuses a duration past seven days or a malformed key before sending anything', async () => {
-    render(<ChameleonSettings />);
+  it("refuses a duration past the catalog's bound or a malformed key before sending anything", async () => {
+    render(<ChameleonSettings maxDuration={72} />);
     await screen.findByDisplayValue('CC-Ubuntu24.04');
+    expect(field('Chameleon initial duration (hours)')).toHaveAttribute('max', '72');
 
-    fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '169' } });
+    fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '73' } });
     fireEvent.submit(save().closest('form')!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('from 1 to 168 hours');
+    expect(await screen.findByRole('alert')).toHaveTextContent('from 1 to 72 hours');
 
     fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '24' } });
     fireEvent.change(field('Chameleon SSH public key'), {
@@ -82,6 +83,17 @@ describe('Chameleon defaults', () => {
     });
     fireEvent.submit(save().closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('one OpenSSH public key');
+    expect(saveDefaults).not.toHaveBeenCalled();
+  });
+
+  it('leaves the upper bound to the control plane until the catalog gives it', async () => {
+    render(<ChameleonSettings />);
+    await screen.findByDisplayValue('CC-Ubuntu24.04');
+    expect(field('Chameleon initial duration (hours)')).not.toHaveAttribute('max');
+
+    fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '0' } });
+    fireEvent.submit(save().closest('form')!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('at least 1');
     expect(saveDefaults).not.toHaveBeenCalled();
   });
 

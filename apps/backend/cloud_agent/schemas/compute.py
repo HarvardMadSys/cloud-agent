@@ -96,10 +96,11 @@ class CloudLabDefaults(ComputeRequest):
 
 
 class ChameleonDefaults(ComputeRequest):
-    """Non-secret defaults for new Chameleon servers and auto-scaled leases.
+    """Non-secret defaults for new Chameleon servers and auto-scaling policies.
 
-    A server's form starts from them, and auto-scaling uses one for each field
-    its policy leaves blank; either can still set its own value.
+    A new server, or an auto-scaling policy when it is saved, takes one for each
+    field it leaves out. A saved policy keeps those values, and every lease it
+    queues uses them, until the policy is saved again.
     """
 
     duration: int = Field(default=DEFAULT_CHAMELEON_DURATION, ge=1, le=MAX_CHAMELEON_DURATION)

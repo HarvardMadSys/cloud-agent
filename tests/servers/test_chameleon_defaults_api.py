@@ -1,12 +1,16 @@
 """Chameleon's saved defaults: an administrator reads and saves them, Add server's
-form starts from them, and a new server takes them for whatever it leaves out."""
+form starts from them, and a new server or an auto-scaling policy takes them for
+whatever it leaves out when it is saved."""
 
 from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
+from tests.unit.test_compute_autoscale import HostPool, Repository, autoscaler, runtime
 
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
@@ -18,6 +22,7 @@ from cloud_agent.providers.compute.compute_registry import (
 pytestmark = pytest.mark.asyncio
 
 DEFAULTS = "/admin/agent/compute-defaults/chameleon"
+POLICY = "/admin/agent/compute-autoscaling/cloudlab"
 SITE = "https://chi.tacc.chameleoncloud.org:5000/v3"
 SAVED = {
     "duration": 48,
@@ -149,3 +154,99 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
     assert configuration["ssh_username"] == "cc"
     assert configuration["host_key_source"] == "registration"
     assert "canary" not in response.text
+
+
+async def test_empty_node_types_are_saved_and_the_form_starts_from_any_node(compute_api):
+    client, _repo, app = compute_api
+    _with_chameleon(app)
+
+    saved = await client.put(DEFAULTS, headers=ADMIN, json={**SAVED, "node_types": []})
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["defaults"]["node_types"] == []
+    assert (await client.get(DEFAULTS, headers=ADMIN)).json()["defaults"]["node_types"] == []
+    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    (chameleon,) = [p for p in catalog["providers"] if p["id"] == "chameleon"]
+    # An empty list lets Chameleon pick any bare-metal node.
+    assert {f["key"]: f for f in chameleon["fields"]}["node_types"]["default"] == []
+
+
+def _verified_accounts(repo) -> None:
+    """A checked Chameleon account and node SSH key, as an auto-scaling policy needs."""
+    for connection_id, provider_id, configuration in (
+        (
+            "chameleon-verified",
+            "chameleon",
+            {"auth_url": SITE, "application_credential_id": "credential-id"},
+        ),
+        ("ssh-verified", "existing_ssh", {}),
+    ):
+        repo.connections[connection_id] = {
+            "id": connection_id,
+            "name": connection_id,
+            "provider_id": provider_id,
+            "configuration": configuration,
+            "secret_ciphertext": "private-canary",
+            "masked_summary": "configured",
+            "status": "verified",
+            "revision": 1,
+        }
+
+
+async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(compute_api):
+    client, repo, app = compute_api
+    _with_chameleon(app)
+    _verified_accounts(repo)
+    assert (await client.put(DEFAULTS, headers=ADMIN, json=SAVED)).status_code == 200
+
+    response = await client.put(
+        POLICY,
+        headers=ADMIN,
+        json={
+            "expected_revision": 0,
+            "policy": {
+                "enabled": True,
+                "min_hosts": 1,
+                "max_hosts": 1,
+                "provider_id": "chameleon",
+                "connection_id": "chameleon-verified",
+                "ssh_connection_id": "ssh-verified",
+                "configuration": {"duration": 6, "host_key_source": "registration"},
+                "deployment_profiles": ["kata"],
+                "sandbox_storage_path": "/mnt/cloud-agent",
+            },
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    saved = response.json()["policy"]["configuration"]
+    # What the policy leaves out takes the defaults in effect when it is saved.
+    assert saved["duration"] == 6
+    assert {key: saved[key] for key in ("node_types", "image", "network")} == {
+        key: SAVED[key] for key in ("node_types", "image", "network")
+    }
+
+    assert "ssh_public_key" not in saved
+    extra_key = (
+        ed25519.Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
+    changed = {
+        **SAVED,
+        "node_types": ["compute_icelake_r650"],
+        "image": "CC-Ubuntu24.04",
+        "ssh_public_key": extra_key,
+    }
+    assert (await client.put(DEFAULTS, headers=ADMIN, json=changed)).status_code == 200
+
+    # Defaults changed later reach neither the saved policy nor a lease it queues.
+    kept = (await client.get(POLICY, headers=ADMIN)).json()["policy"]
+    assert kept["configuration"] == saved
+    leases = Repository(configured_policy=kept, configured_runtime=runtime(), members=[])
+    await autoscaler(leases, HostPool()).reconcile()
+    (queued,) = leases.scale_ups
+    for snapshot in (queued["allocation"], queued["parameters"]):
+        assert {key: snapshot["configuration"][key] for key in saved} == saved
+        assert "ssh_public_key" not in snapshot["configuration"]

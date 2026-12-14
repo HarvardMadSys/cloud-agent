@@ -194,7 +194,14 @@ export default function ComputeSettings({
       {visited && (
         <>
           <CloudLabSettings onAccessDenied={onAccessDenied} />
-          <ChameleonSettings onAccessDenied={onAccessDenied} />
+          <ChameleonSettings
+            onAccessDenied={onAccessDenied}
+            maxDuration={
+              catalog?.providers
+                .find((provider) => provider.id === 'chameleon')
+                ?.fields.find((field) => field.key === 'duration')?.max
+            }
+          />
           {catalog && (
             <Section
               id="compute-setting-autoscaling"

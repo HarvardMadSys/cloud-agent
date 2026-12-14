@@ -173,7 +173,7 @@ async def chameleon_defaults(
     _actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Read non-secret defaults for new Chameleon servers and auto-scaled leases."""
+    """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
     return {"defaults": await commands.chameleon_defaults()}
 
 
@@ -184,7 +184,7 @@ async def set_chameleon_defaults(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Replace non-secret defaults for new Chameleon servers and auto-scaled leases."""
+    """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
     defaults = await commands.set_chameleon_defaults(payload)
     await _audit(request, actor, "chameleon_defaults.set")
     return {"defaults": defaults}

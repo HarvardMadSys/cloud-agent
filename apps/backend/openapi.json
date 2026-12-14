@@ -10313,7 +10313,7 @@
       },
       "ChameleonDefaults": {
         "additionalProperties": false,
-        "description": "Non-secret defaults for new Chameleon servers and auto-scaled leases.\n\nA server's form starts from them, and auto-scaling uses one for each field\nits policy leaves blank; either can still set its own value.",
+        "description": "Non-secret defaults for new Chameleon servers and auto-scaling policies.\n\nA new server, or an auto-scaling policy when it is saved, takes one for each\nfield it leaves out. A saved policy keeps those values, and every lease it\nqueues uses them, until the policy is saved again.",
         "properties": {
           "duration": {
             "default": 24,
@@ -30819,7 +30819,7 @@
     },
     "/admin/agent/compute-defaults/chameleon": {
       "get": {
-        "description": "Read non-secret defaults for new Chameleon servers and auto-scaled leases.",
+        "description": "Read non-secret defaults for new Chameleon servers and auto-scaling policies.",
         "operationId": "chameleon_defaults_admin_agent_compute_defaults_chameleon_get",
         "parameters": [
           {
@@ -30866,7 +30866,7 @@
         "summary": "Chameleon Defaults"
       },
       "put": {
-        "description": "Replace non-secret defaults for new Chameleon servers and auto-scaled leases.",
+        "description": "Replace non-secret defaults for new Chameleon servers and auto-scaling policies.",
         "operationId": "set_chameleon_defaults_admin_agent_compute_defaults_chameleon_put",
         "parameters": [
           {
