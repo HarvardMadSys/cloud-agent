@@ -601,6 +601,31 @@ def test_check_refuses_a_drop_in_the_install_did_not_write(
     assert drop_in.read_bytes() == before
 
 
+def test_check_refuses_a_size_under_katas_floor_in_the_installs_own_drop_in(
+    tmp_path: Path,
+) -> None:
+    """The install's drop-in at Kata's floor passes; the same file below it is refused.
+
+    Kata would boot its 2048 MiB default while the check reported the smaller
+    size. The refused file is the install's own with only the size changed, so
+    nothing but the floor can refuse it.
+    """
+    config = _provisioned_host(tmp_path)
+    assert _run(tmp_path, env_overrides={"KATA_DEFAULT_MEMORY_MIB": "256"}).returncode == 0
+    assert _run(tmp_path, "--check").returncode == 0
+    drop_in = config.parent / BOOT_DROP_IN
+    at_floor = drop_in.read_text()
+    assert at_floor.count("default_memory = 256\n") == 1
+    drop_in.write_text(at_floor.replace("default_memory = 256\n", "default_memory = 128\n"))
+    before = drop_in.read_bytes()
+
+    result = _run(tmp_path, "--check")
+
+    assert result.returncode != 0
+    assert "is not what this script writes" in result.stderr
+    assert drop_in.read_bytes() == before
+
+
 def test_check_refuses_any_other_drop_in(tmp_path: Path) -> None:
     """Kata applies every file in config.d, so `--check` refuses one it did not write.
 
@@ -619,13 +644,20 @@ def test_check_refuses_any_other_drop_in(tmp_path: Path) -> None:
 
 
 def test_check_given_an_opt_in_requires_this_host_to_have_it(tmp_path: Path) -> None:
-    """Told an opt-in, the check confirms it instead of reading back the drop-in."""
+    """Told an opt-in, the check confirms it instead of reading back the drop-in.
+
+    Each one fails both ways: on a host without it, and on a host that has
+    another value.
+    """
     _provisioned_host(tmp_path)
 
     unsized = _run(tmp_path, "--check", env_overrides={"KATA_STATIC_SANDBOX_RESOURCES": "true"})
 
     assert unsized.returncode != 0
     assert "static sandbox sizing is false on this host, not true" in unsized.stderr
+    unset = _run(tmp_path, "--check", env_overrides={"KATA_DEFAULT_MEMORY_MIB": "1024"})
+    assert unset.returncode != 0
+    assert "default_memory is the release default on this host, not 1024" in unset.stderr
 
     assert _run(tmp_path, env_overrides={"KATA_DEFAULT_MEMORY_MIB": "1024"}).returncode == 0
     other = _run(tmp_path, "--check", env_overrides={"KATA_DEFAULT_MEMORY_MIB": "512"})
@@ -637,6 +669,12 @@ def test_check_given_an_opt_in_requires_this_host_to_have_it(tmp_path: Path) -> 
         {"KATA_STATIC_SANDBOX_RESOURCES": "false"},
     ):
         assert _run(tmp_path, "--check", env_overrides=agreeing).returncode == 0
+
+    assert _run(tmp_path, env_overrides={"KATA_STATIC_SANDBOX_RESOURCES": "true"}).returncode == 0
+    sized = _run(tmp_path, "--check", env_overrides={"KATA_STATIC_SANDBOX_RESOURCES": "false"})
+
+    assert sized.returncode != 0
+    assert "static sandbox sizing is true on this host, not false" in sized.stderr
 
 
 @pytest.mark.parametrize(
