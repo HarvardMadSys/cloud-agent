@@ -751,7 +751,8 @@ In an autoscaled pool, a moving-out member stops counting toward
 `min_hosts`, so its replacement is acquired while it still serves. It still
 counts toward `max_hosts`: keep `max_hosts` at least one above `min_hosts`, with
 a spare deployment profile, or the replacement waits. The Servers page shows the
-member as _moving out_, and it is released at its lease end.
+member as _moving out_, and it is released at its lease end; once its provider
+confirms it gone, its records are removed too.
 
 | Alert | When |
 | --- | --- |

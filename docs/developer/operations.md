@@ -1740,11 +1740,12 @@ hold the server. The API is `DELETE /admin/agent/servers/<allocation_id>` with
 an unmanaged host agent first; removal does not touch its machine or files.
 
 A server whose lease has run out is removed on its own: once its provider
-confirms the machine is gone, the control plane removes it with the same checks,
-trying again every 10 minutes while one of them keeps it, such as a sandbox not
-yet marked `lost`. A server that ended before its lease end stays until that has
-passed, and one without a known lease end, such as an attached server, stays
-until you remove it.
+confirms the machine is gone and the lease end it recorded has passed, the
+control plane removes it with the same checks. While one of them keeps it, such
+as a sandbox not yet marked `lost`, it tries again 10 minutes later, then less
+often, down to once an hour while the same check keeps it. A server released
+before its lease end, or without a known lease end, such as an attached server,
+stays until you remove it.
 
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
