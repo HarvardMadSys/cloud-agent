@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { agentConfig } from '@/test/connectionConfig';
-import { terminal, terminalListing } from '@/test/terminals';
+import { terminal, terminalListing, openedTerminal } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
+import { openAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
@@ -83,7 +83,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
   getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
   listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  createAgentTerminal: vi.fn(),
+  openAgentTerminal: vi.fn(),
   deleteAgentTerminal: vi.fn().mockResolvedValue(undefined),
   resizeAgentTerminal: vi.fn().mockResolvedValue(undefined),
   writeAgentTerminalInput: vi.fn().mockResolvedValue(undefined),
@@ -150,7 +150,9 @@ const FAILED: AgentJob = {
 };
 
 beforeEach(() => {
-  vi.mocked(createAgentTerminal).mockReset().mockResolvedValue(terminal('term-sign-in'));
+  vi.mocked(openAgentTerminal)
+    .mockReset()
+    .mockResolvedValue(openedTerminal(terminal('term-sign-in')));
   // The login succeeds as soon as its terminal is attached.
   vi.mocked(streamAgentTerminal)
     .mockReset()
@@ -182,7 +184,7 @@ describe('the sign-in on a turn that failed for want of it', () => {
       'true',
     );
     await waitFor(() =>
-      expect(createAgentTerminal).toHaveBeenCalledWith('ajob_sign', expect.anything(), {
+      expect(openAgentTerminal).toHaveBeenCalledWith('ajob_sign', expect.anything(), {
         signIn: true,
       }),
     );
@@ -197,7 +199,7 @@ describe('the sign-in on a turn that failed for want of it', () => {
         { requestId: 'sign-in-again:v1:athr_sign:ajob_sign' },
       ),
     );
-    expect(createAgentTerminal).toHaveBeenCalledOnce();
+    expect(openAgentTerminal).toHaveBeenCalledOnce();
     expect(submitThreadMessage).toHaveBeenCalledOnce();
   });
 });

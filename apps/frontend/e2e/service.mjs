@@ -397,23 +397,23 @@ export function createFixture() {
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
     // Asked for once a turn's stored events name an attempt.
     else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
-    else if (/\/terminals$/.test(api)) {
-      if (req.method === 'POST')
-        state.terminals.push({
-          id: `terminal-${state.terminals.length + 1}`,
-          shell: 'bash',
-          state: 'running',
-          cwd: '/workspace',
-          rows: 24,
-          cols: 80,
-          last_seq: 0,
-        });
-      json(
-        res,
-        req.method === 'POST'
-          ? state.terminals.at(-1)
-          : { terminals: state.terminals, max_sessions: 4 },
-      );
+    else if (/\/terminals$/.test(api) && req.method === 'GET')
+      json(res, { terminals: state.terminals, max_sessions: 4 });
+    // A terminal and its stream in one request: the terminal first, as the
+    // stream's `session` event.
+    else if (/\/terminals\/open$/.test(api) && req.method === 'POST') {
+      const terminal = {
+        id: `terminal-${state.terminals.length + 1}`,
+        shell: 'bash',
+        state: 'running',
+        cwd: '/workspace',
+        rows: 24,
+        cols: 80,
+        last_seq: 0,
+      };
+      state.terminals.push(terminal);
+      state.terminalStreams += 1;
+      stream(req, res, `event: session\ndata: ${JSON.stringify(terminal)}\n\n`);
     } else if (/\/terminals\/[^/]+\/(input|resize)$/.test(api)) json(res, {});
     else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;

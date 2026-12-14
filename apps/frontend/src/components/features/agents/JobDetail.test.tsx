@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAgentJob,
-  createAgentTerminal,
+  openAgentTerminal,
   deleteAgentTerminal,
   getAgentAttemptTelemetry,
   getAgentTrajectoryTimings,
@@ -147,7 +147,7 @@ vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
   cancelAgentJob: vi.fn(),
-  createAgentTerminal: vi.fn(),
+  openAgentTerminal: vi.fn(),
   deleteAgentTerminal: vi.fn(),
   forkAgentJob: vi.fn(),
   getAgentJob: vi.fn(),
@@ -1181,7 +1181,7 @@ describe('JobDetail', () => {
     // None by default: the stats bar's own file covers what it renders.
     vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
     vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
-    vi.mocked(createAgentTerminal).mockReset();
+    vi.mocked(openAgentTerminal).mockReset();
     vi.mocked(deleteAgentTerminal).mockReset();
     vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
     vi.mocked(resizeAgentTerminal).mockReset();

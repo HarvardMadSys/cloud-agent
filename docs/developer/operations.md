@@ -149,8 +149,10 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. On **Admin → Servers**, add the first server with **Add server**, which
-   writes the host's configuration ([Compute resources](operations-compute.md)).
+3. In **Admin → Settings → Compute**, configure **Server setup** and add the
+   SSH key or cloud account the first server uses. Then, on **Admin →
+   Servers**, add the server with **Add server**, which writes the host's
+   configuration ([Compute resources](operations-compute.md)).
 4. Run the usual deployment command.
 
 ### Recovery access and the settings root key
@@ -177,8 +179,8 @@ The `edge` profile's nginx (`deploy/control-plane/edge.nginx.conf`) keeps its
 connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
-pages, and buffers API answers in memory. The event streams
-(`/api/v1/agent/changes`, `/api/v1/agent/jobs/<job>/stream` and
+pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
+`/api/v1/agent/jobs/<job>/stream`, `/api/v1/agent/jobs/<job>/terminals/open` and
 `/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
 archive pass through unbuffered and uncompressed, because buffering and
 compression can hold a stream's events back. A proxy that takes the edge's place
@@ -2583,7 +2585,7 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 #### Authorizing the tunnels on the far machines
 
-Prefer **Admin → Servers → Server setup → Automatic setup**
+Prefer **Admin → Settings → Compute → Server setup → Automatic setup**
 ([compute runbook](operations-compute.md#automatic-setup)). It creates the
 accounts below, writes and reads back their sshd policy, refuses an existing
 policy that would widen it, and keeps the reverse sandbox manager ports on the

@@ -52,6 +52,38 @@ function sectionName(section: string, advanced: boolean): string {
   return advanced ? `${section} · Advanced` : section;
 }
 
+/** The Compute tab's own sections, found by what each sets up. */
+const COMPUTE_FIELDS: StaticSearchField[] = [
+  {
+    key: 'setup',
+    label: 'Server setup',
+    description:
+      'The control-plane machine, the sandbox network and the tunnels every server connects through.',
+    keywords: ['automatic setup', 'manual setup', 'tunnel', 'control plane'],
+  },
+  {
+    key: 'accounts',
+    label: 'Accounts & SSH keys',
+    description: 'Add, check, edit or remove the cloud accounts and SSH keys servers use.',
+    keywords: [
+      'CloudLab',
+      'Chameleon',
+      'account',
+      'credential',
+      'application credential',
+      'API token',
+      'SSH key',
+      'host keys',
+    ],
+  },
+  {
+    key: 'autoscaling',
+    label: 'Auto-scaling',
+    description: 'Grow and shrink a pool of cloud servers with demand.',
+    keywords: ['autoscaling', 'pool', 'CloudLab', 'Chameleon'],
+  },
+];
+
 const CLOUDLAB_FIELDS: StaticSearchField[] = [
   {
     key: 'project',
@@ -229,7 +261,8 @@ export function buildSettingsSearchItems({
     ...(archiveAvailable
       ? staticItems(ARCHIVE_FIELDS, 'archive', 'Sandbox archives', 'sandbox')
       : []),
-    ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'CloudLab', 'cloudlab'),
+    ...staticItems(COMPUTE_FIELDS, 'compute', 'Compute', 'compute'),
+    ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'Compute', 'compute'),
   ];
 }
 

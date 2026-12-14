@@ -76,7 +76,11 @@ class QuestionChangeTrackable:
 class QuestionHintRelay:
     """Post question hints off the frame loop, coalescing changes in flight.
 
-    A hint is best-effort: the owner's background poll recovers a dropped one.
+    A hint is best-effort: the owner's question poll recovers a dropped one.
+    While the owner's change stream is live, that poll is slow: every 15 s
+    for the conversation on screen and every 60 s elsewhere
+    (``apps/frontend/src/lib/api/questionReadScope.ts``), so a dropped hint
+    delays a question by up to that long.
     It must never hold the loop for the POST deadline, so one daemon thread owns
     the call. Changes arriving while a POST is in flight collapse into one
     follow-up, and a lost lease is handed back to the loop instead of being

@@ -19,7 +19,7 @@ import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeResources from './ComputeResources';
-import { chooseOption } from '@/components/ui/__tests__/select';
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/compute', () => ({
   getComputeProviders: vi.fn(),
@@ -195,14 +195,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function renderAdd(onOperation = vi.fn(), testCatalog = catalog, saved = connections) {
-  render(
-    <AddComputeServer
-      catalog={testCatalog}
-      connections={saved}
-      onOperation={onOperation}
-      onConnectionSaved={vi.fn()}
-    />,
-  );
+  render(<AddComputeServer catalog={testCatalog} connections={saved} onOperation={onOperation} />);
   return onOperation;
 }
 function fillSshForm() {
@@ -319,26 +312,28 @@ describe('server acquisition UI', () => {
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/data/cloudlab');
   });
 
-  it('asks for verified host keys unless the new CloudLab node registers its own', () => {
-    renderAdd(vi.fn(), catalog, []);
+  it('warns when a new CloudLab node checks host keys its SSH key does not hold', () => {
+    renderAdd(vi.fn(), catalog, [cloudLabSshKey, connections[1]]);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(screen.getByLabelText('SSH host-key checking')).toHaveTextContent(
-      'Registered by the node at first boot',
-    );
-    expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
+    const checking = screen.getByLabelText('SSH host-key checking');
+    expect(checking).toHaveTextContent('Registered by the node at first boot');
+    expect(screen.queryByText(/has no verified host keys/)).not.toBeInTheDocument();
 
-    // An existing experiment is checked against the keys saved on its SSH key.
+    chooseOption(checking, 'Verified keys saved on the SSH key');
+    expect(
+      screen.getByText(
+        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('checks an existing CloudLab experiment against the keys saved on its SSH key', () => {
+    renderAdd(vi.fn(), catalog, [cloudLabSshKey, connections[1]]);
+    fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
-    expect(screen.queryByLabelText('SSH host-key checking')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Verified host keys')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Create new' }));
-    expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
-    chooseOption(
-      screen.getByLabelText('SSH host-key checking'),
-      'Verified keys saved on the SSH key',
-    );
-    expect(screen.getByLabelText('Verified host keys')).toBeInTheDocument();
+    expect(screen.queryByLabelText('SSH host-key checking')).not.toBeInTheDocument();
+    expect(screen.getByText(/^Lab key has no verified host keys/)).toBeVisible();
   });
 
   it.each([
@@ -351,19 +346,15 @@ describe('server acquisition UI', () => {
     '/etc/sandboxes',
     '/var/lib/cloud-agent/sandboxes',
     `/mnt/${'a'.repeat(4092)}`,
-  ])('rejects invalid sandbox storage path %j before saving credentials', async (path) => {
-    renderAdd(vi.fn(), catalog, []);
+  ])('rejects invalid sandbox storage path %j before sending anything', async (path) => {
+    renderAdd();
     fillSshForm();
     const storage = screen.getByLabelText('Sandbox storage path');
     fireEvent.change(storage, { target: { value: path } });
-    fireEvent.change(screen.getByLabelText('SSH private key'), {
-      target: { value: 'unsaved-private-key' },
-    });
     fireEvent.submit(storage.closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('Sandbox storage path');
     expect(storage).toHaveAttribute('aria-invalid', 'true');
     expect(storage).toHaveFocus();
-    expect(api.saveComputeConnection).not.toHaveBeenCalled();
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(api.getComputeOperations).not.toHaveBeenCalled();
   });
@@ -371,20 +362,16 @@ describe('server acquisition UI', () => {
   it.each([' / '])(
     'rejects root storage path %j without falling back to defaults',
     async (path) => {
-      renderAdd(vi.fn(), catalog, []);
+      renderAdd();
       fillSshForm();
       const storage = screen.getByLabelText('Sandbox storage path');
       fireEvent.change(storage, { target: { value: path } });
-      fireEvent.change(screen.getByLabelText('SSH private key'), {
-        target: { value: 'unsaved-private-key' },
-      });
       fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Sandbox storage path must point to a dedicated mounted data disk outside system and service directories.',
       );
       expect(storage).toHaveAttribute('aria-invalid', 'true');
       expect(storage).toHaveFocus();
-      expect(api.saveComputeConnection).not.toHaveBeenCalled();
       expect(api.createComputeServer).not.toHaveBeenCalled();
       expect(api.getComputeOperations).not.toHaveBeenCalled();
     },
@@ -404,12 +391,11 @@ describe('server acquisition UI', () => {
     expect(screen.getByText('Other key')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change SSH key' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Change SSH key' }));
-    expect(screen.getByRole('combobox', { name: 'Use SSH key' })).toHaveFocus();
-    chooseOption(screen.getByRole('combobox', { name: 'Use SSH key' }), 'Add a new SSH key…');
-    fireEvent.change(screen.getByLabelText('SSH private key'), {
-      target: { value: 'discard-this-key' },
-    });
-    chooseOption(screen.getByRole('combobox', { name: 'Use SSH key' }), 'Other key');
+    const again = screen.getByRole('combobox', { name: 'Use SSH key' });
+    expect(again).toHaveFocus();
+    // Keys are added in Settings, never here.
+    expect(optionNames(again)).toEqual(['Select…', 'Lab key', 'Other key']);
+    chooseOption(again, 'Other key');
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     await waitFor(() =>
       expect(api.createComputeServer).toHaveBeenCalledWith(
@@ -417,9 +403,6 @@ describe('server acquisition UI', () => {
       ),
     );
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
-    expect(JSON.stringify(vi.mocked(api.createComputeServer).mock.calls)).not.toContain(
-      'discard-this-key',
-    );
   });
 
   it('rejects an overlong experiment name before saving credentials or submitting', async () => {
@@ -540,7 +523,7 @@ describe('server acquisition UI', () => {
     );
     expect(screen.queryByText(/No server setup is configured/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'SSH key' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
     expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Import resource' }));
@@ -565,7 +548,7 @@ describe('server acquisition UI', () => {
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('No server setup is configured.');
     expect(screen.queryByRole('button', { name: 'Import resource' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('SSH private key')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'SSH key' })).toBeInTheDocument();
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mnt/unused-data');
   });
 
@@ -610,61 +593,40 @@ describe('server acquisition UI', () => {
     );
   });
 
-  it('keeps a saved cloud account when saving the SSH key fails, then submits only their IDs', async () => {
-    vi.mocked(api.saveComputeConnection)
-      .mockResolvedValueOnce({ connection: connections[1] })
-      .mockRejectedValueOnce(new Error('SSH key rejected'))
-      .mockResolvedValueOnce({ connection: cloudLabSshKey });
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
-    render(
-      <AddComputeServer
-        catalog={catalog}
-        connections={[]}
-        onOperation={vi.fn()}
-        onConnectionSaved={vi.fn()}
-      />,
-    );
+  it('with no account or key saved, points to Settings and sends nothing', async () => {
+    renderAdd(vi.fn(), catalog, []);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No CloudLab account is saved yet. Add it under Settings → Compute, then choose it here.',
+      ),
+    ).toBeVisible();
+    for (const [name, provider] of [
+      ['Add an account in Settings', 'cloudlab'],
+      ['Add an SSH key in Settings', 'existing_ssh'],
+    ]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        `/admin/settings?tab=compute&add=${provider}#compute-setting-accounts`,
+      );
+    }
+    // No secret is typed here.
+    expect(screen.queryByLabelText('Portal API token')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Research' } });
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'FAST25' } });
     fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'small' } });
     fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
       target: { value: '/mnt/cloudlab-data' },
     });
-    fireEvent.change(screen.getByLabelText('Portal API token'), {
-      target: { value: 'cloud-token' },
-    });
-    fireEvent.change(screen.getByLabelText('SSH private key'), { target: { value: 'ssh-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
-    await screen.findByText('SSH key rejected');
     expect(
-      screen.queryByText('Validate this connection before deployment.'),
-    ).not.toBeInTheDocument();
-    expect(api.saveComputeConnection).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        provider_id: 'existing_ssh',
-        configuration: {},
-        secret: 'ssh-key',
-      }),
-    );
+      await screen.findByText(
+        'Add a CloudLab account under Settings → Compute before adding this server.',
+      ),
+    ).toBeVisible();
     expect(api.createComputeServer).not.toHaveBeenCalled();
-    expect(api.getComputeOperations).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Change CloudLab account' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Portal API token')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
-    await waitFor(() => expect(api.createComputeServer).toHaveBeenCalledOnce());
-    expect(api.saveComputeConnection).toHaveBeenCalledTimes(3);
-    expect(api.createComputeServer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        connection_id: 'cloudlab-account',
-        ssh_connection_id: 'ssh-account',
-      }),
-    );
-    expect(JSON.stringify(vi.mocked(api.createComputeServer).mock.calls)).not.toMatch(
-      /cloud-token|ssh-key/,
-    );
+    expect(api.saveComputeConnection).not.toHaveBeenCalled();
   });
 });
 
@@ -1550,7 +1512,7 @@ describe('resource dashboard', () => {
     expect(api.removeComputeServer).not.toHaveBeenCalled();
   });
 
-  it('opens server setup from the missing-profile CloudLab callout', async () => {
+  it('links the missing-profile CloudLab callout to Server setup in Settings', async () => {
     vi.mocked(api.getComputeProviders).mockResolvedValue({
       ...catalog,
       deployment_profiles: [],
@@ -1561,47 +1523,24 @@ describe('resource dashboard', () => {
     fireEvent.click(addServer);
     const addDialog = screen.getByRole('dialog', { name: 'Add server' });
     fireEvent.click(within(addDialog).getByRole('radio', { name: /CloudLab/ }));
-    fireEvent.change(within(addDialog).getByLabelText('Server name'), {
-      target: { value: 'Preserved CloudLab server' },
-    });
     expect(within(addDialog).getByRole('button', { name: 'Create server' })).toBeDisabled();
     expect(within(addDialog).getByRole('alert')).toHaveTextContent(
       'No server setup is configured. Configure it before this server can run sandboxes.',
     );
-    const configureSetup = within(addDialog).getByRole('button', {
-      name: 'Configure server setup',
-    });
-    fireEvent.click(configureSetup);
-    expect(screen.queryByRole('dialog', { name: 'Add server' })).not.toBeInTheDocument();
-    const setupDialog = screen.getByRole('dialog', { name: 'Server setup' });
-    await waitFor(() =>
-      expect(within(setupDialog).getByRole('heading', { name: 'Server setup' })).toHaveFocus(),
-    );
-    fireEvent.click(within(setupDialog).getByRole('button', { name: '← Back' }));
-    const restoredDialog = screen.getByRole('dialog', { name: 'Add server' });
-    const restoredConfigureSetup = within(restoredDialog).getByRole('button', {
-      name: 'Configure server setup',
-    });
-    expect(restoredConfigureSetup).toBe(configureSetup);
-    await waitFor(() => expect(restoredConfigureSetup).toHaveFocus());
-    expect(within(restoredDialog).getByRole('radio', { name: /CloudLab/ })).toBeChecked();
-    expect(within(restoredDialog).getByLabelText('Server name')).toHaveValue(
-      'Preserved CloudLab server',
+    expect(within(addDialog).getByRole('link', { name: 'Configure server setup' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute#compute-setting-setup',
     );
     expect(api.createComputeServer).not.toHaveBeenCalled();
   });
 
-  it('adds a key inline and reuses it after a failed server request without losing the draft', async () => {
-    vi.mocked(api.saveComputeConnection).mockResolvedValue({
-      connection: { ...connections[0], id: 'new-key' },
-    });
+  it('adds a server with the saved key alone, and sends the same request again after a failure', async () => {
     vi.mocked(api.createComputeServer)
       .mockRejectedValueOnce(new Error('Try again'))
       .mockResolvedValueOnce({ operation: operation() });
     const local = vi.spyOn(Storage.prototype, 'setItem');
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
-    expect(screen.queryByRole('button', { name: 'Connections' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     const dialog = screen.getByRole('dialog', { name: 'Add server' });
     fireEvent.change(within(dialog).getByLabelText('Server name'), {
@@ -1613,31 +1552,19 @@ describe('resource dashboard', () => {
     fireEvent.change(within(dialog).getByLabelText('Sandbox storage path'), {
       target: { value: '/mnt/user-data' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Change SSH key' }));
-    chooseOption(within(dialog).getByLabelText('Use SSH key'), 'Add a new SSH key…');
-    fireEvent.change(within(dialog).getByLabelText('SSH private key'), {
-      target: { value: 'private-key-input' },
-    });
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(within(dialog).queryByRole('button', { name: /Save/ })).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
-    await within(dialog).findByText('Try again');
-    expect(within(dialog).getByRole('button', { name: 'Change SSH key' })).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Server name')).toHaveValue('Pending new server');
+    // The only saved key is the choice; no key is typed here.
+    expect(within(dialog).getByText('Lab key')).toBeVisible();
     expect(within(dialog).queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
+    await within(dialog).findByText('Try again');
+    expect(within(dialog).getByLabelText('Server name')).toHaveValue('Pending new server');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
     await waitFor(() => expect(api.createComputeServer).toHaveBeenCalledTimes(2));
-    expect(api.saveComputeConnection).toHaveBeenCalledTimes(1);
-    expect(api.saveComputeConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Pending new server key', secret: 'private-key-input' }),
-    );
     expect(vi.mocked(api.createComputeServer).mock.calls[1][0]).toEqual(
       vi.mocked(api.createComputeServer).mock.calls[0][0],
     );
-    expect(vi.mocked(api.createComputeServer).mock.calls[0][0].connection_id).toBe('new-key');
-    expect(JSON.stringify(vi.mocked(api.createComputeServer).mock.calls)).not.toContain(
-      'private-key-input',
-    );
+    expect(vi.mocked(api.createComputeServer).mock.calls[0][0].connection_id).toBe('ssh-account');
+    expect(api.saveComputeConnection).not.toHaveBeenCalled();
     expect(local).not.toHaveBeenCalled();
     local.mockRestore();
   });

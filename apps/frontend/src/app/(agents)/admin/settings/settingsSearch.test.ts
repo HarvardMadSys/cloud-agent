@@ -167,7 +167,7 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
-  it('routes host, agent version, archive, and CloudLab metadata to their controls', () => {
+  it('routes host, agent version, archive, and Compute metadata to their controls', () => {
     const catalog = items();
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
       expect.objectContaining({ tab: 'sandbox', targetId: 'host-setting-terminal_max_sessions' }),
@@ -190,19 +190,24 @@ describe('settings search', () => {
       expect.objectContaining({ tab: 'sandbox', targetId: 'archive-setting-multipart_part_bytes' }),
     ]);
     expect(searchSettingsItems(catalog, 'cloudlab profile_name')).toEqual([
-      expect.objectContaining({ tab: 'cloudlab', targetId: 'cloudlab-setting-profile_name' }),
+      expect.objectContaining({ tab: 'compute', targetId: 'cloudlab-setting-profile_name' }),
+    ]);
+    // Every account is added on the Servers tab, so a provider's name finds where.
+    expect(searchSettingsItems(catalog, 'chameleon').map((item) => item.targetId)).toEqual([
+      'compute-setting-accounts',
+      'compute-setting-autoscaling',
     ]);
   });
 
-  it('makes CloudLab discoverable before loading and includes archive fields only when available', () => {
+  it('makes the Compute tab discoverable before loading and includes archive fields only when available', () => {
     const catalog = items({
       snapshot: null,
       hostDefinitions: [],
       runtimes: [],
       archiveAvailable: false,
     });
-    expect(catalog).toHaveLength(6);
-    expect(catalog.every((item) => item.tab === 'cloudlab')).toBe(true);
+    expect(catalog).toHaveLength(9);
+    expect(catalog.every((item) => item.tab === 'compute')).toBe(true);
     expect(searchSettingsItems(catalog, 'ssh_public_key')).toEqual([
       expect.objectContaining({ targetId: 'cloudlab-setting-ssh_public_key' }),
     ]);

@@ -7,10 +7,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
-  createAgentTerminal,
   deleteAgentTerminal,
   listAgentTerminals,
+  openAgentTerminal,
   type AgentTerminalApi,
+  type OpenedTerminalStream,
+  type TerminalAttachError,
 } from '@/lib/api/agents';
 
 import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
@@ -54,6 +56,52 @@ function hasExited(session: AgentTerminalApi, exited: ReadonlySet<string>): bool
 
 function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+/** Where a terminal opened from the panel goes, and whether it runs a sign-in. */
+interface Placement {
+  mode: 'new' | 'split';
+  paneIndex: number;
+  signingIn: boolean;
+}
+
+/** An open request, and the workspace it was made for. */
+interface OpenRequest {
+  jobId: string;
+  workspace: string;
+  generation: number;
+}
+
+/**
+ * `stream`, held in `held` for the pane that will read it. Taking it also
+ * drops it from `held` while it is still the one held there, so the panel
+ * never releases a stream a pane is reading.
+ */
+function handedOver(
+  held: Map<string, OpenedTerminalStream>,
+  id: string,
+  stream: OpenedTerminalStream,
+): OpenedTerminalStream {
+  const handed: OpenedTerminalStream = {
+    take() {
+      if (held.get(id) === handed) held.delete(id);
+      return stream.take();
+    },
+    release: () => stream.release(),
+  };
+  return handed;
+}
+
+/** The terminal a failed open made anyway: one a `TerminalAttachError` names. */
+function madeBy(cause: unknown): string | undefined {
+  return (cause as Partial<TerminalAttachError> | null)?.terminalId;
+}
+
+/** Delete a terminal opened for a workspace the panel has left since. */
+function deleteAbandoned(jobId: string, terminalId: string) {
+  void deleteAgentTerminal(jobId, terminalId).catch(() => {
+    // The old workspace may already have been reclaimed.
+  });
 }
 
 interface TerminalWorkspaceProps {
@@ -121,11 +169,18 @@ export function TerminalWorkspace({
   // The sign-in terminals opened here, until they exit.
   const signInIdsRef = useRef(new Set<string>());
   const handledSignInRef = useRef<number | undefined>(undefined);
+  // The stream each terminal opened here came with, until the first pane that
+  // shows it takes it. Released, if no pane took it, once the terminal is gone
+  // or this unmounts.
+  const openedRef = useRef(new Map<string, OpenedTerminalStream>());
 
   useEffect(() => {
     mountedRef.current = true;
+    const opened = openedRef.current;
     return () => {
       mountedRef.current = false;
+      for (const stream of opened.values()) stream.release();
+      opened.clear();
     };
   }, []);
 
@@ -166,8 +221,14 @@ export function TerminalWorkspace({
   }, [active]);
 
   // Keep the panes pointing at terminals that still exist, and keep one open
-  // while any do.
+  // while any do. A terminal that is gone needs its opened stream no more.
   useEffect(() => {
+    const opened = openedRef.current;
+    for (const [id, stream] of opened) {
+      if (sessions.some((session) => session.id === id)) continue;
+      stream.release();
+      opened.delete(id);
+    }
     setVisibleIds((current) => {
       const available = new Set(sessions.map((session) => session.id));
       const next = current.filter((id) => available.has(id));
@@ -255,52 +316,97 @@ export function TerminalWorkspace({
     setLoadFailed(false);
   }
 
+  /** Show the terminal a click opened: in the pane it was opened from, focused. */
+  function show(session: AgentTerminalApi, { mode, paneIndex, signingIn }: Placement) {
+    if (signingIn) signInIdsRef.current.add(session.id);
+    setSessions((current) => {
+      if (current.some((candidate) => candidate.id === session.id)) return current;
+      const next = [...current, session];
+      // The sandbox manager made room the same way: the oldest ended shells go first.
+      while (next.length > maxSessions) {
+        const index = next.findIndex((candidate) => hasExited(candidate, exitedIds));
+        if (index < 0) break;
+        next.splice(index, 1);
+      }
+      return next;
+    });
+    setVisibleIds((current) => {
+      if (mode === 'split') {
+        return current.length > 0 ? [current[0], session.id] : [session.id];
+      }
+      if (current.length > 1) {
+        const next = [...current];
+        next[paneIndex] = session.id;
+        return next;
+      }
+      return [session.id];
+    });
+    setFocusId(session.id);
+  }
+
+  /**
+   * After a failed open, list the workspace's terminals. Those new to the panel
+   * join its tabs, no pane or focus moves, and the failure stands, as it does
+   * when the listing fails too. An open whose attach failed after its create
+   * names the terminal it made, which stays listed: that one is shown as an
+   * opened terminal is, but attaches as a listed one does, and the failure is
+   * withdrawn.
+   */
+  async function recoverFailedOpen(cause: unknown, request: OpenRequest, placement: Placement) {
+    let listed: AgentTerminalApi[];
+    try {
+      listed = (await listAgentTerminals(request.jobId)).terminals;
+    } catch {
+      return;
+    }
+    if (!requestIsCurrent(request.workspace, request.generation)) return;
+    const named = madeBy(cause);
+    const made = listed.find((terminal) => terminal.id === named);
+    const others = listed.filter((terminal) => terminal !== made);
+    setSessions((current) => {
+      const fresh = others.filter((terminal) => !current.some(({ id }) => id === terminal.id));
+      return fresh.length ? [...current, ...fresh] : current;
+    });
+    if (!made) return;
+    setError(null);
+    show(made, placement);
+  }
+
   async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
     if (!canCreate || busy) return;
-    const requestJobId = jobId;
-    const requestWorkspace = workspaceKey;
-    const generation = workspaceGenerationRef.current;
+    const request = { jobId, workspace: workspaceKey, generation: workspaceGenerationRef.current };
+    const isCurrent = () => requestIsCurrent(request.workspace, request.generation);
+    const placement = { mode, paneIndex, signingIn };
     setBusy(true);
     setError(null);
     try {
-      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current), {
-        signIn: signingIn,
-      });
-      if (!requestIsCurrent(requestWorkspace, generation)) {
-        void deleteAgentTerminal(requestJobId, session.id).catch(() => {
-          // The old workspace may already have been reclaimed.
-        });
+      // The terminal and its stream in one round trip: its pane reads this
+      // stream first, and reconnects as it would to any terminal.
+      const { terminal: session, stream } = await openAgentTerminal(
+        request.jobId,
+        estimateSize(sectionRef.current),
+        { signIn: signingIn },
+      );
+      if (!isCurrent()) {
+        stream.release();
+        deleteAbandoned(request.jobId, session.id);
         return;
       }
-      if (signingIn) signInIdsRef.current.add(session.id);
-      setSessions((current) => {
-        const next = [...current, session];
-        // The sandbox manager made room the same way: the oldest ended shells go first.
-        while (next.length > maxSessions) {
-          const index = next.findIndex((candidate) => hasExited(candidate, exitedIds));
-          if (index < 0) break;
-          next.splice(index, 1);
-        }
-        return next;
-      });
-      setVisibleIds((current) => {
-        if (mode === 'split') {
-          return current.length > 0 ? [current[0], session.id] : [session.id];
-        }
-        if (current.length > 1) {
-          const next = [...current];
-          next[paneIndex] = session.id;
-          return next;
-        }
-        return [session.id];
-      });
-      setFocusId(session.id);
+      openedRef.current.set(session.id, handedOver(openedRef.current, session.id, stream));
+      show(session, placement);
     } catch (cause: unknown) {
-      if (requestIsCurrent(requestWorkspace, generation)) {
+      if (isCurrent()) {
         setError(failure(cause, 'terminal.createFailed'));
+        // The panel stays busy until it knows whether the terminal was made.
+        await recoverFailedOpen(cause, request, placement);
+      } else {
+        // The panel has left: a terminal the open made before its attach
+        // failed is as abandoned as one a stale open that succeeded made.
+        const made = madeBy(cause);
+        if (made) deleteAbandoned(request.jobId, made);
       }
     } finally {
-      if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
@@ -455,6 +561,7 @@ export function TerminalWorkspace({
               key={`${paneIndex}-${terminal.id}`}
               jobId={jobId}
               terminal={terminal}
+              openedStream={openedRef.current.get(terminal.id)}
               sessions={sessions}
               exitedIds={exitedIds}
               paneIndex={paneIndex}

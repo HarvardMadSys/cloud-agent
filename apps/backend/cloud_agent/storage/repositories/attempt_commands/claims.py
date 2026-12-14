@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+import time
+from typing import Any, NamedTuple
+
+import asyncpg
 
 from cloud_agent.domain.execution import (
     ATTEMPT_ABORTED,
@@ -62,6 +65,169 @@ from cloud_agent_shared.sandbox_restore import (
 )
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
+#: How long a claim waits for its turn's conversation at one ask, in
+#: milliseconds. Starting the turn writes the conversation's activity time,
+#: through a trigger, and a conversation comes before its turns, so a claim,
+#: which holds the turn by then, waits for the conversation only briefly. A
+#: writer that moves the conversation holds it for milliseconds.
+CLAIM_CONVERSATION_WAIT_MS = 200
+
+#: How much of the server's ``deadlock_timeout``, from the turn's selection, a
+#: claim may still wait for the turn's conversation. An owner who holds the
+#: conversation and asks for that turn can only start waiting for it after the
+#: claim selected it, so the owner looks for a deadlock ``deadlock_timeout``
+#: after the selection at the earliest. Every wait of the claim for the
+#: conversation ends within this share of it, however long the claim waited
+#: for its group in between, and the rest covers the round trips around a
+#: wait: the claim has given up before the owner looks, and the owner's write
+#: goes on without an error.
+CLAIM_CONVERSATION_BUDGET_SHARE = 0.8
+
+#: How many eligible turns one claim tries, oldest first, before it answers
+#: that it found nothing: a turn whose conversation stays busy is passed over
+#: for the next, so a conversation held for long (its erasure, a large Fork's
+#: finalization) does not keep its host from the rest of the queue.
+CLAIM_CANDIDATES = 3
+
+#: ``NO KEY``, so a foreign-key check of the conversation never waits for it.
+_TAKE_CONVERSATION_SQL = "SELECT TRUE FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
+_SET_LOCK_TIMEOUT_SQL = "SELECT set_config('lock_timeout', $1, true)"
+#: The caller's ``lock_timeout``, to put back, and the server's
+#: ``deadlock_timeout`` in seconds, which the budget is a share of.
+_CLAIM_SETTINGS_SQL = (
+    "SELECT current_setting('lock_timeout') AS lock_timeout, "
+    "EXTRACT(EPOCH FROM current_setting('deadlock_timeout')::interval)::float8 AS deadlock_s"
+)
+#: Whether a claim may take a retained turn's group, which it locks: ``FOR
+#: SHARE``, or ``FOR UPDATE`` for a group it rehomes, is added.
+_CLAIMABLE_GROUP_SQL = (
+    f"SELECT (state IN ({GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql}, "
+    f"{GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}) "
+    f"OR ($2 AND state = {GroupState.COLD.sql} AND restore_checkpoint_id IS NOT NULL AND "
+    f"{restore_claim_due('restore_attempts', 'last_activity_at')})) "
+    "AND stop_requested_at IS NULL "
+    f"AND deletion_state NOT IN {DELETED_GROUP_STATES_SQL} "
+    "FROM agent_sandboxes "
+    "WHERE id = $1 "
+)
+
+
+async def _take_conversation(conn: Any, thread_id: str, *, selected_at: float) -> bool:
+    """Lock a claimed turn's conversation, waiting no longer than its budget allows.
+
+    ``selected_at`` is the :func:`time.monotonic` time the turn was selected,
+    which the budget, :data:`CLAIM_CONVERSATION_BUDGET_SHARE` of the server's
+    ``deadlock_timeout``, runs from. One wait lasts at most
+    :data:`CLAIM_CONVERSATION_WAIT_MS`; with less than a millisecond left the
+    conversation is only asked for, since a ``lock_timeout`` of zero means no
+    limit at all. It runs in a savepoint, so a wait that runs out undoes only
+    itself, and with it the shorter ``lock_timeout``; one that succeeds puts
+    the caller's back.
+    """
+    try:
+        async with conn.transaction():
+            settings = await conn.fetchrow(_CLAIM_SETTINGS_SQL)
+            budget_s = CLAIM_CONVERSATION_BUDGET_SHARE * settings["deadlock_s"]
+            left_ms = (selected_at + budget_s - time.monotonic()) * 1000
+            if left_ms < 1:
+                held = await conn.fetchval(_TAKE_CONVERSATION_SQL + " SKIP LOCKED", thread_id)
+            else:
+                wait_ms = min(CLAIM_CONVERSATION_WAIT_MS, int(left_ms))
+                await conn.execute(_SET_LOCK_TIMEOUT_SQL, f"{wait_ms}ms")
+                held = await conn.fetchval(_TAKE_CONVERSATION_SQL, thread_id)
+                await conn.execute(_SET_LOCK_TIMEOUT_SQL, settings["lock_timeout"])
+    except asyncpg.LockNotAvailableError:
+        return False
+    return bool(held)
+
+
+class _Pick(NamedTuple):
+    """A selected turn whose conversation, and group if it has one, a claim holds."""
+
+    job_row: Any
+    thread_sandbox: Any
+    restore: bool
+    take_silent: bool
+
+
+async def _pick_turn(
+    conn: Any, selection: str, args: tuple[Any, ...], *, host: str
+) -> _Pick | None:
+    """Select the oldest eligible turn whose conversation this claim can take.
+
+    ``selection`` locks one turn ``SKIP LOCKED``, passing over the
+    conversations its last parameter names. Each candidate is selected, and
+    its conversation and group taken, in a savepoint, and nothing is written
+    here: a candidate whose conversation stays busy is rolled back, which lets
+    its turn and its group go at once, and the next is selected, at most
+    :data:`CLAIM_CANDIDATES` in all. Each has its own budget, from its own
+    selection: an owner can wait for a turn only once it is selected, and a
+    turn passed over is let go before the next is selected.
+    """
+    passed_over: list[str] = []
+    for _ in range(CLAIM_CANDIDATES):
+        try:
+            # A savepoint per candidate: one passed over is rolled back,
+            # however it ends, and one taken is kept.
+            async with conn.transaction():
+                return await _try_candidate(conn, selection, (*args, passed_over), host=host)
+        except _ConversationBusyError as busy:
+            passed_over.append(busy.thread_id)
+    return None
+
+
+class _ConversationBusyError(Exception):
+    """A candidate whose conversation stayed busy, to pass over: a signal, not a failure."""
+
+    def __init__(self, thread_id: str) -> None:
+        super().__init__(thread_id)
+        self.thread_id = thread_id
+
+
+async def _try_candidate(
+    conn: Any, selection: str, args: tuple[Any, ...], *, host: str
+) -> _Pick | None:
+    """Select one turn and take its conversation and group, or raise :class:`_ConversationBusyError`.
+
+    ``None`` when no turn is eligible, or the turn's group cannot be claimed.
+    Nothing is written here.
+    """
+    job_row = await conn.fetchrow(selection, *args)
+    if job_row is None:
+        return None
+    selected_at = time.monotonic()
+    thread_sandbox = load_json(job_row["thread_sandbox"])
+    held = await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
+    retained = isinstance(thread_sandbox, dict)
+    restore = retained and thread_sandbox.get("state") == "cold"
+    # Only the silent-Host branch admits a stopped group on another host.
+    take_silent = (
+        retained and thread_sandbox.get("state") == "stopped" and thread_sandbox.get("host") != host
+    )
+    if retained:
+        # Serialize a retained claim with an administrative stop. A claim
+        # committed first is visible to the stop's busy check; a stop
+        # committed first leaves this job queued. A cold group is locked
+        # for the rehome after this, so of two siblings claiming it only
+        # the first moves it.
+        claimable = await conn.fetchval(
+            _CLAIMABLE_GROUP_SQL + ("FOR UPDATE" if restore or take_silent else "FOR SHARE"),
+            thread_sandbox["sandbox_id"],
+            restore,
+        )
+        if not claimable:
+            return None
+        # A conversation that stayed busy is asked for once more once the
+        # group is held, within what is left of the budget, and without
+        # waiting once it is spent. A cold group's deletion holds the
+        # conversations while it waits for the group, and gives way to a
+        # claim that holds one of their queued turns
+        # (``_discard_cold_group``): the claim keeps the turn until then.
+        held = held or await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
+    if not held:
+        raise _ConversationBusyError(job_row["thread_id"])
+    return _Pick(job_row, thread_sandbox, restore, take_silent)
+
 
 class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
@@ -91,7 +257,9 @@ class ClaimsMixin(AttemptCommandsBase):
 
         Returns the job dict extended with ``attempt_id``, ``attempt_no`` and
         ``lease_generation``, or ``None`` when the queue is empty. Concurrent
-        workers are safe via ``FOR UPDATE SKIP LOCKED``.
+        workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
+        conversation stays busy is passed over for the next eligible one, at
+        most :data:`CLAIM_CANDIDATES` in one call (:func:`_pick_turn`).
 
         A queued follow-up becomes eligible only after every earlier turn in
         its thread is terminal. Checking all unfinished earlier turns also
@@ -227,8 +395,7 @@ class ClaimsMixin(AttemptCommandsBase):
                 and bool(guest_kernel.strip())
                 and host_kernel.strip() != guest_kernel.strip()
             )
-            job_row = await conn.fetchrow(
-                f"""
+            selection = f"""
                 SELECT {QUALIFIED_JOB_COLUMNS},
                        -- Read for the turn this hands out, once every condition
                        -- below has passed, not for each queued turn before it.
@@ -243,6 +410,8 @@ class ClaimsMixin(AttemptCommandsBase):
                 -- An automatic round is re-checked against the goal it was
                 -- created for here, immediately before it is handed out.
                 WHERE {runnable_queued_turn("j")}
+                  -- The conversations this claim passed over as busy.
+                  AND j.thread_id <> ALL($7::text[])
                   AND (
                         t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
                         OR (
@@ -322,57 +491,36 @@ class ClaimsMixin(AttemptCommandsBase):
                 ORDER BY j.created_at
                 LIMIT 1
                 FOR UPDATE OF j SKIP LOCKED
-                """,
-                host,
-                secure_attestation,
-                shared_attestation,
-                pin_allows_new_sandbox,
-                followup_attestation,
-                restore_capable,
+                """
+            pick = await _pick_turn(
+                conn,
+                selection,
+                (
+                    host,
+                    secure_attestation,
+                    shared_attestation,
+                    pin_allows_new_sandbox,
+                    followup_attestation,
+                    restore_capable,
+                ),
+                host=host,
             )
-            if job_row is None:
+            if pick is None:
                 return None
+            job_row, thread_sandbox, restore, take_silent = pick
             job_id = job_row["id"]
-            thread_sandbox = load_json(job_row["thread_sandbox"])
-            restore = isinstance(thread_sandbox, dict) and thread_sandbox.get("state") == "cold"
-            # Only the silent-Host branch admits a stopped group on another host.
-            take_silent = (
-                isinstance(thread_sandbox, dict)
-                and thread_sandbox.get("state") == "stopped"
-                and thread_sandbox.get("host") != host
-            )
             handover = None
-            if isinstance(thread_sandbox, dict):
-                # Serialize a retained claim with an administrative stop. A
-                # claim committed first is visible to the stop's busy check;
-                # a stop committed first leaves this job queued. A cold group
-                # is locked for the rehome below, so of two siblings claiming
-                # it only the first moves it.
-                claimable = await conn.fetchval(
-                    f"SELECT (state IN ({GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql}, "
-                    f"{GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}) "
-                    f"OR ($2 AND state = {GroupState.COLD.sql} AND restore_checkpoint_id IS NOT NULL AND "
-                    f"{restore_claim_due('restore_attempts', 'last_activity_at')})) "
-                    "AND stop_requested_at IS NULL "
-                    f"AND deletion_state NOT IN {DELETED_GROUP_STATES_SQL} "
-                    "FROM agent_sandboxes "
-                    "WHERE id = $1 " + ("FOR UPDATE" if restore or take_silent else "FOR SHARE"),
-                    thread_sandbox["sandbox_id"],
-                    restore,
-                )
-                if not claimable:
+            if take_silent:
+                # A savepoint, so a claim that then finds no slot leaves the
+                # group with its silent Host instead of cold.
+                handover = conn.transaction()
+                await handover.start()
+                if not await take_silent_host_group(
+                    conn, sandbox_id=thread_sandbox["sandbox_id"], claimant=host
+                ):
+                    await handover.rollback()
                     return None
-                if take_silent:
-                    # A savepoint, so a claim that then finds no slot leaves
-                    # the group with its silent Host instead of cold.
-                    handover = conn.transaction()
-                    await handover.start()
-                    if not await take_silent_host_group(
-                        conn, sandbox_id=thread_sandbox["sandbox_id"], claimant=host
-                    ):
-                        await handover.rollback()
-                        return None
-                    restore = True
+                restore = True
             # The host row after the group, as finishing or reaping a member
             # takes them: that writes the group and then gives its slot back,
             # so a claim holding the row while it waited for the group
@@ -514,7 +662,10 @@ class ClaimsMixin(AttemptCommandsBase):
             # update ``agent_threads`` while already holding this job's row
             # lock, which is the reverse of the thread-before-job order the
             # rest of the repository takes and deadlocked against pausing or
-            # messaging at exactly the moment a runner claimed a round.
+            # messaging at exactly the moment a runner claimed a round. (The
+            # job update above does write the conversation, through the
+            # activity trigger, but the claim took the conversation before
+            # it, and waited for it only briefly.)
         claim = job_row_to_dict(job_row)
         claim["state"] = RUNNING
         claim["current_attempt_id"] = attempt["id"]

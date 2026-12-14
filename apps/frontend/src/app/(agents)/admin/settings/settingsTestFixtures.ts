@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+
 import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
@@ -154,5 +156,22 @@ export function sandboxArchiveSettings(
     updated_at: null,
     checkpoints_enabled: false,
     ...over,
+  };
+}
+
+/**
+ * The compute API as the Settings page tests mock it. Every read is left
+ * unanswered until a test answers it: the Compute tab's sections other than
+ * CloudLab's defaults have their own tests.
+ */
+export function computeApiMock() {
+  const unanswered = () => vi.fn(() => new Promise<never>(() => {}));
+  return {
+    getCloudLabDefaults: unanswered(),
+    saveCloudLabDefaults: vi.fn(),
+    getComputeProviders: unanswered(),
+    getComputeConnections: unanswered(),
+    getComputeServers: unanswered(),
+    getComputeAutomaticSetup: unanswered(),
   };
 }

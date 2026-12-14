@@ -617,6 +617,64 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
     assert emitted[0]["facts"]["terminal_count"] == 1
 
 
+@pytest.mark.parametrize("listed_first", [True, False], ids=["after-a-listing", "on-its-own"])
+async def test_an_open_records_its_create_and_its_attach_in_one_interaction(
+    client: AsyncClient, store: FakeStorage, monkeypatch, records, listed_first: bool
+):
+    """Opening a terminal is a create and an attach in one request: a record for each.
+
+    Each keeps the request kind it had as a request of its own, so a
+    distribution over creates or attaches means what it did. The attach
+    continues the create's interaction, which continues the one the browser
+    echoed, if any. The create's answer rides in the ``session`` event, as
+    it rode in the create's body; the attach's, in the response headers.
+    """
+    _enable(monkeypatch)
+    sandbox_manager = _RecordingClient()
+    _use_sandbox_manager(monkeypatch, sandbox_manager)
+    job_id = await _ready_job(client, store)
+    echoed: dict[str, str] = {}
+    kinds = {"terminal.create", "terminal.stream_attach"}
+    if listed_first:
+        listing = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+        echoed = {INTERACTION_HEADER: listing.json()["profiling"]["interaction_id"]}
+        kinds.add("terminal.list")
+
+    opened = await client.post(
+        f"/v1/agent/jobs/{job_id}/terminals/open", json={"rows": 24, "cols": 80}, headers=echoed
+    )
+
+    assert opened.status_code == 200
+    first, _rest = opened.text.split("\n\n", 1)
+    event, data = first.split("\n")
+    assert event == "event: session"
+    session = json.loads(data.removeprefix("data: "))
+    interaction_id = session["profiling"]["interaction_id"]
+    if listed_first:
+        assert interaction_id == echoed[INTERACTION_HEADER]
+    assert opened.headers["x-agent-profiling-interaction-id"] == interaction_id
+    assert (
+        session["profiling"]["measurement_id"]
+        != (opened.headers["x-agent-profiling-measurement-id"])
+    )
+    assert [call["op"] for call in sandbox_manager.calls if call["op"] != "list_terminals"] == [
+        "create_terminal",
+        "stream_terminal",
+    ]
+
+    emitted = records()
+    assert {record["facts"]["interaction_id"] for record in emitted} == {interaction_id}
+    assert {record["facts"]["request_kind"] for record in emitted} == kinds
+    assert len(emitted) == len(kinds)
+    assert {
+        session["profiling"]["measurement_id"],
+        opened.headers["x-agent-profiling-measurement-id"],
+    } <= {record["measurement_id"] for record in emitted}
+    for record in emitted:
+        assert record["operation"] == "terminal.open"
+        assert record["collection_complete"] is True
+
+
 async def test_a_continuation_from_another_chat_is_refused(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):

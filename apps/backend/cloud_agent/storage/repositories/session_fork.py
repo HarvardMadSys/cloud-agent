@@ -747,9 +747,10 @@ class PostgresSessionForkRepository:
                 # The two conversations come first, lower id first, as an
                 # owner archiving or deleting both takes them: the target's id
                 # is as likely to sort first as the source's. The source is
-                # locked for update. The copied turns reference the target,
-                # which share-locks it: take that share here.
-                target_lock = "SELECT 1 FROM agent_threads WHERE id = $1 FOR KEY SHARE"
+                # locked for update. The copied turns reference the target and
+                # write its activity time, which locks it for that write: take
+                # that lock here.
+                target_lock = "SELECT 1 FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
                 target_first = operation["target_thread_id"] < operation["source_thread_id"]
                 if target_first:
                     await conn.execute(target_lock, operation["target_thread_id"])

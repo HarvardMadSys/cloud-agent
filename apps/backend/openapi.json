@@ -41373,6 +41373,70 @@
         "summary": "Create Agent Job Terminal"
       }
     },
+    "/v1/agent/jobs/{job_id}/terminals/open": {
+      "post": {
+        "description": "Open an interactive PTY and its output stream in one round trip.\n\nCreating a terminal and then attaching to it cost two serial round trips,\nthe second waiting for the id the first returned. This does both and\nanswers SSE: its first event, ``session``, carries exactly the body\n``POST .../terminals`` answers, and the PTY's stream from its start\nfollows, as ``GET .../terminals/{terminal_id}/stream`` relays it. The\nanswer's profiling headers are the attach's; the create's measurement\ntravels in the ``session`` frame's body, as the create route answers it.\n\nIt is authorized once, as a create is, which checks everything an attach\ndoes. Both the create and the attach finish before anything is sent, so a\nrefusal or a failure of either is an ordinary error response. An attach\nthat fails after its create leaves the terminal in the listing, as a\nfailed attach after a create always has, and its error answer names that\nterminal in an ``X-Agent-Terminal-Id`` header, so the client can show\nit; an error before the create names none. Only a new terminal's first\nconnection opens here: a reconnect names the terminal and resumes with\n``GET .../stream?after=``, so it never creates another.",
+        "operationId": "open_agent_job_terminal_v1_agent_jobs__job_id__terminals_open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTerminalSessionCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Agent Job Terminal"
+      }
+    },
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}": {
       "delete": {
         "description": "Idempotently kill an interactive terminal, even while a new job runs.\n\nEven for an owner who left the team whose environment the chat runs:\nclosing the shell that holds its values is what they may still do.",

@@ -49,6 +49,9 @@ async def _workspace_answers(client: AsyncClient, job_id: str) -> dict[str, obje
     answers = {
         "list terminals": await client.get(f"{base}/terminals"),
         "open a terminal": await client.post(f"{base}/terminals", json={"rows": 24, "cols": 80}),
+        "open a terminal with its stream": await client.post(
+            f"{base}/terminals/open", json={"rows": 24, "cols": 80}
+        ),
         "list files": await client.get(f"{base}/files"),
         "read a file": await client.get(f"{base}/files", params={"path": "README.md"}),
         "save a file": await client.put(

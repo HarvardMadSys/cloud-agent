@@ -146,7 +146,9 @@ are kept.
 
 **Revisions.** `agent_threads` and `agent_jobs` carry a `revision` that a
 trigger increments on every update that changes the row, so a reader can tell
-a newer copy of a row from an older one.
+a newer copy of a row from an older one. A change of
+`agent_threads.last_activity_at` alone does not count: the conversation's
+turns move it, and their own revisions announce that.
 
 ## What the database does itself
 
@@ -163,7 +165,8 @@ identifiers only, and the listener reads the rows: the channel names are in
 | `agent_notify_owner_change` | `agent_threads`, `agent_jobs` | Records the change in `agent_notification_changes` and wakes the owner's open tabs on `agent_owner_changes`. |
 | `agent_notify_queue_changed`, `agent_notify_mcp_changed` | `agent_pending_messages`, `agent_mcp_invocations` | Wake the owner's open tabs on `agent_owner_changes`. |
 | `agent_notify_mcp_decided` | `agent_mcp_invocations`: a call leaving `pending` | Notifies `agent_mcp_decisions` with the call's id. |
-| `agent_bump_revision` | `agent_threads`, `agent_jobs`: an update that changes the row | Increments `revision`. |
+| `agent_bump_revision` | `agent_threads`, `agent_jobs`: an update that changes the row, other than in `agent_threads.last_activity_at` alone | Increments `revision`. |
+| `agent_track_conversation_activity`, `agent_track_turn_activity` | `agent_threads`: an insert, or a change of `updated_at` or `last_activity_at`; `agent_jobs`: an insert, a delete, or a change of `updated_at` or `thread_id` | Keep `agent_threads.last_activity_at`, which the conversation list pages by, equal to the later of the conversation's `updated_at` and its newest turn's, and `NULL` while it has no turn. A turn's write locks its conversation, so a writer of turns takes the conversation first. |
 | `agent_project_recent_request`, `agent_project_recent_thread` | `agent_thread_messages`; a change of `agent_threads.deleted_at` | Keep `agent_recent_requests` equal to the owner's own requests in conversations that are not deleted. |
 | `agent_record_sandbox_lifecycle_event` | `agent_sandboxes`: an insert, or a change of state, container, archiving or deletion state | Appends the change to `agent_sandbox_events`. |
 | `agent_reject_sandbox_event_mutation` | `agent_sandbox_events`: update, delete, truncate | Refuses: the log is append-only. |
@@ -248,7 +251,7 @@ are deleted, and its turns, attempts, events and transcript stay.
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_threads` | One conversation of one owner: its repository (none for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, and the state of its goal and of its queue of pending messages. | `baseline/conversations.py` |
+| `agent_threads` | One conversation of one owner: its repository (none for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, the state of its goal and of its queue of pending messages, and the time of its latest activity, which two partial indexes keep in the conversation list's order. | `baseline/conversations.py` |
 | `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
 | `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started. | `baseline/conversations.py` |
 | `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error) or a control event the store added, numbered per attempt. Append-only. | `baseline/conversations.py` |

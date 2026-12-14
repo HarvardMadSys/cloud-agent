@@ -177,7 +177,7 @@ describe('ServerDefaultsNote', () => {
     for (const [name, tab] of [
       ['sandbox defaults', 'sandbox'],
       ['agent versions', 'versions'],
-      ['CloudLab defaults', 'cloudlab'],
+      ['compute setup', 'compute'],
     ]) {
       expect(screen.getByRole('link', { name })).toHaveAttribute(
         'href',

@@ -17,6 +17,7 @@ import { renewalPolicy } from '@/test/compute';
 
 import ComputeResources from './ComputeResources';
 import SavedConnections from './SavedConnections';
+import { chooseOption } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/compute', () => ({
   getComputeProviders: vi.fn(),
@@ -26,6 +27,8 @@ vi.mock('@/lib/api/compute', () => ({
   getCloudLabAutoscaling: vi.fn(),
   getComputeAutomaticSetup: vi.fn(),
   removeComputeConnection: vi.fn(),
+  saveComputeConnection: vi.fn(),
+  validateComputeConnection: vi.fn(),
 }));
 
 const IN_USE =
@@ -50,6 +53,23 @@ const catalog: ComputeCatalog = {
       capabilities: {},
       fields: [],
       connection_fields: [],
+    },
+    {
+      id: 'chameleon',
+      label: 'Chameleon',
+      modes: ['provision'],
+      capabilities: {},
+      fields: [],
+      connection_fields: [
+        {
+          key: 'application_credential_id',
+          label: 'Application credential ID',
+          type: 'text',
+          required: true,
+          description: 'Create one under Identity → Application Credentials at the site.',
+        },
+      ],
+      secret_label: 'Application credential secret',
     },
   ],
 };
@@ -144,11 +164,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function openList(onRemoved = vi.fn()) {
-  render(<SavedConnections catalog={catalog} onRemoved={onRemoved} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Accounts & SSH keys' }));
+async function openList({
+  onChanged = vi.fn(),
+  adding,
+  using = catalog,
+}: { onChanged?: () => void; adding?: string; using?: ComputeCatalog } = {}) {
+  render(<SavedConnections catalog={using} adding={adding} onChanged={onChanged} />);
   await screen.findByText('spare key');
-  return onRemoved;
+  return onChanged;
+}
+
+function row(name: string): HTMLElement {
+  return screen.getByText(name, { selector: 'p' }).closest('li')!;
 }
 
 function confirmRemoval(name: string) {
@@ -164,19 +191,165 @@ describe('SavedConnections', () => {
     await openList();
 
     const rows = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(rows.map((row) => within(row).queryByRole('button') !== null)).toEqual([
-      true,
-      false,
-      true,
-      false,
-      false,
-      true,
-    ]);
-    expect(rows[0]).toHaveTextContent('SSH key');
+    expect(
+      rows.map((item) => within(item).queryByRole('button', { name: /^Remove / }) !== null),
+    ).toEqual([true, false, true, false, false, true]);
+    for (const item of rows) {
+      expect(within(item).getByRole('button', { name: /^Check / })).toBeVisible();
+      expect(within(item).getByRole('button', { name: /^Edit / })).toBeVisible();
+    }
+    expect(rows[0]).toHaveTextContent('SSH key · Verified');
     expect(rows[1]).toHaveTextContent('Used by web-1 and web-2.');
-    expect(rows[3]).toHaveTextContent('CloudLab account');
+    expect(rows[3]).toHaveTextContent('CloudLab account · Verified');
     expect(rows[3]).toHaveTextContent('Used by web-2 and auto-scaling.');
     expect(rows[4]).toHaveTextContent('Used by auto-scaling and Server setup.');
+  });
+
+  it('adds an SSH key, then checks it at once', async () => {
+    vi.mocked(api.saveComputeConnection).mockResolvedValue({
+      connection: { ...connection('new-key', 'deploy key'), status: 'unverified' },
+    });
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({
+      connection: connection('new-key', 'deploy key'),
+    });
+    const onChanged = await openList();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add SSH key' }));
+    const form = screen.getByRole('form', { name: 'Add SSH key' });
+    expect(within(form).getByLabelText('Key name')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText('Key name'), {
+      target: { value: 'deploy key' },
+    });
+    fireEvent.change(within(form).getByLabelText('Credential'), {
+      target: { value: 'PRIVATE KEY' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save and check' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'deploy key was saved and verified.',
+    );
+    expect(api.saveComputeConnection).toHaveBeenCalledWith({
+      name: 'deploy key',
+      provider_id: 'existing_ssh',
+      configuration: {},
+      secret: 'PRIVATE KEY',
+    });
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('new-key');
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    const rows = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('deploy key');
+    expect(rows[0]).toHaveTextContent('SSH key · Verified');
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it('adds a Chameleon account with its own fields, and names its check failure', async () => {
+    vi.mocked(api.saveComputeConnection).mockResolvedValue({
+      connection: {
+        ...connection('chi', 'Chameleon account', 'chameleon'),
+        status: 'unverified',
+      },
+    });
+    vi.mocked(api.validateComputeConnection).mockRejectedValue(
+      new APIError('credential_invalid', 'Chameleon rejected the application credential.', 400),
+    );
+    vi.mocked(api.getComputeConnections)
+      .mockResolvedValueOnce({ connections })
+      .mockResolvedValueOnce({
+        connections: [
+          { ...connection('chi', 'Chameleon account', 'chameleon'), status: 'rejected' },
+          ...connections,
+        ],
+      });
+    await openList();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+    let form = screen.getByRole('form', { name: 'Add account' });
+    expect(within(form).queryByLabelText('Application credential ID')).not.toBeInTheDocument();
+    chooseOption(within(form).getByRole('combobox'), 'Chameleon');
+    form = screen.getByRole('form', { name: 'Add account' });
+    expect(within(form).getByText(/Identity → Application Credentials/)).toBeVisible();
+    fireEvent.change(within(form).getByLabelText(/^Application credential ID/), {
+      target: { value: 'credential-id' },
+    });
+    fireEvent.change(within(form).getByLabelText('Application credential secret'), {
+      target: { value: 'credential-secret' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save and check' }));
+
+    const refusal = await screen.findByRole('alert');
+    expect(refusal).toHaveTextContent(
+      'Chameleon account was saved, but it did not pass its check: Chameleon rejected the application credential.',
+    );
+    expect(api.saveComputeConnection).toHaveBeenCalledWith({
+      name: 'Chameleon account',
+      provider_id: 'chameleon',
+      configuration: { application_credential_id: 'credential-id' },
+      secret: 'credential-secret',
+    });
+    await waitFor(() =>
+      expect(row('Chameleon account')).toHaveTextContent('Chameleon account · Rejected'),
+    );
+    expect(row('Chameleon account')).toContainElement(refusal);
+  });
+
+  it('opens the add form a link names, and ignores a provider it does not know', async () => {
+    await openList({ adding: 'cloudlab' });
+    const form = screen.getByRole('form', { name: 'Add account' });
+    expect(within(form).getByRole('combobox')).toHaveTextContent('CloudLab');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add account' })).toBeVisible();
+    cleanup();
+
+    await openList({ adding: 'unknown' });
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  });
+
+  it('checks a saved account, and edits one, checking it again after the save', async () => {
+    vi.mocked(api.validateComputeConnection).mockImplementation(async (id) => ({
+      connection: id === 'server-key' ? connection(id, 'web key 2') : connection(id, 'lab account'),
+    }));
+    vi.mocked(api.saveComputeConnection).mockResolvedValue({
+      connection: { ...connection('server-key', 'web key 2'), revision: 5 },
+    });
+    const onChanged = await openList();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check lab account' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('lab account is verified.');
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('lab-account');
+
+    const edit = screen.getByRole('button', { name: 'Edit web key' });
+    fireEvent.click(edit);
+    expect(edit).toHaveAttribute('aria-expanded', 'true');
+    const name = within(row('web key')).getByLabelText('Key name');
+    expect(name).toHaveValue('web key');
+    fireEvent.change(name, { target: { value: 'web key 2' } });
+    fireEvent.click(within(row('web key')).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('web key 2 was saved and verified.'),
+    );
+    expect(api.saveComputeConnection).toHaveBeenCalledWith(
+      { name: 'web key 2', provider_id: 'existing_ssh', configuration: {}, expected_revision: 4 },
+      'server-key',
+    );
+    expect(api.validateComputeConnection).toHaveBeenLastCalledWith('server-key');
+    expect(screen.queryByLabelText('Key name')).not.toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds nothing until the control plane can keep credentials', async () => {
+    await openList({ using: { ...catalog, secret_store_configured: false } });
+
+    expect(screen.getByText(/Configure the control plane secret store/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check spare key' }));
+    expect(screen.getByRole('button', { name: 'Edit spare key' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(api.validateComputeConnection).not.toHaveBeenCalled();
   });
 
   it('asks before removing, and Cancel sends nothing and returns to Remove', async () => {
@@ -201,12 +374,12 @@ describe('SavedConnections', () => {
 
   it('moves focus to the next Remove once one is removed, else the one before, else the heading', async () => {
     vi.mocked(api.removeComputeConnection).mockResolvedValue({ removed: true });
-    const onRemoved = await openList();
+    const onChanged = await openList();
 
     confirmRemoval('spare key');
     await waitFor(() => expect(screen.queryByText('spare key')).not.toBeInTheDocument());
     expect(api.removeComputeConnection).toHaveBeenCalledWith('spare-key', 4);
-    expect(onRemoved).toHaveBeenCalledOnce();
+    expect(onChanged).toHaveBeenCalledOnce();
     expect(screen.getByRole('status')).toHaveTextContent('spare key was removed.');
     // The key servers use has no Remove: the next one is old key's.
     await waitFor(() =>
@@ -224,7 +397,7 @@ describe('SavedConnections', () => {
       expect(screen.getByRole('heading', { name: 'Accounts & SSH keys' })).toHaveFocus(),
     );
     expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
-    expect(onRemoved).toHaveBeenCalledTimes(3);
+    expect(onChanged).toHaveBeenCalledTimes(3);
   });
 
   it('keeps focus on Yes, remove while it is sent, and shows a refusal plainly', async () => {
@@ -234,7 +407,7 @@ describe('SavedConnections', () => {
         refuse = reject;
       }),
     );
-    const onRemoved = await openList();
+    const onChanged = await openList();
 
     confirmRemoval('spare key');
     const sending = screen.getByRole('button', { name: 'Removing…' });
@@ -252,26 +425,22 @@ describe('SavedConnections', () => {
     const again = screen.getByRole('button', { name: 'Yes, remove' });
     expect(again).toHaveFocus();
     expect(again).toHaveAttribute('aria-disabled', 'false');
-    expect(onRemoved).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });
 
 describe('ComputeResources', () => {
-  it('lists saved accounts and SSH keys from the toolbar, and reads them again after a removal', async () => {
-    vi.mocked(api.removeComputeConnection).mockResolvedValue({ removed: true });
+  it('sends setup to Settings: its toolbar links there and adds no account itself', async () => {
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     await waitFor(() => expect(api.getComputeConnections).toHaveBeenCalledOnce());
 
-    fireEvent.click(
-      within(screen.getByRole('region', { name: 'Servers' })).getByRole('button', {
-        name: 'Accounts & SSH keys',
-      }),
+    const servers = screen.getByRole('region', { name: 'Servers' });
+    expect(within(servers).getByRole('link', { name: 'Setup' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute',
     );
-    await screen.findByText('spare key');
-    const reads = vi.mocked(api.getComputeConnections).mock.calls.length;
-    confirmRemoval('spare key');
-
-    await waitFor(() => expect(api.getComputeConnections).toHaveBeenCalledTimes(reads + 1));
-    expect(api.removeComputeConnection).toHaveBeenCalledWith('spare-key', 4);
+    for (const name of ['Accounts & SSH keys', 'Server setup', 'Auto-scaling']) {
+      expect(within(servers).queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 });

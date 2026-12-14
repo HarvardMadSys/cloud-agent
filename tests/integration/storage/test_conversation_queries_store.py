@@ -139,7 +139,14 @@ async def test_an_archived_project_leaves_the_default_list(
     [
         pytest.param("list_projects", "membership_token", 1, None, 4, id="projects"),
         pytest.param("list_jobs", "j.created_at DESC", 1, None, 50, id="jobs"),
-        pytest.param("list_conversations", "freshest", 1, "conversations", 50, id="conversations"),
+        pytest.param(
+            "list_conversations",
+            "t.last_activity_at IS NOT NULL",
+            1,
+            "conversations",
+            50,
+            id="conversations",
+        ),
         pytest.param("list_sessions", "FROM matched", 2, "sessions", 50, id="sessions"),
         pytest.param(
             "list_read_receipts",
