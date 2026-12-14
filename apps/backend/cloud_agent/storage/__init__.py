@@ -41,16 +41,19 @@ writer of a turn takes the turn's conversation first, as the order asks. A
 claim takes its turn ``SKIP LOCKED`` and then the conversation, out of order,
 so it waits for the conversation only briefly: at most
 ``CLAIM_CONVERSATION_WAIT_MS`` (200 ms) at a time, under a ``lock_timeout``
-set in a savepoint, and never later than ``CLAIM_CONVERSATION_BUDGET_S``
-(0.8 s) after it selected the turn; once that is spent it asks without
-waiting. An owner who holds the conversation and asks for the claimed turn
-can start waiting for it only after the selection, so it looks for a deadlock
-``deadlock_timeout`` (one second) after the selection at the earliest, when
-the claim has given up and the turn is the owner's. A claim that gives up
-keeps a turn with a group only until it holds the group, asks once more
-within what is left of the budget, and then gives the turn up. The passes
-that fail queued turns or cancel stale automatic rounds take the
-conversations ``SKIP LOCKED`` and leave a busy one to their next pass.
+set in a savepoint, and never later than ``CLAIM_CONVERSATION_BUDGET_SHARE``
+(0.8) of the server's ``deadlock_timeout`` after it selected the turn; once
+that is spent it asks without waiting. An owner who holds the conversation
+and asks for the claimed turn can start waiting for it only after the
+selection, so it looks for a deadlock ``deadlock_timeout`` after the
+selection at the earliest, when the claim has given up and the turn is the
+owner's. A claim whose turn's conversation stays busy keeps a turn with a
+group only until it holds the group and asks once more within what is left
+of the budget; it then rolls the turn and the group back to a savepoint and
+selects the next eligible turn of another conversation, with a budget of
+its own, ``CLAIM_CANDIDATES`` (three) turns at most. The passes that fail
+queued turns or cancel stale automatic rounds take the conversations ``SKIP
+LOCKED`` and leave a busy one to their next pass.
 
 An owner's environments, their installation snapshots and the environment runs
 that build them have an order of their own: the owner's environment lock, then

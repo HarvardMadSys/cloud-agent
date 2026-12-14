@@ -1053,7 +1053,7 @@ async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
     # Far past the hold, so a loaded machine cannot stretch the hold past the
     # claim's patience; the bound and the budget themselves are the next tests'.
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 10_000)
-    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 10)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 10)
     job = await _create_job(job_store)
     claim = None
     async with job_pool.acquire() as writer:
@@ -1110,7 +1110,7 @@ async def test_a_claim_gives_its_turn_up_once_the_conversation_stays_busy_for_th
 ):
     """A conversation held longer than the bound costs the claim the bound, then the turn."""
     # The bound alone ends this wait, not what is left of the budget.
-    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 10)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 10)
     job = await _create_job(job_store)
     bound = attempt_claims.CLAIM_CONVERSATION_WAIT_MS / 1000
     async with job_pool.acquire() as owner, owner.transaction():
@@ -1138,11 +1138,11 @@ async def test_the_claims_wait_leaves_the_transactions_lock_timeout_as_it_was(
         await holder.execute(_HOLD_CONVERSATION, job["thread_id"])
         async with job_pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL lock_timeout = '7s'")
-            assert not await take(conn, job["thread_id"], deadline=time.monotonic() + 60)
+            assert not await take(conn, job["thread_id"], selected_at=time.monotonic())
             assert await conn.fetchval("SHOW lock_timeout") == "7s"
     async with job_pool.acquire() as conn, conn.transaction():
         await conn.execute("SET LOCAL lock_timeout = '7s'")
-        assert await take(conn, job["thread_id"], deadline=time.monotonic() + 60)
+        assert await take(conn, job["thread_id"], selected_at=time.monotonic())
         assert await conn.fetchval("SHOW lock_timeout") == "7s"
 
 
@@ -1159,7 +1159,7 @@ async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spe
     budget, and the second, once the group is held, finds it spent.
     """
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
-    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 0.3)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 0.3)
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _run_turn(job_store, job, claim, sandbox)
     follow = await append_follow_up(
@@ -1182,6 +1182,106 @@ async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spe
     assert busy is None
     claimed = await claim_next()
     assert claimed is not None and claimed["id"] == follow["id"]
+
+
+async def test_a_claim_passes_over_a_turn_whose_conversation_stays_busy(
+    job_pool, job_store: Storage
+):
+    """A conversation held for long costs its own turn a claim, not the rest of the queue.
+
+    The oldest eligible turn's conversation is held throughout. The claim lets
+    that turn go and takes the next one: the holder writes the turn passed over
+    at once, while the claim still waits for the next turn's group.
+    """
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    newer = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert newer is not None and newer.get("error") is None
+    older = await _create_job(job_store)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET created_at = created_at - interval '1 hour' WHERE id = $1",
+            older["id"],
+        )
+
+    def claim_next(worker_id: str):
+        return _claim(
+            job_store,
+            worker_id=worker_id,
+            lease_ttl_seconds=60,
+            host=_HOST,
+            host_credential_hash=_HOST_CREDENTIAL,
+        )
+
+    claiming = None
+    async with job_pool.acquire() as holder, job_pool.acquire() as group_writer:
+        try:
+            async with holder.transaction():
+                await holder.execute(_HOLD_CONVERSATION, older["thread_id"])
+                async with group_writer.transaction():
+                    await group_writer.execute(
+                        "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE",
+                        sandbox["sandbox_id"],
+                    )
+                    claiming = asyncio.create_task(claim_next("next-turn"))
+                    await _blocked_by(
+                        job_pool, await group_writer.fetchval("SELECT pg_backend_pid()")
+                    )
+                    # The turn passed over, which the claim has let go of.
+                    await holder.execute(
+                        "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", older["id"]
+                    )
+                claimed = await asyncio.wait_for(claiming, timeout=10)
+        finally:
+            await _settle(claiming)
+    assert claimed is not None and claimed["id"] == newer["id"]
+    assert (await job_store.conversation_queries.get_job(older["id"]))["state"] == "queued"
+    later = await claim_next("later")
+    assert later is not None and later["id"] == older["id"]
+
+
+async def test_a_claims_budget_is_a_share_of_the_servers_deadlock_timeout(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A server that looks for deadlocks sooner has its claims give a busy turn up sooner.
+
+    Both sides look after half a second here, and only the budget ends the
+    claim's wait: a budget of a fixed 0.8 seconds would still be waiting when
+    the owner looked, and one of the two would be aborted.
+    """
+    sooner = "SET LOCAL deadlock_timeout = '500ms'"
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
+    lock_policy = attempt_claims.lock_runner_policy
+
+    async def lock_runner_policy(conn) -> None:
+        await conn.execute(sooner)
+        await lock_policy(conn)
+
+    monkeypatch.setattr(attempt_claims, "lock_runner_policy", lock_runner_policy)
+    job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(sooner)
+                await owner.execute(_LOCK_CONVERSATION, job["thread_id"])
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # The owner's next lock: the turn the waiting claim holds.
+                cancelled = await asyncio.wait_for(
+                    owner.execute(
+                        "UPDATE agent_jobs SET state = 'cancelled', updated_at = NOW() "
+                        "WHERE id = $1 AND state = 'queued'",
+                        job["id"],
+                    ),
+                    timeout=10,
+                )
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(claim)
+    assert claimed is None and cancelled == "UPDATE 1"
 
 
 async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(
