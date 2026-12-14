@@ -1195,9 +1195,7 @@ class ComputeCommands:
             # occupancy under its allocation lock; concurrent requests may
             # safely refuse rather than share a route.
             running = self._running_release()
-            return next(
-                (profile for profile in free if profile.deployment_sha == running), free[0]
-            )
+            return next((profile for profile in free if profile.deployment_sha == running), free[0])
         raise ComputeRefusal(
             "profile_unavailable",
             "All configured server setups are in use. Configure another setup before adding a server.",
