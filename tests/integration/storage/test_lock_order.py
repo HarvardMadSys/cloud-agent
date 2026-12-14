@@ -14,6 +14,7 @@ real cycle against it.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -37,6 +38,7 @@ from tests.support.sandbox_restores import covered as _covered, state as _restor
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
+    claims as attempt_claims,
     lifecycle as attempt_lifecycle,
     reaper as attempt_reaper,
     reports as attempt_reports,
@@ -1038,24 +1040,107 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
 _HOLD_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
 
 
-async def test_a_claim_passes_over_a_turn_whose_conversation_is_busy(job_pool, job_store: Storage):
-    """A claim never waits for a busy conversation, and gives its turn up rather than keep it.
+async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A writer that holds the conversation for a moment delays the claim, not the turn.
 
-    Starting a turn moves its conversation's activity time. A claim that held
-    the turn while it waited for the conversation would hold it from an owner
-    who held the conversation and asked for the turn next.
+    Starting a turn moves its conversation's activity time, so a claim takes
+    the conversation too. A host that finds nothing to claim waits seconds
+    before it asks again: a claim that passed over a turn whose conversation
+    another write held for a few milliseconds would start it that much later.
+    """
+    # Far past the hold, so a loaded machine cannot stretch the hold past the
+    # claim's patience; the bound itself is the next tests'.
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 10_000)
+    job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as writer:
+        try:
+            async with writer.transaction():
+                await writer.execute(_HOLD_CONVERSATION, job["thread_id"])
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await writer.fetchval("SELECT pg_backend_pid()"))
+                await asyncio.sleep(0.05)
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(claim)
+    assert claimed is not None and claimed["id"] == job["id"]
+
+
+async def test_an_owner_who_asks_for_the_claimed_turn_gets_it_as_the_claim_gives_up(
+    job_pool, job_store: Storage
+):
+    """The claim holds the turn and waits for the conversation; the owner, the other way round.
+
+    That is a cycle. The claim's wait is bounded well within
+    ``deadlock_timeout``, so the claim gives the turn up before either side
+    looks for a deadlock: nobody is aborted, and the owner's write lands.
     """
     job = await _create_job(job_store)
+    claim = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_LOCK_CONVERSATION, job["thread_id"])
+                started = time.monotonic()
+                claim = asyncio.create_task(_claim(job_store, worker_id="w1", lease_ttl_seconds=60))
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                # The owner's next lock: the turn the waiting claim holds.
+                cancelled = await asyncio.wait_for(
+                    owner.execute(
+                        "UPDATE agent_jobs SET state = 'cancelled', updated_at = NOW() "
+                        "WHERE id = $1 AND state = 'queued'",
+                        job["id"],
+                    ),
+                    timeout=10,
+                )
+            claimed = await asyncio.wait_for(claim, timeout=10)
+            waited = time.monotonic() - started
+        finally:
+            await _settle(claim)
+    assert claimed is None and cancelled == "UPDATE 1"
+    assert waited < 1.0
+    assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "cancelled"
+
+
+async def test_a_claim_gives_its_turn_up_once_the_conversation_stays_busy_for_the_bound(
+    job_pool, job_store: Storage
+):
+    """A conversation held longer than the bound costs the claim the bound, then the turn."""
+    job = await _create_job(job_store)
+    bound = attempt_claims.CLAIM_CONVERSATION_WAIT_MS / 1000
     async with job_pool.acquire() as owner, owner.transaction():
         await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        started = time.monotonic()
         busy = await asyncio.wait_for(
             _claim(job_store, worker_id="w1", lease_ttl_seconds=60), timeout=10
         )
+        waited = time.monotonic() - started
         # Its next lock, which the claim must not have kept.
         await owner.execute("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"])
     assert busy is None
+    assert bound <= waited < bound + 0.8
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
+
+
+async def test_the_claims_wait_leaves_the_transactions_lock_timeout_as_it_was(
+    job_pool, job_store: Storage
+):
+    """The bound is the conversation's alone: the claim's later waits keep their own."""
+    job = await _create_job(job_store)
+    take = attempt_claims._take_conversation
+    async with job_pool.acquire() as holder, holder.transaction():
+        await holder.execute(_HOLD_CONVERSATION, job["thread_id"])
+        async with job_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '7s'")
+            assert not await take(conn, job["thread_id"])
+            assert await conn.fetchval("SHOW lock_timeout") == "7s"
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '7s'")
+        assert await take(conn, job["thread_id"])
+        assert await conn.fetchval("SHOW lock_timeout") == "7s"
 
 
 async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(

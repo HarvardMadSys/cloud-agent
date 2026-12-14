@@ -38,12 +38,16 @@ is its conversation's: inserting or deleting a turn, or changing its
 ``updated_at``, locks its conversation ``FOR NO KEY UPDATE`` and writes the
 conversation's ``last_activity_at`` (``agent_jobs_track_activity``). So a
 writer of a turn takes the turn's conversation first, as the order asks. A
-claim takes both without waiting, and so out of order: its turn, then the
-conversation, each ``SKIP LOCKED``. When the conversation is busy, a claim
-keeps the turn only until it holds the turn's group, asks again, and gives
-the turn up if it is still busy. The passes that fail queued turns or cancel
-stale automatic rounds take the conversations ``SKIP LOCKED`` and leave a busy
-one to their next pass.
+claim takes its turn ``SKIP LOCKED`` and then the conversation, out of order,
+so it waits for the conversation only briefly: at most
+``CLAIM_CONVERSATION_WAIT_MS`` (200 ms), under a ``lock_timeout`` set in a
+savepoint, far below ``deadlock_timeout`` (one second). An owner who holds the
+conversation and asks for the claimed turn gets it when the claim gives up,
+before either side looks for a deadlock. A claim that gives up keeps a turn
+with a group only until it holds the group, asks once more as briefly, and
+then gives the turn up. The passes that fail queued turns or cancel stale
+automatic rounds take the conversations ``SKIP LOCKED`` and leave a busy one
+to their next pass.
 
 An owner's environments, their installation snapshots and the environment runs
 that build them have an order of their own: the owner's environment lock, then
