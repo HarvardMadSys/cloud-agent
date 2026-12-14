@@ -544,6 +544,23 @@ class AutomaticComputeSetup:
             status=409,
         )
 
+    async def _save_request(self, request: AutomaticDeploymentSetup, commit: str) -> None:
+        """Save the request as the next run's defaults, while its SSH key still exists."""
+        try:
+            await self.repository.set_provider_defaults(
+                "automatic_setup",
+                {"request": _request_document(request), "source_commit": commit},
+            )
+        except StorageConflict as exc:
+            if exc.code is not ConflictCode.RECORD_NOT_FOUND:
+                raise
+            # The key was removed after the run read it.
+            raise ComputeRefusal(
+                "ssh_configuration",
+                "Choose an existing SSH connection for each stable machine.",
+                status=422,
+            ) from None
+
     async def create(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
         """Checkpoint exact inputs, provision scoped access, and activate all slots."""
         release = self._release()
@@ -586,10 +603,7 @@ class AutomaticComputeSetup:
                 "The detected control-plane bridge address must be included in the sandbox manager host allowlist.",
                 status=422,
             )
-        await self.repository.set_provider_defaults(
-            "automatic_setup",
-            {"request": _request_document(request), "source_commit": release.sha},
-        )
+        await self._save_request(request, release.sha)
         control_hosts = await self.resolver.resolve(control.known_hosts_ref or "")
         reserved = await self._reserved_ports(endpoint.gateway_ip)
         reserved.update({endpoint.main_port, endpoint.mcp_port, endpoint.model_port})

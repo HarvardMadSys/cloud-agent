@@ -64,6 +64,10 @@ class MemoryRepository:
         return deepcopy(self.defaults.get(provider_id, {}))
 
     async def set_provider_defaults(self, provider_id: str, defaults: dict[str, Any]) -> None:
+        # As the store does: Server setup's request only while its key exists.
+        named = defaults.get("request", {}).get("control", {}).get("connection_id")
+        if provider_id == "automatic_setup" and named and named not in self.connections:
+            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
         self.defaults[provider_id] = deepcopy(defaults)
 
     async def list_deployment_profiles(self) -> list[dict[str, Any]]:
@@ -438,6 +442,24 @@ async def test_only_existing_verified_ssh_connections_can_provision(
         await harness.restart().create(request())
     assert exc.value.code == "ssh_configuration"
     assert harness.tunnels.calls == []
+    assert harness.repository.profiles == {}
+
+
+@pytest.mark.asyncio
+async def test_a_key_removed_while_setup_starts_is_refused_before_anything_is_saved(
+    harness: Harness,
+) -> None:
+    discover = harness.tunnels.discover_control_plane
+
+    async def removed_meanwhile(connection: SshConnection, deployment_sha: str) -> Any:
+        del harness.repository.connections["control-key"]
+        return await discover(connection, deployment_sha)
+
+    harness.tunnels.discover_control_plane = removed_meanwhile  # type: ignore[method-assign]
+    with pytest.raises(ComputeRefusal) as exc:
+        await harness.restart().create(request())
+    assert exc.value.code == "ssh_configuration"
+    assert "automatic_setup" not in harness.repository.defaults
     assert harness.repository.profiles == {}
 
 

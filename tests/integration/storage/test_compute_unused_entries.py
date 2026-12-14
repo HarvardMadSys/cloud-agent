@@ -11,6 +11,7 @@ from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -112,6 +113,12 @@ async def _refusal(call) -> ConflictCode:
     return refused.value.code
 
 
+def _setup_request(connection_id: str) -> dict:
+    """Server setup's saved request, as far as a removal reads it."""
+    control = {"connection_id": connection_id, "address": "control", "port": 22, "username": "cc"}
+    return {"request": {"request_id": "setup", "control": control}, "source_commit": "a" * 40}
+
+
 async def test_an_account_nothing_names_goes_with_its_credential(host_pool_db, host_pool_store):
     repo = host_pool_store.compute_resources
     await _account(repo, "unused")
@@ -166,6 +173,54 @@ async def test_paused_autoscaling_keeps_the_accounts_it_names(host_pool_db, host
             await _refusal(_remove_account(repo, connection_id)) is ConflictCode.CONNECTION_IN_USE
         )
         assert await repo.get_connection(connection_id) is not None
+
+
+async def test_server_setup_keeps_the_key_its_saved_request_names(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
+    await _account(repo, "old", provider_id="existing_ssh")
+    await _account(repo, "new", provider_id="existing_ssh")
+    await repo.set_provider_defaults("automatic_setup", _setup_request("old"))
+
+    assert await _refusal(_remove_account(repo, "old")) is ConflictCode.SETUP_CONNECTION_IN_USE
+    # Configuring with another key lets the first go, and keeps the second.
+    await repo.set_provider_defaults("automatic_setup", _setup_request("new"))
+    await _remove_account(repo, "old")
+    assert await _refusal(_remove_account(repo, "new")) is ConflictCode.SETUP_CONNECTION_IN_USE
+    assert await repo.get_connection("new") is not None
+
+
+async def test_server_setup_cannot_save_a_request_naming_a_removed_key(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    await _account(repo, "removed", provider_id="existing_ssh")
+    await _remove_account(repo, "removed")
+
+    saved = repo.set_provider_defaults("automatic_setup", _setup_request("removed"))
+
+    assert await _refusal(saved) is ConflictCode.RECORD_NOT_FOUND
+    assert await repo.provider_defaults("automatic_setup") == {}
+
+
+async def test_removal_waits_for_a_setup_request_naming_the_key_and_then_keeps_it(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    seen = await _account(repo, "contested", provider_id="existing_ssh")
+    async with host_pool_db.acquire() as holder, holder.transaction():
+        await lock_runner_policy(holder, exclusive=True)
+        removal = asyncio.create_task(
+            repo.remove_connection(connection_id="contested", expected_revision=seen["revision"])
+        )
+        await _wait_for_lock_wait(host_pool_db, "pg_advisory_xact_lock_shared")
+        # Server setup saves its request under the same lock, before the removal.
+        await holder.execute(
+            "UPDATE agent_runner_policy SET compute_defaults=$1::jsonb WHERE id",
+            json.dumps({"automatic_setup": _setup_request("contested")}),
+        )
+
+    assert await _refusal(removal) is ConflictCode.SETUP_CONNECTION_IN_USE
+    assert await repo.get_connection("contested") is not None
 
 
 async def test_a_changed_or_missing_account_is_not_removed(host_pool_db, host_pool_store):
