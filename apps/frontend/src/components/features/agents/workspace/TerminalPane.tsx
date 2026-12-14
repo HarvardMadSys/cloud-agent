@@ -13,6 +13,7 @@ import {
   streamAgentTerminal,
   writeAgentTerminalInput,
   type AgentTerminalApi,
+  type OpenedTerminalStream,
 } from '@/lib/api/agents';
 
 // xterm paints to a canvas from a JS palette, so it is the one surface a
@@ -158,6 +159,12 @@ function KillIcon() {
 interface TerminalPaneProps {
   jobId: string;
   terminal: AgentTerminalApi;
+  /**
+   * The stream the terminal was just opened with, for this pane's first
+   * connection. Without one, or once it is taken, the pane attaches as to any
+   * terminal. Whoever opened it releases it if no pane takes it.
+   */
+  openedStream?: OpenedTerminalStream;
   sessions: AgentTerminalApi[];
   /** Terminals whose shell has ended, so their tabs can say so. */
   exitedIds?: ReadonlySet<string>;
@@ -180,6 +187,7 @@ interface TerminalPaneProps {
 export function TerminalPane({
   jobId,
   terminal,
+  openedStream,
   sessions,
   exitedIds,
   paneIndex,
@@ -215,6 +223,8 @@ export function TerminalPane({
   autoFocusRef.current = autoFocus;
   const inputLimitRef = useRef(maxInputBytes);
   inputLimitRef.current = maxInputBytes;
+  const openedStreamRef = useRef(openedStream);
+  openedStreamRef.current = openedStream;
   // What the terminal writes itself, in the reader's language as it is then.
   const tRef = useRef(t);
   tRef.current = t;
@@ -276,6 +286,10 @@ export function TerminalPane({
     if (!mount) return;
 
     const terminalId = terminal.id;
+    // Taken by the stream below as its first connection, once xterm is up: a
+    // pane unmounted before then, as React's development remount is, leaves
+    // it for the next.
+    const opened = openedStreamRef.current;
     const controller = new AbortController();
     let disposed = false;
     let observer: ResizeObserver | undefined;
@@ -429,6 +443,7 @@ export function TerminalPane({
         await streamAgentTerminal(jobIdRef.current, terminalId, {
           after: 0,
           signal: controller.signal,
+          opened,
           onAttached: (event) => {
             if (attached) return;
             attached = true;
@@ -458,9 +473,12 @@ export function TerminalPane({
         });
       })
       .catch(() => {
+        if (disposed) return;
+        // Nothing here will read the stream this terminal was opened with.
+        opened?.release();
         // The terminal's own code did not load or start. The browser's words
         // for that name a script file, nothing the reader can act on.
-        if (!disposed) mount.textContent = tRef.current('terminal.runtimeFailed');
+        mount.textContent = tRef.current('terminal.runtimeFailed');
       });
 
     return () => {

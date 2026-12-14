@@ -1,6 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
-import { watchConnection } from '../streamWatchdog';
+import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
 import { config } from '@/config/env';
+import { APIError } from '@/lib/utils/errors';
 
 const API_BASE = config.apiBase;
 
@@ -31,26 +32,240 @@ export async function listAgentTerminals(jobId: string): Promise<AgentTerminalLi
   return jsonOrThrow<AgentTerminalListApi>(resp);
 }
 
+/** The end of one SSE frame. */
+const FRAME_END = /\r?\n\r?\n/;
+
+interface SseFrame {
+  event: string;
+  data: string;
+}
+
+/** One frame's event name and data; `null` for a comment, such as a keepalive. */
+function parseFrame(frame: string): SseFrame | null {
+  let event = '';
+  const dataLines: string[] = [];
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+  }
+  return event && dataLines.length > 0 ? { event, data: dataLines.join('\n') } : null;
+}
+
+/** Hand each whole frame in `buffer` to `dispatch`, and return what is left. */
+function dispatchFrames(buffer: string, dispatch: (frame: string) => void): string {
+  let rest = buffer;
+  let boundary = FRAME_END.exec(rest);
+  while (boundary) {
+    dispatch(rest.slice(0, boundary.index));
+    rest = rest.slice(boundary.index + boundary[0].length);
+    boundary = FRAME_END.exec(rest);
+  }
+  return rest;
+}
+
+/** An opened terminal's stream, read past its `session` frame. */
+export interface OpenedTerminalConnection {
+  reader: ReadableStreamDefaultReader<Uint8Array>;
+  decoder: TextDecoder;
+  /** What arrived after the `session` frame, not yet dispatched. */
+  buffered: string;
+  /** Abort the request the stream answers. */
+  abort(reason?: unknown): void;
+}
+
 /**
- * Start an isolated shell that shares the job's retained workspace. With
- * `signIn`, the terminal instead runs the chat's agent CLI's own login as the
- * chat's agent, for a chat on its owner's own subscription.
+ * The stream a new terminal was opened with, until the pane that shows the
+ * terminal takes it as its first connection.
  */
-export async function createAgentTerminal(
+export interface OpenedTerminalStream {
+  /** The connection, once: `null` once it was taken or released. */
+  take(): OpenedTerminalConnection | null;
+  /** Close the connection unless it was taken. Safe to call again. */
+  release(): void;
+}
+
+export interface OpenedAgentTerminal {
+  terminal: AgentTerminalApi;
+  stream: OpenedTerminalStream;
+}
+
+/** Call `abort` with `signal`'s reason once it aborts. */
+function follow(signal: AbortSignal, abort: (reason?: unknown) => void): void {
+  if (signal.aborted) abort(signal.reason);
+  else signal.addEventListener('abort', () => abort(signal.reason), { once: true });
+}
+
+function heldStream(connection: OpenedTerminalConnection): OpenedTerminalStream {
+  let held: OpenedTerminalConnection | null = connection;
+  return {
+    take() {
+      const taken = held;
+      held = null;
+      return taken;
+    },
+    release() {
+      if (!held) return;
+      const { reader, abort } = held;
+      held = null;
+      abort();
+      void reader.cancel().catch(() => {
+        // An aborted body may already have errored.
+      });
+    },
+  };
+}
+
+/**
+ * An open answered with something other than the stream it promises. The
+ * client words it itself (`SERVER_ERROR`), so a panel shows its own words for
+ * a failed open rather than this diagnosis.
+ */
+function malformedOpen(diagnosis: string): APIError {
+  return new APIError('SERVER_ERROR', diagnosis);
+}
+
+/** The shape the service gives a terminal's id. */
+const TERMINAL_ID = /^term_[A-Za-z0-9_-]{1,80}$/;
+
+/**
+ * An open whose create made its terminal but whose attach failed, so the
+ * terminal stays listed. It words as the create's error does; `terminalId`
+ * names the terminal.
+ */
+export class TerminalAttachError extends APIError {
+  constructor(
+    cause: APIError,
+    readonly terminalId: string,
+  ) {
+    super(cause.code, cause.message, cause.statusCode, cause.details);
+    this.wording = cause.wording;
+  }
+}
+
+/**
+ * Throw the refusal or failure an open answered, as a create's is thrown. One
+ * whose attach failed after its create also names the terminal it made.
+ */
+async function throwFailedOpen(resp: Response): Promise<never> {
+  const made = resp.headers.get('X-Agent-Terminal-Id');
+  try {
+    // A refusal or a failure: this throws the error a create's would.
+    return await jsonOrThrow<never>(resp);
+  } catch (cause) {
+    if (made && TERMINAL_ID.test(made) && cause instanceof APIError) {
+      throw new TerminalAttachError(cause, made);
+    }
+    throw cause;
+  }
+}
+
+/** The terminal a `session` frame names, or the malformed-open error. */
+function parseSession(data: string): AgentTerminalApi {
+  let session: unknown;
+  try {
+    session = JSON.parse(data);
+  } catch {
+    throw malformedOpen("The terminal stream's session could not be read.");
+  }
+  const id = (session as { id?: unknown } | null)?.id;
+  if (typeof id !== 'string' || !id) throw malformedOpen('The terminal stream named no terminal.');
+  return session as AgentTerminalApi;
+}
+
+/**
+ * `reading`, or the malformed-open error once `ms` pass first. The read is
+ * then abandoned: the caller aborts its request, which fails it.
+ */
+async function within<T>(reading: Promise<T>, ms: number): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_resolve, reject) => {
+    deadline = setTimeout(
+      () => reject(malformedOpen('The terminal stream named no terminal in time.')),
+      ms,
+    );
+  });
+  reading.catch(() => {
+    // Abandoned once the deadline passes; the caller's abort fails it.
+  });
+  try {
+    return await Promise.race([reading, stalled]);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+/** Read an opened terminal's stream up to its `session` frame. */
+async function readSession(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+): Promise<{ terminal: AgentTerminalApi; buffered: string }> {
+  let buffer = '';
+  for (;;) {
+    const boundary = FRAME_END.exec(buffer);
+    if (boundary) {
+      const frame = parseFrame(buffer.slice(0, boundary.index));
+      buffer = buffer.slice(boundary.index + boundary[0].length);
+      if (frame?.event === 'session') {
+        return { terminal: parseSession(frame.data), buffered: buffer };
+      }
+      if (frame) throw malformedOpen(`The terminal's stream began with "${frame.event}".`);
+      continue;
+    }
+    const { done, value } = await reader.read();
+    if (done) throw malformedOpen('The terminal stream ended before naming its terminal.');
+    buffer += decoder.decode(value, { stream: true });
+  }
+}
+
+/**
+ * Start an isolated shell that shares the job's retained workspace, and its
+ * output stream, in one request. With `signIn`, the terminal instead runs the
+ * chat's agent CLI's own login as the chat's agent, for a chat on its owner's
+ * own subscription.
+ *
+ * A refusal or a failure is thrown as the error a create answers; one whose
+ * attach failed after its create is a `TerminalAttachError` naming the
+ * terminal. A stream that names no terminal within the stream watchdog's
+ * timeout is a failure too. The stream is handed to `streamAgentTerminal` as
+ * `opened`; whoever holds it and does not pass it on must `release()` it.
+ */
+export async function openAgentTerminal(
   jobId: string,
   size: { rows: number; cols: number } = { rows: 24, cols: 80 },
   { signIn = false }: { signIn?: boolean } = {},
-): Promise<AgentTerminalApi> {
+): Promise<OpenedAgentTerminal> {
+  const request = new AbortController();
   const resp = await fetchWithAuth(
     API_BASE,
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals`,
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals/open`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(signIn ? { ...size, sign_in: true } : size),
+      signal: request.signal,
     },
   );
-  return jsonOrThrow<AgentTerminalApi>(resp);
+  // Nothing was sent before a refusal or a failure: it is an ordinary answer.
+  if (!resp.ok) await throwFailedOpen(resp);
+  if (!resp.body) throw malformedOpen('Terminal open response has no body');
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  try {
+    // The service sends its `session` frame first and at once: an
+    // intermediary that holds it back must not keep the click waiting.
+    const { terminal, buffered } = await within(
+      readSession(reader, decoder),
+      STREAM_IDLE_TIMEOUT_MS,
+    );
+    const abort = (reason?: unknown) => request.abort(reason);
+    return { terminal, stream: heldStream({ reader, decoder, buffered, abort }) };
+  } catch (cause) {
+    request.abort();
+    void reader.cancel().catch(() => {
+      // An aborted body may already have errored.
+    });
+    throw cause;
+  }
 }
 
 function terminalPath(jobId: string, terminalId: string): string {
@@ -161,11 +376,44 @@ export interface AgentTerminalAttachedEvent {
 export interface StreamAgentTerminalOptions {
   after?: number;
   signal?: AbortSignal;
+  /**
+   * The stream `openAgentTerminal` opened the terminal with, read as the first
+   * connection if it was not taken yet. Every later connection attaches with
+   * `GET .../stream?after=`: reconnecting never opens another terminal.
+   */
+  opened?: OpenedTerminalStream;
   onOutput: (event: AgentTerminalOutputEvent) => void;
   onReset: (event: AgentTerminalResetEvent) => void;
   onExit: (event: AgentTerminalExitEvent) => void;
   /** Where the terminal's history ends: the first frame of every connection. */
   onAttached: (event: AgentTerminalAttachedEvent) => void;
+}
+
+/**
+ * Read one connection until it ends or `ended()` holds, dispatching each
+ * whole frame. Frames already buffered go first: an opened stream's can arrive
+ * in the same chunk as its `session` frame.
+ */
+async function readFrames(
+  connection: WatchedConnection,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+  buffered: string,
+  dispatch: (frame: string) => void,
+  ended: () => boolean,
+): Promise<void> {
+  let buffer = buffered;
+  for (;;) {
+    buffer = dispatchFrames(buffer, dispatch);
+    if (ended()) break;
+    const { done, value } = await connection.read(reader);
+    if (done) {
+      buffer += decoder.decode();
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+  }
+  if (buffer.trim()) dispatch(buffer);
 }
 
 /**
@@ -185,16 +433,12 @@ export async function streamAgentTerminal(
   let exited = false;
   let reconnectAttempts = 0;
 
-  const dispatch = (frame: string): boolean => {
-    let eventName = '';
-    const dataLines: string[] = [];
-    for (const line of frame.split('\n')) {
-      if (line.startsWith('event:')) eventName = line.slice(6).trim();
-      if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
-    }
-    if (!eventName || dataLines.length === 0) return false;
+  const dispatch = (raw: string): boolean => {
+    const frame = parseFrame(raw);
+    if (!frame) return false;
+    const eventName = frame.event;
     try {
-      const payload = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+      const payload = JSON.parse(frame.data) as Record<string, unknown>;
       const seq = payload.seq;
       if (eventName === 'attached') {
         // Not a terminal event: it names where history ends and must not move
@@ -251,47 +495,45 @@ export async function streamAgentTerminal(
     return !options.signal?.aborted;
   };
 
+  // Only the first connection can be the one the terminal was opened with.
+  let opened = options.opened;
   while (!exited && !options.signal?.aborted) {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     let reconnectable = true;
     const connection = watchConnection(options.signal);
+    const handed = opened?.take();
+    opened = undefined;
     try {
-      const resp = await fetchWithAuth(
-        API_BASE,
-        `${terminalPath(jobId, terminalId)}/stream?after=${cursor}`,
-        { headers: { Accept: 'text/event-stream' }, signal: connection.signal },
-      );
-      if (!resp.ok) {
-        // A temporarily unavailable host or rate limit must not disable a
-        // retained terminal. Resume from the same cursor after the backoff.
-        reconnectable = resp.status === 429 || (resp.status >= 500 && resp.status < 600);
-        await jsonOrThrow(resp);
-        return;
-      }
-      if (!resp.body) {
-        reconnectable = false;
-        throw new Error('Terminal stream response has no body');
-      }
-
-      reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      while (!exited) {
-        const { done, value } = await connection.read(reader);
-        if (done) {
-          buffer += decoder.decode();
-          break;
+      let decoder: TextDecoder;
+      let buffered = '';
+      if (handed) {
+        // The opened request ends with this connection, as a request made
+        // with its signal would: on the caller's abort or the watchdog's.
+        follow(connection.signal, handed.abort);
+        reader = handed.reader;
+        decoder = handed.decoder;
+        buffered = handed.buffered;
+      } else {
+        const resp = await fetchWithAuth(
+          API_BASE,
+          `${terminalPath(jobId, terminalId)}/stream?after=${cursor}`,
+          { headers: { Accept: 'text/event-stream' }, signal: connection.signal },
+        );
+        if (!resp.ok) {
+          // A temporarily unavailable host or rate limit must not disable a
+          // retained terminal. Resume from the same cursor after the backoff.
+          reconnectable = resp.status === 429 || (resp.status >= 500 && resp.status < 600);
+          await jsonOrThrow(resp);
+          return;
         }
-        buffer += decoder.decode(value, { stream: true });
-        const boundaryPattern = /\r?\n\r?\n/;
-        let boundary = boundaryPattern.exec(buffer);
-        while (boundary) {
-          dispatch(buffer.slice(0, boundary.index));
-          buffer = buffer.slice(boundary.index + boundary[0].length);
-          boundary = boundaryPattern.exec(buffer);
+        if (!resp.body) {
+          reconnectable = false;
+          throw new Error('Terminal stream response has no body');
         }
+        reader = resp.body.getReader();
+        decoder = new TextDecoder();
       }
-      if (buffer.trim()) dispatch(buffer);
+      await readFrames(connection, reader, decoder, buffered, dispatch, () => exited);
     } catch (cause) {
       if (options.signal?.aborted) return;
       if (!reconnectable) throw cause;

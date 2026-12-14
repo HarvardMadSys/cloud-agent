@@ -123,14 +123,19 @@ def render_fragment(measure: Selection | None) -> dict[str, Any] | None:
     return AgentOperationProfilingFragment(**block).model_dump(exclude_none=True)
 
 
-def measured_response(model: Any, measure: Selection | None, payload: dict[str, Any]) -> Response:
-    """Serialize a response without changing the profiling-off wire shape."""
+def measured_body(model: Any, measure: Selection | None, payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate a body and add its measurement block, if any: the profiling-off shape unchanged."""
     body = model(**payload).model_dump()
     body.pop("profiling", None)
     block = render_fragment(measure)
     if block is not None:
         body["profiling"] = block
-    return JSONResponse(body)
+    return body
+
+
+def measured_response(model: Any, measure: Selection | None, payload: dict[str, Any]) -> Response:
+    """Serialize a response without changing the profiling-off wire shape."""
+    return JSONResponse(measured_body(model, measure, payload))
 
 
 def profiling_answer_headers(measure: Selection | None) -> dict[str, str]:
@@ -175,6 +180,7 @@ async def measured_call(
 
 __all__ = [
     "FILE_READ_STAGE",
+    "measured_body",
     "measured_call",
     "measured_response",
     "profiling_answer_headers",

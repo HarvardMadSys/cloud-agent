@@ -179,8 +179,8 @@ The `edge` profile's nginx (`deploy/control-plane/edge.nginx.conf`) keeps its
 connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
-pages, and buffers API answers in memory. The event streams
-(`/api/v1/agent/changes`, `/api/v1/agent/jobs/<job>/stream` and
+pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
+`/api/v1/agent/jobs/<job>/stream`, `/api/v1/agent/jobs/<job>/terminals/open` and
 `/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
 archive pass through unbuffered and uncompressed, because buffering and
 compression can hold a stream's events back. A proxy that takes the edge's place

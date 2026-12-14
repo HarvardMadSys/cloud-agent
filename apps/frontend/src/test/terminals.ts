@@ -1,4 +1,4 @@
-import type { AgentTerminalApi, AgentTerminalListApi } from '@/lib/api/agents';
+import type { AgentTerminalApi, AgentTerminalListApi, OpenedAgentTerminal } from '@/lib/api/agents';
 
 /** The most input one request may carry, as a sandbox manager advertises it by default. */
 export const TERMINAL_INPUT_LIMIT = 65_536;
@@ -26,4 +26,13 @@ export function terminal(id: string, shell = 'zsh'): AgentTerminalApi {
     cols: 80,
     last_seq: 0,
   };
+}
+
+/**
+ * What opening `opened` answers, for a test whose stream double never reads
+ * the opened stream: one that no pane can take, so a pane attaches as to any
+ * terminal.
+ */
+export function openedTerminal(opened: AgentTerminalApi): OpenedAgentTerminal {
+  return { terminal: opened, stream: { take: () => null, release: () => {} } };
 }
