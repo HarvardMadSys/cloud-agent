@@ -162,13 +162,15 @@ export function sandboxArchiveSettings(
 /**
  * The compute API as the Settings page tests mock it. Every read is left
  * unanswered until a test answers it: the Compute tab's sections other than
- * CloudLab's defaults have their own tests.
+ * CloudLab's defaults have their own tests, Chameleon's defaults included.
  */
 export function computeApiMock() {
   const unanswered = () => vi.fn(() => new Promise<never>(() => {}));
   return {
     getCloudLabDefaults: unanswered(),
     saveCloudLabDefaults: vi.fn(),
+    getChameleonDefaults: unanswered(),
+    saveChameleonDefaults: vi.fn(),
     getComputeProviders: unanswered(),
     getComputeConnections: unanswered(),
     getComputeServers: unanswered(),

@@ -165,6 +165,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.chameleon_defaults.set",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.cloudlab_autoscaling.set",
     "category": "settings",
     "kind": "change"

@@ -177,7 +177,8 @@ describe('admin CloudLab settings', () => {
   it('saves edited defaults and uses the returned values', async () => {
     const updated = { ...defaults, project: 'next-project', duration: 12 };
     saveDefaults.mockResolvedValue({ defaults: updated });
-    render(<CloudLabSettings />);
+    const onSaved = vi.fn();
+    render(<CloudLabSettings onSaved={onSaved} />);
 
     const project = await screen.findByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'next-project' } });
@@ -191,11 +192,14 @@ describe('admin CloudLab settings', () => {
       'CloudLab defaults saved. New allocations use the preferred order immediately.',
     );
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    // So the page reads the catalog again, and the forms that start from it see the change.
+    expect(onSaved).toHaveBeenCalledOnce();
   });
 
   it('keeps a failed edit available for retry', async () => {
     saveDefaults.mockRejectedValue(new Error('Settings unavailable'));
-    render(<CloudLabSettings />);
+    const onSaved = vi.fn();
+    render(<CloudLabSettings onSaved={onSaved} />);
 
     const input = await screen.findByLabelText('Template name');
     fireEvent.change(input, { target: { value: 'new-template' } });
@@ -204,6 +208,7 @@ describe('admin CloudLab settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Settings unavailable');
     expect(screen.getByLabelText('Template name')).toHaveValue('new-template');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('keeps template defaults editable after the server returns a validation error', async () => {

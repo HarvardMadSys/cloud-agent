@@ -568,6 +568,16 @@ floating IP, and one instance booted on that reservation. The design record is
    network `sharednet1` and the floating-IP network `public` are the defaults
    under Advanced.
 
+**Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
+Chameleon servers and auto-scaling policies start from: the initial duration,
+the preferred node types, the image, flavor, network and floating-IP network,
+the SSH user, and an extra SSH public key. Add server's form starts from them,
+and so does a new auto-scaling policy: a field left blank takes the default when
+the policy is saved. A saved policy then keeps its own values, and every lease
+it queues uses them; change them in the policy. They are saved with
+`PUT /admin/agent/compute-defaults/chameleon` and audited as
+`agent.compute.chameleon_defaults.set`.
+
 The server's operation moves through the lease (`pending`, then `active`),
 the instance boot and the floating-IP association before registration. A
 lease commonly takes a few minutes and a bare-metal boot ten or more. A lease

@@ -401,6 +401,37 @@ describe('CloudLab auto-scaling panel', () => {
     ).toMatchObject({ node_types: ['r650', 'c6620'], node_type_binding: 'hardware' });
   });
 
+  it('takes refreshed catalog preferences into a form nobody has edited', async () => {
+    const current = autoscaling();
+    delete current.policy.configuration.node_types;
+    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(current);
+    const preferring = (nodeTypes: string[]): ComputeCatalog => ({
+      ...catalog,
+      providers: catalog.providers.map((provider) => ({
+        ...provider,
+        fields: provider.fields.map((field) =>
+          field.key === 'node_types' ? { ...field, default: nodeTypes } : field,
+        ),
+      })),
+    });
+    const form = (nodeTypes: string[]) => (
+      <CloudLabAutoscaling
+        catalog={preferring(nodeTypes)}
+        connections={connections}
+        activeHost={null}
+      />
+    );
+    const view = render(form(['r650']));
+    const preferences = () => screen.getByLabelText('Preferred node types (top to bottom)');
+    await waitFor(() => expect(preferences()).toHaveValue('r650'));
+
+    // Saving defaults in Settings → Compute reads the catalog again.
+    view.rerender(form(['c6620', 'r650']));
+
+    await waitFor(() => expect(preferences()).toHaveValue('c6620\nr650'));
+    expect(screen.getByRole('button', { name: 'Save auto-scaling' })).toBeDisabled();
+  });
+
   it('preserves an explicitly empty preferred list instead of replacing it with catalog defaults', async () => {
     const current = autoscaling();
     current.policy.configuration.node_types = [];

@@ -26,6 +26,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     AddDeploymentProfile,
     AddServerRequest,
     AutomaticDeploymentSetup,
+    ChameleonDefaults,
     CheckServerRequest,
     CloudLabDefaults,
     ComputeOperationAction,
@@ -164,6 +165,28 @@ async def set_cloudlab_defaults(
     """Replace non-secret defaults for new CloudLab servers."""
     defaults = await commands.set_cloudlab_defaults(payload)
     await _audit(request, actor, "cloudlab_defaults.set")
+    return {"defaults": defaults}
+
+
+@router.get("/compute-defaults/chameleon")
+async def chameleon_defaults(
+    _actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
+    return {"defaults": await commands.chameleon_defaults()}
+
+
+@router.put("/compute-defaults/chameleon")
+async def set_chameleon_defaults(
+    request: Request,
+    payload: ChameleonDefaults,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
+    defaults = await commands.set_chameleon_defaults(payload)
+    await _audit(request, actor, "chameleon_defaults.set")
     return {"defaults": defaults}
 
 
