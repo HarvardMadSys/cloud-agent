@@ -1600,8 +1600,10 @@ sudo KATA_STATIC_SANDBOX_RESOURCES=true KATA_DEFAULT_MEMORY_MIB=1024 \
   host's memory plus 1 GiB fails to start.
 - `KATA_DEFAULT_MEMORY_MIB` sets `hypervisor.qemu.default_memory` (Kata's default
   is 2048 MiB), added to every VM on top of its container's limit for the guest
-  kernel, its page tables and the Kata agent. The installer refuses less than
-  256 MiB.
+  kernel, its page tables and the Kata agent. The kernel's page descriptors
+  alone need 64 MiB of it for every 4 GiB the VM has, so the smallest size that
+  works grows with **Container memory**. The installer refuses less than
+  256 MiB: Kata would boot its 2048 MiB default instead.
 
 They go into one drop-in, `config.d/cloud-agent-vm-boot.toml`, which `--check`
 reads back; it refuses any other file there and any change to this one. An
