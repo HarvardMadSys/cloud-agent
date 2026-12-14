@@ -21,6 +21,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.exact_container import ExactContainer
 
+#: The relay block's first and last lines in ``/etc/hosts``. Running guests
+#: carry them, and every sandbox manager and turn process finds its block by them.
+RELAY_BLOCK_BEGIN = "# BEGIN FREEINFERENCE RELAYS\n"
+RELAY_BLOCK_END = "# END FREEINFERENCE RELAYS\n"
+
 #: Writes the guest's relay block in ``/etc/hosts`` and its one resolver in
 #: ``/etc/resolv.conf``, each only while root-owned and protected.
 _GUEST_NETWORK_SCRIPT = (
@@ -31,8 +36,8 @@ _GUEST_NETWORK_SCRIPT = (
     " s=os.fstat(f.fileno())\n"
     " if not stat.S_ISREG(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o022:\n"
     "  raise RuntimeError('guest '+name+' is not root-owned and protected')\n"
-    "begin='# BEGIN FREEINFERENCE RELAYS\\n'\n"
-    "end='# END FREEINFERENCE RELAYS\\n'\n"
+    f"begin={RELAY_BLOCK_BEGIN!r}\n"
+    f"end={RELAY_BLOCK_END!r}\n"
     "fd=os.open('/etc/hosts', os.O_RDWR | os.O_NOFOLLOW)\n"
     "with os.fdopen(fd, 'r+') as f:\n"
     " fcntl.flock(f.fileno(), fcntl.LOCK_EX)\n"
@@ -56,6 +61,44 @@ _GUEST_NETWORK_SCRIPT = (
     " if f.read(len(desired)+1) != desired:\n"
     "  f.seek(0); f.write(desired); f.truncate()\n"
 )
+
+#: The comment line a marked rewrite adds first in the relay block and after
+#: the resolver, followed by its mark: 32 lowercase hex digits.
+SYNC_MARK_PREFIX = "# sync "
+
+
+def _with_sync_mark(script: str) -> str:
+    """``script``, writing the mark its third argument carries into both files.
+
+    The sandbox manager alone runs this variant, and only with
+    ``kata_guest_network_resync_s`` above 0: a fresh mark it then reads back
+    from the host's copy of both files is how it knows that this guest's
+    writes reach them (:mod:`cloud_agent_host.network.guest_network_resync`).
+    Every other change stays out, so the two scripts protect, lock, refuse
+    and lay out the files alike, and each replaces the other's block whole.
+    """
+    for old, new in (
+        (
+            "resolver=str(ipaddress.IPv4Address(sys.argv[2]))\n",
+            "resolver=str(ipaddress.IPv4Address(sys.argv[2]))\n"
+            "mark=sys.argv[3]\n"
+            "if len(mark) != 32 or not set(mark) <= set('0123456789abcdef'):\n"
+            " raise RuntimeError('invalid sync mark')\n"
+            f"marked={SYNC_MARK_PREFIX!r}+mark+'\\n'\n",
+        ),
+        (" text+=''.join(", " text+=marked+''.join("),
+        (
+            " desired='nameserver '+resolver+'\\n'\n",
+            " desired='nameserver '+resolver+'\\n'+marked\n",
+        ),
+    ):
+        if script.count(old) != 1:
+            raise RuntimeError(f"the guest network script no longer holds {old!r} once")
+        script = script.replace(old, new)
+    return script
+
+
+_MARKED_GUEST_NETWORK_SCRIPT = _with_sync_mark(_GUEST_NETWORK_SCRIPT)
 
 
 class GuestRootExec:
@@ -104,16 +147,33 @@ class GuestRootExec:
         return exact.checked_exec(spec, proven, result, not_running=not_running)
 
     def sync_guest_network(
-        self, spec: ChatSandboxSpec, addresses: dict[str, str], resolver: str
+        self,
+        spec: ChatSandboxSpec,
+        addresses: dict[str, str],
+        resolver: str,
+        *,
+        mark: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Write the guest's relay hosts and its one resolver, as Kata guest root.
 
         The group network's one guest-root operation
         (:class:`~cloud_agent_host.network.chat_sandbox_network.ChatNetworkContainers`),
-        running only this module's own script.
+        running only this module's own script. ``mark`` writes that mark into
+        both files as well, with the script's marked variant.
         """
-        argv = ["python3", "-I", "-c", _GUEST_NETWORK_SCRIPT, json.dumps(addresses), resolver]
+        if mark is None:
+            argv = ["python3", "-I", "-c", _GUEST_NETWORK_SCRIPT, json.dumps(addresses), resolver]
+        else:
+            argv = [
+                "python3",
+                "-I",
+                "-c",
+                _MARKED_GUEST_NETWORK_SCRIPT,
+                json.dumps(addresses),
+                resolver,
+                mark,
+            ]
         return self._kata_privileged_exec(spec, argv, timeout_s=30)
 
 
-__all__ = ["GuestRootExec"]
+__all__ = ["RELAY_BLOCK_BEGIN", "RELAY_BLOCK_END", "SYNC_MARK_PREFIX", "GuestRootExec"]

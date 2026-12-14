@@ -2051,6 +2051,23 @@ msgstr ""
 msgid "4 concurrent viewers per terminal."
 msgstr "每个终端最多 4 人同时查看。"
 
+#: ../developer/configuration.md:1
+msgid "`AGENT_KATA_GUEST_NETWORK_RESYNC_S`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid ""
+"0 seconds: every activation of a running Kata sandbox rewrites "
+"`/etc/hosts` and `/etc/resolv.conf` inside its guest. Above 0, the "
+"sandbox manager skips that while both files read back current. Not yet "
+"qualified on a Kata host "
+"([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)): keep"
+" 0."
+msgstr ""
+"0 秒：运行中的 Kata 沙箱每次激活都会在其客户机内重写 `/etc/hosts` 和 `/etc/resolv.conf`。大于 0 "
+"时，只要这两个文件读回来仍是最新的，sandbox manager 就跳过这次重写。尚未在 Kata "
+"主机上通过验证（[#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)）：请保持为 0。"
+
 #: ../../ENVIRONMENT.md:429
 msgid ""
 "The Sandbox Manager runs at most 16 workspace commands and Git "

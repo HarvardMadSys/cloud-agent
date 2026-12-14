@@ -66,7 +66,7 @@ class HostSetting:
 
 
 #: In the order the admin pages list them: the session's own limits, then the
-#: sandbox's, then the terminals'.
+#: sandbox's, then the terminals', then the Kata guest network's.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="sandbox_cpu_millicores",
@@ -387,6 +387,23 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=4,
         minimum=1,
         maximum=4,
+        scope="sandbox_manager",
+    ),
+    HostSetting(
+        key="kata_guest_network_resync_s",
+        env="AGENT_KATA_GUEST_NETWORK_RESYNC_S",
+        label="Kata guest network rewrite interval",
+        description=(
+            "Not yet qualified on a Kata host: keep 0. At 0 the sandbox manager rewrites a "
+            "running Kata sandbox's /etc/hosts and /etc/resolv.conf inside its guest at every "
+            "activation. Above 0 it skips that rewrite while both files read back from the "
+            "host as current, for at most this long after a rewrite it saw reach them. "
+            "Applies from the next activation."
+        ),
+        unit="seconds",
+        default=0,
+        minimum=0,
+        maximum=600,
         scope="sandbox_manager",
     ),
 )

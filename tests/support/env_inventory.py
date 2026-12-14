@@ -223,6 +223,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_TERMINAL_OUTPUT_MAX_MIB",
             "AGENT_TERMINAL_INPUT_MAX_KIB",
             "AGENT_TERMINAL_MAX_STREAMS_PER_SESSION",
+            "AGENT_KATA_GUEST_NETWORK_RESYNC_S",
         ),
     ),
     Family(
