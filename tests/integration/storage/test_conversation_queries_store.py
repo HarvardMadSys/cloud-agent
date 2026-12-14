@@ -55,7 +55,10 @@ _OTHER = "user-2"
 async def test_a_job_is_only_read_by_its_owner(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
-    """Another user's id answers nothing, and answers it as absence."""
+    """Another user's id answers nothing, and answers it as absence.
+
+    Absence and refusal are the same answer, which callers rely on.
+    """
     job = await _create_job(conversation_store)
 
     assert await conversation_queries.get_job(job["id"]) is not None
@@ -63,6 +66,11 @@ async def test_a_job_is_only_read_by_its_owner(
         await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OWNER) is not None
     )
     assert await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OTHER) is None
+    assert await conversation_queries.get_job("ajob_does_not_exist") is None
+    assert (
+        await conversation_queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER)
+        is None
+    )
 
 
 async def test_ownership_is_answered_as_the_full_job_read_answers_it(

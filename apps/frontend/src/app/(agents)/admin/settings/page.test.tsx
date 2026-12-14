@@ -383,9 +383,11 @@ describe('admin Settings', () => {
     expect(screen.getByRole('heading', { name: 'Sandbox archives' })).toBeVisible();
   });
 
-  it('keeps tab selection in the URL and follows external navigation without losing drafts', async () => {
+  it('keeps tab selection in the URL, loads CloudLab once on first selection, and follows external navigation without losing drafts', async () => {
     window.history.replaceState(null, '', '/admin/settings?context=keep#details');
     renderSettings();
+    await screen.findByText('No application settings are available.');
+    expect(getCloudLabDefaults).not.toHaveBeenCalled();
     selectSettingsTab('Compute');
     expect(window.location.search).toBe('?context=keep&tab=compute');
     expect(window.location.hash).toBe('#details');
@@ -401,6 +403,7 @@ describe('admin Settings', () => {
     expect(screen.getByLabelText('CloudLab project')).toHaveValue('draft-project');
     selectSettingsTab('Application');
     expect(window.location.search).toBe('');
+    expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
   });
 
   it('preserves unsaved application, version, and sandbox drafts when switching tabs', async () => {
@@ -551,9 +554,10 @@ describe('application category tabs', () => {
     move('ArrowUp', 'Future / category ✓');
     move('ArrowLeft', 'Compute');
     move('Home', 'General');
+    move('ArrowDown', 'Accounts');
   });
 
-  it('retains a direct category URL while loading and resolves it after definitions arrive', async () => {
+  it('retains a direct category URL while loading and keeps keyboard focus on that category when the loading Application tab is replaced', async () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
     const tab = categoryTabId('Future / category ✓');
@@ -564,32 +568,9 @@ describe('application category tabs', () => {
     );
     const query = window.location.search;
     renderSettings();
-    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(window.location.search).toBe(query);
-    await act(async () => pending.resolve(applicationSnapshot()));
-    expect(screen.getByRole('tab', { name: 'Future / category ✓' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByLabelText('Future limit')).toBeVisible();
-    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
-    expect(window.location.search).toBe(query);
-    expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps keyboard focus on the selected category when the loading Application tab is replaced', async () => {
-    const pending = deferred<AgentAdminSettings>();
-    vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-    window.history.replaceState(
-      null,
-      '',
-      `/admin/settings?tab=${encodeURIComponent(categoryTabId('Future / category ✓'))}`,
-    );
-    renderSettings();
     const loadingTab = screen.getByRole('tab', { name: 'Application' });
+    expect(loadingTab).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.search).toBe(query);
     loadingTab.focus();
     expect(loadingTab).toHaveFocus();
     await act(async () => pending.resolve(applicationSnapshot()));
@@ -597,6 +578,10 @@ describe('application category tabs', () => {
     expect(loadingTab).not.toBeInTheDocument();
     expect(category).toHaveAttribute('aria-selected', 'true');
     expect(category).toHaveFocus();
+    expect(screen.getByLabelText('Future limit')).toBeVisible();
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(window.location.search).toBe(query);
+    expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
     expect(screen.getByRole('tab', { name: 'Compute' })).toHaveFocus();
   });
@@ -795,25 +780,6 @@ describe('agent versions', () => {
     expect(within(select.closest('form')!).getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('waits for Save, sends the choice, and takes the returned snapshot', async () => {
-    setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    expect(setVersion).not.toHaveBeenCalled();
-    submit(select);
-    await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.',
-    );
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
-    expect(
-      within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
-        name: 'Save',
-      }),
-    ).toBeDisabled();
-  });
-
   it('explains an unavailable menu without hiding the section', async () => {
     list.mockResolvedValue(pool({ hosts: [host({ runtime_versions_available: null })] }));
     renderSettings('Agent versions');
@@ -923,19 +889,6 @@ describe('global limits', () => {
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ sandbox_disk_mib: null }));
   });
 
-  it('saves one value and reports actual application separately', async () => {
-    setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
-    renderSettings('Sandbox');
-    const input = await screen.findByLabelText('Turn time limit for all servers');
-    expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
-    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
-    fireEvent.change(input, { target: { value: '2' } });
-    submit(input);
-    await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ agent_timeout_s: 7200 }));
-    expect(await screen.findByText('Applied on 0 of 1 server')).toBeInTheDocument();
-    expect(screen.getByText('2 h')).toBeInTheDocument();
-  });
-
   it('rejects an out-of-range value without sending it', async () => {
     renderSettings('Sandbox');
     const input = await screen.findByLabelText('Turn time limit for all servers');
@@ -945,18 +898,23 @@ describe('global limits', () => {
     expect(setLimit).not.toHaveBeenCalled();
   });
 
-  it('retains a draft after a rejected save so it can be retried', async () => {
+  it('retains a draft after a rejected save, then saves one value and reports actual application separately', async () => {
     setLimit.mockRejectedValueOnce(new Error('Could not save'));
     setLimit.mockResolvedValueOnce(pool({ host_settings: { agent_timeout_s: 7200 } }));
     renderSettings('Sandbox');
     const input = await screen.findByLabelText('Turn time limit for all servers');
+    expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
+    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
     fireEvent.change(input, { target: { value: '2' } });
     submit(input);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
     expect(input).toHaveValue(2);
     submit(input);
     expect(await screen.findByText('Applied on 0 of 1 server')).toBeInTheDocument();
+    expect(screen.getByText('2 h')).toBeInTheDocument();
     expect(setLimit).toHaveBeenCalledTimes(2);
+    expect(setLimit).toHaveBeenNthCalledWith(1, { agent_timeout_s: 7200 });
+    expect(setLimit).toHaveBeenNthCalledWith(2, { agent_timeout_s: 7200 });
   });
 
   it('warns before a shorter terminal lifetime closes open terminals', async () => {
@@ -1051,6 +1009,7 @@ describe('settings search', () => {
   }
 
   it.each([
+    // One guard serves both keys, so each key and each composition signal appears once.
     { key: 'Enter', isComposing: true, keyCode: 13, signal: 'native composition' },
     { key: 'Escape', isComposing: false, keyCode: 229, signal: 'legacy IME key code' },
   ])(
@@ -1283,7 +1242,7 @@ describe('polling and account boundaries', () => {
     expect(screen.getByText('In use on 1 server')).toBeInTheDocument();
   });
 
-  it('discards a read that started before a successful save', async () => {
+  it('waits for Save, sends the choice, takes the returned snapshot, and discards a read that started before the save', async () => {
     vi.useFakeTimers();
     renderSettings('Agent versions');
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
@@ -1298,10 +1257,20 @@ describe('polling and account boundaries', () => {
     setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     const select = screen.getByLabelText('Claude Code');
     chooseOption(select, '2.1.235');
+    expect(setVersion).not.toHaveBeenCalled();
     submit(select);
     await vi.waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('sandboxes use 2.1.235'),
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.',
+      ),
     );
+    expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235');
+    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
+    expect(
+      within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
+        name: 'Save',
+      }),
+    ).toBeDisabled();
     finishPoll(pool());
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');

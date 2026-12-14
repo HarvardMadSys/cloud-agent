@@ -449,16 +449,7 @@ async def test_pressure_must_be_sustained_before_scale_up() -> None:
     assert repository.state["runtime"]["pressure_since"] == NOW
     assert repository.state["runtime"]["queue_pressure"] == 1
 
-
-@pytest.mark.asyncio
-async def test_sustained_pressure_scales_one_at_a_time() -> None:
-    repository = Repository(
-        configured_policy=policy(scale_up_sustain_seconds=120),
-        configured_runtime=runtime(pressure_since=NOW - timedelta(seconds=121)),
-        members=[member("a")],
-    )
-    pool = HostPool(hosts=[host("a", slots_used=6)], runnable=1, free=0)
-
+    repository.state["runtime"]["pressure_since"] = NOW - timedelta(seconds=121)
     await autoscaler(repository, pool).reconcile()
 
     assert len(repository.scale_ups) == 1
@@ -719,36 +710,15 @@ async def test_fresh_capacity_sets_and_reports_the_v1_limit() -> None:
     ]
 
 
-@pytest.mark.asyncio
-async def test_stale_capacity_never_increases_slots() -> None:
-    repository = Repository(
-        configured_policy=policy(),
-        configured_runtime=runtime(),
-        members=[member("a")],
-    )
-    pool = HostPool(
-        hosts=[
-            host(
-                "a",
-                slots_total=2,
-                slots_desired=2,
-                sampled_at=NOW - timedelta(seconds=91),
-            )
-        ]
-    )
-
-    await autoscaler(repository, pool).reconcile()
-
-    assert pool.slot_writes == []
-    assert len(repository.slot_target_writes) == 1
-    assert repository.slot_target_writes[0]["target_slots"] is None
-    assert repository.state["runtime"]["slot_status"][0]["blocker_code"] == "capacity_stale"
-
-
 @pytest.mark.parametrize(
     ("configured_host", "expected_blocker"),
     [
         (None, "host_not_ready"),
+        # Stale capacity never increases slots above the applied limit.
+        (
+            host("a", slots_total=2, slots_desired=2, sampled_at=NOW - timedelta(seconds=91)),
+            "capacity_stale",
+        ),
         (host("a", sampled_at=None), "capacity_missing"),
         (host("a", launch_error="sandbox launch failed"), "host_launch_error"),
         (host("a", heartbeat_at=NOW - timedelta(seconds=91)), "host_heartbeat_stale"),

@@ -481,17 +481,17 @@ def test_a_running_call_is_never_retired_as_idle(served):
     _admit(served, 0, _server("files"))
 
     async def scenario():
-        runner = gateway.Runner(served, 0, idle_s=0.2)
+        runner = gateway.Runner(served, 0, idle_s=0.1)
         try:
             await runner.list_tools()
-            call = asyncio.create_task(runner.call_tool("files__slow", {"s": 1.5}))
-            for _ in range(6):
-                await asyncio.sleep(0.25)
+            call = asyncio.create_task(runner.call_tool("files__slow", {"s": 0.6}))
+            for _ in range(4):
+                await asyncio.sleep(0.12)
                 runner.retire()  # well past idle_s, with the call still running
             assert _text(await call)["tool"] == "slow"
             [backend] = runner.backends.values()
             assert backend.alive and backend.active == 0
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.2)
             runner.retire()
             assert not backend.alive  # idle now, and stopped
         finally:
@@ -921,7 +921,9 @@ def test_a_report_counts_only_when_the_relay_accepted_it(reply, accepted):
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Relay)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/v1/agent/mcp"

@@ -56,6 +56,10 @@ async def test_a_stale_or_foreign_receipt_is_ignored(ledger_db, ledger_store, ho
 
 async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):
     job = await seed(ledger_db, ledger_store, "asbx_receipt")
+    queries = PostgresAdminSandboxQueries(ledger_db)
+    empty = await queries.detail("asbx_receipt")
+    assert empty is not None
+    assert empty.latest_checkpoint is None
     for index, captured in enumerate((_CAPTURED, _CAPTURED + timedelta(hours=1))):
         await ledger_store.sandbox.record_sandbox_checkpoint(
             host="runner-one",
@@ -67,7 +71,6 @@ async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):
                 size_bytes=1000 + index,
             ),
         )
-    queries = PostgresAdminSandboxQueries(ledger_db)
 
     detail = await queries.detail("asbx_receipt")
     trajectory = await queries.trajectory("asbx_receipt", cursor=None, limit=10)
@@ -78,12 +81,3 @@ async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):
         assert latest.id == "1" * 32
         assert latest.size_bytes == 1001
         assert latest.durations_ms == {"commit": 10, "export": 20, "upload": 30}
-
-
-async def test_a_sandbox_without_checkpoints_reports_none(ledger_db, ledger_store):
-    await seed(ledger_db, ledger_store, "asbx_receipt")
-
-    detail = await PostgresAdminSandboxQueries(ledger_db).detail("asbx_receipt")
-
-    assert detail is not None
-    assert detail.latest_checkpoint is None

@@ -59,32 +59,6 @@ async def test_catalogue_does_not_contact_an_oauth_endpoint(
     assert host.opened == []
 
 
-async def test_a_healthy_tool_does_not_wait_for_another_connections_refresh(
-    client, store, host, monkeypatch
-):
-    _oauth(store)
-    refreshed = []
-
-    async def refresh(repository, *, row, policy):
-        refreshed.append(row["id"])
-        if row["id"] == 7:
-            pytest.fail("a call to docs waited on the GitHub connection's OAuth refresh")
-        return row
-
-    monkeypatch.setattr(_mcp_relay_callers, "ensure_fresh", refresh)
-    response = await asyncio.wait_for(
-        client.post(
-            "/v1/agent/mcp",
-            json=_rpc("tools/call", name="docs__search", arguments={}),
-            headers=_auth(),
-        ),
-        _HANG_GUARD_S,
-    )
-    assert "result" in response.json()
-    assert refreshed == [8]
-    assert host.called[-1]["name"] == "search"
-
-
 @pytest.mark.parametrize(
     ("change", "surface"),
     [
@@ -157,6 +131,7 @@ async def test_changes_during_refresh_prevent_dispatch(
 async def test_a_refresh_failure_is_local_to_the_selected_connection(
     client, store, host, monkeypatch
 ):
+    """A refused refresh fails only its own call; a healthy tool never waits on it."""
     _oauth(store)
     refreshed = []
 
@@ -176,8 +151,10 @@ async def test_a_refresh_failure_is_local_to_the_selected_connection(
         "/v1/agent/mcp", json=_rpc("tools/call", name="docs__search"), headers=_auth()
     )
     assert "result" in healthy.json()
+    # The docs call refreshed only its own connection, with GitHub's still due.
     assert refreshed == [7, 8]
     assert len(host.called) == 1
+    assert host.called[-1]["name"] == "search"
 
 
 async def test_the_selected_call_uses_its_fresh_credential(client, store, host, monkeypatch):

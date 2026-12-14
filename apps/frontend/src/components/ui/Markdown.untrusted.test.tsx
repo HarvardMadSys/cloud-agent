@@ -28,17 +28,15 @@ import { Markdown, WorkspaceLinkProvider } from '@/components/ui/Markdown';
 afterEach(cleanup);
 
 describe('untrusted model output cannot become script', () => {
-  it('escapes raw HTML rather than rendering it', () => {
+  it('escapes raw HTML rather than rendering it, a script tag included', () => {
     const { container } = render(<Markdown text={'<img src=x onerror="alert(1)">'} />);
 
     expect(container.querySelectorAll('img')).toHaveLength(0);
     expect(container.textContent).toContain('<img src=x');
-  });
 
-  it('does not execute a script tag', () => {
-    const { container } = render(<Markdown text={'<script>alert(1)</script>'} />);
+    const script = render(<Markdown text={'<script>alert(1)</script>'} />);
 
-    expect(container.querySelectorAll('script')).toHaveLength(0);
+    expect(script.container.querySelectorAll('script')).toHaveLength(0);
   });
 
   it.each([

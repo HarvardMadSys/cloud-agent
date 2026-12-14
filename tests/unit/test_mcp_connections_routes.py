@@ -246,17 +246,17 @@ def _served(route: APIRoute) -> tuple[Any, ...]:
 
 
 def test_the_router_serves_exactly_the_frozen_routes_in_order() -> None:
-    assert [_served(route) for route in _routes()] == list(ROUTES)
+    """Each route as frozen, tagged and in the schema.
 
-
-def test_every_route_keeps_its_tag_and_stays_in_the_schema() -> None:
-    for route in _routes():
+    The OAuth callback's session dependency reads the browser's session through
+    the store alone.
+    """
+    routes = _routes()
+    assert [_served(route) for route in routes] == list(ROUTES)
+    for route in routes:
         assert route.tags == ["agent-mcp"]
         assert route.include_in_schema
-
-
-def test_the_callback_still_reads_the_session_through_the_store() -> None:
-    (callback,) = [route for route in _routes() if route.name == "oauth_callback"]
+    (callback,) = [route for route in routes if route.name == "oauth_callback"]
     session = callback.dependant.dependencies[1]
     assert session.call.__name__ == "_callback_session_user"
     assert tuple(dep.call.__name__ for dep in session.dependencies) == (

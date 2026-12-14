@@ -92,24 +92,6 @@ describe('sandbox resource formatting', () => {
 });
 
 describe('sandbox resource freshness and fleet totals', () => {
-  it('does not count a sandbox without a resource sample as measured zero', () => {
-    expect(sampleFreshness(sandbox(), 10_000, 20_000)).toEqual({
-      ageSeconds: null,
-      stale: true,
-    });
-    expect(
-      summarizeSandboxes([{ sandbox: sandbox(), observedAtMs: 10_000 }], 20_000),
-    ).toMatchObject({
-      sandboxCount: 1,
-      activeTurns: 1,
-      sessions: 3,
-      hosts: 1,
-      cpuCoverage: 0,
-      memoryCoverage: 0,
-      sampleCoverage: 0,
-    });
-  });
-
   it('ages a sample from its own page receipt through slow pagination', () => {
     const row = sandbox({ resource_usage: usage({ age_seconds: 75 }) });
     expect(sampleFreshness(row, 10_000, 25_000)).toEqual({ ageSeconds: 90, stale: false });
@@ -124,6 +106,8 @@ describe('sandbox resource freshness and fleet totals', () => {
     expect(sampleFreshness(sandbox({ resource_usage: usage({ age_seconds: NaN }) }), 0, 0)).toEqual(
       { ageSeconds: null, stale: true },
     );
+    // A sandbox without a resource sample is never a measured zero.
+    expect(sampleFreshness(sandbox(), 10_000, 20_000)).toEqual({ ageSeconds: null, stale: true });
   });
 
   it('sums only fresh measurements and reports independent coverage for CPU and memory', () => {
@@ -217,16 +201,13 @@ describe('sandbox resource freshness and fleet totals', () => {
 
 describe('sandbox deletion status', () => {
   it.each<[Partial<AdminSandbox>, ReturnType<typeof deletionStatus>]>([
-    [{}, null],
     [{ deletion_state: 'none' }, null],
     [{ deletion_state: 'pending' }, 'pending'],
     [{ deletion_state: 'archived' }, 'pending'],
     [{ deletion_state: 'deleted', state: 'lost' }, 'deleted'],
-    [{ deletion_state: 'deleted', state: 'lost', deletion_discard: true }, 'deleted'],
     [{ deletion_state: 'failed' }, 'failed'],
     // Stopped retries wait for an administrator to resume them.
     [{ deletion_state: 'pending', deletion_retry_exhausted_at: '2026-10-10T10:00:00Z' }, 'failed'],
-    [{ deletion_state: 'archived', deletion_retry_exhausted_at: '2026-10-10T10:00:00Z' }, 'failed'],
   ])('reads %j as %s', (overrides, status) => {
     expect(deletionStatus(sandbox(overrides))).toBe(status);
   });

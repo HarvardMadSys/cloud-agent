@@ -98,6 +98,8 @@ it('groups environments by repository with their default and test state', async 
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
   expect(screen.getByText('org/api').parentElement).toHaveTextContent('Base');
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
+  // Nothing about snapshots where the deployment keeps none.
+  expect(screen.queryByText(/environment.snapshot/)).toBeNull();
 });
 
 it('counts a single variable in the singular, for an environment and for globals', async () => {
@@ -504,12 +506,6 @@ it('keeps a removed environment off the list when an earlier poll answers late',
   } finally {
     vi.useRealTimers();
   }
-});
-
-it('says nothing about snapshots where the deployment keeps none', async () => {
-  render(<EnvironmentManager />);
-  await screen.findByText('org/web');
-  expect(screen.queryByText(/environment.snapshot/)).toBeNull();
 });
 
 const team = (id: string, name: string, role: 'owner' | 'admin' | 'member') => ({

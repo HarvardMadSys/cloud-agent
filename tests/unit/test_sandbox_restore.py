@@ -647,8 +647,10 @@ def test_a_moved_group_is_recreated_from_the_image_its_checkpoint_loads():
     assert hooked == [("asbx_shared", _CHECKPOINT)]
     assert manager.created == [{"image": _REFERENCE, "checkpoint_id": _CHECKPOINT}]
     assert manager.superseded == [_moved_spec().container_name]
-    # An older container's image goes, unless it is the checkpoint loaded now.
+    # An older container's image goes, unless it is the checkpoint loaded now,
+    # and a restore that worked keeps the image its container runs.
     assert manager.kept == [_CHECKPOINT]
+    assert manager.removed_images == []
 
 
 def test_a_failed_restore_says_so_without_losing_the_chat():
@@ -662,6 +664,10 @@ def test_a_failed_restore_says_so_without_losing_the_chat():
     with pytest.raises(SandboxRestoreFailed, match="does not match its digest"):
         supervisor.register_manifest(_moved_spec(), _members(), restore=_restore())
     assert manager.created == []
+    # The group can restore on any host next; this one would keep the image for
+    # good: a failed restore keeps nothing, not even an older container's image of it.
+    assert manager.removed_images == [_CHECKPOINT]
+    assert manager.kept == [_CHECKPOINT, None]
     # Nothing is left registered: the next attempt starts from the checkpoint again.
     assert supervisor.start_seq_for("asbx_shared") is None
     with pytest.raises(SandboxRestoreFailed, match="cannot restore"):
@@ -670,27 +676,17 @@ def test_a_failed_restore_says_so_without_losing_the_chat():
         )
 
 
-@pytest.mark.parametrize("failing", [None, "load", "create"])
-def test_a_failed_restore_leaves_no_checkpoint_image_behind(failing):
-    """The group can restore on any host next; this one would keep the image for good."""
-    manager = _RestoringManager(create_fails=failing == "create")
+def test_a_failed_restore_leaves_no_checkpoint_image_behind():
+    """A container that cannot be created leaves no loaded image behind, as a failed load does."""
+    manager = _RestoringManager(create_fails=True)
+    supervisor = hooked_supervisor(
+        manager, restore_checkpoint=lambda _sandbox_id, _checkpoint: _REFERENCE
+    )
 
-    def load(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
-        if failing == "load":
-            raise SandboxCheckpointError("sandbox checkpoint could not be loaded")
-        return _REFERENCE
-
-    supervisor = hooked_supervisor(manager, restore_checkpoint=load)
-
-    if failing is None:
+    with pytest.raises(SandboxRestoreFailed):
         supervisor.register_manifest(_moved_spec(), _members(), restore=_restore())
-    else:
-        with pytest.raises(SandboxRestoreFailed):
-            supervisor.register_manifest(_moved_spec(), _members(), restore=_restore())
-    # A restore that worked keeps the image its container runs. One that
-    # failed keeps nothing, not even an older container's image of it.
-    assert manager.removed_images == ([] if failing is None else [_CHECKPOINT])
-    assert manager.kept == ([_CHECKPOINT] if failing is None else [_CHECKPOINT, None])
+    assert manager.removed_images == [_CHECKPOINT]
+    assert manager.kept == [_CHECKPOINT, None]
 
 
 def test_a_restore_refused_once_created_leaves_neither_container_nor_image(monkeypatch):

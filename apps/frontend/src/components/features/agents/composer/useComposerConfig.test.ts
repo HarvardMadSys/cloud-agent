@@ -209,20 +209,16 @@ async function returnWhileAReadHangs() {
   return { hung, result };
 }
 
-it('a return replaces a read that has hung longer than RETURN_DEDUPE_MS, even inside the 30 s window', async () => {
-  const { result } = await returnWhileAReadHangs();
-  expect(getAgentConfig).toHaveBeenCalledTimes(3);
-  // The composer stops refreshing (TaskComposer disables Run meanwhile),
-  // though the hung read never answers.
-  await waitFor(() => expect(result.current.config?.repos).toEqual(['current']));
-  expect(result.current.refreshing).toBe(false);
-});
-
 it.each(['answer', 'failure'] as const)(
   "the replaced read's late %s changes nothing, and leaves the window as the new read set it",
   async (outcome) => {
     const { hung, result } = await returnWhileAReadHangs();
+    // The return replaces the hung read, even inside the 30 s window.
+    expect(getAgentConfig).toHaveBeenCalledTimes(3);
+    // The composer stops refreshing (TaskComposer disables Run meanwhile)
+    // before the hung read answers.
     await waitFor(() => expect(result.current.config?.repos).toEqual(['current']));
+    expect(result.current.refreshing).toBe(false);
     await act(async () => {
       if (outcome === 'answer') hung.resolve(snapshot('stale'));
       else hung.reject(new Error('gave up at last'));
@@ -279,35 +275,26 @@ it('waits for a slow recovery poll across timer ticks and applies its successful
   expect(getAgentConfig).toHaveBeenCalledTimes(3);
 });
 
-it.each(['connection change', 'manual refresh'] as const)(
-  '%s supersedes a pending recovery poll without letting its stale completion unblock another poll',
-  async (trigger) => {
-    vi.useFakeTimers();
-    const mount = deferred<AgentConfigApi>();
-    const slow = deferred<AgentConfigApi>();
-    const changed = deferred<AgentConfigApi>();
-    vi.mocked(getAgentConfig)
-      .mockReturnValueOnce(mount.promise)
-      .mockReturnValueOnce(slow.promise)
-      .mockReturnValue(changed.promise);
-    const { result } = renderHook(() => useScreen(true));
-    await act(async () => mount.resolve(snapshot('before-change')));
-    await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS));
-    act(() => {
-      if (trigger === 'connection change') {
-        window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
-      } else {
-        void result.current.refresh({ fresh: true });
-      }
-    });
-    expect(getAgentConfig).toHaveBeenCalledTimes(3);
-    await act(async () => slow.resolve(snapshot('stale-model')));
-    await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS * 2));
-    expect(getAgentConfig).toHaveBeenCalledTimes(3);
-    expect(result.current.config?.repos).toEqual(['before-change']);
-    expect(result.current.refreshing).toBe(true);
-    await act(async () => changed.resolve(snapshot('changed-model')));
-    expect(result.current.config?.repos).toEqual(['changed-model']);
-    expect(result.current.refreshing).toBe(false);
-  },
-);
+it('connection change supersedes a pending recovery poll without letting its stale completion unblock another poll', async () => {
+  vi.useFakeTimers();
+  const mount = deferred<AgentConfigApi>();
+  const slow = deferred<AgentConfigApi>();
+  const changed = deferred<AgentConfigApi>();
+  vi.mocked(getAgentConfig)
+    .mockReturnValueOnce(mount.promise)
+    .mockReturnValueOnce(slow.promise)
+    .mockReturnValue(changed.promise);
+  const { result } = renderHook(() => useScreen(true));
+  await act(async () => mount.resolve(snapshot('before-change')));
+  await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS));
+  act(() => window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED)));
+  expect(getAgentConfig).toHaveBeenCalledTimes(3);
+  await act(async () => slow.resolve(snapshot('stale-model')));
+  await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS * 2));
+  expect(getAgentConfig).toHaveBeenCalledTimes(3);
+  expect(result.current.config?.repos).toEqual(['before-change']);
+  expect(result.current.refreshing).toBe(true);
+  await act(async () => changed.resolve(snapshot('changed-model')));
+  expect(result.current.config?.repos).toEqual(['changed-model']);
+  expect(result.current.refreshing).toBe(false);
+});

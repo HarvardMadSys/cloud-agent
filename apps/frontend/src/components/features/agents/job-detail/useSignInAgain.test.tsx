@@ -120,6 +120,10 @@ describe('the sign-in a turn that failed for want of it offers', () => {
       resend: 'auto',
     });
 
+    // A sign-in the failed turn did not start sends nothing.
+    act(() => result.current.signedIn());
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+
     act(() => result.current.outcome?.onSignIn());
     expect(requestSignIn).toHaveBeenCalledOnce();
     expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -136,12 +140,6 @@ describe('the sign-in a turn that failed for want of it offers', () => {
 
     act(() => result.current.signedIn());
     expect(submitThreadMessage).toHaveBeenCalledOnce();
-  });
-
-  it('sends nothing for a sign-in the failed turn did not start', () => {
-    const { result } = render(failedTurn());
-    act(() => result.current.signedIn());
-    expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
   it.each([

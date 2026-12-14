@@ -85,7 +85,7 @@ REPRESENTATIVE = [
 
 #: A stand-in helper for failure modes the real one never has: it exits on
 #: member 11001's census, never answers member 11002's, and answers member
-#: 11006's only after a second, as the real one does for a slow observer.
+#: 11006's only after a pause, as the real one does for a slow observer.
 FAKE_HELPER = """
 import sys, time
 for line in sys.stdin:
@@ -95,11 +95,13 @@ for line in sys.stdin:
     if uid == "11002":
         time.sleep(3600)
     if uid == "11006":
-        time.sleep(1.0)
+        time.sleep(0.3)
     sys.stdout.write("0\\n")
     sys.stdout.flush()
 """
 FAKE_COMMAND = [sys.executable, "-c", FAKE_HELPER]
+#: A census floor short enough to wait out, for tests of what happens at it.
+SHORT_FLOOR_S = 0.2
 
 
 @pytest.fixture(scope="module")
@@ -266,27 +268,6 @@ def _wait_dead(pid: int) -> None:
 # -- the helper's serve form -------------------------------------------------------
 
 
-def test_a_line_served_is_answered_exactly_as_the_same_exec_exits(built, observer_at) -> None:
-    helper, _ = built
-    observer = observer_at()
-    exits = _exits(helper, REPRESENTATIVE)
-    sent, observer.requests[:] = list(observer.requests), []
-    served = subprocess.run(
-        [str(helper), "serve"],
-        input=b"".join((" ".join(words) + "\n").encode() for words in REPRESENTATIVE),
-        capture_output=True,
-        check=True,
-    )
-
-    assert exits == [0, 0, 1, 0, 0, 2, 2, 2]
-    assert served.stdout.split() == [str(code).encode() for code in exits]
-    # Byte for byte the datagrams the execs sent, so the observer writes the
-    # same records: the census's output is the journal, and it follows these.
-    assert observer.requests == sent
-    assert len(set(observer.senders[: len(sent)])) == len(sent)
-    assert len(set(observer.senders[len(sent) :])) == 1
-
-
 def test_with_the_observer_down_every_request_fails_as_the_exec_did(built) -> None:
     helper, socket_path = built
     with contextlib.suppress(FileNotFoundError):
@@ -342,7 +323,10 @@ def test_censuses_on_one_channel_reach_the_observer_as_the_execs_did(
         for words in REPRESENTATIVE * 3
     ]
 
+    assert exits == [0, 0, 1, 0, 0, 2, 2, 2]
     assert statuses == exits * 3
+    # Byte for byte the datagrams the execs sent, so the observer writes the
+    # same records: the census's output is the journal, and it follows these.
     assert observer.requests == sent * 3
     # Twenty-four requests, one process: each exec had been a new one.
     assert started == [[str(helper), "serve"]]
@@ -396,13 +380,14 @@ def test_a_helper_that_dies_in_a_census_fails_that_census_only(monkeypatch) -> N
 def test_a_helper_that_goes_quiet_is_killed_and_replaced_without_waiting_past_the_timeout(
     monkeypatch,
 ) -> None:
+    monkeypatch.setattr(census_channel, "MIN_REQUEST_TIMEOUT_S", SHORT_FLOOR_S)
     started = _starts(monkeypatch)
     channels = _opened("asbx_01")
     quiet = ["sample", "11002", "measurement-2", "1"]
 
     began = time.monotonic()
     with pytest.raises(SandboxError, match="in time"):
-        channels.request("asbx_01", FAKE_COMMAND, quiet, timeout_s=MIN_REQUEST_TIMEOUT_S)
+        channels.request("asbx_01", FAKE_COMMAND, quiet, timeout_s=SHORT_FLOOR_S)
     waited = time.monotonic() - began
     assert (
         channels.request("asbx_01", FAKE_COMMAND, ["sample", "11003", "m-3", "1"], timeout_s=5.0)
@@ -411,7 +396,7 @@ def test_a_helper_that_goes_quiet_is_killed_and_replaced_without_waiting_past_th
 
     # Bounded by the census's timeout plus killing and reaping the helper: a
     # generous ceiling, since a loaded machine slows the kill, never the wait.
-    assert MIN_REQUEST_TIMEOUT_S <= waited < MIN_REQUEST_TIMEOUT_S + 2.5
+    assert SHORT_FLOOR_S <= waited < SHORT_FLOOR_S + 2.5
     assert len(started) == 2
     channels.close_all()
 
@@ -426,7 +411,7 @@ def test_a_census_is_not_given_up_before_the_helper_has_had_its_own_wait(monkeyp
     channels = _opened("asbx_01")
     slow = ["sample", "11006", "measurement-6", "1"]
 
-    assert [channels.request("asbx_01", FAKE_COMMAND, slow, timeout_s=0.5) for _ in range(2)] == [
+    assert [channels.request("asbx_01", FAKE_COMMAND, slow, timeout_s=0.1) for _ in range(2)] == [
         0,
         0,
     ]
@@ -571,6 +556,7 @@ def test_a_channel_slow_to_start_holds_up_no_other_containers_census(monkeypatch
 def test_a_census_waiting_on_its_own_containers_start_gives_up_at_its_deadline(
     monkeypatch,
 ) -> None:
+    monkeypatch.setattr(census_channel, "MIN_REQUEST_TIMEOUT_S", SHORT_FLOOR_S)
     starts = _Starts(monkeypatch, held=FAKE_COMMAND)
     channels = _opened("asbx_01")
     census = ["sample", "11003", "m-3", "1"]
@@ -585,13 +571,13 @@ def test_a_census_waiting_on_its_own_containers_start_gives_up_at_its_deadline(
         assert starts.entered.wait(10)
         began = time.monotonic()
         with pytest.raises(SandboxError, match="still starting"):
-            channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.5)
+            channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.1)
         waited = time.monotonic() - began
     finally:
         starts.release.set()
     first.join(10)
 
-    assert MIN_REQUEST_TIMEOUT_S <= waited < MIN_REQUEST_TIMEOUT_S + 2.0
+    assert SHORT_FLOOR_S <= waited < SHORT_FLOOR_S + 2.0
     # The start it waited on went on to answer its own census.
     assert answers == [0]
     assert len(starts.processes) == 1
@@ -599,6 +585,7 @@ def test_a_census_waiting_on_its_own_containers_start_gives_up_at_its_deadline(
 
 
 def test_a_census_that_times_out_behind_another_keeps_the_channel(monkeypatch) -> None:
+    monkeypatch.setattr(census_channel, "MIN_REQUEST_TIMEOUT_S", SHORT_FLOOR_S)
     started = _starts(monkeypatch)
     channels = _opened("asbx_01")
     census = ["sample", "11003", "m-3", "1"]
@@ -607,7 +594,7 @@ def test_a_census_that_times_out_behind_another_keeps_the_channel(monkeypatch) -
 
     # Another census holds the channel for all of this one's wait.
     with channel._lock, pytest.raises(SandboxError, match="busy"):
-        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.5)
+        channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=0.1)
     # Still the container's channel: detached, it would be a live helper that
     # nothing closes.
     assert channels.request("asbx_01", FAKE_COMMAND, census, timeout_s=5.0) == 0

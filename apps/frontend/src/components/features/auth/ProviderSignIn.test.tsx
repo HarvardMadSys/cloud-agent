@@ -245,6 +245,8 @@ describe('the provider on the Account page', () => {
     expect(await screen.findByText('me@example.edu', { selector: 'span' })).toBeVisible();
     await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
     expect(screen.queryByText('Example Inference')).toBeNull();
+    // The row's own status, which does not depend on the provider's name.
+    expect(screen.queryByText('Not linked')).toBeNull();
   });
 
   it('links once the owner proves it, going to the provider and coming back here', async () => {

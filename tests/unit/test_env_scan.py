@@ -93,10 +93,7 @@ def _named(reads: list[EnvRead]) -> list[tuple[str, str]]:
 
 
 def test_the_scan_sees_every_spelling() -> None:
-    constants = {"cloud_agent_shared.profiling.schema": {"ENV_PROFILING_SINK": ("AGENT_SINK",)}}
-    imported = {
-        "cloud_agent_shared.profiling.schema": constants["cloud_agent_shared.profiling.schema"]
-    }
+    imported = {"cloud_agent_shared.profiling.schema": {"ENV_PROFILING_SINK": ("AGENT_SINK",)}}
     reads = find_env_reads(_EVERY_SPELLING, "example.py", imported)
 
     assert sorted(_named(reads)) == sorted(
@@ -128,9 +125,7 @@ def test_the_scan_sees_every_spelling() -> None:
     written = {"AGENT_WRITTEN", "AGENT_ALSO_WRITTEN", "AGENT_REMOVED"}
     assert not written & {name for name, _via in _named(reads)}
 
-
-def test_what_the_scan_cannot_name_is_reported_not_guessed() -> None:
-    reads = find_env_reads(_EVERY_SPELLING, "example.py")
+    # What the scan cannot name is reported, not guessed.
     unnamed = [(read.function, read.via, read.argument) for read in reads if read.names is None]
     assert ("unnamed", "raw", "setting.env") in unnamed
     assert ("unnamed", "raw", "'AGENT_' + setting.key") in unnamed

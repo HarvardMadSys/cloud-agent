@@ -139,39 +139,6 @@ describe('the signed-out home page', () => {
     }
   });
 
-  it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
-    render(<LandingPage />);
-    await advance(0);
-
-    expect(message()).toHaveAttribute('data-in', 'false');
-    expect(within(demo()).getByText('What should the agent do?')).toBeInTheDocument();
-    expect(suggestion()).toHaveTextContent('Suggestions for your next request');
-    expect(suggestion()).toHaveTextContent('Make success explicit');
-    // The first example states its rule; it is not the one that follows the suggestion.
-    expect(suggestion()).toHaveAttribute('data-lit', 'false');
-  });
-
-  it('saves the rule the first task states as a memory, then runs it', async () => {
-    render(<LandingPage />);
-    await advance(0);
-    const first = EXAMPLES[0];
-
-    // Every line is laid out from the start; what counts is that the steps ran.
-    const step = (text: string) => within(demo()).getByText(text).closest('li');
-    expect(step('memory_save')).toHaveAttribute('data-started', 'false');
-
-    await advance(1100 + stageDuration(first, 0) + stageDuration(first, 1) + 300);
-    expect(step('memory_save')).toHaveAttribute('data-done', 'true');
-    expect(step('memory_save')).toHaveTextContent('saved');
-    expect(step('Run make check before every commit')).toBe(step('memory_save'));
-    // The rule's command, run as the last step (the answer quotes it too).
-    const ran = within(demo())
-      .getAllByText('make check')
-      .map((element) => element.closest('li'));
-    expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
-    expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
-  });
-
   it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
     render(<LandingPage />);
     await advance(2000);
@@ -304,23 +271,44 @@ describe('the signed-out home page', () => {
     expect(screen.getAllByRole('link', { name: 'Sign up' }).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('plays a task through to an opened draft pull request, then moves to the next example', async () => {
+  it('plays a task from the new-task screen through saving its rule as a memory to an opened draft pull request, then moves to the next example', async () => {
     render(<LandingPage />);
     await advance(0);
     const first = EXAMPLES[0];
+    // Every line is laid out from the start; what counts is that the steps ran.
+    const step = (text: string) => within(demo()).getByText(text).closest('li');
 
+    // It opens on the new-task screen, with the portrait and a suggestion for the next request.
     expect(message()).toHaveAttribute('data-in', 'false');
+    expect(within(demo()).getByText('What should the agent do?')).toBeInTheDocument();
+    expect(suggestion()).toHaveTextContent('Suggestions for your next request');
+    expect(suggestion()).toHaveTextContent('Make success explicit');
+    // The first example states its rule; it is not the one that follows the suggestion.
+    expect(suggestion()).toHaveAttribute('data-lit', 'false');
     expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
+    expect(step('memory_save')).toHaveAttribute('data-started', 'false');
 
     // The opening delay, then the task is asked and sent.
     await advance(1100 + stageDuration(first, 0) + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
     expect(message()).toHaveTextContent(first.prompt);
 
-    await advance(stageDuration(first, 1) + stageDuration(first, 2));
+    // The rule the task states is saved as a memory, then run.
+    await advance(stageDuration(first, 1));
+    expect(step('memory_save')).toHaveAttribute('data-done', 'true');
+    expect(step('memory_save')).toHaveTextContent('saved');
+    expect(step('Run make check before every commit')).toBe(step('memory_save'));
+    // The rule's command, run as the last step (the answer quotes it too).
+    const ran = within(demo())
+      .getAllByText('make check')
+      .map((element) => element.closest('li'));
+    expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
+    expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
+
+    await advance(stageDuration(first, 2));
     expect(row()).toHaveAttribute('data-state', 'opened');
     expect(screen.getByRole('button', { name: /Review the result/ })).toHaveAttribute(
       'aria-current',
@@ -358,7 +346,28 @@ describe('the signed-out home page', () => {
     );
   });
 
-  it('replays one stage when its step is chosen, and stops there', async () => {
+  it('shows the task title again when a replay lands on it mid-fade', async () => {
+    render(<LandingPage />);
+    await advance(0);
+    const fading = () => demo().querySelectorAll('[data-fading="true"]').length;
+
+    // Up to the moment the task is sent and its title starts to replace "New task":
+    // straight to shortly before the send, then in steps well inside the title's fade.
+    await advance(1000 + stageDuration(EXAMPLES[0], 0));
+    expect(message()).toHaveAttribute('data-in', 'false');
+    for (let elapsed = 0; message()?.getAttribute('data-in') !== 'true'; elapsed += 10) {
+      if (elapsed > 2000) throw new Error('the task was never sent');
+      await advance(10);
+    }
+    expect(fading()).toBeGreaterThan(0);
+
+    // Replaying the first step goes back to "New task" before the swap happens.
+    fireEvent.click(screen.getByRole('button', { name: /Give it a task/ }));
+    await advance(1000);
+    expect(fading()).toBe(0);
+  });
+
+  it('replays one stage when its step is chosen and stops there, where a visitor can switch the workspace view with a pointer or the keyboard', async () => {
     render(<LandingPage />);
     await advance(2000);
 
@@ -370,39 +379,14 @@ describe('the signed-out home page', () => {
     await advance(stageDuration(EXAMPLES[0], 2));
     expect(row()).toHaveAttribute('data-state', 'opened');
 
-    // Chosen by hand, it does not move on by itself.
+    // Chosen by hand, it does not move on by itself (checked before focus enters the
+    // workspace views below, which would hold it too).
     await advance(HOLD_MS * 2);
     expect(row()).toHaveAttribute('data-state', 'opened');
     expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-  });
-
-  it('shows the task title again when a replay lands on it mid-fade', async () => {
-    render(<LandingPage />);
-    await advance(0);
-    const fading = () => demo().querySelectorAll('[data-fading="true"]').length;
-
-    // Up to the moment the task is sent and its title starts to replace "New task".
-    for (let elapsed = 0; message()?.getAttribute('data-in') !== 'true'; elapsed += 10) {
-      if (elapsed > 20_000) throw new Error('the task was never sent');
-      await advance(10);
-    }
-    expect(fading()).toBeGreaterThan(0);
-
-    // Replaying the first step goes back to "New task" before the swap happens.
-    fireEvent.click(screen.getByRole('button', { name: /Give it a task/ }));
-    await advance(1000);
-    expect(fading()).toBe(0);
-  });
-
-  it('lets a visitor switch the workspace view with a pointer or the keyboard', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    // Held on the finished task, which stays put once chosen by hand.
-    fireEvent.click(screen.getByRole('button', { name: /Review the result/ }));
-    await advance(stageDuration(EXAMPLES[0], 2) + 50);
 
     // The demo is a labelled group, not an image, so its tabs are exposed.
     expect(screen.queryByRole('img', { name: /Cloud Agent/ })).not.toBeInTheDocument();

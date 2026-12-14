@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpAddDialog } from './McpAddDialog';
 import type { McpCatalogApi, McpImportPreviewApi, McpTemplateApi } from '@/lib/api/mcp';
@@ -89,7 +89,13 @@ const preview: McpImportPreviewApi = {
 };
 const text = '{"mcpServers":{"docs":{"url":"https://docs.example.com/mcp"}}}';
 
+/** Runs the JSON editor's 400 ms preview debounce now instead of waiting for it. */
+async function previewNow() {
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+}
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
   vi.mocked(listMcpCatalog).mockResolvedValue({
     entries: [],
     total: 0,
@@ -101,6 +107,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
 
@@ -267,6 +274,8 @@ describe('McpAddDialog', () => {
     fireEvent.change(screen.getByLabelText('Search MCP servers'), {
       target: { value: 'knowledge' },
     });
+    // The directory search's 250 ms debounce.
+    await act(async () => vi.advanceTimersByTimeAsync(250));
     await waitFor(() => expect(listMcpCatalog).toHaveBeenLastCalledWith('knowledge', 0, false));
     fireEvent.click(screen.getByRole('button', { name: 'MCP servers' }));
     expect(screen.getByRole('button', { name: 'GitHub' })).toBeInTheDocument();
@@ -304,6 +313,7 @@ describe('McpAddDialog', () => {
       <McpAddDialog templates={[template]} initialMode="json" onClose={vi.fn()} onAdded={added} />,
     );
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await previewNow();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
     await waitFor(() =>
       expect(saveMcpImport).toHaveBeenCalledWith(text, { docs: 'remote' }, {}, undefined, {}),
@@ -329,6 +339,7 @@ describe('McpAddDialog', () => {
     });
     render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await previewNow();
     const add = await screen.findByRole('button', { name: 'Add 1 server' });
     expect(add).toBeDisabled();
     expect(screen.getByText('npx -y package /my folder')).toBeInTheDocument();
@@ -361,9 +372,11 @@ describe('McpAddDialog', () => {
     render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
     const input = screen.getByLabelText('MCP configuration');
     fireEvent.change(input, { target: { value: text } });
+    await previewNow();
     await waitFor(() => expect(previewMcpImport).toHaveBeenCalledTimes(1));
     fireEvent.change(input, { target: { value: '{"mcpServers":{"broken":{}}}' } });
     resolve(preview);
+    await previewNow();
     expect(await screen.findByText('broken: Missing URL')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add 1 server' })).not.toBeInTheDocument();
   });
@@ -374,6 +387,7 @@ describe('McpAddDialog', () => {
     const added = vi.fn();
     render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={added} />);
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await previewNow();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
     expect(added).not.toHaveBeenCalled();
@@ -392,6 +406,7 @@ describe('McpAddDialog', () => {
       />,
     );
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await previewNow();
     await screen.findByRole('button', { name: 'Add 1 server' });
     fireEvent.click(screen.getByRole('button', { name: 'MCP servers' }));
     expect(screen.queryByRole('button', { name: 'Add 1 server' })).not.toBeInTheDocument();
@@ -407,6 +422,7 @@ describe('McpAddDialog', () => {
     vi.mocked(previewMcpImport).mockResolvedValue(preview);
     render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'URL example' }));
+    await previewNow();
     await screen.findByRole('button', { name: 'Add 1 server' });
     fireEvent.click(screen.getByRole('button', { name: 'URL example' }));
     expect(screen.getByRole('button', { name: 'Add 1 server' })).toBeEnabled();
@@ -451,6 +467,7 @@ describe('McpAddDialog', () => {
     vi.mocked(saveMcpImport).mockResolvedValue({ ...preview, saved: [] });
     render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await previewNow();
     const add = await screen.findByRole('button', { name: 'Add 2 servers' });
     fireEvent.change(screen.getByLabelText('wiki · Value for Authorization'), {
       target: { value: 'wiki-token' },

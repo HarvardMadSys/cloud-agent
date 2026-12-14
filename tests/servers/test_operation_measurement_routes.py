@@ -456,9 +456,15 @@ async def test_profiling_off_leaves_the_payload_and_the_call_untouched(
 
 
 async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragment(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
+    client: AsyncClient, store: FakeStorage, monkeypatch, records, _running_writer
 ):
-    """The record carries the route's stages and the sandbox manager's own durations."""
+    """The record carries the route's stages and the sandbox manager's own durations.
+
+    The control plane roots these operations itself, so it also persists them
+    in-process: routing them through its own endpoint would be an HTTP call
+    from a service to itself, with a second failure mode and a second
+    serialization of a record it already holds.
+    """
     _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -498,6 +504,21 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
         "admission": "sandbox_manager",
         "exec": "sandbox_manager",
     }
+
+    # The record the browser's request produced reaches the table.
+    await _drain(_running_writer, 1)
+    assert len(store.rows) == 1
+    row = store.rows[0]
+    # The same identity the client was handed, not a second one minted for
+    # storage.
+    assert row["measurement_id"] == block["measurement_id"]
+    assert row["operation"] == "files.open"
+    assert row["request_kind"] == "files.open"
+    assert row["coverage_scope"] == "server_request"
+    assert row["job_id"] == job_id
+    assert row["owner_id"] == store.jobs[job_id]["user_id"]
+    # The experiment travels with it, so the catalogue can explain the sample.
+    assert store.runs and store.runs[0]["run_id"] == "cp-run-1"
 
 
 async def test_the_budget_is_only_spent_by_a_request_that_matches(
@@ -1078,7 +1099,7 @@ async def test_a_request_that_outlived_its_run_reports_incomplete(
     )
     monkeypatch.setattr(operation_profiling, "time", clock)
     monkeypatch.setattr(operation_measurement, "time", clock)
-    run = _enable(monkeypatch)
+    _enable(monkeypatch)
     selected_run = operation_profiling.active_run()
     assert selected_run is not None
 
@@ -1096,7 +1117,6 @@ async def test_a_request_that_outlived_its_run_reports_incomplete(
     response = await client.get(f"/v1/agent/jobs/{job_id}/files")
 
     assert response.status_code == 200
-    assert run["expires_at"]
     emitted = records()
     # Whatever was collected is reported as partial, identically in both places.
     assert "profiling" in response.json(), "the request was selected before it lapsed"
@@ -1381,39 +1401,6 @@ class _PersistingStorage(FakeStorage):
             self.runs.append(run)
         self.rows.append(dict(measurement))
         return "stored"
-
-
-async def test_a_file_read_is_stored_by_the_control_plane(
-    client: AsyncClient, store: FakeStorage, monkeypatch, _running_writer
-):
-    """The record a browser's request produced reaches the table.
-
-    The control plane roots these operations itself, so it persists them
-    in-process: routing them through its own endpoint would be an HTTP call
-    from a service to itself, with a second failure mode and a second
-    serialization of a record it already holds.
-    """
-    _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files", params={"path": "README.md"})
-
-    assert response.status_code == 200
-    await _drain(_running_writer, 1)
-    assert len(store.rows) == 1
-    row = store.rows[0]
-    # The same identity the client was handed, not a second one minted for
-    # storage.
-    assert row["measurement_id"] == response.json()["profiling"]["measurement_id"]
-    assert row["operation"] == "files.open"
-    assert row["request_kind"] == "files.open"
-    assert row["coverage_scope"] == "server_request"
-    assert row["job_id"] == job_id
-    assert row["owner_id"] == store.jobs[job_id]["user_id"]
-    # The experiment travels with it, so the catalogue can explain the sample.
-    assert store.runs and store.runs[0]["run_id"] == "cp-run-1"
 
 
 async def test_a_terminal_attach_is_stored_while_its_stream_is_still_open(

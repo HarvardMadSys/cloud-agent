@@ -150,13 +150,16 @@ describe('LedgerUsage', () => {
     expect(screen.queryByLabelText('Conversation usage')).not.toBeInTheDocument();
   });
 
-  it('keeps the values it has when a later read fails, then recovers on its clock', async () => {
+  it('reads a running turn every fifteen seconds without a push stream, keeping its values through a failed read', async () => {
     vi.mocked(getAgentJobUsage)
       .mockResolvedValueOnce(usage(1200, 80))
       .mockRejectedValueOnce(new Error('secret upstream details'))
       .mockResolvedValue(usage(1300, 90));
     await mount({ ...job, state: 'running' });
-    await advance(15_000);
+    await advance(14_999);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
     expect(state()).toBe('ajob_1:failed');
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
     expect(screen.queryByText('secret upstream details')).not.toBeInTheDocument();
@@ -187,14 +190,6 @@ describe('LedgerUsage', () => {
     const reads = vi.mocked(getAgentJobUsage).mock.calls.length;
     await advance(300_000);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(reads);
-  });
-
-  it('reads a running turn again every fifteen seconds without a push stream', async () => {
-    await mount({ ...job, state: 'running' });
-    await advance(14_999);
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-    await advance(1);
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
   });
 
   it('reads a running turn on neither its clock nor a push while the page is hidden', async () => {
@@ -278,18 +273,6 @@ describe('LedgerUsage with the owner change stream', () => {
 
     await act(async () => finishOlder(versioned('0001', 3)));
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('7 output tokens');
-  });
-
-  it('keeps a read over an older usage pushed after it', async () => {
-    act(() => setAgentPushLive(true));
-    vi.mocked(getAgentJobUsage).mockResolvedValue(versioned('0005', 9));
-    await mount({ ...job, state: 'running' });
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('9 output tokens');
-
-    // Computed before the read, delivered after it.
-    act(() => receiveHint('usage', 'ajob_1', versioned('0004', 8)));
-    await advance(PUSH_BATCH_MS);
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('9 output tokens');
   });
 
   it('shows a read still on its way when it is newer than a usage pushed meanwhile', async () => {

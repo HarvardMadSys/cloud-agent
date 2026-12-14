@@ -208,30 +208,6 @@ async def test_a_refresh_keeps_the_levels_of_a_listing_it_cannot_read(listings):
     assert refreshed.json()["kept_previous_efforts"] is True
 
 
-async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(listings):
-    listings.answers["gpt-4.1"] = copy.deepcopy(_DECLARED)
-    store = _Store()
-    view = await _create(store)
-    before = copy.deepcopy(store.model_connections.rows[view["id"]])
-    listings.calls.clear()
-    # A 503 or a timeout: neither listing can be read now.
-    listings.answers.clear()
-
-    async with await _client(_settings_app(store)) as client:
-        refused = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
-
-    assert refused.status_code == 422, refused.text
-    error = refused.json()["detail"]["error"]
-    assert error["type"] == "model_connection_listing_unavailable"
-    assert "Nothing was changed" in error["message"]
-    # The declared levels stay, and so does everything else.
-    assert store.model_connections.rows[view["id"]] == before
-    # The listings were asked, for the check the refresh spends.
-    assert len(listings.calls) == 1
-    assert store.model_connections.checks.count("owner-1") == 3
-    assert _KEY not in refused.text
-
-
 #: What the save read: both listings; only the OpenAI-style one, as at
 #: OpenAI's own Base URL, which refuses the Anthropic-style request whatever
 #: the key, or at an endpoint with no Anthropic listing; or neither.
@@ -246,6 +222,8 @@ _UNUSABLE = ("model_connection_listing_unusable", "trying again will not help")
 @pytest.mark.parametrize(
     ("saved", "failures", "answer"),
     [
+        # Neither listing can be read now, and the read recorded no cause.
+        (_BOTH_READ, ("", ""), _UNAVAILABLE),
         # A revoked key: both listings refuse it, and every retry would too.
         (_BOTH_READ, (401, 401), _KEY_REFUSED),
         # OpenAI's own Base URL refuses the Anthropic-style request whatever
@@ -257,19 +235,22 @@ _UNUSABLE = ("model_connection_listing_unusable", "trying again will not help")
         (_NONE_READ, (401, 404), _UNUSABLE),
     ],
     ids=[
+        "nothing-read",
         "both-refuse",
         "openai-native-beside-503",
         "nothing-answered-before",
     ],
 )
-async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
+async def test_a_refresh_that_reads_no_listing_writes_nothing_and_says_so(
     listings, saved, failures, answer
 ):
+    """Whether the key was refused, and whether trying again can help."""
     kind, advice = answer
     listings.answers["gpt-4.1"] = copy.deepcopy(saved)
     store = _Store()
     view = await _create(store)
     before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    listings.calls.clear()
     listings.answers.clear()
     listings.failures = failures
 
@@ -281,7 +262,11 @@ async def test_a_refresh_that_reads_no_listing_says_whether_the_key_was_refused(
     assert error["type"] == kind
     assert "Nothing was changed" in error["message"]
     assert advice in error["message"]
+    # The declared levels stay, and so does everything else.
     assert store.model_connections.rows[view["id"]] == before
+    # The listings were asked, for the check the refresh spends.
+    assert len(listings.calls) == 1
+    assert store.model_connections.checks.count("owner-1") == 3
     assert _KEY not in refused.text
 
 

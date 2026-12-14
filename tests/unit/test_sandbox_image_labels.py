@@ -29,10 +29,8 @@ def test_every_registered_runtime_has_a_pinned_version_label():
     dockerfile = _DOCKERFILE.read_text()
     pinned_args = set(re.findall(r"^ARG ([A-Z_]+_VERSION)=\S+$", dockerfile, re.MULTILINE))
     for runtime_id in registered_runtimes():
-        match = re.search(
-            rf'org\.freeinference\.runtime\.{re.escape(runtime_id)}\.version="\$\{{([A-Z_]+)\}}"',
-            dockerfile,
-        )
+        label = re.escape(f"{RUNTIME_VERSION_LABEL_PREFIX}{runtime_id}.")
+        match = re.search(rf'{label}version="\$\{{([A-Z_]+)\}}"', dockerfile)
         if runtime_id in release_runtimes():
             # No image carries it, so none may claim to.
             assert match is None, f"{runtime_id!r} is in no image but has a version label"
@@ -42,3 +40,7 @@ def test_every_registered_runtime_has_a_pinned_version_label():
         # Derived from a pin, not typed by hand: a label carrying a literal
         # could drift from what npm actually installed.
         assert match.group(1) in pinned_args, f"{runtime_id!r} label names an unpinned ARG"
+        # An unlabelled menu is a host that reports one option and holds several.
+        assert re.search(rf'{label}versions="\$\{{[A-Z0-9_]+\}}"', dockerfile), (
+            f"{runtime_id!r} has no .versions label"
+        )

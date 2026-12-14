@@ -467,11 +467,16 @@ async def test_a_continued_executions_duration_spans_to_the_final_poll(ledger_db
     assert 59_000 <= execution["duration_ms"] <= 61_000
 
 
-async def test_unrelated_results_cannot_crowd_a_commands_result(ledger_db, ledger_store):
-    """A late command result survives a long attempt full of other results."""
+async def test_unrelated_results_cannot_crowd_a_commands_result(
+    ledger_db, ledger_store, monkeypatch
+):
+    """A late command result survives more unrelated results than one batch bound."""
+    from cloud_agent.storage.repositories import command_execution_queries as queries
+
+    monkeypatch.setattr(queries, "RESULTS_BATCH_LIMIT", 5)
     [turn] = await _conversation(ledger_db, ledger_store, "athr_crowd")
     rows = []
-    for index in range(400):
+    for index in range(12):
         rows.append(("tool_use", {"name": "Read", "id": f"r{index}", "input": {"path": "x"}}))
         rows.append(("tool_result", {"tool_use_id": f"r{index}", "content": "x"}))
     rows.append(("tool_use", {"name": "Bash", "id": "cmd", "input": {"command": "pytest"}}))

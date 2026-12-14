@@ -143,8 +143,14 @@ async def test_the_lock_tests_generation_in_sql_before_examining_the_lease() -> 
     Checking them after the lock would be a different, racier program: the row
     could be superseded between the read and the caller's use of it. The
     predicate belongs in the statement that takes the lock.
+
+    The expiry re-check after the lock reads ``clock_timestamp()``, not
+    ``NOW()``: the transaction's start is not the now. A worker whose lease
+    lapsed while another held the row must not be able to write because its
+    own transaction began earlier. ``NOW()`` would hand it that window.
     """
-    connection = _RecordingConnection()
+    connection = _RecordingConnection(lock_row=True, lease_live=True)
+    # An unexpired lease under the right generation is accepted.
     assert await attempt_commands.PostgresAttemptCommands._lock_live_attempt(
         connection,
         7,
@@ -155,21 +161,6 @@ async def test_the_lock_tests_generation_in_sql_before_examining_the_lease() -> 
     assert "lease_generation = $2" in sql
     assert "status = 'running'" in sql
     assert args == (7, 3)
-
-
-async def test_the_expiry_check_uses_the_database_clock_after_the_lock() -> None:
-    """``clock_timestamp()``, not ``NOW()``: the transaction's start is not the now.
-
-    A worker whose lease lapsed while another held the row must not be able to
-    write because its own transaction began earlier. ``NOW()`` would hand it
-    that window; ``clock_timestamp()`` does not.
-    """
-    connection = _RecordingConnection()
-    await attempt_commands.PostgresAttemptCommands._lock_live_attempt(
-        connection,
-        7,
-        3,  # type: ignore[arg-type]
-    )
     expiry_sql = [sql for sql in connection.statements() if "lease_expires_at >" in sql]
     assert expiry_sql, "the post-lock expiry re-check is missing entirely"
     assert all("clock_timestamp()" in sql for sql in expiry_sql)
@@ -211,25 +202,19 @@ async def test_heartbeat_returns_not_ok_when_the_lease_is_lost() -> None:
 
 
 async def test_heartbeat_extends_the_lease_from_the_database_clock() -> None:
+    """Only for a host that is still enrolled: a removed host must not keep its
+    leases alive by heartbeating.
+
+    The worker token proves the fence and outlives the host credential it was
+    issued under, so the fence alone is not enough here. The host check is the
+    one predicate an "obvious" refactor is most likely to drop.
+    """
     connection = _RecordingConnection(lock_row=True, lease_live=True)
     await _commands(connection).heartbeat(attempt_id=7, lease_generation=3, lease_ttl_seconds=120)
     updates = [sql for sql in connection.statements() if "SET lease_expires_at" in sql]
     assert updates, "a successful heartbeat extended nothing"
     assert all("clock_timestamp()" in sql for sql in updates)
     assert all("lease_generation = $2" in sql for sql in updates)
-
-
-async def test_heartbeat_also_requires_the_host_to_still_be_enrolled() -> None:
-    """A removed host must not keep its leases alive by heartbeating.
-
-    The worker token proves the fence and outlives the host credential it was
-    issued under, so the fence alone is not enough here. This is the one
-    predicate an "obvious" refactor is most likely to drop.
-    """
-    connection = _RecordingConnection(lock_row=True, lease_live=True)
-    await _commands(connection).heartbeat(attempt_id=7, lease_generation=3, lease_ttl_seconds=120)
-    updates = [sql for sql in connection.statements() if "SET lease_expires_at" in sql]
-    assert updates
     assert all("LIVE_ATTEMPT_HOST" in sql or "agent_runner_hosts" in sql for sql in updates), (
         "the heartbeat no longer re-checks that the machine is still enrolled"
     )
@@ -344,7 +329,6 @@ def test_the_reaper_selects_expired_attempts_by_the_database_clock() -> None:
     the process, a control plane whose clock ran ahead would reap healthy
     attempts on every pass.
     """
-    connection = _RecordingConnection()
     source = COMMANDS.read_text(encoding="utf-8")
     assert "async def reap_expired" in source
     reap_start = source.index("async def reap_expired")
@@ -352,10 +336,10 @@ def test_the_reaper_selects_expired_attempts_by_the_database_clock() -> None:
     assert "lease_expires_at < clock_timestamp()" in sweep, (
         "the reaper's sweep no longer compares against the database clock"
     )
-    assert connection.calls == []
 
 
-@pytest.mark.parametrize("method", ["heartbeat", "transition", "reap_expired"])
+# ``heartbeat`` is called by the tests above, so a rename of it already fails them.
+@pytest.mark.parametrize("method", ["transition", "reap_expired"])
 def test_the_lifecycle_writers_exist_where_the_port_says_they_do(method: str) -> None:
     """Cheap shape check: a rename must not silently unhook a fence."""
     assert hasattr(attempt_commands.PostgresAttemptCommands, method)

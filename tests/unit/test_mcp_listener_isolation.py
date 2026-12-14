@@ -59,12 +59,20 @@ def mcp_paths() -> set[str]:
 
 
 @pytest.fixture(scope="module")
-def control_plane_paths() -> set[str]:
-    return _paths(create_app())
+def control_plane() -> Any:
+    """The main listener, shared: its schema is slow to build; docs are gated per request."""
+    return create_app()
+
+
+@pytest.fixture(scope="module")
+def control_plane_paths(control_plane: Any) -> set[str]:
+    return _paths(control_plane)
 
 
 def test_every_route_is_the_relay_or_liveness(mcp_paths: set[str]) -> None:
-    """Nothing else is mounted, whatever else the service grows."""
+    """The relay is mounted and nothing else is, whatever else the service grows."""
+    relay = sorted(path for path in mcp_paths if path.startswith(_MCP_PREFIX))
+    assert relay, "the listener serves no relay routes at all"
     strays = sorted(
         path for path in mcp_paths if not path.startswith(_MCP_PREFIX) and path not in _ALWAYS
     )
@@ -89,14 +97,9 @@ def test_the_control_planes_own_routes_are_absent(
         if not path.startswith(_MCP_PREFIX) and path not in _ALWAYS
     }
     assert trusted, "sanity: the control plane should have routes of its own"
+    assert "/healthz" in control_plane_paths, "built for contract tests though not published"
     leaked = sorted(trusted & mcp_paths)
     assert not leaked, f"reachable from a sandbox: {leaked}"
-
-
-def test_the_relay_itself_is_actually_there(mcp_paths: set[str]) -> None:
-    """An empty application would pass every check above."""
-    relay = sorted(path for path in mcp_paths if path.startswith(_MCP_PREFIX))
-    assert relay, "the listener serves no relay routes at all"
 
 
 def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -> None:
@@ -111,7 +114,9 @@ def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -
 
 @pytest.mark.parametrize("method", ["POST"])
 @pytest.mark.parametrize("path", [_MCP_PREFIX, _MCP_PREFIX + "/docs"])
-def test_a_tool_call_on_the_control_plane_finds_no_route(method: str, path: str) -> None:
+def test_a_tool_call_on_the_control_plane_finds_no_route(
+    control_plane: Any, method: str, path: str
+) -> None:
     """Asked over HTTP, not read from the schema.
 
     The route-table checks see only what OpenAPI lists, and a route mounted
@@ -120,7 +125,9 @@ def test_a_tool_call_on_the_control_plane_finds_no_route(method: str, path: str)
     """
     from fastapi.testclient import TestClient
 
-    response = TestClient(create_app()).request(method, path, json={} if method == "POST" else None)
+    response = TestClient(control_plane).request(
+        method, path, json={} if method == "POST" else None
+    )
     assert response.status_code == 404, (method, path, response.status_code)
 
 
@@ -239,24 +246,20 @@ def test_the_mcp_listener_never_publishes_api_docs(monkeypatch, path: str, enabl
 
 
 @pytest.mark.parametrize("path", _DOCS_PATHS)
-def test_the_main_listener_publishes_no_api_docs_by_default(monkeypatch, path: str) -> None:
+def test_the_main_listener_publishes_no_api_docs_by_default(
+    monkeypatch, control_plane: Any, path: str
+) -> None:
     """The schema and the CDN-loaded pages are a developer's opt-in, not the default."""
     from fastapi.testclient import TestClient
 
     monkeypatch.delenv("AGENT_API_DOCS", raising=False)
-    assert TestClient(create_app()).get(path).status_code == 404
+    assert TestClient(control_plane).get(path).status_code == 404
 
 
-def test_the_main_listener_still_builds_the_schema_it_does_not_publish(monkeypatch) -> None:
-    """For the contract tests that read it; built once, not once per docs path above."""
-    monkeypatch.delenv("AGENT_API_DOCS", raising=False)
-    assert "/healthz" in create_app().openapi()["paths"]
-
-
-def test_the_main_listener_publishes_api_docs_when_asked(monkeypatch) -> None:
+def test_the_main_listener_publishes_api_docs_when_asked(monkeypatch, control_plane: Any) -> None:
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("AGENT_API_DOCS", "true")
-    client = TestClient(create_app())
+    client = TestClient(control_plane)
     assert "/healthz" in client.get("/openapi.json").json()["paths"]
     assert client.get("/docs").status_code == 200

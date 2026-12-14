@@ -35,11 +35,20 @@ def test_both_kinds_of_id_name_a_turns_source() -> None:
     assert not is_operator_connection_id(None)
 
 
-def test_a_relayed_claim_carries_no_key() -> None:
-    access = _access()
+@pytest.mark.parametrize(
+    "connection_id",
+    [
+        _PROVIDED,
+        # An owner's connection may be relayed too: the control plane keeps its
+        # key when the provider must be sent a secret.
+        _OWNER,
+    ],
+)
+def test_a_relayed_claim_carries_no_key(connection_id) -> None:
+    access = _access(connection_id=connection_id)
     sent = access.model_dump(mode="json")
     assert sent == {
-        "connection_id": _PROVIDED,
+        "connection_id": connection_id,
         "revision": 4,
         "base_url": "https://provider.example/v1",
         "protocol": "chat_completions",
@@ -49,7 +58,7 @@ def test_a_relayed_claim_carries_no_key() -> None:
     assert access.launch_fields() == {
         "inference_base_url": "https://provider.example/v1",
         "inference_protocol": "chat_completions",
-        "inference_source": f"{_PROVIDED}@4",
+        "inference_source": f"{connection_id}@4",
         "inference_relayed": "1",
     }
     # What a host reads back is what was sent.

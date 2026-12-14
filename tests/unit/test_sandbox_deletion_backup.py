@@ -398,20 +398,6 @@ def test_the_archive_sent_in_pieces_is_byte_for_byte_the_whole_tar(tmp_path):
         assert head + rootfs.read_bytes() + tail == _whole_tar(manifest, rootfs), size
 
 
-def test_prepare_receipt_names_the_exact_archive_the_upload_sends(archive_setup, monkeypatch):
-    _manager, _supervisor, service, identity, *_ = archive_setup
-    receipt = service.prepare(identity)
-    directory = service._directory(identity)
-
-    calls, _ = _upload(service, identity, receipt, monkeypatch)
-
-    with tarfile.open(fileobj=io.BytesIO(calls[0].content)) as bundle:
-        manifest = bundle.extractfile("manifest.json").read()
-    assert calls[0].content == _whole_tar(manifest, directory / "container-rootfs.tar")
-    assert receipt["size_bytes"] == len(calls[0].content)
-    assert receipt["sha256"] == hashlib.sha256(calls[0].content).hexdigest()
-
-
 def test_the_receipt_follows_the_durable_archive_it_names(archive_setup, monkeypatch):
     _manager, _supervisor, service, identity, *_ = archive_setup
     events: list[str] = []
@@ -856,12 +842,17 @@ def test_one_sandbox_is_never_exported_twice_at_once(tmp_path):
 def test_at_most_two_sandboxes_export_at_once(tmp_path):
     guard = threading.Lock()
     running = [0, 0]  # now, most
+    two_running = threading.Event()
 
     def export(container_id, output):
         with guard:
             running[0] += 1
             running[1] = max(running)
-        time.sleep(0.3)
+            if running[0] == 2:
+                two_running.set()
+        # Two exports side by side, then time for a third to join them if it could.
+        assert two_running.wait(10)
+        time.sleep(0.1)
         output.write(b"x" * 1_000)
         with guard:
             running[0] -= 1

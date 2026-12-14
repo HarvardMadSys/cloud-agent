@@ -66,29 +66,6 @@ async def test_the_byte_budget_bounds_records_the_count_would_allow():
         await writer.shutdown()
 
 
-async def test_an_accepted_record_is_written_off_the_calling_path():
-    """Offering returns before the write happens."""
-    writer = MeasurementWriter()
-    written: list[str] = []
-
-    async def _persist() -> str:
-        written.append("done")
-        return "stored"
-
-    writer.start()
-    try:
-        assert writer.offer(persist=_persist, payload=_payload()) is True
-        assert written == [], "the caller must not wait for the write"
-        for _ in range(50):
-            if written:
-                break
-            await asyncio.sleep(0.02)
-        assert written == ["done"]
-        assert writer.counts.stored == 1
-    finally:
-        await writer.shutdown()
-
-
 async def test_a_write_that_outlives_its_timeout_is_dropped_and_counted():
     """A slow destination must not hold a worker, or a pooled connection."""
     writer = MeasurementWriter(timeout_s=0.05)
@@ -140,19 +117,26 @@ async def test_a_failing_write_is_counted_by_exception_name():
     ],
 )
 async def test_each_store_outcome_lands_in_its_own_counter(result: str, field: str):
-    """A refusal is not a store: the counters have to say which happened."""
+    """A refusal is not a store: the counters have to say which happened.
+
+    Offering returns before the write happens.
+    """
     writer = MeasurementWriter()
+    written: list[str] = []
 
     async def _persist() -> str:
+        written.append(result)
         return result
 
     writer.start()
     try:
-        writer.offer(persist=_persist, payload=_payload())
+        assert writer.offer(persist=_persist, payload=_payload()) is True
+        assert written == [], "the caller must not wait for the write"
         for _ in range(50):
             if getattr(writer.counts, field):
                 break
             await asyncio.sleep(0.02)
+        assert written == [result]
         assert getattr(writer.counts, field) == 1
         assert writer.counts.failed == 0
     finally:
@@ -180,29 +164,13 @@ async def test_a_shutdown_finishes_the_queue_within_its_bound():
         await writer.shutdown()
 
 
-async def test_a_shutdown_that_cannot_finish_counts_what_it_abandoned():
-    """A destination that is not answering must not hold the stop open."""
-    writer = MeasurementWriter()
-
-    async def _never() -> str:
-        await asyncio.sleep(30)
-        return "stored"
-
-    writer.start()
-    try:
-        for _ in range(4):
-            writer.offer(persist=_never, payload=_payload())
-        counts = await writer.shutdown(timeout_s=0.1)
-
-        # Counted, not silently forgotten: an operator can see the loss.
-        assert counts.dropped_shutdown + counts.dropped_timeout >= 1
-    finally:
-        await writer.shutdown()
-
-
 async def test_shutdown_counts_a_write_already_taken_by_a_worker():
-    """An in-flight write is not invisible merely because it left the queue."""
-    writer = MeasurementWriter()
+    """An in-flight write is not invisible merely because it left the queue.
+
+    A destination that is not answering must not hold the stop open: what it
+    abandons, queued or in flight, is counted so an operator can see the loss.
+    """
+    writer = MeasurementWriter(max_concurrent=1)
     started = asyncio.Event()
 
     async def _never() -> str:
@@ -213,13 +181,14 @@ async def test_shutdown_counts_a_write_already_taken_by_a_worker():
     writer.start()
     try:
         assert writer.offer(persist=_never, payload=_payload()) is True
+        assert writer.offer(persist=_never, payload=_payload()) is True
         await asyncio.wait_for(started.wait(), timeout=1)
-        assert writer.pending == 0
+        assert writer.pending == 1
         assert writer.in_flight == 1
 
         counts = await writer.shutdown(timeout_s=0.05)
 
-        assert counts.dropped_shutdown == 1
+        assert counts.dropped_shutdown == 2
         assert counts.stored == 0
         assert writer.in_flight == 0
     finally:
@@ -276,7 +245,7 @@ async def test_concurrency_stays_within_the_pool():
         nonlocal running, peak
         running += 1
         peak = max(peak, running)
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.01)
         running -= 1
         return "stored"
 

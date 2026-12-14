@@ -54,6 +54,22 @@ async def _moving_out(pool, host: str = "runner-a", allocation_id: str = "leavin
         )
 
 
+async def _waiting(pool, job_id: str) -> None:
+    """The turn has waited longer than the queue alert allows."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '11 minutes' WHERE id = $1",
+            job_id,
+        )
+
+
+async def _queue(store: Storage) -> tuple[int, int]:
+    health = await store.host_pool.queue_health(
+        expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
+    )
+    return health["queued"], health["unavailable"]
+
+
 async def test_a_checkpoint_on_a_host_moving_out_hands_its_group_over_at_once(
     job_pool, job_store: Storage
 ):
@@ -70,7 +86,11 @@ async def test_a_checkpoint_on_a_host_moving_out_hands_its_group_over_at_once(
 
     # The Host is still enrolled, yet the group is already the checkpoint's.
     assert (await _state(job_pool))["state"] == "cold"
+    # Queue health: the Host the group left still serves, but never claims its own cold group.
+    await _waiting(job_pool, follow_up["id"])
+    assert await _queue(job_store) == (1, 1)
     await _host(job_store, "runner-c", _RESTORE_HOST)
+    assert await _queue(job_store) == (1, 0)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
     assert claim["thread_sandbox"]["state"] == "restoring"
@@ -163,54 +183,8 @@ async def test_a_host_never_restores_its_own_cold_group(job_pool, job_store: Sto
     assert claim is not None and claim["id"] == follow_up["id"]
 
 
-async def test_a_machine_the_provider_ended_hands_its_covered_groups_over(
-    job_pool, job_store: Storage
-):
-    """Its lease ran out with groups still on it; they need not stay there."""
-    await _covered(job_pool, job_store)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_compute_allocations (id,name,provider_id,mode) "
-            "VALUES ('ended','ended','cloudlab','provision')"
-        )
-        await conn.execute(
-            "INSERT INTO agent_compute_nodes "
-            "(id,allocation_id,provider_node_id,instance_identity,name) "
-            "VALUES ('ended-node','ended','node0','ended:node0','ended')"
-        )
-        await conn.execute(
-            "UPDATE agent_runner_hosts SET compute_node_id='ended-node' WHERE host='runner-a'"
-        )
-
-    await job_store.compute_resources.observe_allocation(
-        allocation_id="ended", observation={"observed_state": "terminated"}
-    )
-
-    assert (await _state(job_pool))["state"] == "cold"
-    # The Host row, its credential and any deployment fence stay for removal.
-    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
-
-
 async def test_a_turn_claimed_before_the_hold_keeps_its_group(job_pool, job_store: Storage):
     """It reserves the group only after its claim; moving the group would end it."""
-    job, _ = await _covered(job_pool, job_store)
-    follow_up = await append_follow_up(
-        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
-    )
-    claim = await _claim(job_store, "runner-a", _ARCHIVE_HOST)
-    assert claim is not None and claim["id"] == follow_up["id"]
-    await _moving_out(job_pool)
-
-    assert await job_store.sandbox.release_moving_out_groups() == []
-
-    assert (await _state(job_pool))["state"] == "stopped"
-    reserved = await _reserve(job_store, follow_up, claim, "runner-a")
-    assert reserved["host"] == "runner-a"
-
-
-async def test_a_checkpoint_after_a_claimed_turn_does_not_move_its_group(
-    job_pool, job_store: Storage
-):
     job, group = await _settled_stopped_group(job_pool, job_store)
     follow_up = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
@@ -219,12 +193,17 @@ async def test_a_checkpoint_after_a_claimed_turn_does_not_move_its_group(
     assert claim is not None and claim["id"] == follow_up["id"]
     await _moving_out(job_pool)
 
+    # Neither a checkpoint arriving now nor the sweep hands the covered group over.
     assert await job_store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
     )
+    covered = await _state(job_pool)
+    assert covered["state"] == "stopped" and covered["restore_checkpoint_id"] == "c" * 32
+    assert await job_store.sandbox.release_moving_out_groups() == []
 
     assert (await _state(job_pool))["state"] == "stopped"
-    assert (await _reserve(job_store, follow_up, claim, "runner-a"))["host"] == "runner-a"
+    reserved = await _reserve(job_store, follow_up, claim, "runner-a")
+    assert reserved["host"] == "runner-a"
 
 
 async def _running(pool, sandbox_id: str) -> None:
@@ -605,11 +584,15 @@ async def test_a_reclaimed_machines_uncovered_group_is_lost_once_its_host_is_sil
 async def test_a_reclaimed_machines_covered_group_moves_instead_of_being_lost(
     job_pool, job_store: Storage
 ):
+    """Its lease ran out with groups still on it; they need not stay there."""
     await _covered(job_pool, job_store)
     await _on_machine(job_pool, "ended")
     await job_store.compute_resources.observe_allocation(
         allocation_id="ended", observation={"observed_state": "terminated"}
     )
+    assert (await _state(job_pool))["state"] == "cold"
+    # The Host row, its credential and any deployment fence stay for removal.
+    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
     await _silent(job_pool)
 
     assert (
@@ -621,57 +604,22 @@ async def test_a_reclaimed_machines_covered_group_moves_instead_of_being_lost(
     assert (await _state(job_pool))["state"] == "cold"
 
 
-async def test_a_machine_the_provider_still_runs_keeps_its_groups(job_pool, job_store: Storage):
-    await _settled_stopped_group(job_pool, job_store)
+async def test_a_running_machine_or_a_turn_in_flight_keeps_its_group(job_pool, job_store: Storage):
+    job, _ = await _settled_stopped_group(job_pool, job_store)
     await _on_machine(job_pool, "running")
     await _silent(job_pool)
-
-    assert (
-        await job_store.compute_resources.lose_reclaimed_groups(
-            allocation_id="running", quiet_seconds=600
-        )
-        == []
-    )
-    assert (await _state(job_pool))["state"] == "stopped"
-
-
-async def test_a_group_with_a_turn_in_flight_waits_for_the_reaper(job_pool, job_store: Storage):
-    job, _ = await _settled_stopped_group(job_pool, job_store)
-    await _on_machine(job_pool, "ended", observed_state="terminated")
-    await _silent(job_pool)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET state = 'running' WHERE id = $1",
-            job["id"],
-        )
-
-    assert (
-        await job_store.compute_resources.lose_reclaimed_groups(
-            allocation_id="ended", quiet_seconds=600
-        )
-        == []
-    )
-    assert (await _state(job_pool))["state"] == "stopped"
-
-
-async def test_the_move_out_report_names_why_groups_would_stay(job_pool, job_store: Storage):
-    await _settled_stopped_group(job_pool, job_store)
-    await _on_machine(job_pool, "leaving")
     repo = job_store.compute_resources
 
-    # No other host could restore its groups.
-    report = await repo.move_out_report(allocation_id="leaving")
-    assert report == {
-        "moving": False,
-        "blocker": "no_restore_target",
-        "unmoved": 1,
-        "unmovable": 1,
-    }
+    # The provider still runs the machine.
+    assert await repo.lose_reclaimed_groups(allocation_id="running", quiet_seconds=600) == []
+    assert (await _state(job_pool))["state"] == "stopped"
 
-    await _host(job_store, "runner-c", _RESTORE_HOST)
-    report = await repo.move_out_report(allocation_id="leaving")
-    # The move can start, but this stopped group has no checkpoint to move with.
-    assert (report["blocker"], report["unmoved"], report["unmovable"]) == (None, 1, 1)
+    # The machine is gone, but a turn is in flight: the attempt reaper goes first.
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", job["id"])
+    assert await repo.lose_reclaimed_groups(allocation_id="ended", quiet_seconds=600) == []
+    assert (await _state(job_pool))["state"] == "stopped"
 
 
 async def _untrusted(pool, sandbox_id: str = "asbx_restore") -> None:
@@ -714,13 +662,27 @@ async def test_a_removal_does_not_move_an_untrusted_group_to_a_host_without_kata
 async def test_a_lease_move_out_needs_a_host_that_runs_its_untrusted_groups(
     job_pool, job_store: Storage
 ):
+    """The move-out report names why groups would stay."""
     _, group = await _settled_stopped_group(job_pool, job_store)
-    await _untrusted(job_pool)
-    await _running(job_pool, group["sandbox_id"])
     await _on_machine(job_pool, "leaving")
-    await _host(job_store, "runner-c", _RESTORE_HOST)
     repo = job_store.compute_resources
 
+    # No other host could restore its groups.
+    report = await repo.move_out_report(allocation_id="leaving")
+    assert report == {
+        "moving": False,
+        "blocker": "no_restore_target",
+        "unmoved": 1,
+        "unmovable": 1,
+    }
+
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    report = await repo.move_out_report(allocation_id="leaving")
+    # The move can start, but this stopped group has no checkpoint to move with.
+    assert (report["blocker"], report["unmoved"], report["unmovable"]) == (None, 1, 1)
+
+    await _untrusted(job_pool)
+    await _running(job_pool, group["sandbox_id"])
     # Holding every claim now would only strand the chat: nothing could restore it.
     assert await repo.set_move_out_hold(allocation_id="leaving", due=True) is False
     assert (await repo.move_out_report(allocation_id="leaving"))["blocker"] == "no_restore_target"
@@ -968,41 +930,6 @@ async def test_a_discard_on_a_removed_host_says_it_waits_for_that_host(
         "The owning host was removed from the pool, and only it can remove the container: "
         "deletion finishes if that host is enrolled again. Deletion will be retried."
     )
-
-
-async def _waiting(pool, job_id: str) -> None:
-    """The turn has waited longer than the queue alert allows."""
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '11 minutes' WHERE id = $1",
-            job_id,
-        )
-
-
-async def _queue(store: Storage) -> tuple[int, int]:
-    health = await store.host_pool.queue_health(
-        expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
-    )
-    return health["queued"], health["unavailable"]
-
-
-async def test_queue_health_reports_a_moved_groups_turn_no_host_can_restore(
-    job_pool, job_store: Storage
-):
-    """The Host the group left still serves, but never claims its own cold group."""
-    job, _ = await _covered(job_pool, job_store)
-    follow_up = await append_follow_up(
-        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
-    )
-    assert follow_up is not None
-    await _moving_out(job_pool)
-    assert await job_store.sandbox.release_moving_out_groups() == ["asbx_restore"]
-    await _waiting(job_pool, follow_up["id"])
-
-    assert await _queue(job_store) == (1, 1)
-
-    await _host(job_store, "runner-c", _RESTORE_HOST)
-    assert await _queue(job_store) == (1, 0)
 
 
 async def test_queue_health_lets_any_restore_host_take_a_removed_hosts_cold_group(

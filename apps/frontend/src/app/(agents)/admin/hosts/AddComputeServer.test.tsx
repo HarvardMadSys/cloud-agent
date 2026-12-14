@@ -101,7 +101,13 @@ function fillSshForm(path = '/home/agent/cloud-agent') {
 const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
 
 describe('adding an existing SSH server', () => {
-  it('submits SSH credential references and leaves deployment selection to the server', async () => {
+  it('checks the server, then submits SSH credential references and leaves deployment selection to the server', async () => {
+    let finish: (value: { check: ServerCheck }) => void = () => undefined;
+    vi.mocked(api.checkComputeServer).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     const next = operation();
     const receive = renderAdd();
     expect(screen.queryByLabelText('Agent deployment')).not.toBeInTheDocument();
@@ -111,7 +117,12 @@ describe('adding an existing SSH server', () => {
     expect(screen.getByRole('region', { name: 'Sandbox storage' })).toBeVisible();
     fillSshForm(' /mnt/custom-data/ ');
     add();
+    // It says it is checking the server while the check runs, and creates nothing yet.
+    expect(await screen.findByRole('button', { name: 'Checking server…' })).toBeDisabled();
+    expect(api.createComputeServer).not.toHaveBeenCalled();
+    finish({ check: passingCheck() });
     await waitFor(() => expect(receive).toHaveBeenCalledWith(next, true));
+    expect(await screen.findByRole('button', { name: 'Add server' })).toBeEnabled();
     const checked = {
       provider_id: 'existing_ssh',
       connection_id: 'ssh-account',
@@ -135,35 +146,6 @@ describe('adding an existing SSH server', () => {
     for (const call of [api.checkComputeServer, api.createComputeServer]) {
       expect(JSON.stringify(vi.mocked(call).mock.calls)).not.toContain('verified-public-key');
     }
-  });
-
-  it('says it is checking the server while the check runs', async () => {
-    let finish: (value: { check: ServerCheck }) => void = () => undefined;
-    vi.mocked(api.checkComputeServer).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const receive = renderAdd();
-    fillSshForm();
-    add();
-    expect(await screen.findByRole('button', { name: 'Checking server…' })).toBeDisabled();
-    expect(api.createComputeServer).not.toHaveBeenCalled();
-    finish({ check: passingCheck() });
-    await waitFor(() => expect(receive).toHaveBeenCalledWith(operation(), true));
-    expect(await screen.findByRole('button', { name: 'Add server' })).toBeEnabled();
-  });
-
-  it('says what an existing machine needs before anything is submitted', () => {
-    renderAdd();
-    expect(
-      screen.getByText(/Ubuntu 22\.04, 24\.04 or 26\.04 on x86-64 with KVM, and the SSH user/),
-    ).toBeVisible();
-    expect(
-      screen.getByText(/needs passwordless sudo\. Add server checks the machine/),
-    ).toBeVisible();
-    expect(screen.getByText(/adds nothing until it passes/)).toBeVisible();
-    expect(screen.getByText(/bind a folder onto itself in \/etc\/fstab/)).toBeVisible();
   });
 
   it('adds nothing when the check fails, shows the fixes, and adds the server once it passes', async () => {

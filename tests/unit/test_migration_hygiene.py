@@ -177,65 +177,19 @@ def _backend_source() -> str:
 # ── the chain's shape ─────────────────────────────────────────────────────
 
 
-def test_the_chain_has_exactly_one_head() -> None:
-    """Two heads make ``alembic upgrade head`` ambiguous and deploys non-deterministic."""
-    chain = _chain()
-    parents = {parent for _, revision_parents in chain.values() for parent in revision_parents}
-    heads = [revision for revision in chain if revision not in parents]
-    assert len(heads) == 1, f"the chain has {len(heads)} heads: {sorted(heads)}"
+def test_the_chain_runs_from_the_baseline_to_exactly_one_head() -> None:
+    """Every revision is reached from the one root, and the chain ends in one head.
 
-
-def test_every_down_revision_names_a_file_that_exists() -> None:
+    A ``down_revision`` naming no file, or a revision off to the side, would be
+    silently skipped by ``upgrade head``. Two heads make ``alembic upgrade head``
+    ambiguous and deploys non-deterministic.
+    """
     chain = _chain()
-    for _revision, (path, parents) in chain.items():
+    for path, parents in chain.values():
         for parent in parents:
             assert parent in chain, (
                 f"{path.name} revises {parent!r}, which no revision file declares"
             )
-
-
-def test_no_revision_number_is_used_twice_without_being_known() -> None:
-    """A new collision means two branches picked the same number again.
-
-    Alembic tolerates it (ids are the key, not numbers), so nothing else in the
-    system notices until a human reads the directory. Reusing a number makes
-    "which file is 0046?" ambiguous in review, in this file, and in the release
-    manifest's ``database_revision`` when someone pastes a short form.
-    """
-    numbers = collections.defaultdict(list)
-    for path in VERSIONS.glob("*.py"):
-        revision, _ = _revision_pair(path)
-        numbers[revision.split("_")[0]].append(revision)
-    found = {
-        number: tuple(sorted(revisions))
-        for number, revisions in numbers.items()
-        if len(revisions) > 1
-    }
-    assert found == KNOWN_NUMBER_COLLISIONS, (
-        "the set of duplicated revision numbers changed. Absorb the new pair into "
-        f"KNOWN_NUMBER_COLLISIONS with a note, or renumber it: {found}"
-    )
-
-
-def test_each_known_collision_is_still_real() -> None:
-    """Guard against a stale allow-list: silence about fixed problems is worse."""
-    numbers = collections.defaultdict(list)
-    for path in VERSIONS.glob("*.py"):
-        revision, _ = _revision_pair(path)
-        numbers[revision.split("_")[0]].append(revision)
-    for number, known in KNOWN_NUMBER_COLLISIONS.items():
-        assert sorted(numbers[number]) == sorted(known), (
-            f"{number} no longer collides as recorded ({sorted(numbers[number])}); "
-            "drop the entry so the register stays true"
-        )
-
-
-# ── reaches every revision ────────────────────────────────────────────────
-
-
-def test_every_revision_is_reachable_from_the_root() -> None:
-    """A revision off to the side would be silently skipped by ``upgrade head``."""
-    chain = _chain()
     roots = [revision for revision, (_, parents) in chain.items() if not parents]
     assert roots == ["0141_schema_baseline"], roots
     reachable = {"0141_schema_baseline"}
@@ -250,50 +204,58 @@ def test_every_revision_is_reachable_from_the_root() -> None:
             break
         reachable = updated
     assert reachable == set(chain), f"unreachable revisions: {sorted(set(chain) - reachable)}"
+    parents = {parent for _, revision_parents in chain.values() for parent in revision_parents}
+    heads = [revision for revision in chain if revision not in parents]
+    assert len(heads) == 1, f"the chain has {len(heads)} heads: {sorted(heads)}"
+
+
+def test_no_revision_number_is_used_twice_without_being_known() -> None:
+    """A new collision means two branches picked the same number again.
+
+    Alembic tolerates it (ids are the key, not numbers), so nothing else in the
+    system notices until a human reads the directory. Reusing a number makes
+    "which file is 0046?" ambiguous in review, in this file, and in the release
+    manifest's ``database_revision`` when someone pastes a short form. The
+    comparison is exact, so a register entry whose collision was fixed fails as
+    well: silence about fixed problems is worse.
+    """
+    numbers = collections.defaultdict(list)
+    for path in VERSIONS.glob("*.py"):
+        revision, _ = _revision_pair(path)
+        numbers[revision.split("_")[0]].append(revision)
+    found = {
+        number: tuple(sorted(revisions))
+        for number, revisions in numbers.items()
+        if len(revisions) > 1
+    }
+    assert found == KNOWN_NUMBER_COLLISIONS, (
+        "the set of duplicated revision numbers changed. Absorb the new pair into "
+        "KNOWN_NUMBER_COLLISIONS with a note, renumber it, or drop an entry that no "
+        f"longer collides: {found}"
+    )
 
 
 # ── orphaned tables ───────────────────────────────────────────────────────
 
 
 def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
-    """A live table nothing reads is a schema that advertises a dead feature."""
+    """A live table nothing reads is a schema that advertises a dead feature.
+
+    The replay must read the baseline parts: the baseline's revision file holds
+    no DDL, so reading only it would miss every table. And it must apply later
+    drops: the baseline creates both identity namespace tables and ``0142``
+    drops them, so a scan for ``CREATE TABLE`` alone would call them orphans and
+    invite a "fix" that re-creates tables the design retired.
+
+    Every table recorded as an orphan must still be an orphan. Without this, the
+    register becomes a place orphan tables go to be forgotten: a table gets a
+    reader and the entry stays, so the next reader believes the schema still
+    carries dead weight that it does not.
+    """
+    assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
     live = _live_tables()
     assert live, "the table replay produced nothing; the parser lost its target"
-    source = _backend_source()
-    orphans = {table for table in live if table not in source}
-    unexplained = orphans - set(KNOWN_ORPHANS)
-    assert not unexplained, (
-        f"tables created by the chain and read by no Python code: {sorted(unexplained)}. "
-        "Either drop them in a migration or add them to KNOWN_ORPHANS with the reason"
-    )
-
-
-def test_the_orphan_register_does_not_rot() -> None:
-    """Every table recorded as an orphan must still be an orphan.
-
-    Without this, the register becomes a place orphan tables go to be forgotten:
-    a table gets a reader and the entry stays, so the next reader believes the
-    schema still carries dead weight that it does not.
-    """
-    live = _live_tables()
-    source = _backend_source()
-    for table in KNOWN_ORPHANS:
-        if table not in live:
-            continue  # dropped -- the register entry is merely historical
-        assert table not in source, (
-            f"{table} is recorded as an orphan but Python code now reads it; "
-            "drop its KNOWN_ORPHANS entry"
-        )
-
-
-def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> None:
-    """The distinction the replay exists for.
-
-    The baseline creates both identity namespace tables and ``0142`` drops
-    them. A scan for ``CREATE TABLE`` alone would call them orphans and invite
-    a "fix" that re-creates tables the design retired.
-    """
-    live = _live_tables()
+    assert "agent_mcp_transport_sessions" in live
     retired_in_chain = {
         "agent_identity_namespace",  # the baseline -> dropped by 0142
         "agent_local_identity_namespace",  # the baseline -> dropped by 0142
@@ -304,11 +266,20 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         f"tables the chain retires are standing again: {sorted(still_standing)}"
     )
 
-
-def test_the_replay_reads_the_baseline_parts() -> None:
-    """The baseline's revision file holds no DDL; reading only it would miss every table."""
-    assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
-    assert "agent_mcp_transport_sessions" in _live_tables()
+    source = _backend_source()
+    orphans = {table for table in live if table not in source}
+    unexplained = orphans - set(KNOWN_ORPHANS)
+    assert not unexplained, (
+        f"tables created by the chain and read by no Python code: {sorted(unexplained)}. "
+        "Either drop them in a migration or add them to KNOWN_ORPHANS with the reason"
+    )
+    for table in KNOWN_ORPHANS:
+        if table not in live:
+            continue  # dropped -- the register entry is merely historical
+        assert table not in source, (
+            f"{table} is recorded as an orphan but Python code now reads it; "
+            "drop its KNOWN_ORPHANS entry"
+        )
 
 
 # ── the schema page ───────────────────────────────────────────────────────

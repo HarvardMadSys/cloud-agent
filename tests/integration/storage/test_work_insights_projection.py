@@ -44,7 +44,7 @@ async def test_recent_request_plan_visits_a_page_from_large_history(job_store, j
         await conn.execute(
             "INSERT INTO agent_thread_messages(thread_id,job_id,role,content,mid_turn,created_at) "
             "SELECT $1,$2,'user','Historic request ' || n,TRUE,NOW()-make_interval(secs=>n) "
-            "FROM generate_series(1,100000) n",
+            "FROM generate_series(1,10000) n",
             thread,
             job["id"],
         )

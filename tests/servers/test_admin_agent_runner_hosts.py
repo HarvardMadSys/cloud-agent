@@ -222,7 +222,7 @@ async def admin_client(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_listing_reports_poll_age_rather_than_liveness(admin_client):
+async def test_listing_reports_poll_age_and_the_versions_offered_and_chosen(admin_client):
     client, store = admin_client
     store.seed("runner-a", active=True)
     store.seed("runner-b", seen_minutes_ago=45)
@@ -235,6 +235,14 @@ async def test_listing_reports_poll_age_rather_than_liveness(admin_client):
     assert by_host["runner-a"]["seconds_since_seen"] < 60
     assert 2600 < by_host["runner-b"]["seconds_since_seen"] < 2800
     assert by_host["runner-b"]["active"] is False
+    # Both halves in one response: the menu per host, the choice pool-wide.
+    assert by_host["runner-a"]["runtime_versions_available"] == {
+        "claude-code": ["2.1.220", "2.1.235"]
+    }
+    assert by_host["runner-a"]["runtime_versions"] == {"claude-code": "2.1.220"}
+    # Nothing selected is the state every deployment starts in, and it must be
+    # distinguishable from "selected the default".
+    assert body["runtime_versions"] == {}
 
 
 @pytest.mark.asyncio
@@ -320,21 +328,6 @@ async def test_endpoints_report_unconfigured_deployments_as_503(monkeypatch):
 
 
 # ── Choosing the harness version ─────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_the_pool_reports_which_versions_it_offers_and_which_is_chosen(admin_client):
-    """Both halves in one response: the menu per host, the choice pool-wide."""
-    client, store = admin_client
-    store.seed("runner-a")
-
-    body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-
-    assert body["hosts"][0]["runtime_versions_available"] == {"claude-code": ["2.1.220", "2.1.235"]}
-    assert body["hosts"][0]["runtime_versions"] == {"claude-code": "2.1.220"}
-    # Nothing selected is the state every deployment starts in, and it must be
-    # distinguishable from "selected the default".
-    assert body["runtime_versions"] == {}
 
 
 @pytest.mark.asyncio
@@ -425,7 +418,7 @@ async def test_an_admin_action_is_recorded_against_the_administrator(admin_clien
 async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_client):
     client, store = admin_client
     store.seed("runner-a")
-    store.rows["runner-a"].update(slots_total=3, slots_used=1)
+    store.rows["runner-a"].update(slots_total=4, slots_used=1, slots_desired=3)
 
     response = await client.put(
         "/admin/agent/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
@@ -436,8 +429,18 @@ async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_cli
     assert row["slots_desired"] == 8
     # The reported count is untouched: the heartbeat owns it, and the page
     # shows the two side by side while the host grows into the request.
-    assert row["slots_total"] == 3
+    assert row["slots_total"] == 4
     assert store.rows["runner-a"]["slots_desired"] == 8
+    # The trail answers 'who resized this host, from what' without a diff.
+    entry = store.audit[-1]
+    assert entry["action"] == "agent.runner_host.set_slots"
+    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
+    assert entry["details"] == {
+        "host": "runner-a",
+        "old_slots": 3,
+        "new_slots": 8,
+        "reported": 4,
+    }
 
 
 @pytest.mark.asyncio
@@ -484,26 +487,6 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
     assert "managed by autoscaling" in response.json()["detail"]
     assert store.rows["runner-a"]["slots_desired"] == 6
     assert len(store.audit) == 0
-
-
-@pytest.mark.asyncio
-async def test_a_size_change_is_audited_with_both_values(admin_client):
-    """The trail answers 'who resized this host, from what' without a diff."""
-    client, store = admin_client
-    store.seed("runner-a")
-    store.rows["runner-a"].update(slots_total=4, slots_desired=3)
-
-    await client.put("/admin/agent/runner-hosts/runner-a/slots", json={"slots": 6}, headers=ADMIN)
-
-    entry = store.audit[-1]
-    assert entry["action"] == "agent.runner_host.set_slots"
-    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
-    assert entry["details"] == {
-        "host": "runner-a",
-        "old_slots": 3,
-        "new_slots": 6,
-        "reported": 4,
-    }
 
 
 @pytest.mark.asyncio

@@ -143,7 +143,7 @@ async def test_a_check_keeps_ordinary_output_and_its_exit_code() -> None:
 
 
 async def test_a_check_that_hangs_is_killed_at_its_deadline(monkeypatch) -> None:
-    monkeypatch.setattr(app, "_CHECK_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(app, "_CHECK_TIMEOUT_S", 0.1)
     async with asyncio.timeout(10):
         with pytest.raises(CheckFailed, match="timeout"):
             await app._run(

@@ -58,23 +58,17 @@ def _docker(
     return calls, ensured
 
 
-def test_a_runc_preflight_runs_one_docker_version_for_both_checks(monkeypatch):
-    calls, ensured = _docker(monkeypatch)
-
-    ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
-
-    assert [argv for argv in calls if argv[1] == "version"] == [_VERSIONS]
-    assert calls[0] == _VERSIONS, "Docker is asked before anything else"
-    assert ensured == [{"max_age_s": 0}]
+_DOWN = (1, "", "Cannot connect to the Docker daemon")
 
 
-@pytest.mark.parametrize("check_network", [True, False])
 @pytest.mark.parametrize(
-    ("versions", "reason"),
+    ("versions", "reason", "check_network"),
     [
-        pytest.param((1, "", "Cannot connect to the Docker daemon"), "Cannot connect", id="down"),
-        pytest.param(FileNotFoundError("docker"), "docker", id="missing"),
-        pytest.param(subprocess.TimeoutExpired("docker", 20), "timed out", id="hung"),
+        pytest.param(_DOWN, "Cannot connect", True, id="down"),
+        pytest.param(FileNotFoundError("docker"), "docker", True, id="missing"),
+        pytest.param(subprocess.TimeoutExpired("docker", 20), "timed out", True, id="hung"),
+        # Refused before check_network is read: one candidate-check row suffices.
+        pytest.param(_DOWN, "Cannot connect", False, id="down-without-network-check"),
     ],
 )
 def test_a_docker_that_does_not_answer_is_still_not_usable(
@@ -113,11 +107,17 @@ def test_a_preflight_without_the_network_check_still_proves_docker_answers(monke
 
 
 def test_every_network_check_outside_a_preflight_asks_docker_again(monkeypatch):
-    """The host service's checks, and a Kata child's with its host's verdict, read afresh."""
-    calls, _ensured = _docker(monkeypatch)
+    """A runc preflight runs one ``docker version`` for both its checks; the host
+    service's checks, and a Kata child's with its host's verdict, read afresh."""
+    calls, ensured = _docker(monkeypatch)
     backend = ContainerBackend(image="img:1", sandbox_network=_NETWORK)
 
     backend.preflight()
+
+    assert [argv for argv in calls if argv[1] == "version"] == [_VERSIONS]
+    assert calls[0] == _VERSIONS, "Docker is asked before anything else"
+    assert ensured == [{"max_age_s": 0}]
+
     backend.check_network()
     backend.check_network()
 

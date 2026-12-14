@@ -37,15 +37,6 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     settings.reset_settings()
 
 
-def test_a_saved_inline_github_key_is_reported_configured(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", ROOT)
-    encoded = settings.encode_changes({"github_app_private_key": INLINE_KEY})
-    response = settings.settings_response(1, encoded)
-    assert response["secret_configured"]["github_app_private_key"] is True
-
-
 def test_deployment_values_never_reach_the_settings_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

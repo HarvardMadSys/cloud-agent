@@ -17,7 +17,7 @@ import { SettingsSection } from '../SettingsSection';
 const SSH_PUBLIC_KEY_ALGORITHM =
   /^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa)$/;
 
-function sshPublicKeyError(value: string): string | null {
+export function sshPublicKeyError(value: string): string | null {
   const key = value.trim();
   if (!key) return null;
   if (/[\r\n]/.test(value)) return 'SSH public key must be one OpenSSH public key.';
@@ -47,19 +47,27 @@ function AccessDenied() {
   );
 }
 
-export default function CloudLabSettings({
-  onAccessDenied,
-}: {
+interface CloudLabSettingsProps {
   onAccessDenied?: (cause: unknown) => void;
-}) {
+  /** After a save, so forms that start from these defaults can read them again. */
+  onSaved?: () => void;
+}
+
+export default function CloudLabSettings({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return <AccessDenied />;
   }
-  return <CloudLabSettingsForm key={state.user?.id ?? 'admin'} onAccessDenied={onAccessDenied} />;
+  return (
+    <CloudLabSettingsForm
+      key={state.user?.id ?? 'admin'}
+      onAccessDenied={onAccessDenied}
+      onSaved={onSaved}
+    />
+  );
 }
 
-function CloudLabSettingsForm({ onAccessDenied }: { onAccessDenied?: (cause: unknown) => void }) {
+function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
   const [saved, setSaved] = useState<CloudLabDefaults | null>(null);
   const [draft, setDraft] = useState<CloudLabDefaults | null>(null);
   const [nodeTypes, setNodeTypes] = useState('');
@@ -134,6 +142,7 @@ function CloudLabSettingsForm({ onAccessDenied }: { onAccessDenied?: (cause: unk
       setDraft(response.defaults);
       setNodeTypes(response.defaults.node_types.join('\n'));
       setNotice('CloudLab defaults saved. New allocations use the preferred order immediately.');
+      onSaved?.();
     } catch (cause) {
       fail(cause);
     } finally {

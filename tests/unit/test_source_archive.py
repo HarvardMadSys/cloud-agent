@@ -6,6 +6,7 @@ import io
 import os
 import subprocess
 import tarfile
+import tempfile
 
 import pytest
 
@@ -15,10 +16,12 @@ from cloud_agent_shared.git.source_archive import build_base_bundle, build_sourc
 
 
 def _archive(root, **kwargs) -> bytes:
-    out = io.BytesIO()
-    written = build_source_archive(str(root), out, uid=10001, gid=10001, **kwargs)
-    assert written == out.tell()
-    return out.getvalue()
+    # A real file, as the host streams the archive into one.
+    with tempfile.TemporaryFile() as out:
+        written = build_source_archive(str(root), out, uid=10001, gid=10001, **kwargs)
+        assert written == out.tell()
+        out.seek(0)
+        return out.read()
 
 
 def _base_bundle(root, **kwargs) -> bytes:
@@ -72,14 +75,6 @@ def test_source_archive_requires_a_real_git_checkout(tmp_path):
 
     with pytest.raises(SandboxError, match="no Git checkout"):
         _archive(empty)
-
-
-def test_source_archive_refuses_oversized_checkout_before_import(tmp_path):
-    root = _checkout(tmp_path)
-    (root / "large.bin").write_bytes(b"x" * 1024)
-
-    with pytest.raises(SandboxError, match="size limit"):
-        _archive(root, max_bytes=512)
 
 
 def test_oversized_checkout_refusal_names_its_size_and_the_limit(tmp_path):
@@ -163,7 +158,9 @@ def test_base_bundle_contains_exact_commit_and_is_bounded(tmp_path):
     ).stdout.strip()
 
     assert listed == f"{commit} HEAD"
-    with pytest.raises(SandboxError, match="size limit"):
+    with pytest.raises(
+        SandboxError, match=r"base bundle \(\d+ B\) exceeds the 16 B import size limit"
+    ):
         build_base_bundle(str(root), commit=commit, max_bytes=16)
 
 

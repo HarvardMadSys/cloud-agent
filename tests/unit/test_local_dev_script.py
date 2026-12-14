@@ -134,6 +134,7 @@ _SECRET_NAMES = (
 def test_a_fresh_local_env_is_private_with_its_own_account_and_settings_keys(
     tmp_path: Path,
 ) -> None:
+    """Credentials are written once: a later run neither rotates nor adds to them."""
     generated = []
     for name in ("first", "second"):
         script, fake_bin = _local_checkout(tmp_path / name)
@@ -152,16 +153,8 @@ def test_a_fresh_local_env_is_private_with_its_own_account_and_settings_keys(
     first, second = generated
     assert all(first[name] != second[name] for name in _SECRET_NAMES)
 
-
-def test_an_existing_local_env_is_used_as_it_is(tmp_path: Path) -> None:
-    """Credentials are written once: a later run neither rotates nor adds to them."""
-    script, fake_bin = _local_checkout(tmp_path)
-    assert _local_config(script, fake_bin).returncode == 0
-    dotenv = script.parent / ".env.local"
-    generated = dotenv.read_text()
-
+    written = dotenv.read_text()
     result = _local_config(script, fake_bin)
-
     assert result.returncode == 0, result.stderr
-    assert dotenv.read_text() == generated
+    assert dotenv.read_text() == written
     assert stat.S_IMODE(dotenv.stat().st_mode) == 0o600

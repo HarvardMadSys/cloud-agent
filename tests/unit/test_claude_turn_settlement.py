@@ -39,6 +39,7 @@ from cloud_agent_host.drivers import (
 from cloud_agent_host.observe.guest_observer import GuestObservation
 from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
+from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.live import driver_for
@@ -606,9 +607,9 @@ def _finished(task_id: str, status: str = "completed") -> dict[str, Any]:
     return {"type": "system", "subtype": "task_notification", "task_id": task_id, "status": status}
 
 
-def _notice(task_id: str, *, origin: bool = True, summary: str = "") -> dict[str, Any]:
+def _notice(task_id: str, *, origin: bool = True) -> dict[str, Any]:
     """Claude reading a finished task's notification into the conversation."""
-    summary = summary or f'Background command "npm test" ({task_id}) completed (exit code 0)'
+    summary = f'Background command "npm test" ({task_id}) completed (exit code 0)'
     record: dict[str, Any] = {
         "type": "user",
         "isReplay": True,
@@ -679,24 +680,40 @@ def _prompts(process: _ResidentProcess) -> list[str]:
     "read_first", [False, True], ids=["notified-then-read", "read-then-notified"]
 )
 def test_a_background_shell_notice_read_inside_the_turn_settles_at_its_result(
-    resident, origin, read_first
+    resident, monkeypatch, origin, read_first
 ):
     """The hang on a host: Agent Finished was shown, the attempt never ended.
 
     ``npm test`` was backgrounded by its tool timeout, finished while Claude
     was still working, and Claude answered it in the same turn. No turn of
     its own follows, so the turn ends at its result, and the next prompt on
-    the same process is answered on its own.
+    the same process is answered on its own. Settling on a line and turning
+    it into events read it once between them.
     """
+    parsed: list[str] = []
+    matched: list[str] = []
+    real_parse, real_notified = claude_background.parsed_cli_line, claude_background.notified_tasks
+
+    def parse(line):
+        parsed.append(line)
+        return real_parse(line)
+
+    def notified(record, text, known):
+        matched.append(text)
+        return real_notified(record, text, known)
+
+    monkeypatch.setattr(claude_background, "parsed_cli_line", parse)
+    monkeypatch.setattr(claude_background, "notified_tasks", notified)
     process = resident.process
-    process.emit(
+    feed = [
         _INIT,
         _read("run the tests"),
         *_shell_backgrounded_by_its_timeout(),
         *_absorbed("bash-1", origin=origin, read_first=read_first),
         _say("All 214 tests pass."),
         _RESULT,
-    )
+    ]
+    process.emit(*feed)
     turn = _turn(resident, "run the tests")
     events = _Background(lambda: list(turn.iter_events())).result(
         "the turn's event stream did not reach its boundary"
@@ -704,6 +721,8 @@ def test_a_background_shell_notice_read_inside_the_turn_settles_at_its_result(
 
     assert events[-1].event_type == TURN_COMPLETED
     assert events[-1].payload["final_output"] == "All 214 tests pass."
+    assert len(parsed) == len(feed)
+    assert len(matched) == 2  # the prompt's echo and the notice's
     result = _settled(turn)
     assert result.status == "completed"
     assert result.native_turn_settled is True
@@ -719,27 +738,6 @@ def test_a_background_shell_notice_read_inside_the_turn_settles_at_its_result(
     assert follow_up.final_output == "lint is clean"
     assert len(resident.spawned) == 1
     assert _prompts(process) == ["run the tests", "now lint it"]
-
-
-def test_a_background_agent_notice_read_inside_the_turn_settles_at_its_result(resident):
-    """An agent is waited for until it ends; read in the turn, its answer is the turn's."""
-    resident.process.emit(
-        _INIT,
-        _running(("agent-1", "local_agent")),
-        _call("toolu_build", "npm run build"),
-        _running(),
-        _finished("agent-1"),
-        _tool_result("toolu_build", "built"),
-        _notice("agent-1", summary='Agent "review the API" completed'),
-        _say("The build passes and the agent found nothing."),
-        _RESULT,
-    )
-
-    result = _settled(_turn(resident, "build it and review the API"))
-
-    assert result.status == "completed"
-    assert result.final_output == "The build passes and the agent found nothing."
-    assert resident.session.retire_after_turn is False
 
 
 def test_a_running_background_agent_still_holds_the_result(resident):
@@ -769,23 +767,17 @@ def test_a_running_background_agent_still_holds_the_result(resident):
     )
 
 
-@pytest.mark.parametrize("one_was_read", [False, True])
-def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(resident, one_was_read):
+def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(resident):
     """A task that ends during the model's last request is answered after the result.
 
     Only the notice Claude read is answered by this result; a task whose notice
     it had not read gets a turn of its own, and that answer is still this turn's.
     """
     process = resident.process
-    read = (
-        [*_absorbed("bash-1", origin=True, read_first=False)]
-        if one_was_read
-        else [_call("toolu_poll", "sleep 1"), _tool_result("toolu_poll", "")]
-    )
     process.emit(
         _INIT,
         _running(("bash-1", "local_bash"), ("bash-2", "local_bash")),
-        *read,
+        *_absorbed("bash-1", origin=True, read_first=False),
         _finished("bash-2"),
         _running(),
         _say("bash-2 is still running"),

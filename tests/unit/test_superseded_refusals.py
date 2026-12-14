@@ -71,21 +71,6 @@ async def test_a_refused_container_does_not_keep_the_others_from_going(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_the_hosts_reason_for_a_refusal_reaches_the_operation(monkeypatch):
-    h = harness(monkeypatch, kind="retire", identified=True)
-    _left_behind(
-        h, removal=SandboxManagerError(409, "sandbox lifecycle archive must finish before deletion")
-    )
-
-    await h.reconciler.execute(h.operation)
-
-    reason = h.operation["result"]["blocked_reasons"][0]
-    assert reason["code"] == "superseded_container_not_removed"
-    assert "asbx_moved" in reason["message"]
-    assert "HTTP 409: sandbox lifecycle archive must finish before deletion" in reason["message"]
-
-
-@pytest.mark.asyncio
 async def test_a_reason_that_is_not_a_plain_sentence_is_reported_by_its_status(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)
     _left_behind(h, removal=SandboxManagerError(503, "docker: /var/lib/x: Error 0xDEAD"))
@@ -196,7 +181,9 @@ async def test_a_changed_container_identity_is_reported_as_gone_and_blocks(monke
 
 @pytest.mark.parametrize("log_format", ["text", "json"])
 @pytest.mark.asyncio
-async def test_refusal_evidence_survives_the_process_formatter(monkeypatch, caplog, log_format):
+async def test_the_hosts_reason_reaches_the_operation_and_survives_the_process_formatter(
+    monkeypatch, caplog, log_format
+):
     from cloud_agent.logging_utils import TextLogFormatter
     from cloud_agent_shared.logging_utils import JsonLogFormatter
 
@@ -206,6 +193,10 @@ async def test_refusal_evidence_survives_the_process_formatter(monkeypatch, capl
 
     await h.reconciler.execute(h.operation)
 
+    reason = h.operation["result"]["blocked_reasons"][0]
+    assert reason["code"] == "superseded_container_not_removed"
+    assert "asbx_moved" in reason["message"]
+    assert f"HTTP 409: {detail}" in reason["message"]
     (record,) = [r for r in caplog.records if r.message.startswith("superseded_container_refused")]
     formatter = JsonLogFormatter() if log_format == "json" else TextLogFormatter()
     emitted = formatter.format(record)

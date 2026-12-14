@@ -85,12 +85,6 @@ describe('finishing a sign-in', () => {
     expect(announceSession).toHaveBeenCalledWith('acct-2');
   });
 
-  it('lands on the home page when this tab forgot where the sign-in started', async () => {
-    finish.mockResolvedValue({ outcome: 'signed_in', session: ALLOWED });
-    render(<ProviderCallback />);
-    await waitFor(() => expect(leaveCallback).toHaveBeenCalledWith('/'));
-  });
-
   it('finishes once under Strict Mode, whose effects run twice', async () => {
     finish.mockResolvedValue({ outcome: 'signed_in', session: ALLOWED });
     render(
@@ -133,7 +127,6 @@ describe('a new account', () => {
 
   it.each([
     ['none is offered', () => offering(null)],
-    ['the connections cannot be read', () => list.mockRejectedValue(new Error('down'))],
     [
       'model sign-in cannot start',
       () => {

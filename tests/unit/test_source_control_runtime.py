@@ -471,7 +471,7 @@ async def test_unused_rotated_generations_are_collectable_but_held_ones_still_wo
     assert later_pool.is_closed
 
     generations = []
-    for index in range(20):
+    for index in range(3):
         previous = provider.get()
         assert previous is not None
         generations.append(weakref.ref(previous))

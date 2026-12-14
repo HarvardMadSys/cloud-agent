@@ -70,7 +70,8 @@ def _counting(store: FakeStore) -> AsyncMock:
     return reads
 
 
-def test_a_page_of_fifty_calls_over_three_connections_reads_three_connections() -> None:
+def test_each_page_of_fifty_calls_over_three_connections_reads_three_connections() -> None:
+    """Nothing outlives the request: a renamed server shows on the next page."""
     store = FakeStore()
     connections = [_seed(store) for _ in range(3)]
     _history(store, connections, rows=50)
@@ -78,22 +79,29 @@ def test_a_page_of_fifty_calls_over_three_connections_reads_three_connections() 
 
     with _client(store) as client:
         response = client.get("/v1/agent/mcp/invocations", params=_PAGE)
+        assert response.status_code == 200
+        views = response.json()["invocations"]
+        assert len(views) == 50
+        assert reads.await_count == 3
+        # The same read as before, by id alone: caching it per page neither adds
+        # nor drops a scope.
+        called = [call.kwargs for call in reads.await_args_list]
+        assert sorted(called, key=lambda kwargs: kwargs["connection_id"]) == [
+            {"connection_id": connection_id} for connection_id in connections
+        ]
+        assert {view["connection_id"]: view["connection_label"] for view in views} == {
+            connections[0]: "Server 0",
+            connections[1]: "Server 1",
+            connections[2]: "Server 2",
+        }
 
-    assert response.status_code == 200
-    views = response.json()["invocations"]
-    assert len(views) == 50
-    assert reads.await_count == 3
-    # The same read as before, by id alone: caching it per page neither adds
-    # nor drops a scope.
-    called = [call.kwargs for call in reads.await_args_list]
-    assert sorted(called, key=lambda kwargs: kwargs["connection_id"]) == [
-        {"connection_id": connection_id} for connection_id in connections
-    ]
-    assert {view["connection_id"]: view["connection_label"] for view in views} == {
-        connections[0]: "Server 0",
-        connections[1]: "Server 1",
-        connections[2]: "Server 2",
-    }
+        store.connections[connections[0]]["label"] = "Renamed"
+        views = client.get("/v1/agent/mcp/invocations", params=_PAGE).json()["invocations"]
+
+    assert reads.await_count == 6
+    assert {
+        view["connection_label"] for view in views if view["connection_id"] == connections[0]
+    } == {"Renamed"}
 
 
 def test_a_connection_that_is_gone_is_read_once_and_labels_nothing() -> None:
@@ -132,21 +140,3 @@ def test_the_page_shows_what_each_call_shows_rendered_alone() -> None:
         ]
 
     assert page == asyncio.run(alone())
-
-
-def test_each_page_reads_its_connections_again() -> None:
-    """Nothing outlives the request: a renamed server shows on the next page."""
-    store = FakeStore()
-    connections = [_seed(store) for _ in range(3)]
-    _history(store, connections, rows=50)
-    reads = _counting(store)
-
-    with _client(store) as client:
-        client.get("/v1/agent/mcp/invocations", params=_PAGE)
-        store.connections[connections[0]]["label"] = "Renamed"
-        views = client.get("/v1/agent/mcp/invocations", params=_PAGE).json()["invocations"]
-
-    assert reads.await_count == 6
-    assert {
-        view["connection_label"] for view in views if view["connection_id"] == connections[0]
-    } == {"Renamed"}

@@ -192,8 +192,18 @@ async def _claimed_job(client: AsyncClient, store: FakeStorage) -> dict[str, Any
 async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
     client: AsyncClient, store: FakeStorage
 ):
-    """Ownership comes from the database, not from the payload."""
+    """Ownership comes from the database, not from the payload.
+
+    Attribution comes from the attempt that ran it: the chat's sandbox has
+    since moved to another host, and reading the job's *current* sandbox would
+    file this attempt's startup against a machine that never ran it.
+    """
     job = await _claimed_job(client, store)
+    store.attempts[1]["host_id"] = "host-that-ran-it"
+    store.jobs[job["id"]]["thread_sandbox"] = {
+        "sandbox_id": "asbx_current",
+        "host": "host-serving-now",
+    }
 
     response = await client.post(
         f"/v1/agent/worker/jobs/{job['id']}/measurements",
@@ -209,6 +219,8 @@ async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
     assert row["owner_id"] == job["user_id"]
     assert row["attempt_id"] == 1
     assert row["lease_generation"] == 1
+    assert row["host_id"] == "host-that-ran-it"
+    assert row["sandbox_id"] == "asbx_e2e"
     assert store.measurements.runs[0]["run_id"] == "run-1"
 
 
@@ -265,28 +277,6 @@ async def test_a_token_for_another_job_is_refused(client: AsyncClient, store: Fa
     assert response.status_code == 409
 
 
-async def test_an_unusable_record_is_refused_with_a_reason(client: AsyncClient, store: FakeStorage):
-    """A record this deployment does not store is a 422, not a silent success."""
-    job = await _claimed_job(client, store)
-    headers = {"Authorization": f"Bearer {_token_for(job)}"}
-
-    for record in (
-        _record(schema_version=99),
-        _record(operation="something.unknown"),
-        _record(outcome="not-an-outcome"),
-        _record(duration_us=-1),
-        _record(measurement_id=""),
-    ):
-        response = await client.post(
-            f"/v1/agent/worker/jobs/{job['id']}/measurements",
-            json={"record": record},
-            headers=headers,
-        )
-        assert response.status_code == 422, record
-        assert response.json()["detail"]["error"]["type"] == "measurement_rejected"
-    assert store.measurements.rows == []
-
-
 async def test_an_id_that_already_names_other_contents_is_a_conflict(
     client: AsyncClient, store: FakeStorage
 ):
@@ -339,24 +329,6 @@ def test_an_unknown_schema_version_is_named_as_such(schema_version: int):
     """Not knowing what a record means is different from it being malformed."""
     with pytest.raises(MeasurementRejected, match="unsupported schema_version"):
         measurement_ingest.validate_measurement(_record(schema_version=schema_version))
-
-
-def test_facts_are_kept_by_whitelist_not_by_denylist():
-    """An unrecognised fact name is dropped, which is the direction that fails closed."""
-    kept = measurement_ingest.sanitize_facts(
-        {
-            "kind": "file",
-            "entry_count": 2,
-            "content": "the whole file",
-            "path": "src/secret.py",
-            "prompt": "what the user asked",
-            "terminal_input": "rm -rf /",
-            "env": {"TOKEN": "x"},
-            "nested": {"anything": 1},
-        }
-    )
-
-    assert kept == {"kind": "file", "entry_count": 2}
 
 
 def test_a_canonical_hash_ignores_key_order():
@@ -423,14 +395,33 @@ def test_a_malformed_run_manifest_is_refused(changes: dict[str, Any]):
 
 
 def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
-    """Validation strips before hashing, so the hash describes what is stored."""
+    """Validation strips before hashing, so the hash describes what is stored.
+
+    An unrecognised fact name is dropped, which is the direction that fails
+    closed: facts are kept by whitelist, not by denylist.
+    """
     stored = measurement_ingest.validate_measurement(
-        _record(facts={"request_kind": "attempt.startup", "kind": "file", "content": "secret"})
+        _record(
+            facts={
+                "request_kind": "attempt.startup",
+                "kind": "file",
+                "entry_count": 2,
+                "content": "secret",
+                "path": "src/secret.py",
+                "prompt": "what the user asked",
+                "terminal_input": "rm -rf /",
+                "env": {"TOKEN": "x"},
+                "nested": {"anything": 1},
+            }
+        )
     )
 
-    assert stored.record["facts"] == {"request_kind": "attempt.startup", "kind": "file"}
+    assert stored.record["facts"] == {
+        "request_kind": "attempt.startup",
+        "kind": "file",
+        "entry_count": 2,
+    }
     assert stored.payload_hash == measurement_ingest.canonical_hash(stored.record)
-    assert "secret" in json.dumps(_record(facts={"kind": "file", "content": "secret"}))
     assert "secret" not in json.dumps(stored.record)
 
 
@@ -523,6 +514,9 @@ def test_run_ids_are_safe_admin_path_segments():
         {"stages": [{"stage": {"not": "text"}, "duration_us": 1}]},
         {"stages": [{"stage": "read", "duration_us": 1, "children": None}]},
         {"milestones": [{"name": "ready", "offset_us": 1, "source": {"not": "text"}}]},
+        {"outcome": "not-an-outcome"},
+        {"duration_us": -1},
+        {"measurement_id": ""},
     ],
 )
 def test_impossible_server_records_are_rejected(changes: dict[str, Any]):
@@ -732,34 +726,6 @@ async def test_a_token_for_an_attempt_long_over_files_nothing(
     assert store.measurements.rows == []
 
 
-async def test_attribution_comes_from_the_attempt_that_ran_it(
-    client: AsyncClient, store: FakeStorage
-):
-    """A late record names the machine that served it, not the current one.
-
-    The chat's sandbox has since moved to another host. Reading attribution
-    from the job's *current* sandbox would file this attempt's startup against
-    a machine that never ran it.
-    """
-    job = await _claimed_job(client, store)
-    store.attempts[1]["host_id"] = "host-that-ran-it"
-    store.jobs[job["id"]]["thread_sandbox"] = {
-        "sandbox_id": "asbx_current",
-        "host": "host-serving-now",
-    }
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200
-    row = store.measurements.rows[0]
-    assert row["host_id"] == "host-that-ran-it"
-    assert row["sandbox_id"] == "asbx_e2e"
-
-
 async def test_a_record_for_another_run_is_refused_by_the_route(
     client: AsyncClient, store: FakeStorage
 ):
@@ -783,18 +749,34 @@ async def test_a_named_producer_cannot_exempt_itself_from_the_manifest(
 
     A record's ``producer`` is a field the sender chose. Trusting it would let
     any holder of a worker token skip the scope, the selected-operation and the
-    deadline checks together by writing one word into the payload.
+    deadline checks together by writing one word into the payload -- or file a
+    well-formed control-plane record, with a manifest selecting it, as its own.
     """
     job = await _claimed_job(client, store)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(producer="control-plane")},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
+    control_plane_file_record = _record(
+        operation="files.list",
+        coverage_scope="server_request",
+        producer="control-plane",
+        outcome="completed",
+        start_boundary="control_plane.operation.selected",
+        end_boundary="control_plane.business_result.validated",
+        facts={"operation": "files.list", "request_kind": "files.list"},
     )
 
-    assert response.status_code == 422
-    assert "runner-rooted" in response.json()["detail"]["error"]["message"]
+    for body in (
+        {"record": _record(producer="control-plane")},
+        {"record": control_plane_file_record, "run": _manifest(operations=["files.list"])},
+        {"record": _record(operation="something.unknown")},
+    ):
+        response = await client.post(
+            f"/v1/agent/worker/jobs/{job['id']}/measurements",
+            json=body,
+            headers={"Authorization": f"Bearer {_token_for(job)}"},
+        )
+        assert response.status_code == 422, body
+        error = response.json()["detail"]["error"]
+        assert error["type"] == "measurement_rejected"
+        assert "runner-rooted" in error["message"]
     assert store.measurements.rows == []
 
 
@@ -810,33 +792,8 @@ async def test_a_runner_record_without_its_manifest_is_refused(
     )
 
     assert response.status_code == 422
+    assert response.json()["detail"]["error"]["type"] == "measurement_rejected"
     assert "manifest" in response.json()["detail"]["error"]["message"]
-    assert store.measurements.rows == []
-
-
-async def test_worker_http_cannot_submit_a_control_plane_file_record(
-    client: AsyncClient, store: FakeStorage
-):
-    """The producer name is constrained by the authenticated endpoint."""
-    job = await _claimed_job(client, store)
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={
-            "record": _record(
-                operation="files.list",
-                coverage_scope="server_request",
-                producer="control-plane",
-                outcome="completed",
-                start_boundary="control_plane.operation.selected",
-                end_boundary="control_plane.business_result.validated",
-                facts={"operation": "files.list", "request_kind": "files.list"},
-            ),
-            "run": _manifest(operations=["files.list"]),
-        },
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 422
     assert store.measurements.rows == []
 
 

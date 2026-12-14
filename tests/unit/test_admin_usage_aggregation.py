@@ -308,15 +308,27 @@ def test_groups_rank_by_reported_tokens_and_unreported_ranks_last():
 
 
 def test_equal_volumes_tie_break_on_the_whole_key_in_utf8_order():
+    long_key = "owner-" + "x" * 300
+    shared_prefix = long_key[:260]
     rows = [
         job(job_id="ajob_1", user_id="zeta", usage=tokens(50)),
         job(job_id="ajob_2", user_id="alpha", usage=tokens(50)),
         job(job_id="ajob_3", user_id="Ünicode", usage=tokens(50)),
+        # A full key is never truncated into another group.
+        job(job_id="ajob_4", user_id=long_key, usage=tokens(1)),
+        job(job_id="ajob_5", user_id=shared_prefix, usage=tokens(1)),
     ]
     groups = breakdown(prepared(rows), dimension="user_id")
+    assert groups.group_count == 5
     # UTF-8 byte order puts ASCII before multi-byte keys, whatever the database
     # collation would have done with the same strings.
-    assert [group.key for group in groups.groups] == ["alpha", "zeta", "Ünicode"]
+    assert [group.key for group in groups.groups] == [
+        "alpha",
+        "zeta",
+        "Ünicode",
+        shared_prefix,
+        long_key,
+    ]
 
 
 def test_more_than_twenty_groups_are_ranked_and_the_remainder_is_aggregated():
@@ -339,18 +351,6 @@ def test_more_than_twenty_groups_are_ranked_and_the_remainder_is_aggregated():
     assert groups.other.usage.totals.tokens_out == 15
     # The remainder is a real aggregation, so its coverage is complete too.
     assert groups.other.usage.runs_with_snapshot == 5
-
-
-def test_a_full_key_is_never_truncated_into_another_group():
-    long_key = "owner-" + "x" * 300
-    shared_prefix = long_key[:260]
-    rows = [
-        job(job_id="ajob_1", user_id=long_key, usage=tokens(1)),
-        job(job_id="ajob_2", user_id=shared_prefix, usage=tokens(1)),
-    ]
-    groups = breakdown(prepared(rows), dimension="user_id")
-    assert groups.group_count == 2
-    assert {group.key for group in groups.groups} == {long_key, shared_prefix}
 
 
 def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():

@@ -152,18 +152,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TaskComposer own-subscription mode', () => {
-  it('keeps the agents and models of an owner’s own plan out of the default mode', async () => {
+  it('keeps an owner’s own plan out of the default mode, runs an agent on it from its own mode, and keeps the mode in the draft', async () => {
     render(<TaskComposer />);
     await chooseRepository();
     expect(options('Agent')).toEqual(['Claude Code', 'Codex']);
     expect(options('Model')).toEqual(['sonnet-5']);
     expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
     expect(screen.getByRole('button', { name: USE })).toBeVisible();
-  });
-
-  it('runs an agent on the owner’s plan from its own mode, and keeps the mode in the draft', async () => {
-    render(<TaskComposer />);
-    await chooseRepository();
     fireEvent.click(screen.getByRole('button', { name: USE }));
     const box = screen.getByRole('region', { name: 'Your own subscription' });
     expect(box).toHaveTextContent('sign in from its Terminal tab');
@@ -202,16 +197,6 @@ describe('TaskComposer own-subscription mode', () => {
     fireEvent.click(screen.getByRole('button', { name: USE }));
     expect(screen.getByLabelText('Agent')).toHaveAccessibleDescription('Grok Build');
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('grok-4.7 · your Grok plan');
-  });
-
-  it('opens in the mode an owner’s default model runs in', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ default_model: 'opus', default_model_connection_id: 'sub_claude-code' }),
-    );
-    render(<TaskComposer />);
-    expect(await screen.findByRole('region', { name: 'Your own subscription' })).toBeVisible();
-    await chooseRepository();
-    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('opus · your Claude plan');
   });
 
   it('comes back in the mode a draft was in', async () => {
@@ -258,13 +243,16 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByRole('region', { name: 'Your own subscription' })).toBeVisible();
   });
 
-  it('names what the default mode runs on, and says a model connection where no one name does', async () => {
+  it('opens in the mode an owner’s default model runs in, names what the default mode runs on, and says a model connection where no one name does', async () => {
     const onPlan = { default_model: 'opus', default_model_connection_id: 'sub_claude-code' };
     vi.mocked(getAgentConfig).mockResolvedValue(config(onPlan));
     const { unmount } = render(<TaskComposer />);
     const named = await screen.findByRole('region', { name: 'Your own subscription' });
+    expect(named).toBeVisible();
     expect(named).toHaveTextContent('not on My provider.');
     expect(within(named).getByRole('button', { name: LEAVE })).toBeVisible();
+    await chooseRepository();
+    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('opus · your Claude plan');
     unmount();
 
     const [mine] = config().model_connections;

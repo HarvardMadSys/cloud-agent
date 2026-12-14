@@ -17,8 +17,6 @@ from __future__ import annotations
 import pathlib
 import re
 
-import pytest
-
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 API_DIR = REPO_ROOT / "apps" / "backend" / "cloud_agent" / "api"
 
@@ -50,29 +48,21 @@ def port_names() -> set[str]:
     return found
 
 
-@pytest.mark.parametrize("module", MODULES)
-def test_no_handler_annotates_one_port_for_the_whole_store(module: str) -> None:
-    source = (API_DIR / module).read_text(encoding="utf-8")
+def test_no_handler_annotates_one_port_for_the_whole_store() -> None:
     ports = port_names()
+    found = 0
+    wrong: list[tuple[str, str, str]] = []
+    for module in MODULES:
+        for match in PARAMETER.finditer((API_DIR / module).read_text(encoding="utf-8")):
+            found += 1
+            annotation = match.group("annotation").strip()
+            if annotation and any(port in annotation for port in ports):
+                wrong.append((module, match.group("name"), annotation))
 
-    wrong = [
-        (match.group("name"), annotation)
-        for match in PARAMETER.finditer(source)
-        if (annotation := match.group("annotation").strip())
-        and any(port in annotation for port in ports)
-    ]
-
-    assert not wrong, (
-        f"{module}: these Depends(get_storage) parameters name a port rather than the "
-        f"assembly that dependency returns, so any attribute lookup on them resolves "
-        f"against the assembly at runtime: {wrong}"
-    )
-
-
-def test_the_check_sees_the_parameters_it_is_about() -> None:
-    """A regex that matched nothing would pass every module silently."""
-    found = sum(
-        len(PARAMETER.findall((API_DIR / module).read_text(encoding="utf-8"))) for module in MODULES
-    )
-
+    # A regex that matched nothing would pass every module silently.
     assert found >= 5, f"only {found} store dependencies were found; the pattern has drifted"
+    assert not wrong, (
+        "these Depends(get_storage) parameters (module, name, annotation) name a port "
+        "rather than the assembly that dependency returns, so any attribute lookup on "
+        f"them resolves against the assembly at runtime: {wrong}"
+    )

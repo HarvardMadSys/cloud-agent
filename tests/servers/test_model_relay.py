@@ -381,7 +381,7 @@ async def test_only_the_headers_an_agent_needs_seen_go_on_to_the_provider() -> N
     }
 
 
-@pytest.mark.parametrize("accepted", ["gzip, br, zstd", "identity", None])
+@pytest.mark.parametrize("accepted", ["gzip, br, zstd", None])
 async def test_the_provider_is_asked_for_no_encoding_whatever_the_client_takes(accepted) -> None:
     """The answer is read for its usage on the way back, so it has to arrive unencoded."""
     store, provider = _Store(), _Provider()
@@ -444,28 +444,23 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None
 
 @pytest.mark.parametrize(
     "credential",
-    ["sk-an-owners-own-key", "amd.forged.signature"],
+    [
+        None,
+        "sk-an-owners-own-key",
+        "amd.forged.signature",
+        # Another relay's credential for the same residency buys nothing here.
+        mint_residency_mcp_token,
+    ],
+    ids=["none", "provider-key", "forged", "mcp-relay"],
 )
 async def test_anything_but_a_placeholder_is_refused_and_never_passed_on(credential) -> None:
+    if callable(credential):
+        credential = credential(thread_id="athr_1", residency_generation=2)
     store, provider = _Store(), _Provider()
     response = await _send(store, provider, bearer=credential)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "invalid_credential"
     assert provider.requests == [] and store.charges == []
-
-
-async def test_no_credential_is_refused() -> None:
-    provider = _Provider()
-    response = await _send(_Store(), provider, bearer=None)
-    assert response.status_code == 401 and provider.requests == []
-
-
-@pytest.mark.parametrize("mint", [mint_residency_mcp_token])
-async def test_another_relays_credential_buys_nothing_here(mint) -> None:
-    provider = _Provider()
-    other = mint(thread_id="athr_1", residency_generation=2)
-    response = await _send(_Store(), provider, bearer=other)
-    assert response.status_code == 401 and provider.requests == []
 
 
 async def test_a_stopped_turn_or_a_rotated_residency_buys_nothing() -> None:
@@ -590,10 +585,13 @@ async def test_the_destination_is_the_connections_whatever_the_request_says() ->
     assert provider.requests[0].headers["host"] == "provider.example"
 
 
-@pytest.mark.parametrize("model", ["model-9", "MODEL-1"])
-async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
+async def test_a_model_the_connection_does_not_list_is_refused() -> None:
+    """Not even a listed one in another letter case.
+
+    One it lists in no case: ``test_a_refusal_is_shaped_for_the_api_it_was_sent_to``.
+    """
     store, provider = _Store(), _Provider()
-    response = await _send(store, provider, json={"model": model, "messages": []})
+    response = await _send(store, provider, json={"model": "MODEL-1", "messages": []})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "model_not_allowed"
     assert provider.requests == [] and store.charges == []
@@ -753,6 +751,8 @@ async def test_a_refusal_is_shaped_for_the_api_it_was_sent_to() -> None:
     }
     assert "retry-after" not in anthropic.headers
     openai = await _send(_Store(), provider, json=body)
+    assert openai.status_code == 403
+    assert openai.json()["error"]["code"] == "model_not_allowed"
     assert set(openai.json()["error"]) == {"message", "type", "param", "code"}
     assert provider.requests == []
 

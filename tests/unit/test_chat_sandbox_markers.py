@@ -69,17 +69,11 @@ def test_an_absent_marker_is_the_one_soft_outcome(root: Path) -> None:
     assert stat.S_IMODE(root.stat().st_mode) == 0o700
 
 
-def test_a_published_marker_reads_back_exactly_and_privately(root: Path) -> None:
-    assert _run(markers._WRITE_PROGRAM, root, "0", stdin=b"receipt").returncode == 0
-
-    assert _run(markers._READ_PROGRAM, root).stdout == b"receipt"
-    assert stat.S_IMODE((root / NAME).stat().st_mode) == 0o600
-    # No temporary file is left beside it.
-    assert sorted(os.listdir(root)) == [NAME]
-
-
 def test_a_different_marker_is_replaced_only_when_the_caller_says_so(root: Path) -> None:
-    _run(markers._WRITE_PROGRAM, root, "0", stdin=b"first")
+    assert _run(markers._WRITE_PROGRAM, root, "0", stdin=b"first").returncode == 0
+    # Published privately, with no temporary file left beside it.
+    assert stat.S_IMODE((root / NAME).stat().st_mode) == 0o600
+    assert sorted(os.listdir(root)) == [NAME]
 
     same = _run(markers._WRITE_PROGRAM, root, "0", stdin=b"first")
     refused = _run(markers._WRITE_PROGRAM, root, "0", stdin=b"second")

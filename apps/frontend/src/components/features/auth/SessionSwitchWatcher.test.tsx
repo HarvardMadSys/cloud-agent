@@ -70,10 +70,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SessionSwitchWatcher', () => {
-  it('takes the tab to the start, without drawing the old page, and says why', async () => {
+  it('leaves a tab alone when it first finds its session, then on a switch takes it to the start, without drawing the old page, and says why', async () => {
     sessionAnswers('first');
     const { rerender } = render(app());
     await screen.findByText('page');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
 
     switchInAnotherTab('second');
 
@@ -100,16 +103,5 @@ describe('SessionSwitchWatcher', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(SWITCHED));
     expect(screen.getByText('page')).toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
-  });
-
-  it('leaves a tab alone when it first finds its session', async () => {
-    sessionAnswers('first');
-    render(app());
-
-    await screen.findByText('page');
-    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
-
-    expect(router.replace).not.toHaveBeenCalled();
-    expect(toast).not.toHaveBeenCalled();
   });
 });

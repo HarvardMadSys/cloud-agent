@@ -125,16 +125,24 @@ def test_a_claimed_turn_occupies_its_slot_from_the_moment_it_is_launched(pool) -
 
     Waiting for the handover before counting a turn would let a second claim
     land during the first handover, and the host would run one turn more than
-    it was allowed to.
+    it was allowed to. A run of uncertain handovers counts as failures, so the
+    host stops claiming into whatever is wrong; the turns are still not requeued.
     """
     turns, scripted, _launched, _clock = pool
-    scripted.append(LaunchResult(LAUNCH_UNCERTAIN, FakeHandle(), "no answer yet"))
+    for _ in range(3):
+        scripted.append(LaunchResult(LAUNCH_UNCERTAIN, FakeHandle(), "no answer yet"))
 
     turns.launch(_job())
 
     assert turns.running() == 1
     assert turns.may_claim(2) is True
     assert turns.may_claim(1) is False
+
+    for n in (1, 2):
+        turns.launch(_job(f"ajob_{n}", n))
+
+    assert turns.running() == 3
+    assert turns.launch_error != ""
 
 
 def test_the_limit_is_compared_fresh_so_lowering_it_stops_claiming_at_once(pool) -> None:
@@ -147,22 +155,6 @@ def test_the_limit_is_compared_fresh_so_lowering_it_stops_claiming_at_once(pool)
     assert turns.may_claim(2) is False, "already over a lowered limit: claim nothing"
     # And nothing was touched to make that true.
     assert turns.running() == 3
-
-
-def test_a_shutting_down_host_claims_nothing_more(pool) -> None:
-    """Shutdown stops claiming first and waits without signalling the turn."""
-    turns, _scripted, _launched, _clock = pool
-    turns.launch(_job())
-    handle = turns.turns()[0].handle
-
-    def wait(_seconds: float) -> None:
-        assert turns.may_claim(10) is False, "claimed again while shutting down"
-        handle.exit_code = 0
-
-    turns.shutdown(wait=wait)
-
-    assert not handle.terminated and not handle.killed
-    assert turns.may_claim(10) is False
 
 
 # ── Launch failures ────────────────────────────────────────────────────
@@ -215,29 +207,18 @@ def test_a_successful_launch_clears_the_reason_and_the_backoff(pool) -> None:
     assert turns.may_claim(3) is True
 
 
-def test_an_uncertain_handover_counts_as_a_failure_but_keeps_the_turn(pool) -> None:
-    """The host stops claiming into whatever is wrong; the turn is still not requeued."""
-    turns, scripted, _launched, _clock = pool
-    for _ in range(3):
-        scripted.append(LaunchResult(LAUNCH_UNCERTAIN, FakeHandle(), "no answer"))
-
-    for n in range(3):
-        turns.launch(_job(f"ajob_{n}", n))
-
-    assert turns.running() == 3
-    assert turns.launch_error != ""
-
-
 # ── Shutdown ───────────────────────────────────────────────────────────
 
 
-def test_shutdown_lets_every_turn_finish(pool) -> None:
+def test_a_shutting_down_host_claims_nothing_more_and_lets_every_turn_finish(pool) -> None:
+    """Shutdown stops claiming first and waits without signalling the turns."""
     turns, _scripted, _launched, _clock = pool
     for n in range(3):
         turns.launch(_job(f"ajob_{n}", n))
     handles = [turn.handle for turn in turns.turns()]
 
     def wait(_seconds: float) -> None:
+        assert turns.may_claim(10) is False, "claimed again while shutting down"
         for handle in handles:
             handle.exit_code = 0
 
@@ -247,6 +228,7 @@ def test_shutdown_lets_every_turn_finish(pool) -> None:
     assert not any(handle.killed for handle in handles)
     assert len(finished) == 3
     assert turns.running() == 0
+    assert turns.may_claim(10) is False
 
 
 def test_graceful_shutdown_never_signals_an_uncertain_handover(pool) -> None:
@@ -355,8 +337,8 @@ def test_a_launch_backoff_is_waited_out_whatever_comes_free(pool) -> None:
     turns.slot_freed()
     started = time.monotonic()
 
-    assert turns.wait_for_slot(0.2) is False
-    assert time.monotonic() - started >= 0.19
+    assert turns.wait_for_slot(0.05) is False
+    assert time.monotonic() - started >= 0.04
 
 
 # ── The payload ────────────────────────────────────────────────────────
@@ -393,6 +375,17 @@ def test_a_child_that_floods_the_descriptor_is_not_an_answer() -> None:
     os.close(write_fd)
 
     assert read_handover(read_fd) == "", "unbounded input from an unproven process"
+
+
+def test_writing_an_answer_leaves_standard_output_open(capfd) -> None:
+    """The deployment check reads the answer from the process's own output.
+
+    Closing it would take that process's stdout away from everything after the
+    answer, which is exactly what the probe then has to read.
+    """
+    write_handover(1, "the answer")
+    os.write(1, b"still open\n")
+    assert capfd.readouterr().out == "the answer\nstill open\n"
 
 
 def test_writing_an_answer_never_raises_when_the_host_has_gone() -> None:

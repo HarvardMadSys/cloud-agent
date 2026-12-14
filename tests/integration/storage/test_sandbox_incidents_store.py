@@ -198,7 +198,7 @@ async def test_the_turns_told_have_their_streams_woken_once_it_commits(
     ledger_db, ledger_store, monkeypatch
 ):
     """A notice is an event in a running turn: its job's streams read it after the commit."""
-    origin, _ = await _group(ledger_db, ledger_store)
+    origin, attempt_id = await _group(ledger_db, ledger_store)
     _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
     async with ledger_db.acquire() as conn:
         await conn.execute(
@@ -212,6 +212,8 @@ async def test_the_turns_told_have_their_streams_woken_once_it_commits(
     assert wakes.job_events == [], "a row nobody is shown tells no turn"
 
     await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
+    assert await _notices(ledger_db, attempt_id) == [OOM_NOTICE]
+    assert await _notices(ledger_db, sibling_attempt) == []
     assert wakes.job_events == [origin["id"]], "the sibling's lease lapsed: not told, not woken"
     assert wakes.owner_changes == [], "a notice carries no usage"
 

@@ -184,6 +184,9 @@ describe('describeAuditEntry', () => {
     expect(describeAuditEntry(entry('agent.compute.cloudlab_defaults.set'))).toBe(
       'Changed CloudLab defaults',
     );
+    expect(describeAuditEntry(entry('agent.compute.chameleon_defaults.set'))).toBe(
+      'Changed Chameleon defaults',
+    );
   });
 
   it('reads a refused start and an unknown action', () => {

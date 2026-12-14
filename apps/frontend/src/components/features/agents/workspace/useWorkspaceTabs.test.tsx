@@ -10,8 +10,10 @@ const row = { id: 'main-1', thread_id: 'main', turn_no: 1, state: 'succeeded' } 
 beforeEach(() => sessionStorage.clear());
 afterEach(cleanup);
 
-it('opens with no side chat and numbers the first one the + button creates', () => {
-  const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
+it('opens with no side chat, numbers the tabs the + button creates and pins each to its creation boundary while later main turns advance', () => {
+  const { result, rerender } = renderHook(({ jobs }) => useWorkspaceTabs('owner', source, jobs), {
+    initialProps: { jobs: [row] },
+  });
   expect(result.current.chats).toEqual([]);
   expect(result.current.selected).toBe('git');
   act(() => {
@@ -26,28 +28,15 @@ it('opens with no side chat and numbers the first one the + button creates', () 
     },
   ]);
   expect(result.current.selected).toBe(first.id);
-  act(() => {
-    result.current.add();
-  });
-  expect(result.current.chats.at(-1)?.number).toBe(2);
-  expect(result.current.chats.at(-1)?.id).not.toBe(first.id);
-});
-
-it('pins each new tab to its creation boundary while later main turns advance', () => {
-  const { result, rerender } = renderHook(({ jobs }) => useWorkspaceTabs('owner', source, jobs), {
-    initialProps: { jobs: [row] },
-  });
-  act(() => {
-    result.current.add();
-  });
-  const firstId = result.current.selected;
   const running = { ...row, id: 'main-2', turn_no: 2, state: 'running' as const };
   const queued = { ...row, id: 'main-3', turn_no: 3, state: 'queued' as const };
   rerender({ jobs: [row, running, queued] });
   act(() => {
     result.current.add();
   });
-  expect(result.current.chats.find((chat) => chat.id === firstId)?.anchor?.jobId).toBe('main-1');
+  expect(result.current.chats.at(-1)?.number).toBe(2);
+  expect(result.current.chats.at(-1)?.id).not.toBe(first.id);
+  expect(result.current.chats.find((chat) => chat.id === first.id)?.anchor?.jobId).toBe('main-1');
   expect(result.current.chats.at(-1)?.anchor).toEqual({ jobId: 'main-2', sandboxId: 'group' });
 });
 

@@ -335,15 +335,7 @@ describe('admin run observation', () => {
     expect(link.parentElement).toHaveTextContent('Failed');
   });
 
-  it('shows no startup line while measurement recorded nothing', async () => {
-    render(<AdminRunPage />);
-    await screen.findByText('Server', { selector: 'dt' });
-    await waitFor(() => expect(listMeasurements).toHaveBeenCalled());
-    expect(screen.queryByText('Startup', { selector: 'dt' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Startup measurement/)).not.toBeInTheDocument();
-  });
-
-  it('shows where and when the turn ran as part of the turn', async () => {
+  it('shows where and when a single-run turn ran, its resource summary and tool-call evidence, and no startup line while measurement recorded nothing', async () => {
     render(<AdminRunPage />);
     const facts = (await screen.findByText('Server', { selector: 'dt' })).closest('dl')!;
     const value = (label: string) =>
@@ -357,6 +349,39 @@ describe('admin run observation', () => {
     expect(screen.queryByText(/attempt/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Restarted/)).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    // Zero-coverage totals stay unavailable; timing provenance and incomplete
+    // process evidence are exposed.
+    await screen.findByText('Exact · hooks');
+    expect(screen.getByText('Approximate · messages')).toBeInTheDocument();
+    expect(screen.getByText('≥ 200ms')).toBeInTheDocument();
+    expect(screen.getByText('≥ 0B')).toBeInTheDocument();
+    expect(screen.getByText(/whole-sandbox totals were not collected/)).toBeInTheDocument();
+    expect(screen.queryByText('16m 39s')).not.toBeInTheDocument();
+    expect(screen.getByText(/2 events lost/)).toBeInTheDocument();
+    expect(screen.getByText(/largest single process peak/)).toBeInTheDocument();
+
+    // A concise resource summary with independent missing values.
+    const panel = await screen.findByRole('group', { name: 'Resource summary' });
+    expect(within(panel).getByText('Agent and tools')).toBeVisible();
+    expect(within(panel).getByText('CPU usage (avg)').parentElement).toHaveTextContent('30.8%');
+    expect(within(panel).getByText('Peak memory (sampled)').parentElement).toHaveTextContent(
+      '1.2 GiB',
+    );
+    expect(within(panel).getByText('Storage read').parentElement).toHaveTextContent('Unavailable');
+    expect(within(panel).getByText('Storage write').parentElement).toHaveTextContent('Unavailable');
+    expect(within(panel).getByText('Storage read').nextElementSibling).toHaveAttribute(
+      'title',
+      expect.stringContaining('do not prove which filesystem this I/O reached'),
+    );
+    expect(screen.queryByText('Turn resource summary')).not.toBeInTheDocument();
+    expect(screen.queryByText('Method and reasons')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh resources' })).not.toBeInTheDocument();
+
+    // No startup line while measurement recorded nothing.
+    await waitFor(() => expect(listMeasurements).toHaveBeenCalled());
+    expect(screen.queryByText('Startup', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Startup measurement/)).not.toBeInTheDocument();
   });
 
   it('reads the latest run, including one that starts after a refresh', async () => {
@@ -404,23 +429,6 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
-  it('says in one line that a turn restarted and how the earlier run ended', async () => {
-    vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
-    render(<AdminRunPage />);
-    await screen.findByText('host-b');
-    const note = screen.getByText(
-      'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 8:02:00 AM UTC).',
-    );
-    expect(note).toBeVisible();
-    // Which sections cover which runs is on hover, not another paragraph.
-    expect(note).toHaveAttribute(
-      'title',
-      'Resources and startup show the latest run; turn statistics and token usage cover every run.',
-    );
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Previous attempts/ })).not.toBeInTheDocument();
-  });
-
   it('explains a queued turn without assuming why it has not started', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(
       detail({ run: run({ state: 'queued' }), attempts: [] }),
@@ -451,37 +459,6 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
-  it('keeps zero-coverage totals unavailable and exposes timing provenance and incomplete process evidence', async () => {
-    render(<AdminRunPage />);
-    await screen.findByText('Exact · hooks');
-    expect(screen.getByText('Approximate · messages')).toBeInTheDocument();
-    expect(screen.getByText('≥ 200ms')).toBeInTheDocument();
-    expect(screen.getByText('≥ 0B')).toBeInTheDocument();
-    expect(screen.getByText(/whole-sandbox totals were not collected/)).toBeInTheDocument();
-    expect(screen.queryByText('16m 39s')).not.toBeInTheDocument();
-    expect(screen.getByText(/2 events lost/)).toBeInTheDocument();
-    expect(screen.getByText(/largest single process peak/)).toBeInTheDocument();
-  });
-
-  it('shows a concise resource summary with independent missing values', async () => {
-    render(<AdminRunPage />);
-    const panel = await screen.findByRole('group', { name: 'Resource summary' });
-    expect(within(panel).getByText('Agent and tools')).toBeVisible();
-    expect(within(panel).getByText('CPU usage (avg)').parentElement).toHaveTextContent('30.8%');
-    expect(within(panel).getByText('Peak memory (sampled)').parentElement).toHaveTextContent(
-      '1.2 GiB',
-    );
-    expect(within(panel).getByText('Storage read').parentElement).toHaveTextContent('Unavailable');
-    expect(within(panel).getByText('Storage write').parentElement).toHaveTextContent('Unavailable');
-    expect(within(panel).getByText('Storage read').nextElementSibling).toHaveAttribute(
-      'title',
-      expect.stringContaining('do not prove which filesystem this I/O reached'),
-    );
-    expect(screen.queryByText('Turn resource summary')).not.toBeInTheDocument();
-    expect(screen.queryByText('Method and reasons')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Refresh resources' })).not.toBeInTheDocument();
-  });
-
   it('removes retained metadata when a run refresh receives 403', async () => {
     render(<AdminRunPage />);
     await screen.findByText('Inspect parser');
@@ -509,12 +486,22 @@ describe('admin run observation', () => {
     expect(screen.queryByText('$0.00978569')).not.toBeInTheDocument();
   });
 
-  it('keeps turn summaries whole for a restarted turn and aborts an in-flight read when admin permission is lost', async () => {
+  it('says in one line that a turn restarted, keeps its summaries whole, and aborts an in-flight read when admin permission is lost', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
     const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
     vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
     const view = render(<AdminRunPage />);
     await screen.findByText('host-b');
+    const note = screen.getByText(
+      'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 8:02:00 AM UTC).',
+    );
+    expect(note).toBeVisible();
+    // Which sections cover which runs is on hover, not another paragraph.
+    expect(note).toHaveAttribute(
+      'title',
+      'Resources and startup show the latest run; turn statistics and token usage cover every run.',
+    );
+    expect(screen.queryByRole('button', { name: /Previous attempts/ })).not.toBeInTheDocument();
     // Both summary sections describe the entire turn, every run included.
     expect(getAdminRun).toHaveBeenCalledTimes(1);
     expect(screen.getByText('27m 47s')).toBeVisible();

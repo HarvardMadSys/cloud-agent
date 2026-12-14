@@ -4,7 +4,7 @@
 // and the section says which bounded window its totals describe.
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -15,7 +15,7 @@ import {
   type FileOperationsPageApi,
 } from '@/lib/api/agents';
 
-import { FileActivity, FILE_SEARCH_DEBOUNCE_MS } from './FileActivity';
+import { FileActivity } from './FileActivity';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -209,10 +209,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FileActivity', () => {
-  it('draws the recorded files with their counts and churn', async () => {
+  it('draws the recorded files with their counts, churn, paths and bounded window', async () => {
     renderSection();
-    expect(await screen.findByText('app.ts')).toBeInTheDocument();
-    expect(screen.getByText('notes 深い.md')).toBeInTheDocument();
+    const name = await screen.findByText('app.ts');
+    expect(name).toBeInTheDocument();
+    const long = screen.getByText('notes 深い.md');
+    expect(long).toBeInTheDocument();
     // The badge is from the extension, not evidence of activity.
     expect(screen.getByText('TS')).toBeInTheDocument();
     expect(screen.getByText('MD')).toBeInTheDocument();
@@ -228,6 +230,30 @@ describe('FileActivity', () => {
       expect.objectContaining({ sort: 'active', filter: 'all', limit: 25 }),
       expect.anything(),
     );
+
+    // The section says which bounded window the totals describe; the long
+    // explanation is available on hover, not printed in the panel.
+    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
+    const detail = screen.getByTitle(
+      /Scanned 40 recorded events over 2 turns and 2 attempts\. Net Git diff is not read here\./,
+    );
+    expect(detail).toBeInTheDocument();
+    expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
+
+    // The name is allowed to truncate and shrink within the row; the bound is
+    // what keeps one huge basename from forcing the row (and the page) wider
+    // than the panel.
+    expect(name.className).toContain('truncate');
+    expect(name.className).toContain('max-w-full');
+    expect(name.className).toContain('shrink-0');
+    // The row stays one line while the toggle carries the whole path for
+    // hover, a long-press and a reader.
+    const row = name.closest('button');
+    expect(row).toHaveAttribute('title', '/workspace/src/app.ts');
+    expect(row).toHaveAttribute('aria-label', 'Show operations on app.ts');
+    expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
+    // A directory is dimmed and the name is what stands out.
+    expect(long.className).toContain('font-medium');
   });
 
   it('asks the server for the chosen filter and sort', async () => {
@@ -243,27 +269,22 @@ describe('FileActivity', () => {
     );
   });
 
-  it('sends the path search after typing pauses', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    const input = screen.getByPlaceholderText('Filter by path…');
-    fireEvent.change(input, { target: { value: 'app' } });
-    await waitFor(
-      () =>
-        expect(mockedActivity).toHaveBeenCalledWith(
-          'job-2',
-          expect.objectContaining({ q: 'app' }),
-          expect.anything(),
-        ),
-      { timeout: FILE_SEARCH_DEBOUNCE_MS + 1_000 },
-    );
-  });
-
   it('expands a row into its recorded operations with source navigation', async () => {
     const { onOpenPoint, onOpenTurn } = renderSection();
     await screen.findByText('app.ts');
-    fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
+    // The whole row is one focusable toggle.
+    const toggle = screen.getByLabelText('Show operations on app.ts');
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
     expect(await screen.findByText(/of 2 recorded operations shown/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('list', { name: 'Recorded operations on /workspace/src/app.ts' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Hide operations on app.ts')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(screen.getAllByText('Write').length).toBeGreaterThan(0);
     // An unanswered call is listed as having no recorded result, never as a write.
     expect(screen.getByText(/no result recorded/)).toBeInTheDocument();
@@ -272,18 +293,6 @@ describe('FileActivity', () => {
     expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'job-2', turnNo: 2, eventId: 10 });
     fireEvent.click(screen.getAllByRole('button', { name: 'Turn' })[0]);
     expect(onOpenTurn).toHaveBeenCalledWith('job-2', 2);
-  });
-
-  it('says which bounded window the totals describe, in a tooltip', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
-    // The long explanation is available on hover, not printed in the panel.
-    const detail = screen.getByTitle(
-      /Scanned 40 recorded events over 2 turns and 2 attempts\. Net Git diff is not read here\./,
-    );
-    expect(detail).toBeInTheDocument();
-    expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
   });
 
   it('discloses a capped scan instead of calling it the whole history', async () => {
@@ -332,45 +341,12 @@ describe('FileActivity', () => {
     const input = screen.getByPlaceholderText('Filter by path…');
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(await screen.findByText('No file matches this search and filter.')).toBeInTheDocument();
-  });
-
-  it('keeps a long basename inside the row instead of overflowing it', async () => {
-    const longName = `${'extremely_long_generated_module_name_'.repeat(3)}.tsx`;
-    mockedActivity.mockResolvedValue(
-      view({
-        files: [
-          {
-            ...view().files[0],
-            path: `/workspace/src/deep/nested/${longName}`,
-            name: longName,
-          },
-        ],
-      }),
+    // The path search reached the server once typing paused.
+    expect(mockedActivity).toHaveBeenCalledWith(
+      'job-2',
+      expect.objectContaining({ q: 'zzz' }),
+      expect.anything(),
     );
-    renderSection();
-    const name = await screen.findByText(longName);
-    // The name is allowed to truncate and shrink within the row, never to
-    // force the row (and the page) wider than the panel.
-    expect(name.className).toContain('truncate');
-    // The bound is what keeps one huge name from widening the row.
-    expect(name.className).toContain('max-w-full');
-    expect(name.className).toContain('shrink-0');
-    const row = name.closest('button');
-    expect(row).not.toBeNull();
-    expect(row?.getAttribute('title')).toBe(`/workspace/src/deep/nested/${longName}`);
-  });
-
-  it('keeps the full path addressable while the row stays one line', async () => {
-    renderSection();
-    const name = await screen.findByText('app.ts');
-    const row = name.closest('button');
-    // The toggle carries the whole path for hover, a long-press and a reader.
-    expect(row).toHaveAttribute('title', '/workspace/src/app.ts');
-    expect(row).toHaveAttribute('aria-label', 'Show operations on app.ts');
-    const long = screen.getByText('notes 深い.md');
-    expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
-    // A directory is dimmed and the name is what stands out.
-    expect(long.className).toContain('font-medium');
   });
 
   it('draws the Chinese strings under the Chinese locale', async () => {
@@ -472,26 +448,35 @@ describe('pagination and refresh', () => {
   });
 
   it('drops a file page that resolves after the search changed', async () => {
-    let release: (value: FileActivityApi | null) => void = () => {};
-    const delayed = new Promise<FileActivityApi | null>((resolve) => {
-      release = resolve;
+    // The first read (the empty search) is held until the new search's read
+    // has started, resolved and been drawn; only then does its page arrive.
+    let releaseStale: (value: FileActivityApi | null) => void = () => {};
+    const stale = new Promise<FileActivityApi | null>((resolve) => {
+      releaseStale = resolve;
     });
-    mockedActivity.mockResolvedValueOnce(view());
-    mockedActivity.mockReturnValueOnce(delayed);
-    renderSection();
-    await screen.findByText('app.ts');
-    const input = screen.getByPlaceholderText('Filter by path…');
-    fireEvent.change(input, { target: { value: 'zzz' } });
-    // Answer the *second* read (the searched one) before the first resolves.
+    mockedActivity.mockReturnValueOnce(stale);
     mockedActivity.mockResolvedValueOnce(
       view({
-        files: [],
-        q: 'zzz',
-        filter_counts: { all: 0, read: 0, written: 0, searched: 0, images: 0 },
+        q: 'fresh',
+        files: [{ ...view().files[0], path: '/workspace/src/fresh.ts', name: 'fresh.ts' }],
       }),
     );
-    release(view({ files: [view().files[1]], q: '' }));
-    await waitFor(() => expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument());
+    renderSection();
+    fireEvent.change(screen.getByPlaceholderText('Filter by path…'), {
+      target: { value: 'fresh' },
+    });
+    expect(await screen.findByText('fresh.ts')).toBeInTheDocument();
+    expect(mockedActivity).toHaveBeenCalledTimes(2);
+    expect(mockedActivity.mock.calls[1][1]).toMatchObject({ q: 'fresh' });
+
+    await act(async () => {
+      releaseStale(view());
+      await stale;
+    });
+    // The stale page's rows never appear, and the new search's rows stay.
+    expect(screen.queryByText('app.ts')).not.toBeInTheDocument();
+    expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument();
+    expect(screen.getByText('fresh.ts')).toBeInTheDocument();
   });
 
   it('re-reads when the conversation view asks it to refresh', async () => {
@@ -786,25 +771,6 @@ describe('compact bounded panel', () => {
     );
     // A selection is announced, and the control is a group rather than a menu.
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
-  it('keeps the whole row focusable and the toggle keyboard-operable', async () => {
-    renderSection();
-    await screen.findByText('app.ts');
-    const toggle = screen.getByLabelText('Show operations on app.ts');
-    toggle.focus();
-    expect(toggle).toHaveFocus();
-    fireEvent.keyDown(toggle, { key: 'Enter', code: 'Enter' });
-    fireEvent.click(toggle);
-    expect(
-      await screen.findByRole('list', {
-        name: 'Recorded operations on /workspace/src/app.ts',
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Hide operations on app.ts')).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
   });
 });
 

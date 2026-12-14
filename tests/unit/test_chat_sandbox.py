@@ -421,6 +421,10 @@ def test_create_command_has_stable_identity_and_no_chat_state_mount_or_secret():
 
     assert command[:2] == ["docker", "create"]
     assert command[command.index("--name") + 1] == spec.container_name
+    assert spec.container_name == _spec().container_name
+    assert spec.container_name.startswith("freeinference-chat-")
+    assert "athr_01" not in spec.container_name
+    assert "asbx_01" not in spec.container_name
     assert "--rm" not in command
     assert "--mount" not in command
     assert "--volume" not in command
@@ -751,15 +755,17 @@ def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch
     assert marks.stat().st_mode & 0o777 == 0o660
 
 
-@pytest.mark.parametrize("namespace", ["this-stack", "sibling-stack", ""])
-@pytest.mark.parametrize("inspect_fails", [False, True])
+@pytest.mark.parametrize(
+    ("namespace", "inspect_fails"),
+    [("this-stack", False), ("this-stack", True), ("sibling-stack", True), ("", True)],
+)
 def test_listing_keeps_owned_containers_and_leaves_foreign_and_unlabelled_ones(
     monkeypatch, namespace, inspect_fails
 ):
     """Ownership is the namespace label; another stack's or no label is not adopted.
 
     Such a container is left alone rather than inspected and claimed: a foreign
-    inspect would hang on a wedged Kata shim.
+    inspect would hang on a wedged Kata shim, so here it would fail the listing.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()
@@ -808,16 +814,6 @@ def test_retained_storage_preflight_reads_daemon_root_without_mounting_it(monkey
 
     with pytest.raises(SandboxError, match="expected retained storage"):
         manager.require_docker_data_root("/var/lib/docker")
-
-
-def test_container_name_is_stable_but_does_not_embed_thread_or_sandbox_id():
-    first = _spec().container_name
-    second = _spec().container_name
-
-    assert first == second
-    assert first.startswith("freeinference-chat-")
-    assert "athr_01" not in first
-    assert "asbx_01" not in first
 
 
 @pytest.mark.parametrize(
@@ -1422,24 +1418,7 @@ def test_a_member_pipe_joins_two_member_execs_without_a_shared_file(monkeypatch,
     assert "--interactive" not in source_exec and "--interactive" in target_exec
     assert source_exec[source_exec.index("--workdir") + 2] == "sha256:container-one"
 
-
-def test_a_failed_member_pipe_reports_each_side(monkeypatch, tmp_path):
-    docker = tmp_path / "docker"
-    docker.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "args = sys.argv[2:]\n"
-        "while args[0].startswith('-'):\n"
-        "    if args.pop(0) in ('--user', '--workdir', '--env'):\n"
-        "        args.pop(0)\n"
-        "args.pop(0)\n"
-        "os.execvp(args[0], args)\n"
-    )
-    docker.chmod(0o755)
-    spec = replace(_spec(), resident_slot_capacity=4)
-    manager = ChatSandboxManager(ContainerBackend(image="img", docker_binary=str(docker)))
-    monkeypatch.setattr(manager.exact, "require", lambda _spec: _running(spec))
-
+    # A failed target is reported on its own side, and its closed pipe ends the source.
     source, target = manager.pipe_member_exec(
         spec,
         source_argv=["/bin/sh", "-c", "yes"],
@@ -2647,6 +2626,7 @@ class TestSandboxActionFacts:
 
     def test_a_later_action_overwrites_an_earlier_weaker_one(self):
         facts = SandboxActionFacts()
+        assert facts.container_action == "unknown"
 
         facts.note("reuse")
         facts.note("start")

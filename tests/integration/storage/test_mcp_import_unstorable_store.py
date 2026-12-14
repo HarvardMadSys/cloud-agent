@@ -1,9 +1,9 @@
 """A pasted configuration PostgreSQL cannot store is refused before it reaches the database.
 
-The route tests pin the refusal against an in-memory store. This saves the same
-pastes through the real routes into PostgreSQL, where each one failed the
-insert as a 500 or, sealed into a secret, was stored and could never be sent,
-and checks that a clean paste still saves.
+The route tests pin the refusal of every field against an in-memory store. This
+saves a paste of each kind through the real routes into PostgreSQL -- one in a
+plain column, which failed the insert as a 500, and one in a secret, which was
+sealed, stored and could never be sent -- and checks that a clean paste still saves.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-mcp-import-text"
 _IMPORT = "/v1/agent/mcp/connections/import"
+#: A plain column and a sealed secret: the two ways PostgreSQL failed such a paste.
+_STORED_AS = [field for field in FIELDS if field.id in {"label", "secret-env-value"}]
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +61,7 @@ async def _labels(store: Any) -> list[str]:
 
 
 @pytest.mark.parametrize(("character", "what"), CHARACTERS)
-@pytest.mark.parametrize(("document", "where"), FIELDS)
+@pytest.mark.parametrize(("document", "where"), _STORED_AS)
 async def test_a_paste_postgres_cannot_store_saves_nothing(
     job_store, document: Any, where: str, character: str, what: str
 ) -> None:

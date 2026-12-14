@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import weakref
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock
@@ -110,8 +111,6 @@ def _only(background: bool, *rows: tuple[str, bool, bool]) -> list[_Stage]:
 
 _STAGES = [
     *_shared(
-        ("storage", False, False),
-        ("async_client", False, False),
         ("listen", True, False),
         ("measurement_writer", True, True),
         ("reset_writer", True, True),
@@ -119,6 +118,10 @@ _STAGES = [
     ),
     *_only(
         True,
+        # The first two fail before startup reads the background flag, so one
+        # mode stands for both.
+        ("storage", False, False),
+        ("async_client", False, False),
         ("source_control", True, False),
         ("compute_run", True, False),
         ("mcp_catalog_run", True, False),
@@ -231,8 +234,13 @@ def _prepare(
     host_error: str | None = None,
     pool_error: str | None = None,
     maintenance_error: str | None = None,
+    freeze_heap: bool = False,
 ) -> _Prepared:
     events: list[str] = []
+    if not freeze_heap:
+        # Its full collection of this process's heap costs each startup about
+        # 0.35 s; only the test of the freeze needs it.
+        monkeypatch.setattr(lifespan_module, "_startup_heap_frozen", nullcontext)
     clients: list[_Client] = []
     resets: list[int] = []
     writer_resets: list[int] = []
@@ -509,7 +517,7 @@ async def test_startup_freezes_the_heap_and_shutdown_releases_it(
     startup's freeze must end with its shutdown rather than pile up.
     """
     for _ in range(2):
-        prepared = _prepare(monkeypatch)
+        prepared = _prepare(monkeypatch, freeze_heap=True)
         garbage = _Cycle()
         reclaimed = weakref.ref(garbage)
         async with lifespan(prepared.app, background=True):

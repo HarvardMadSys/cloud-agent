@@ -68,7 +68,7 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
 import SessionsPage from './page';
-import { formatCpuSeconds, formatMemoryBytes } from '../runs/presentTurnResources';
+import { formatMemoryBytes } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
@@ -144,14 +144,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('turn level', () => {
-  it('lists turns, not sessions, and reads nothing at the session level', async () => {
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    expect(screen.getByRole('button', { name: 'Turns', pressed: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sessions', pressed: false })).toBeInTheDocument();
-    expect(getAdminConversations).not.toHaveBeenCalled();
-  });
-
   it('displays physical hosts and counts machines instead of runner deployments', async () => {
     vi.mocked(getAdminRuns).mockResolvedValue(
       page([run({ hosts: ['gpu-box', 'gpu-box-kata'], physical_hosts: ['gpu-box'] })]),
@@ -194,12 +186,20 @@ describe('turn level', () => {
     expect(getAdminRuns).not.toHaveBeenCalled();
   });
 
-  it('defaults to an anchored seven-day window and exposes working admin sections', async () => {
+  it('defaults to turns in an anchored seven-day window and exposes working admin sections', async () => {
     render(<SessionsPage />);
     expect(await screen.findByTitle('job-1')).toHaveAttribute('href', '/admin/runs/job-1');
+    // Turns, not sessions: nothing is read at the session level.
+    expect(screen.getByRole('button', { name: 'Turns', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sessions', pressed: false })).toBeInTheDocument();
+    expect(getAdminConversations).not.toHaveBeenCalled();
     // One line per turn: its number and its session, the run ID one hover away.
     expect(screen.getByTitle('job-1')).toHaveTextContent('Turn 2');
     expect(within(row('job-1')).getByText('Inspect parser')).toBeInTheDocument();
+    // A run with no whole-turn summary says it has none, rather than showing a zero.
+    expect(within(row('job-1')).getAllByText('Not collected')).toHaveLength(3);
+    expect(within(row('job-1')).queryByText('0 B')).not.toBeInTheDocument();
+    expect(within(row('job-1')).queryByText('0 CPU-s')).not.toBeInTheDocument();
     const filters = vi.mocked(getAdminRuns).mock.calls[0][0];
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86_400_000);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
@@ -243,6 +243,9 @@ describe('turn level', () => {
     vi.mocked(getAdminRuns).mockResolvedValue(page());
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
+    // The link opens the turn level and reads nothing at the session level.
+    expect(screen.getByRole('button', { name: 'Turns', pressed: true })).toBeInTheDocument();
+    expect(getAdminConversations).not.toHaveBeenCalled();
     // The linked window replaces the seven-day default, and the identities the
     // usage row was grouped by travel with it.
     expect(vi.mocked(getAdminRuns).mock.calls[0][0]).toMatchObject({
@@ -363,35 +366,12 @@ describe('turn level', () => {
     });
   });
 
-  it('applies filters and paginates with the same window and filter scope', async () => {
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    vi.mocked(getAdminRuns)
-      .mockResolvedValueOnce(page([run()], 'cursor-2'))
-      .mockResolvedValueOnce(page([run({ id: 'job-2', title: 'Second run' })]));
-    chooseOption(screen.getByLabelText('Turn result'), 'failed');
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
-    await screen.findByTitle('job-2');
-    expect(getAdminRuns).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        state: 'failed',
-        cursor: 'cursor-2',
-        since: page().since,
-        until: page().until,
-      }),
-      expect.any(AbortSignal),
-    );
-    expect(screen.getByTitle('job-1')).toBeInTheDocument();
-    // Each turn names its own session, on its own row.
-    expect(within(row('job-2')).getByText('Second run')).toBeInTheDocument();
-  });
-
-  it('keeps the queued filter and badge across pages', async () => {
+  it('applies filters and paginates with the same window, filter scope and state badge', async () => {
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
     vi.mocked(getAdminRuns)
       .mockResolvedValueOnce(page([run({ state: 'queued' })], 'group-cursor'))
-      .mockResolvedValueOnce(page([run({ id: 'job-2', state: 'queued' })]));
+      .mockResolvedValueOnce(page([run({ id: 'job-2', title: 'Second run', state: 'queued' })]));
     chooseOption(screen.getByLabelText('Turn result'), 'queued');
     fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
     await screen.findByTitle('job-2');
@@ -408,6 +388,9 @@ describe('turn level', () => {
       }),
       expect.any(AbortSignal),
     );
+    expect(screen.getByTitle('job-1')).toBeInTheDocument();
+    // Each turn names its own session, on its own row.
+    expect(within(row('job-2')).getByText('Second run')).toBeInTheDocument();
     const table = within(screen.getByRole('table'));
     expect(table.getAllByText('queued')).toHaveLength(2);
   });
@@ -521,25 +504,18 @@ describe('turn level', () => {
 });
 
 describe('turn level resource cells', () => {
-  it('shows CPU and the sampled memory peak for a measured run', async () => {
-    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ resource_summary: runSummary() })]));
-    render(<SessionsPage />);
-    await screen.findByTitle('job-1');
-    expect(within(row('job-1')).getByText(`${formatCpuSeconds(80_000_000)}`)).toBeInTheDocument();
-    expect(
-      within(row('job-1')).getByText(`${formatMemoryBytes(1_288_490_189)} \u00b7 sampled`),
-    ).toBeInTheDocument();
-    // An unsupported I/O metric does not make the row read as a zero.
-    expect(screen.queryByText(/^0 B$/)).not.toBeInTheDocument();
-  });
-
-  it('never leaves the previous run\u2019s resource cell beside a new selection', async () => {
+  it('shows a measured run\u2019s CPU and sampled memory peak, and never leaves them beside a new selection', async () => {
     vi.mocked(getAdminRuns)
       .mockResolvedValueOnce(page([run({ resource_summary: runSummary() })]))
       .mockResolvedValueOnce(page([run({ resource_summary: null })]));
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
     expect(within(row('job-1')).getByText('80 CPU-s')).toBeInTheDocument();
+    expect(
+      within(row('job-1')).getByText(`${formatMemoryBytes(1_288_490_189)} \u00b7 sampled`),
+    ).toBeInTheDocument();
+    // An unsupported I/O metric does not make the row read as a zero.
+    expect(screen.queryByText(/^0 B$/)).not.toBeInTheDocument();
 
     // A filter change replaces the page; the old numbers must go with it.
     chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');

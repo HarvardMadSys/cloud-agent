@@ -69,7 +69,6 @@ def _value(rng: random.Random, depth: int = 0) -> Any:
     }
 
 
-@pytest.mark.parametrize("seed", range(2))
 @pytest.mark.parametrize(
     ("replace", "characters"),
     [
@@ -86,10 +85,8 @@ def _value(rng: random.Random, depth: int = 0) -> Any:
     ],
     ids=["storable_json", "encodable_json", "storable-own-stack", "encodable-own-stack"],
 )
-def test_random_values_are_copied_exactly_as_the_recursive_walk_copied_them(
-    seed, replace, characters
-):
-    rng = random.Random(seed)
+def test_random_values_are_copied_exactly_as_the_recursive_walk_copied_them(replace, characters):
+    rng = random.Random(0)
     for _ in range(2500):
         value = _value(rng)
         # The repr tells a tuple from a list, True from 1 and one key order

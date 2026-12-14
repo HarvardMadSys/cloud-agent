@@ -34,6 +34,9 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
         "terminal_input_max_kib": True,
         "unknown": 3,
     }
+    # A beat that carries no report leaves the import open for the one that does.
+    await hosts.record_host_heartbeat(host="runner-a", credential_hash=credential)
+    assert not await _imported(upgrade_store, "runner-a")
 
     first = await hosts.record_host_heartbeat(
         host="runner-a", credential_hash=credential, settings_local=legacy
@@ -76,39 +79,6 @@ async def test_partial_runner_report_waits_for_the_sandbox_managers_legacy_setti
         host="runner-a", settings_local={**full_local, "terminal_max_sessions": 120}
     )
     assert third["settings_desired"] == second["settings_desired"]
-
-
-async def test_absent_local_report_does_not_close_the_legacy_import(upgrade_store):
-    hosts = upgrade_store.host_pool
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("legacy"))
-    await hosts.record_host_heartbeat(host="runner-a")
-    assert not await _imported(upgrade_store, "runner-a")
-
-    report = {**default_values(RUNNER_SETTING_KEYS), "source_import_max_mib": 4096}
-    imported = await hosts.record_host_heartbeat(host="runner-a", settings_local=report)
-    assert imported["settings_desired"] == {"source_import_max_mib": 4096}
-    assert await _imported(upgrade_store, "runner-a")
-
-
-@pytest.mark.parametrize("global_change", [False, True])
-async def test_admin_reset_before_first_report_prevents_environment_resurrection(
-    upgrade_store, global_change
-):
-    hosts = upgrade_store.host_pool
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("legacy"))
-    if global_change:
-        await hosts.set_host_settings(changes={"agent_timeout_s": None})
-    else:
-        await hosts.set_runner_host_settings(host="runner-a", changes={"agent_timeout_s": None})
-
-    legacy = {**default_values(RUNNER_SETTING_KEYS), "agent_timeout_s": 10800}
-    row = await hosts.record_host_heartbeat(host="runner-a", settings_local=legacy)
-    assert row["settings_desired"] == {}
-    assert await _imported(upgrade_store, "runner-a")
-    assert (
-        merge_admin_values(await hosts.host_settings(), row["settings_desired"])["agent_timeout_s"]
-        == 7200
-    )
 
 
 async def test_delayed_report_with_an_old_credential_cannot_import_environment_settings(

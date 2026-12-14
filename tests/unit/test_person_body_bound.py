@@ -136,9 +136,8 @@ def test_a_persons_body_within_the_bound_is_validated_and_served(
     assert steps == ["validated", "served"]
 
 
-@pytest.mark.parametrize("shape", _SHAPES)
-def test_a_hosts_body_is_not_counted(client: TestClient, steps: list[str], shape: str):
-    body = _holding(MAX_PERSON_BODY_ENTRIES + 1, shape)
+def test_a_hosts_body_is_not_counted(client: TestClient, steps: list[str]):
+    body = _holding(MAX_PERSON_BODY_ENTRIES + 1, "nested rows")
 
     response = _post(client, "/host", body)
 

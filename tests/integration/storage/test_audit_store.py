@@ -239,8 +239,10 @@ async def test_a_row_stores_what_it_acted_on_and_its_outcome(
         store, action="agent.local_account.reject", target_user_id="new-1", reason="not a member"
     )
 
+    # Three rows: a failed action is recorded rather than skipped.
     reject, start, delete = await log.list_admin_actions(limit=10)
 
+    assert start["success"] is False
     assert (delete["target_type"], delete["target_id"]) == ("sandbox", "asbx_1")
     assert (delete["outcome"], delete["correlation_id"]) == ("requested", "req-1")
     assert delete["result"] is None

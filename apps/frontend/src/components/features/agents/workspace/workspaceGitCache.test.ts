@@ -37,18 +37,7 @@ beforeEach(() => {
 });
 
 describe('workspace Git cache', () => {
-  it('reuses one full view when the Changes panel is reopened', async () => {
-    vi.mocked(getAgentJobGit).mockResolvedValue(view());
-
-    const first = await loadWorkspaceGit(target('job-one'));
-    const reopened = await loadWorkspaceGit(target('job-one'));
-
-    expect(reopened).toBe(first);
-    expect(getAgentJobGit).toHaveBeenCalledTimes(1);
-    expect(getAgentJobGitMetadata).not.toHaveBeenCalled();
-  });
-
-  it('coalesces concurrent Fork siblings sharing a workspace revision', async () => {
+  it('coalesces concurrent Fork siblings sharing a workspace revision and reuses that view when the Changes panel is reopened', async () => {
     let resolve!: (result: AgentGitWorkspaceApi) => void;
     vi.mocked(getAgentJobGit).mockImplementation(
       () => new Promise<AgentGitWorkspaceApi>((done) => (resolve = done)),
@@ -61,6 +50,13 @@ describe('workspace Git cache', () => {
 
     await expect(first).resolves.toEqual(view());
     await expect(sibling).resolves.toEqual(view());
+
+    // A reopen that missed the cache would read again and get another object.
+    vi.mocked(getAgentJobGit).mockResolvedValue(view());
+    const reopened = await loadWorkspaceGit(target('job-one'));
+    expect(reopened).toBe(await first);
+    expect(getAgentJobGit).toHaveBeenCalledTimes(1);
+    expect(getAgentJobGitMetadata).not.toHaveBeenCalled();
   });
 
   it('invalidates on revision change and evicts rejected reads', async () => {

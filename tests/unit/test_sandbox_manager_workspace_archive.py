@@ -80,6 +80,10 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
     assert response.headers["content-type"] == "application/gzip"
     assert response.headers["content-length"] == str(len(response.content))
     assert response.headers["cache-control"] == "no-store"
+    # Compressed at the fastest level: the owner waits for the whole archive,
+    # and the limit is on the export. RFC 1952 XFL, byte 8: 4 marks level 1,
+    # and 0 every level from 2 to 8.
+    assert response.content[8] == 4
     with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.content))) as archive:
         hello = archive.extractfile("workspace/hello.py")
         assert hello is not None
@@ -115,26 +119,6 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
     ]
     assert ("operation_opened", "athr_source") in supervisor.calls
     assert ("operation_closed", "athr_source", "operation-token") in supervisor.calls
-
-
-@pytest.mark.asyncio
-async def test_the_download_is_compressed_at_the_fastest_gzip_level():
-    """The owner waits for the whole archive, and the limit is on the export."""
-    supervisor = SharedSupervisor()
-
-    def export_archive(_spec, _path, destination, *, max_bytes):
-        destination.write(_workspace_tar())
-        return 0
-
-    supervisor.workspace_backend.manager.export_archive = export_archive
-    async with AsyncClient(
-        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
-    ) as client:
-        response = await client.get("/workspaces/athr_source/archive", headers=_HEADERS)
-
-    assert response.status_code == 200, response.text
-    # RFC 1952 XFL, byte 8: 4 marks level 1, and 0 every level from 2 to 8.
-    assert response.content[8] == 4
 
 
 @pytest.mark.asyncio

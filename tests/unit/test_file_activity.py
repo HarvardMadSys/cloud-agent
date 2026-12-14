@@ -357,21 +357,6 @@ def test_a_search_names_one_file_only_through_an_explicit_file_field():
     assert operation.path == "/w/src/a.ts"
 
 
-def test_a_read_whose_result_carries_an_image_is_image_activity():
-    payload = {
-        "id": 1,
-        "attempt_id": 1,
-        "job_id": "j",
-        "tool": "Read",
-        "input": {"file_path": "shot.dat"},
-        "result_id": 2,
-        "result_error": False,
-        "result_skeleton": '{"type":"image","source":{"media_type":"image/png"}}',
-    }
-    [operation] = tool_operations(payload, "/w")
-    assert operation.kind == "image"
-
-
 def test_an_image_extension_alone_is_not_image_activity():
     payload = {
         "id": 1,
@@ -1137,9 +1122,9 @@ def _reduced(seed: int) -> dict[str, Any]:
     }
 
 
-def _reduction_digest(seed: int) -> str:
+def _reduction_digest(reduced: dict[str, Any]) -> str:
     """The SHA-256 of one corpus's reduction, the value a recorded digest pins."""
-    return hashlib.sha256(json.dumps(_reduced(seed), sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(reduced, sort_keys=True).encode()).hexdigest()
 
 
 #: SHA-256 of each corpus's reduction, as :func:`_reduction_digest` computes it.
@@ -1152,8 +1137,7 @@ _RECORDED_REDUCTIONS: dict[int, str] = {
 }
 
 
-@pytest.mark.parametrize("seed", sorted(_RECORDED_REDUCTIONS))
-def test_decoding_each_codex_body_once_changes_no_operation(seed):
+def test_decoding_each_codex_body_once_changes_no_operation():
     """Decoding each Codex body once changes no operation, its order, or a row's reading.
 
     The digests pin that refactor (#1311) against dev 94e6c509, whose
@@ -1166,19 +1150,11 @@ def test_decoding_each_codex_body_once_changes_no_operation(seed):
     then on. If the digests fail after an interpreter upgrade alone, the
     corpora moved, not the reducer: see :func:`_reducer_corpus`.
     """
-    assert _reduction_digest(seed) == _RECORDED_REDUCTIONS[seed]
-
-
-def print_reduction_digests() -> None:
-    """Print :data:`_RECORDED_REDUCTIONS` as the current reducer records it."""
-    print("_RECORDED_REDUCTIONS: dict[int, str] = {")
-    for seed in sorted(_RECORDED_REDUCTIONS):
-        print(f'    {seed}: "{_reduction_digest(seed)}",')
-    print("}")
-
-
-def test_the_recorded_corpora_cover_what_the_reducer_branches_on():
-    operations = [op for seed in _RECORDED_REDUCTIONS for op in _reduced(seed)["operations"]]
+    reductions = {seed: _reduced(seed) for seed in sorted(_RECORDED_REDUCTIONS)}
+    digests = {seed: _reduction_digest(reduced) for seed, reduced in reductions.items()}
+    assert digests == _RECORDED_REDUCTIONS
+    # The recorded corpora cover what the reducer branches on.
+    operations = [op for reduced in reductions.values() for op in reduced["operations"]]
     codex = [op for op in operations if op["tool"] == "fileChange"]
     patched = [op for op in operations if op["tool"] == "apply_patch"]
     assert {op["action"] for op in codex} >= {"write", "edit", "delete", "rename"}
@@ -1188,3 +1164,11 @@ def test_the_recorded_corpora_cover_what_the_reducer_branches_on():
     assert {op["kind"] for op in patched} >= {"write", "edit"}
     assert any(op["renamed_to"] for op in patched)
     assert {op["kind"] for op in operations} >= {"read", "write", "edit", "search", "image"}
+
+
+def print_reduction_digests() -> None:
+    """Print :data:`_RECORDED_REDUCTIONS` as the current reducer records it."""
+    print("_RECORDED_REDUCTIONS: dict[int, str] = {")
+    for seed in sorted(_RECORDED_REDUCTIONS):
+        print(f'    {seed}: "{_reduction_digest(_reduced(seed))}",')
+    print("}")

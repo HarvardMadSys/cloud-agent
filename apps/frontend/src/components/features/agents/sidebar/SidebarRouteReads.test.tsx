@@ -144,12 +144,6 @@ async function moveTo(view: ReturnType<typeof render>, pathname: string) {
   await act(async () => {});
 }
 
-it('prefetches neither the archive nor a conversation', async () => {
-  await shown();
-  expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('data-prefetch', 'false');
-  expect(screen.getByRole('link', { name: 'Task b' })).toHaveAttribute('data-prefetch', 'false');
-});
-
 it('reads neither list on a conversation switch while the change stream flows', async () => {
   setAgentPushLive(true);
   const view = await shown();
@@ -161,6 +155,9 @@ it('reads neither list on a conversation switch while the change stream flows', 
 
 it('reads both lists on a conversation switch while the change stream is down', async () => {
   const view = await shown();
+  // Neither the archive nor a conversation is prefetched.
+  expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('data-prefetch', 'false');
+  expect(screen.getByRole('link', { name: 'Task b' })).toHaveAttribute('data-prefetch', 'false');
   await moveTo(view, '/b');
   await waitFor(() => expect(api.projects).toHaveBeenCalledOnce());
   expect(api.list).toHaveBeenCalled();

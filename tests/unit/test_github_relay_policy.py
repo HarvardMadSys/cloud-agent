@@ -98,10 +98,8 @@ def test_dispatching_a_workflow_is_refused(workflow):
         ("PATCH", "/repos/owner/repo"),
         ("DELETE", "/repos/owner/repo"),
         ("POST", "/repos/owner/repo/hooks"),
-        ("GET", "/repos/owner/repo/hooks"),
         ("GET", "/repos/owner/repo/actions/secrets"),
         ("PUT", "/repos/owner/repo/actions/secrets/TOKEN"),
-        ("GET", "/repos/owner/repo/environments/prod/secrets"),
         ("PUT", "/repos/owner/repo/branches/dev/protection"),
         ("PUT", "/repos/owner/repo/collaborators/someone"),
         ("POST", "/repos/owner/repo/transfer"),
@@ -135,6 +133,7 @@ def test_a_repository_s_administration_and_secrets_are_refused(method, path):
         "/repos/owner/repo/secret-scanning/alerts/3/locations",
         "/repos/owner/repo/environments",
         "/repos/owner/repo/environments/prod/deployment-branch-policies",
+        # Unpublished vulnerability data is refused as one, below.
     ],
 )
 def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path):

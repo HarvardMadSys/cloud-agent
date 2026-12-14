@@ -18,7 +18,6 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
@@ -216,14 +215,12 @@ async def test_a_read_is_shared_within_its_own_deployment_only() -> None:
     assert control.reads == 2
 
 
-@pytest.mark.parametrize("snapshots", [False, True])
-def test_without_a_shared_read_every_ask_reads(snapshots: bool) -> None:
+def test_without_a_shared_read_every_ask_reads() -> None:
     """A process that keeps none (the relay, a test app) reads for each ask, as before."""
     storage = _storage()
     app = _app(storage, _Clock())
-    if not snapshots:
-        app.state.host_policy_snapshots = None
+    app.state.host_policy_snapshots = None
     with TestClient(app) as client:
         for _ in range(3):
             client.post(POLICY, json={})
-    assert _reads(storage) == (1 if snapshots else 3)
+    assert _reads(storage) == 3

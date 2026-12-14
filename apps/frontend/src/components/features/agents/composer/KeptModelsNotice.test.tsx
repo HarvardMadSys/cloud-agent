@@ -55,7 +55,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('KeptModelsNotice', () => {
-  it('offers the new models where tasks start', async () => {
+  it('offers the new models where tasks start, adds one to the connection and tells the composer to read its models again', async () => {
+    const changed = vi.fn();
+    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
     render(<KeptModelsNotice config={config()} />);
     const notice = await screen.findByRole('region', { name: 'New models are available' });
     // Its title says what these are: one connection's models get no title of their own.
@@ -69,6 +71,12 @@ describe('KeptModelsNotice', () => {
       'href',
       '/settings/models#settings-connections',
     );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
+
+    await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_1', 'kept-b'));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
   });
 
   it('names each connection when it offers models for more than one', async () => {
@@ -92,18 +100,6 @@ describe('KeptModelsNotice', () => {
 
     fireEvent.click(within(second).getByRole('button', { name: 'Add kept-b' }));
     await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_2', 'kept-b'));
-  });
-
-  it('adds one to the connection and tells the composer to read its models again', async () => {
-    const changed = vi.fn();
-    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    render(<KeptModelsNotice config={config()} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Add kept-b' }));
-
-    await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_1', 'kept-b'));
-    await waitFor(() => expect(changed).toHaveBeenCalled());
-    window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
   });
 
   it('sets the shown models aside in this browser, and still shows a newer one', async () => {

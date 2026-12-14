@@ -44,6 +44,12 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         "A server or autoscaling still uses this account; remove the server, "
         "or choose another account for autoscaling, first.",
     ),
+    ConflictCode.SETUP_CONNECTION_IN_USE: (
+        409,
+        "Server setup's saved settings reach the control-plane machine with this "
+        "SSH key, for a setup still being prepared and for the next run; run "
+        "Configure automatically with another key first.",
+    ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: (
         409,
         "This resource already belongs to a managed allocation.",

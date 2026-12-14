@@ -83,6 +83,7 @@ const FIXED: Record<string, string> = {
   'agent.local_broadcast.cancel': 'Cancelled a scheduled mail to accounts',
   'agent.compute.profile.automatic_create': 'Prepared server setups automatically',
   'agent.compute.cloudlab_defaults.set': 'Changed CloudLab defaults',
+  'agent.compute.chameleon_defaults.set': 'Changed Chameleon defaults',
   'agent.compute.allocation.policy': "Changed a server's lease policy",
   'agent.compute.server.add': 'Requested a new server',
   'agent.compute.server.preflight': 'Requested a check of a server before adding it',

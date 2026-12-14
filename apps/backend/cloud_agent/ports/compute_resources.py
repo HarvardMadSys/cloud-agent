@@ -80,7 +80,7 @@ class ComputeResourceRepository(Protocol):
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:
-        """Replace one provider's defaults without disturbing other providers."""
+        """Replace one provider's defaults; Server setup's only while its SSH key exists."""
         ...
 
     async def list_connections(self) -> list[dict[str, Any]]:

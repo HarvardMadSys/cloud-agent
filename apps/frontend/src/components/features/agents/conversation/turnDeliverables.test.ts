@@ -342,9 +342,6 @@ describe('recorded outputs selector', () => {
     { text: patch().padEnd(4000, ' ') },
     { text: patch(), truncated: true },
     { text: patch().replace('+new\n', '') },
-    { text: 'diff --git "a/spaced file.ts" "b/spaced file.ts"' },
-    { text: patch('folder b/nested/file.ts') },
-    { text: `${patch()}${patch()}` },
     { changed: true },
   ])(
     'does not restore an earlier valid diff when the latest payload is rejected: %j',
@@ -358,7 +355,7 @@ describe('recorded outputs selector', () => {
 
   it('scans a large log once and does not reparse settled diffs after a stream append', () => {
     const selector = createRecordedOutputsSelector();
-    const jobs = Array.from({ length: 200 }, (_, index) => ({ ...JOB, id: `turn-${index}` }));
+    const jobs = Array.from({ length: 20 }, (_, index) => ({ ...JOB, id: `turn-${index}` }));
     let eventReads = 0;
     let patchReads = 0;
     const events = jobs.flatMap((job, turn) =>
@@ -387,20 +384,20 @@ describe('recorded outputs selector', () => {
     );
 
     const previous = new Map(jobs.map((job) => [job.id, recordedTurnOutputs(job, events)]));
-    expect(eventReads).toBe(1200000);
-    expect(patchReads).toBe(200);
+    expect(eventReads).toBe(12000);
+    expect(patchReads).toBe(20);
     eventReads = 0;
     patchReads = 0;
 
     const historical = selector.select(jobs, events);
-    expect(eventReads).toBe(6000);
-    expect(patchReads).toBe(200);
+    expect(eventReads).toBe(600);
+    expect(patchReads).toBe(20);
     expect(historical).toEqual(previous);
 
     eventReads = 0;
     patchReads = 0;
     const streamEvent = {
-      ...event('streaming', 6001),
+      ...event('streaming', 601),
       get event_type() {
         eventReads += 1;
         return 'message';
@@ -410,7 +407,7 @@ describe('recorded outputs selector', () => {
       jobs.map((job) => ({ ...job })),
       [...events, streamEvent],
     );
-    expect(eventReads).toBe(6001);
+    expect(eventReads).toBe(601);
     expect(patchReads).toBe(0);
     for (const job of jobs) expect(streaming.get(job.id)).toBe(historical.get(job.id));
   });

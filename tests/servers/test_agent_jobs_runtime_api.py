@@ -1220,7 +1220,12 @@ async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
 async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_job(
     client: AsyncClient, store: FakeStorage
 ):
-    """A tool the first send was allowed to use is not re-authorised on a resend."""
+    """A tool the first send was allowed to use is not re-authorised on a resend.
+
+    Answering the resend first must not turn the mutable checks off. A
+    different key is a different submission: the disconnected connection that
+    a replay may ignore still refuses a job that has not been created.
+    """
     row = store.connect_mcp(user_id=_OWNER)
     body = _job_body(mcp_bindings=[_binding(row["id"])])
     headers = {"Idempotency-Key": "submit-1"}
@@ -1236,25 +1241,6 @@ async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_
     assert again.status_code == 201, again.text
     assert again.json()["id"] == first.json()["id"]
     assert len(store.jobs) == 1
-
-
-async def test_a_new_key_still_runs_the_checks_that_can_refuse_it(
-    client: AsyncClient, store: FakeStorage
-):
-    """Answering the resend first must not turn the mutable checks off.
-
-    A different key is a different submission: the disconnected connection
-    that a replay may ignore still refuses a job that has not been created.
-    """
-    row = store.connect_mcp(user_id=_OWNER)
-    body = _job_body(mcp_bindings=[_binding(row["id"])])
-
-    first = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-1"})
-    assert first.status_code == 201, first.text
-
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
-    )
 
     fresh = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-2"})
     assert fresh.status_code == 400, fresh.text

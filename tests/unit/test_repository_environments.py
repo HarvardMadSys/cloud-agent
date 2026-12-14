@@ -124,7 +124,8 @@ def test_environment_cipher_is_not_a_source_control_cipher():
     ],
 )
 def test_every_stream_chunk_boundary_redacts_known_values(value):
-    for offset in range(1, len(value)):
+    # The value's own edges are boundaries too, so a one-character value has two.
+    for offset in range(len(value) + 1):
         redactor = SecretRedactor({"TOKEN": value})
         output = redactor.feed("prefix " + value[:offset])
         output += redactor.feed(value[offset:] + " suffix")
@@ -678,15 +679,11 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
     credentials.token_for.assert_not_awaited()
 
 
-@pytest.mark.parametrize("legacy_value", ["false"])
-def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch, legacy_value):
+def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch):
     from cloud_agent import settings
     from cloud_agent.schemas import AgentConfigResponse
 
-    if legacy_value is None:
-        monkeypatch.delenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", legacy_value)
+    monkeypatch.setenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", "false")
     settings.reset_settings()
     try:
         settings.apply_settings(1, {"repository_environments_enabled": False})

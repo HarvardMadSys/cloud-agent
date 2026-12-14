@@ -363,35 +363,8 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     await assert_pool_idle(pool, "worker shutdown must return every pool connection")
 
 
-async def test_cancel_running_job_is_delivered_via_heartbeat(api):
-    """Owner cancel surfaces to the worker, which performs the transition."""
-    client, _store, _pool = api
-
-    created = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
-    )
-    job_id = created.json()["id"]
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
-    assert cancel.status_code == 200
-    assert cancel.json()["state"] == "running"
-    assert cancel.json()["cancel_requested"] is True
-
-    beat = await client.post(f"/v1/agent/worker/jobs/{job_id}/heartbeat", json={}, headers=auth)
-    assert beat.json()["cancel_requested"] is True
-
-    finish = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "cancelled"}, headers=auth
-    )
-    assert finish.status_code == 200
-    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
-
-
-async def test_cancel_running_job_is_delivered_with_the_next_event_upload(api):
-    """The upload route answers the owner's Stop over the real store, as the heartbeat does."""
+async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_upload(api):
+    """Owner cancel surfaces to the worker on both routes; the worker performs the transition."""
     client, _store, _pool = api
 
     created = await client.post(
@@ -408,10 +381,21 @@ async def test_cancel_running_job_is_delivered_with_the_next_event_upload(api):
 
     answers = [await client.post(batch, json={"events": [message(1)]}, headers=auth)]
     cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    assert cancel.status_code == 200
     assert cancel.json()["state"] == "running"
+    assert cancel.json()["cancel_requested"] is True
+    # The upload route answers the owner's Stop over the real store, as the heartbeat does.
     answers.append(await client.post(batch, json={"events": [message(2)]}, headers=auth))
+    beat = await client.post(f"/v1/agent/worker/jobs/{job_id}/heartbeat", json={}, headers=auth)
 
     assert [answer.status_code for answer in answers] == [201] * 2
     assert [answer.json()["cancel_requested"] for answer in answers] == [False, True]
+    assert beat.json()["cancel_requested"] is True
     events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
     assert [event["seq"] for event in events] == [1, 2]
+
+    finish = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "cancelled"}, headers=auth
+    )
+    assert finish.status_code == 200
+    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"

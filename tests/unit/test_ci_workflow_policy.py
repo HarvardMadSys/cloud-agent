@@ -145,6 +145,7 @@ def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[
 # The hosted-only cache warmer has its own workflow, so its completion cannot
 # delay the CI workflow's verdict used by publication.
 CACHE_WARMER = "pr-caches"
+SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 
 @pytest.mark.parametrize("fork", [True, False], ids=["fork", "same-repository"])
@@ -204,15 +205,18 @@ def test_the_cache_warmer_cannot_delay_ci() -> None:
     `pr-caches` runs dev's reviewed code on a hosted VM so that a pull request's
     caches match its own VM. Its separate workflow prevents a queued or slow
     hosted job from delaying the CI workflow's completion, which Publish waits
-    for even after CI Gate has passed.
+    for even after CI Gate has passed: an optional job in CI would still delay
+    that workflow-level signal, so Publish waits for the CI workflow alone.
     """
-    jobs = _document()["jobs"]
+    ci = _document()
+    jobs = ci["jobs"]
     document = _cache_document()
     triggers = document.get("on") or document[True]
     assert triggers == {"push": {"branches": ["dev"]}}
     assert document["permissions"] == {"contents": "read"}
     assert set(document["jobs"]) == {CACHE_WARMER}
     assert CACHE_WARMER not in jobs
+    assert document["name"] != ci["name"]
     warmer = document["jobs"][CACHE_WARMER]
     assert warmer["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
     assert warmer["runs-on"] == ["ubuntu-24.04"]
@@ -228,26 +232,20 @@ def test_the_cache_warmer_cannot_delay_ci() -> None:
     )
     assert build["with"]["push"] is False
     assert build["with"]["outputs"] == "type=cacheonly", "the warmer exports layers, never an image"
-
-
-def test_publication_waits_only_for_the_ci_workflow() -> None:
-    """An optional job in CI still delays its workflow-level publication signal."""
-    document = _document()
-    assert CACHE_WARMER not in document["jobs"]
-    assert _cache_document()["name"] != document["name"]
+    # What a cold hosted pull request imports (below).
+    assert build["with"]["file"] == "deploy/sandbox/Dockerfile.agent-sandbox"
+    assert build["with"]["cache-from"] == SANDBOX_CACHE
+    assert build["with"]["cache-to"] == f"{SANDBOX_CACHE},mode=max"
     publish = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())
-    triggers = publish.get("on") or publish[True]
-    assert triggers["workflow_run"]["workflows"] == [document["name"]]
-    assert triggers["workflow_run"]["types"] == ["completed"]
+    publish_triggers = publish.get("on") or publish[True]
+    assert publish_triggers["workflow_run"]["workflows"] == [ci["name"]]
+    assert publish_triggers["workflow_run"]["types"] == ["completed"]
     scripts = "\n".join(
         step.get("with", {}).get("script", "")
         for job in publish["jobs"].values()
         for step in job.get("steps", [])
     )
     assert set(re.findall(r"workflow_id:\s*'([^']+)'", scripts)) == {WORKFLOW.name}
-
-
-SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])
@@ -279,14 +277,6 @@ def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_enviro
                     runner_environment=runner_environment,
                 )
                 assert imported == expected, (name, cell["name"])
-    warmer = next(
-        step
-        for step in _cache_document()["jobs"][CACHE_WARMER]["steps"]
-        if "docker/build-push-action" in step.get("uses", "")
-    )
-    assert warmer["with"]["file"] == "deploy/sandbox/Dockerfile.agent-sandbox"
-    assert warmer["with"]["cache-from"] == SANDBOX_CACHE
-    assert warmer["with"]["cache-to"] == f"{SANDBOX_CACHE},mode=max"
 
 
 def test_the_gate_waits_for_every_ci_job() -> None:
@@ -423,55 +413,43 @@ def _syncs(text: str) -> list[str]:
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_dependency_sync_refuses_a_stale_lock(workflow: Path) -> None:
+def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock(
+    workflow: Path,
+) -> None:
     """A bare `uv sync` re-resolves a uv.lock that no longer matches pyproject.toml.
 
     The images install the committed lock as it stands, so a job that tested a
     fresh resolution would vouch for packages no image ships. `--locked` makes
-    that job fail instead, on every event and in every workflow. Each job that
-    syncs installs the uv CI pins, so every one of them judges the lock alike.
+    that job fail instead, on every event and in every workflow.
+
+    setup-uv without a `version` installs whichever uv release is newest that
+    day. The jobs that only `uv run` install uv too, and some hold more than a
+    read-only token while it runs: publication's cells beside `packages: write`
+    and the signing identity, CI's trusted cells on the persistent runners. So
+    every install names the one version CI pins, whether or not its job syncs,
+    and each job that syncs installs it once, so all of them judge the lock alike.
     """
     document = yaml.safe_load(workflow.read_text())
-    syncing = []
+    syncing, installing = [], []
     for name, job in document["jobs"].items():
         steps = job.get("steps", [])
+        installs = [step for step in steps if "astral-sh/setup-uv@" in str(step.get("uses", ""))]
+        for step in installs:
+            assert step.get("with", {}).get("version") == "${{ env.UV_VERSION }}", (
+                f"{workflow.name}: {name}"
+            )
+        installing += installs
         syncs = [command for step in steps for command in _syncs(str(step.get("run", "")))]
         for command in syncs:
             assert "--locked" in command.split(), f"{workflow.name}: {command}"
         if syncs:
             syncing.append(name)
-            installs = [step for step in steps if "astral-sh/setup-uv@" in step.get("uses", "")]
-            versions = [step.get("with", {}).get("version") for step in installs]
-            assert versions == ["${{ env.UV_VERSION }}"], f"{workflow.name}: {name}"
-            assert document["env"]["UV_VERSION"] == _document()["env"]["UV_VERSION"]
-    if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
-        assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
-
-
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_uv_install_is_the_release_ci_pins(workflow: Path) -> None:
-    """setup-uv without a `version` installs whichever uv release is newest that day.
-
-    The jobs that only `uv run` install uv too, and some hold more than a
-    read-only token while it runs: publication's cells beside `packages: write`
-    and the signing identity, CI's trusted cells on the persistent runners. So
-    every install names the one version CI pins, whether or not its job syncs.
-    """
-    document = yaml.safe_load(workflow.read_text())
-    installs = [
-        (name, step)
-        for name, job in document["jobs"].items()
-        for step in job.get("steps", [])
-        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
-    ]
-    for name, step in installs:
-        assert step.get("with", {}).get("version") == "${{ env.UV_VERSION }}", (
-            f"{workflow.name}: {name}"
-        )
-    if installs:
+            assert len(installs) == 1, f"{workflow.name}: {name}"
+    if installing:
         assert document["env"]["UV_VERSION"] == _document()["env"]["UV_VERSION"]
     if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
-        assert installs, f"{workflow.name} installs no uv; the check would prove nothing"
+        assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
+        assert installing, f"{workflow.name} installs no uv; the check would prove nothing"
 
 
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
@@ -572,6 +550,14 @@ def test_sync_main_hands_its_token_to_the_push_alone(tmp_path: Path) -> None:
     assert token not in printed and basic not in printed
 
 
+def _builder_script(job: str) -> str:
+    return next(
+        step["run"]
+        for step in _document()["jobs"][job]["steps"]
+        if step.get("name") == "Reuse this runner's builder, or make one"
+    ).replace("${{ matrix.artifact.name }}", "sandbox")
+
+
 @pytest.mark.parametrize(
     ("event", "environment"),
     [
@@ -586,12 +572,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
     tmp_path: Path, event: str, environment: str
 ) -> None:
     """Execute both branches without contacting a daemon or a registry."""
-    steps = _document()["jobs"]["artifacts"]["steps"]
-    script = next(
-        step["run"]
-        for step in steps
-        if step.get("name") == "Reuse this runner's builder, or make one"
-    ).replace("${{ matrix.artifact.name }}", "sandbox")
+    script = _builder_script("artifacts")
     assert 'docker ps -a --filter "name=${stale_prefix}"' in script
     assert 'docker rm -fv "${container}"' in script
     assert 'docker volume rm "${container}_state"' in script
@@ -633,25 +614,17 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
         assert outputs["BUILDER"] == "ci-trusted-runner"
 
 
-def _builder_script(job: str) -> str:
-    return next(
-        step["run"]
-        for step in _document()["jobs"][job]["steps"]
-        if step.get("name") == "Reuse this runner's builder, or make one"
-    ).replace("${{ matrix.artifact.name }}", "sandbox")
-
-
-def test_the_jobs_sharing_a_runners_builder_set_it_up_identically() -> None:
-    """Two configs for one builder would have each job recreate it, cold, for the other."""
-    assert _builder_script("artifacts") == _builder_script("mcp")
-
-
 @pytest.mark.parametrize("removal_fails", [False, True])
 def test_a_persistent_builder_caps_its_cache_and_is_recreated_when_the_cap_changes(
     tmp_path: Path, removal_fails: bool
 ) -> None:
-    """buildkitd keeps up to 100GB per builder by default; one per runner filled a disk."""
+    """buildkitd keeps up to 100GB per builder by default; one per runner filled a disk.
+
+    The jobs sharing a runner's builder set it up identically: two configs for
+    one builder would have each job recreate it, cold, for the other.
+    """
     script = _builder_script("artifacts")
+    assert script == _builder_script("mcp")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "docker-calls"
@@ -909,7 +882,6 @@ def test_real_kata_probe_is_unreachable_from_pull_requests_and_reported_as_skipp
 # sudo must be unreachable there, Chromium's system packages (which Playwright
 # installs through sudo) are a hosted runner's alone, and no step uses a fixed
 # name in the machines' shared /tmp.
-WORKFLOWS = sorted(WORKFLOW.parent.glob("*.yml"))
 SUDO = re.compile(r"(?:^|[\s;&|(!`{])sudo(?=\s|$)")
 SHARED_TMP = re.compile(r"(?:^|[\s=:'\"(])/tmp/")
 
@@ -934,14 +906,24 @@ def _self_hosted_routes(document: dict) -> list[tuple[str, dict, str, dict]]:
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
-def test_no_step_a_self_hosted_runner_can_run_calls_sudo(path: Path) -> None:
-    """A sudo step is unreachable wherever its job lands on a persistent runner."""
+def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp(
+    path: Path,
+) -> None:
+    """A sudo step is unreachable wherever its job lands on a persistent runner.
+
+    Every runner account on a machine shares its sticky /tmp. A file another
+    account left at a fixed name there cannot be replaced (fs.protected_regular),
+    so the step fails on whichever account comes second. RUNNER_TEMP belongs to
+    one runner process, and mktemp picks a fresh name.
+    """
     guarded = 0
     for name, job, event, cell in _self_hosted_routes(yaml.safe_load(path.read_text())):
         for step in job.get("steps", []):
-            if not SUDO.search(_script(step)):
-                continue
+            script = _script(step)
             where = (path.name, name, step.get("name"), event, cell.get("name"))
+            assert not SHARED_TMP.search(script), where
+            if not SUDO.search(script):
+                continue
             assert "if" in step, where
             reachable = _expression(step["if"], event, cell, runner_environment="self-hosted")
             assert reachable is False, where
@@ -988,16 +970,3 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
         else "npx playwright install chromium"
     ]
     assert not [line for line in recorded if line.startswith("sudo")]
-
-
-@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
-def test_no_self_hosted_step_uses_a_fixed_name_in_the_shared_tmp(path: Path) -> None:
-    """Every runner account on a machine shares its sticky /tmp.
-
-    A file another account left at a fixed name there cannot be replaced
-    (fs.protected_regular), so the step fails on whichever account comes second.
-    RUNNER_TEMP belongs to one runner process, and mktemp picks a fresh name.
-    """
-    for name, job, _, _ in _self_hosted_routes(yaml.safe_load(path.read_text())):
-        for step in job.get("steps", []):
-            assert not SHARED_TMP.search(_script(step)), (path.name, name, step.get("name"))

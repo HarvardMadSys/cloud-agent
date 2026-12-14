@@ -361,20 +361,28 @@ def test_only_npm_has_a_network_and_only_a_checked_version_is_kept(docker):
     assert _run_once(downloads) is not None
 
     fetch, scripts, clean = (call for call in docker.ran("create"))
-    # Step 1: the network, and npm with every package script off.
+    # Step 1: the network, and npm with every package script off. npm 10, which
+    # the image ships, runs a git dependency's ``prepare`` with ``--ignore-scripts``
+    # all the same (as it packs the clone, and in the install it starts there),
+    # both through npm's script shell: ``/bin/false`` there fails such a tree
+    # rather than running its script with a network.
     assert fetch[fetch.index("--network") + 1] == "bridge"
-    assert "--ignore-scripts" in fetch[fetch.index("-c") + 1]
+    npm = shlex.split(fetch[fetch.index("-c") + 1])
+    assert {"--ignore-scripts", "--script-shell=/bin/false"} <= set(npm)
     for step in (fetch, scripts):
         assert step[step.index("--cap-drop") + 1] == "ALL"
         assert "no-new-privileges" in step
+    # A host on Docker's default runtime names none.
+    assert all("--runtime" not in step for step in (fetch, scripts, clean))
     assert fetch[-3:] == [
         "/opt/runtimes/claude-code/2.1.300",
         BEFORE,
         "@anthropic-ai/claude-code@2.1.300",
     ]
-    # Step 2: the packages' own scripts, with no network at all…
+    # Step 2: the packages' own scripts, with no network at all, in npm's own shell…
     assert scripts[scripts.index("--network") + 1] == "none"
     assert scripts[scripts.index("-c") + 1].startswith("set -e; npm rebuild")
+    assert "--script-shell" not in scripts[scripts.index("-c") + 1]
     # …and the finished tree, alone, onto a fresh copy of the sandbox image.
     assert clean[clean.index("--network") + 1] == "none"
     assert clean[-1] == IMAGE
@@ -518,18 +526,6 @@ def test_kilo_and_unknown_runtimes_are_never_targets(docker):
     assert downloads._targets == {}
 
 
-def test_a_withdrawn_or_replaced_target_takes_its_report_with_it(docker):
-    downloads = _downloads()
-    downloads.apply([_target()])
-    _run_once(downloads)
-    assert _reported(downloads)["state"] == "ready"
-
-    downloads.apply([_target("2.1.301", nonce="e" * 32)])
-    assert downloads.report() == []
-    downloads.apply([])
-    assert downloads._targets == {}
-
-
 def test_the_version_in_use_is_held_beside_the_update_in_the_order_sent(docker):
     """A host that joins mid-update must still run what every other host runs."""
     docker.scripts_output = "2.1.235 (Claude Code)\n"
@@ -560,6 +556,12 @@ def test_the_version_in_use_is_held_beside_the_update_in_the_order_sent(docker):
     downloads.apply([_target()])
     assert [report["version"] for report in downloads.report()] == ["2.1.300"]
     assert "2.1.235" in {image.version for image in discover("docker", NAMESPACE)}
+    # A replaced target takes its report with it too, and an answer naming
+    # nothing leaves no target.
+    downloads.apply([_target("2.1.301", nonce="e" * 32)])
+    assert downloads.report() == []
+    downloads.apply([])
+    assert downloads._targets == {}
 
 
 def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
@@ -706,7 +708,7 @@ def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
     not something a Kata guest can join, and on a network a host made, names
     resolve only through Docker's 127.0.0.11, which lives in a namespace the
     guest does not share. There the fetch runs on Docker's default runtime,
-    which it can, as it runs no package code (see below). The scripts keep the
+    which it can, as it runs no package code (see the first install test). The scripts keep the
     sandboxes' runtime on every network.
     """
     downloads = _downloads(container_runtime="kata", network=network)
@@ -719,36 +721,6 @@ def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
     assert _runtime_of(fetch) == fetched_under
     assert _runtime_of(scripts) == "kata"
     assert _reported(downloads)["state"] == "ready"
-
-
-def test_the_fetch_lets_no_package_script_run(docker):
-    """npm runs a git dependency's ``prepare`` with ``--ignore-scripts`` all the same.
-
-    npm 10, which the image ships, does so twice: as it packs the clone, and in
-    the install it starts there. Both go through npm's script shell, so the
-    fetch names ``/bin/false`` as that shell: a tree that needs such a script
-    fails to download rather than running it with a network. The scripts step,
-    which is for them, keeps npm's own shell.
-    """
-    downloads = _downloads()
-    downloads.apply([_target()])
-
-    assert _run_once(downloads) is not None
-
-    fetch, scripts, _clean = (call for call in docker.ran("create"))
-    npm = shlex.split(fetch[fetch.index("-c") + 1])
-    assert {"--ignore-scripts", "--script-shell=/bin/false"} <= set(npm)
-    assert "--script-shell" not in scripts[scripts.index("-c") + 1]
-
-
-def test_a_host_on_docker_s_default_runtime_names_none(docker):
-    downloads = _downloads()
-    downloads.apply([_target()])
-
-    assert _run_once(downloads) is not None
-
-    for step in docker.ran("create"):
-        assert "--runtime" not in step
 
 
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
@@ -1139,8 +1111,11 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
 ):
     """A chat claimed on it while an answer named it may not run it yet.
 
-    The answer naming it can land while a cleanup decides, or while the worker
-    downloads another version and runs no cleanup at all.
+    An admin may select a version this host still offers: the control plane
+    accepts it because this host offers it, so a new chat may be claimed on it
+    before the next beat says it went. The answer naming it can land while a
+    cleanup decides, or while the worker downloads another version and runs no
+    cleanup at all.
     """
     clock = Clock()
     downloads = _downloads(clock=clock)
@@ -1153,12 +1128,16 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
         read_chats = runtime_downloads.chat_versions
 
         def answered_meanwhile(*args: Any, **kwargs: Any) -> Any:
+            # The answer naming the selection lands after this pass read the list.
             downloads.apply(naming)
             return read_chats(*args, **kwargs)
 
         monkeypatch.setattr(runtime_downloads, "chat_versions", answered_meanwhile)
         downloads._clean_up()
         monkeypatch.setattr(runtime_downloads, "chat_versions", read_chats)
+        # That pass keeps it.
+        assert selected in docker.images
+        assert docker.ran("rmi") == []
     else:
         downloads.apply(naming)
     # A later answer drops it again before the next cleanup.
@@ -1529,6 +1508,7 @@ def test_a_cleanup_that_fails_still_removes_the_source_and_hides_no_failure(down
                 raise SandboxError("Docker lifecycle command failed: timed out")
             return ran
 
+    # The activation refuses the tree, as it does one root does not own outright.
     manager = Stuck(activate_exit=1)
     # The caller hears why the copy failed, not why its cleanup did…
     with pytest.raises(SandboxError, match=r"could not activate claude-code 2\.1\.300"):
@@ -1621,26 +1601,10 @@ def _leak_a_copy_source(docker: FakeDocker, version: str) -> str:
 
 
 def test_a_copy_source_left_behind_goes_once_it_is_old_and_its_version_with_it(docker):
-    """The leaked source pins its version's image: Docker refuses to remove it."""
-    clock = Clock()
-    downloads = _downloads(clock=clock)
-    held = _held(docker, "2.1.200")
-    source = _leak_a_copy_source(docker, "2.1.200")
-    downloads.apply([])
+    """The leaked source pins its version's image: Docker refuses to remove it.
 
-    _cleaned_up(downloads, clock)
-    assert held in docker.images
-
-    # An hour on, no copy can still be reading it.
-    docker.now += 3601
-    downloads._clean_up()
-
-    assert source in docker.removed
-    assert held not in docker.images
-
-
-def test_a_young_copy_source_is_left_alone(docker):
-    """A copy may still be reading it; only an old one is left behind for good."""
+    A copy may still be reading a young one; only an old one is left behind for good.
+    """
     clock = Clock()
     downloads = _downloads(clock=clock)
     held = _held(docker, "2.1.200")
@@ -1667,6 +1631,13 @@ def test_a_young_copy_source_is_left_alone(docker):
             "until=1h",
         )
     }
+
+    # An hour on, no copy can still be reading it.
+    docker.now += 2
+    downloads._clean_up()
+
+    assert source in docker.removed
+    assert held not in docker.images
 
 
 def test_the_activation_refuses_a_tree_root_does_not_own_outright(tmp_path):

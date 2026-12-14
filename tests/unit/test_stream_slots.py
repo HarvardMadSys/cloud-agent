@@ -60,7 +60,7 @@ def test_the_stream_past_the_ceiling_is_refused_and_others_are_not():
     assert slots.acquire("owner")
 
 
-async def test_a_slot_comes_back_when_its_stream_runs_out_or_is_closed():
+async def test_a_slot_comes_back_when_its_stream_runs_out_is_closed_or_fails():
     slots = StreamSlots()
     assert [item async for item in slots.acquire("owner").hold(_items(1, 2))] == [1, 2]
     assert open_streams(slots, "owner") == 0
@@ -81,16 +81,13 @@ async def test_a_slot_comes_back_when_its_stream_runs_out_or_is_closed():
     assert closed == [True], "the wrapped stream is closed with its slot"
     assert open_streams(slots, "owner") == 0
 
-
-async def test_a_slot_comes_back_when_its_stream_fails():
-    slots = StreamSlots()
-
     async def failing():
         yield "frame"
         raise RuntimeError("database went away")
 
     stream = slots.acquire("owner").hold(failing())
     await anext(stream)
+    assert open_streams(slots, "owner") == 1
     with pytest.raises(RuntimeError):
         await anext(stream)
     assert open_streams(slots, "owner") == 0

@@ -173,8 +173,8 @@ describe('independent account forms', () => {
     );
     expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
   });
-  it('resets the password without retaining the token or password in browser storage', async () => {
-    vi.mocked(api.resetPassword).mockResolvedValue({ ok: true });
+  it('resets the password without retaining the token or password in browser storage, and tells the holder what a reclaiming reset cleared and to apply again (review T2)', async () => {
+    vi.mocked(api.resetPassword).mockResolvedValue({ ok: true, reclaimed: true });
     window.history.replaceState(null, '', '/reset-password#token=reset-secret');
     render(<MailTokenForm purpose="reset" />);
     fill('Password', 'Goodpass123');
@@ -183,16 +183,9 @@ describe('independent account forms', () => {
     await screen.findByText(/Password updated/);
     expect(api.resetPassword).toHaveBeenCalledWith('reset-secret', 'Goodpass123');
     expect(window.location.href).not.toContain('reset-secret');
-    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('reset-secret');
-  });
-  it('tells the holder what a reclaiming reset cleared and to apply again (review T2)', async () => {
-    vi.mocked(api.resetPassword).mockResolvedValue({ ok: true, reclaimed: true });
-    window.history.replaceState(null, '', '/reset-password#token=reclaim-secret');
-    render(<MailTokenForm purpose="reset" />);
-    fill('Password', 'Goodpass123');
-    fill('Confirm password', 'Goodpass123');
-    fireEvent.submit(screen.getByRole('button', { name: 'Reset password' }).closest('form')!);
-    await screen.findByText(/Password updated/);
+    const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
+    expect(stored).not.toContain('reset-secret');
+    expect(stored).not.toContain('Goodpass123');
     expect(screen.getByText(/apply again from the waiting list/)).toBeInTheDocument();
   });
   it('recovery gives the same generic response without enumerating accounts', async () => {

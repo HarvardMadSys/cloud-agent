@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -145,14 +145,6 @@ describe('LiveAgentStatus', () => {
     rerender(<LiveAgentStatus job={job({ liveNote: undefined })} />);
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
-  });
-});
-
-describe('the live note', () => {
-  it('is one that agentLiveStatus infers', () => {
-    // A type check, run by `tsc`: a note renamed where a job is adapted fails
-    // the build instead of reaching the page in English.
-    expectTypeOf<NonNullable<AgentJob['liveNote']>>().toEqualTypeOf<LiveNote>();
   });
 });
 

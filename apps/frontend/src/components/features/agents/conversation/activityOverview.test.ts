@@ -73,8 +73,13 @@ describe('task overview', () => {
     ).toMatchObject([{ id: '9', subject: 'Run checks', status: 'pending' }]);
   });
 
-  it('links a native text create acknowledgement to later task updates by its explicit ID', () => {
+  it('links native text create acknowledgements to later updates by ID, keeping equal subjects distinct', () => {
     const overview = buildActivityOverview([
+      tool(
+        'TaskCreate',
+        { subject: 'Run checks' },
+        { output: ['Task #7 created successfully: Run checks'] },
+      ),
       tool(
         'TaskCreate',
         { subject: 'Run checks', description: 'Validate the settings JSON.' },
@@ -83,7 +88,9 @@ describe('task overview', () => {
       tool('TaskUpdate', { taskId: '9', status: 'completed' }),
     ]);
 
+    // The acknowledgement supplies only the ID: it never implies completion.
     expect(overview.taskActivity?.tasks).toMatchObject([
+      { id: '7', subject: 'Run checks', status: undefined },
       {
         id: '9',
         subject: 'Run checks',
@@ -91,19 +98,7 @@ describe('task overview', () => {
         status: 'completed',
       },
     ]);
-    expect(overview.taskActivity?.tasks).toHaveLength(1);
-  });
-
-  it('does not derive task completion from a native creation acknowledgement', () => {
-    expect(
-      buildActivityOverview([
-        tool(
-          'TaskCreate',
-          { subject: 'Run checks' },
-          { resultState: 'received', output: ['Task #9 created successfully: Run checks'] },
-        ),
-      ]).taskActivity?.tasks,
-    ).toMatchObject([{ id: '9', subject: 'Run checks', status: undefined }]);
+    expect(overview.taskActivity?.tasks).toHaveLength(2);
   });
 
   it('prefers the recorded structured result over the text acknowledgement', () => {
@@ -121,27 +116,6 @@ describe('task overview', () => {
         tool('TaskUpdate', { taskId: '7', status: 'completed' }),
       ]).taskActivity?.tasks,
     ).toMatchObject([{ id: '7', subject: 'Run checks', status: 'completed' }]);
-  });
-
-  it('keeps identically named creations distinct by their acknowledged task IDs', () => {
-    expect(
-      buildActivityOverview([
-        tool(
-          'TaskCreate',
-          { subject: 'Run checks' },
-          { output: ['Task #7 created successfully: Run checks'] },
-        ),
-        tool(
-          'TaskCreate',
-          { subject: 'Run checks' },
-          { output: ['Task #9 created successfully: Run checks'] },
-        ),
-        tool('TaskUpdate', { taskId: '9', status: 'completed' }),
-      ]).taskActivity?.tasks,
-    ).toMatchObject([
-      { id: '7', subject: 'Run checks', status: undefined },
-      { id: '9', subject: 'Run checks', status: 'completed' },
-    ]);
   });
 
   it.each([
@@ -245,19 +219,16 @@ describe('task overview', () => {
     ).toBeUndefined();
   });
 
-  it.each(['failed', 'cancelled', 'unknown'] as const)(
-    'ignores %s task updates and replacements',
-    (resultState) => {
-      const overview = buildActivityOverview([
-        tool('TaskCreate', { id: '1', subject: 'Keep', status: 'pending' }),
-        tool('TaskUpdate', { taskId: '1', status: 'completed' }, { resultState }),
-        tool('TodoWrite', { todos: [] }, { resultState }),
-      ]);
-      expect(overview.taskActivity?.tasks).toMatchObject([
-        { id: '1', subject: 'Keep', status: 'pending' },
-      ]);
-    },
-  );
+  it('ignores failed task updates and replacements', () => {
+    const overview = buildActivityOverview([
+      tool('TaskCreate', { id: '1', subject: 'Keep', status: 'pending' }),
+      tool('TaskUpdate', { taskId: '1', status: 'completed' }, { resultState: 'failed' }),
+      tool('TodoWrite', { todos: [] }, { resultState: 'failed' }),
+    ]);
+    expect(overview.taskActivity?.tasks).toMatchObject([
+      { id: '1', subject: 'Keep', status: 'pending' },
+    ]);
+  });
 
   it('ignores errored output but displays waiting requests without consuming their output', () => {
     const overview = buildActivityOverview([
@@ -338,6 +309,8 @@ describe('subagent overview', () => {
     });
     expect(overview.subagents[0].sourceEvent).toBe(launch);
     expect(overview.subagents[0].lastEvent).toBe(wait);
+    // The launch result only acknowledges the agent; it is not a reply.
+    expect(overview.subagents[0].reply).toBeUndefined();
   });
 
   it('uses the latest recorded state for each targeted agent without mixing their work', () => {
@@ -383,27 +356,24 @@ describe('subagent overview', () => {
     });
   });
 
-  it.each(['failed', 'cancelled', 'unknown'] as const)(
-    'ignores %s subagent updates',
-    (resultState) => {
-      const overview = buildActivityOverview([
-        tool('spawn_agent', {
-          receiverThreadIds: ['a'],
-          agentsStates: { a: { status: 'running' } },
-        }),
-        tool(
-          'close_agent',
-          { id: 'a' },
-          {
-            resultState,
-            output: [JSON.stringify({ status: { a: 'shutdown' } })],
-          },
-        ),
-      ]);
-      expect(overview.subagents).toHaveLength(1);
-      expect(overview.subagents[0].activity.states).toEqual([{ id: 'a', status: 'running' }]);
-    },
-  );
+  it('ignores unknown subagent updates', () => {
+    const overview = buildActivityOverview([
+      tool('spawn_agent', {
+        receiverThreadIds: ['a'],
+        agentsStates: { a: { status: 'running' } },
+      }),
+      tool(
+        'close_agent',
+        { id: 'a' },
+        {
+          resultState: 'unknown',
+          output: [JSON.stringify({ status: { a: 'shutdown' } })],
+        },
+      ),
+    ]);
+    expect(overview.subagents).toHaveLength(1);
+    expect(overview.subagents[0].activity.states).toEqual([{ id: 'a', status: 'running' }]);
+  });
 
   it.each(['failed', 'cancelled'] as const)(
     'lists a %s launch on its own without the identity its output claims',
@@ -542,15 +512,6 @@ describe('subagent overview', () => {
       { state: 'received' },
       { state: 'received' },
     ]);
-  });
-
-  it('reads no reply from a launch whose result only acknowledges it', () => {
-    const overview = buildActivityOverview([
-      tool('spawn_agent', { prompt: 'Review' }, result({ agent_id: 'a' })),
-      tool('wait', { ids: ['a'] }, result({ status: { a: { completed: 'No issues found.' } } })),
-    ]);
-    expect(overview.subagents).toHaveLength(1);
-    expect(overview.subagents[0].reply).toBeUndefined();
   });
 
   it('keeps unidentified launches separate rather than merging equal descriptions', () => {

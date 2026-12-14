@@ -286,15 +286,6 @@ describe('ContextDashboard', () => {
     expect(within(tokens).getAllByText('6,000').length).toBeGreaterThan(0);
   });
 
-  it('aggregates by turn, and offers DNA only per step', async () => {
-    show();
-    const trend = card('Context Trend');
-    expect(within(trend).getByRole('group', { name: /Context of 4 columns/ })).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
-    expect(within(trend).getByRole('group', { name: /Context of 2 columns/ })).toBeInTheDocument();
-    expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
-  });
-
   it('offers duration once a request joins a measured latency', async () => {
     show();
     const trend = card('Context Trend');
@@ -473,10 +464,13 @@ describe('ContextDashboard', () => {
     ).toBeInTheDocument();
   });
 
-  it('navigates by request in Turn mode, and the turnaround follows its turn', async () => {
+  it('aggregates by turn with DNA only per step, and navigates by request as the turnaround follows its turn', async () => {
     show();
     const trend = card('Context Trend');
+    expect(within(trend).getByRole('group', { name: /Context of 4 columns/ })).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    expect(within(trend).getByRole('group', { name: /Context of 2 columns/ })).toBeInTheDocument();
+    expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
     const browser = card('Context Browser');
     // Turn 2's column stands for request 4 (its last); going back one request

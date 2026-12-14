@@ -5,8 +5,18 @@ import pytest
 from cloud_agent.schemas import WorkerSandboxSettleRequest
 
 
-@pytest.mark.parametrize("locator", ["", "   ", "\t\r\n"])
-def test_settle_request_normalizes_blank_native_locator(locator: str) -> None:
+@pytest.mark.parametrize(
+    ("locator", "expected"),
+    [
+        ("", None),
+        ("   ", None),
+        ("\t\r\n", None),
+        ("  native-session-one\t", "native-session-one"),
+    ],
+)
+def test_settle_request_trims_native_locator_and_normalizes_blank_to_none(
+    locator: str, expected: str | None
+) -> None:
     request = WorkerSandboxSettleRequest(
         sandbox_generation=1,
         activation_generation=1,
@@ -15,16 +25,4 @@ def test_settle_request_normalizes_blank_native_locator(locator: str) -> None:
         native_session_id=locator,
     )
 
-    assert request.native_session_id is None
-
-
-def test_settle_request_trims_native_locator() -> None:
-    request = WorkerSandboxSettleRequest(
-        sandbox_generation=1,
-        activation_generation=1,
-        residency_generation=1,
-        context_status="live",
-        native_session_id="  native-session-one\t",
-    )
-
-    assert request.native_session_id == "native-session-one"
+    assert request.native_session_id == expected

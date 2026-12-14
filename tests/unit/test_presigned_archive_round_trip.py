@@ -157,6 +157,14 @@ def test_an_initial_archive_is_written_once_and_a_lost_answer_is_found_again(
         ["put_object"],
         ["head_object"],
     ]
+    # Every S3 request has the bounds the SDK client had.
+    bounds = {
+        "connect": float(S3_CONNECT_TIMEOUT_S),
+        "read": float(S3_READ_TIMEOUT_S),
+        "write": float(S3_READ_TIMEOUT_S),
+        "pool": float(S3_READ_TIMEOUT_S),
+    }
+    assert archive.timeouts == [bounds] * len(archive.signer.batches)
 
 
 def test_a_large_archive_goes_in_parts_signed_a_window_at_a_time(
@@ -289,18 +297,3 @@ def test_an_archive_the_host_may_not_write_never_reaches_s3(archive: Archive) ->
     assert (not_held.value.status, not_held.value.error_type) == (403, "archive_request_refused")
     assert removed.value.status == 401
     assert (archive.s3.served, archive.s3.refused) == ([], [])
-
-
-def test_every_s3_request_has_the_bounds_the_sdk_client_had(archive: Archive) -> None:
-    body = b"bounded"
-
-    _upload(archive, "initial", body)
-    _initial_exists(archive, body)
-
-    bounds = {
-        "connect": float(S3_CONNECT_TIMEOUT_S),
-        "read": float(S3_READ_TIMEOUT_S),
-        "write": float(S3_READ_TIMEOUT_S),
-        "pool": float(S3_READ_TIMEOUT_S),
-    }
-    assert archive.timeouts == [bounds, bounds]

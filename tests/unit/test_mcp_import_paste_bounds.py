@@ -48,12 +48,12 @@ def test_a_paste_as_long_as_the_import_reads_is_read() -> None:
     assert [draft["label"] for draft in response.json()["drafts"]] == ["docs"]
 
 
-@pytest.mark.parametrize("save", [True], ids=["save"])
-def test_a_longer_paste_is_refused_before_it_is_read(save: bool) -> None:
+def test_a_longer_paste_is_refused_before_it_is_read() -> None:
+    """Saved, as the parse refuses before a preview or a save."""
     store = FakeStore()
     text = _SERVERS + " " * (_LONGEST + 1 - len(_SERVERS))
 
-    response = _post(_client(store), {"text": text, "save": save})
+    response = _post(_client(store), {"text": text, "save": True})
 
     assert response.status_code == 400
     assert _message(response) == (
@@ -75,7 +75,6 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
     assert drafts[1]["argv"] == ["wiki", *_HOSTS]
 
 
-@pytest.mark.parametrize("save", [True], ids=["save"])
 @pytest.mark.parametrize(
     ("text", "line"),
     [
@@ -87,12 +86,10 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
         pytest.param(_TOML_SERVERS + ".".join(["a"] * 2_000) + " = 1\n", 3, id="dotted-key"),
     ],
 )
-def test_a_toml_line_of_more_dots_is_refused_before_it_is_parsed(
-    text: str, line: int, save: bool
-) -> None:
+def test_a_toml_line_of_more_dots_is_refused_before_it_is_parsed(text: str, line: int) -> None:
     store = FakeStore()
 
-    response = _post(_client(store), {"text": text, "format_hint": "toml", "save": save})
+    response = _post(_client(store), {"text": text, "format_hint": "toml", "save": True})
 
     assert response.status_code == 400
     assert _message(response) == _CROWDED.format(line=line)

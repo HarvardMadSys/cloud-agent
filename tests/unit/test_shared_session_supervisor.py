@@ -1373,7 +1373,7 @@ def test_retiring_a_cli_at_settlement_does_not_hold_the_supervisor_lock():
         resume_thread, resume_outcome = _in_thread(
             lambda: supervisor.ensure_resident("athr_source", nxt.token, resume)
         )
-        resume_thread.join(timeout=0.3)
+        resume_thread.join(timeout=0.1)
         assert resume_thread.is_alive(), "the next process started before the old one closed"
         assert len(factory.opened) == 1
     finally:
@@ -1513,7 +1513,7 @@ def test_creating_a_group_does_not_hold_the_supervisor_lock():
         second, second_outcome = _in_thread(
             lambda: supervisor.register_manifest(_spec(), _members())
         )
-        second.join(timeout=0.3)
+        second.join(timeout=0.1)
         assert second.is_alive()
     finally:
         proceed.set()
@@ -1919,7 +1919,11 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
 
 
 def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
-    """Background processes still require the boundary after the turn ends."""
+    """Background processes still require the boundary after the turn ends.
+
+    Each check is told which groups run: a table it reinstalls after a firewall
+    reload comes back without their relay and SSH exceptions until synced.
+    """
     manager, supervisor = _running_group()
     group = supervisor.state.members["athr_source"]
     assert group.inspection.running
@@ -3274,7 +3278,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
                 observations.append(supervisor.status("athr_source"))
             elif observation == "list":
                 observations.extend(supervisor.list())
-            elif observation == "residency_lost":
+            else:
                 observations.append(supervisor.residency_lost("athr_source", generation=1))
 
         observer = threading.Thread(target=observe)
@@ -3332,11 +3336,10 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
     assert result.source_process_generation == 2
     assert supervisor.status("athr_source").resident_state == "live"
     assert factory.opened == [source_launch, source_launch, child_launch]
-    if observation != "none":
-        source_observation = next(item for item in observations if item.thread_id == "athr_source")
-        assert source_observation.operation_count == 1
-        assert source_observation.resident_state == "live"
-        assert source_observation.residency_generation == 1
+    source_observation = next(item for item in observations if item.thread_id == "athr_source")
+    assert source_observation.operation_count == 1
+    assert source_observation.resident_state == "live"
+    assert source_observation.residency_generation == 1
 
 
 def test_idle_sweep_stops_a_group_only_after_its_deadline():
@@ -3974,13 +3977,7 @@ def test_durable_flush_skip_survives_stop_failure_and_replacement_controller() -
             service_factory=lambda config: services.append(Service(config)) or services[-1],
         )
 
-    policy = SandboxArchivePolicy(
-        enabled=True,
-        region="us-east-1",
-        kms_key_arn=("arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789abc"),
-        expected_bucket_owner="123456789012",
-        revision=1,
-    ).as_dict()
+    policy = _enabled_archive_policy().as_dict()
     first_controller = controller()
     first_controller.start()
     first_controller.apply(policy)
@@ -4274,12 +4271,12 @@ def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() ->
     )
     try:
         # Neither the start nor the workspace request it admits fails the archive.
-        capturing.join(timeout=0.3)
+        capturing.join(timeout=0.1)
         assert capturing.is_alive()
         manager.start_release.set()
         opening.join(timeout=2)
         assert not opening.is_alive() and opened
-        capturing.join(timeout=0.3)
+        capturing.join(timeout=0.1)
         assert capturing.is_alive(), "the archive captured while a request was still running"
         assert not captured.is_set()
         token, _ = opened[0]

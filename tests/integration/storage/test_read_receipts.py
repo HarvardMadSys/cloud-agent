@@ -32,6 +32,7 @@ async def finish(pool, job, attempt_no=1):
 
 
 async def test_receipts_survive_new_storage_and_do_not_change_activity(job_pool, job_store):
+    """A receipt outlives its client and goes, through an index, with its attempt."""
     from cloud_agent.storage.assembly import Storage
 
     job = await _create_job(job_store)
@@ -51,6 +52,22 @@ async def test_receipts_survive_new_storage_and_do_not_change_activity(job_pool,
         )
         == []
     )
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL enable_seqscan = off")
+        plan = await conn.fetch(
+            "EXPLAIN SELECT 1 FROM agent_conversation_read_receipts "
+            "WHERE job_id = $1 AND attempt_id = $2",
+            job["id"],
+            receipt["attempt_id"],
+        )
+        assert "idx_agent_read_receipts_job_attempt" in str(plan)
+        await conn.execute(
+            "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
+        )
+        await conn.execute("DELETE FROM agent_attempts WHERE id = $1", receipt["attempt_id"])
+    assert (await job_store.conversation_queries.list_read_receipts(user_id="user-1"))[
+        "receipts"
+    ] == []
 
 
 async def test_old_devices_and_retries_cannot_regress_read_progress(job_pool, job_store):
@@ -233,25 +250,3 @@ async def test_polling_cannot_skip_a_receipt_that_commits_late(job_pool, job_sto
         user_id="user-1", after=int(during["sync_cursor"])
     )
     assert [receipt["job_id"] for receipt in after["receipts"]] == [first["id"], second["id"]]
-
-
-async def test_attempt_cleanup_has_an_index_and_cascades_receipts(job_pool, job_store):
-    job = await _create_job(job_store)
-    receipt = await finish(job_pool, job)
-    await job_store.conversation_commands.merge_read_receipts(user_id="user-1", receipts=[receipt])
-    async with job_pool.acquire() as conn, conn.transaction():
-        await conn.execute("SET LOCAL enable_seqscan = off")
-        plan = await conn.fetch(
-            "EXPLAIN SELECT 1 FROM agent_conversation_read_receipts "
-            "WHERE job_id = $1 AND attempt_id = $2",
-            job["id"],
-            receipt["attempt_id"],
-        )
-        assert "idx_agent_read_receipts_job_attempt" in str(plan)
-        await conn.execute(
-            "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
-        )
-        await conn.execute("DELETE FROM agent_attempts WHERE id = $1", receipt["attempt_id"])
-    assert (await job_store.conversation_queries.list_read_receipts(user_id="user-1"))[
-        "receipts"
-    ] == []

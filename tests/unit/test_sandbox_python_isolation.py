@@ -41,11 +41,20 @@ REAPER = SANDBOX / "member-process-reaper"
 PI_WRAPPER = SANDBOX / "pi-freeinference"
 
 
-def _interpreter_argv() -> list[tuple[str, list[object]]]:
+@pytest.fixture(scope="module")
+def host_trees() -> list[tuple[pathlib.Path, ast.Module]]:
+    """Every module of the host's code, parsed once for the scans below."""
+    return [
+        (path.relative_to(REPO), ast.parse(path.read_text(), str(path)))
+        for path in sorted(HOST.rglob("*.py"))
+    ]
+
+
+def _interpreter_argv(host_trees) -> list[tuple[str, list[object]]]:
     """Every list or tuple literal in the host's code whose first element is a Python."""
     found = []
-    for path in sorted(HOST.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(), str(path))):
+    for path, tree in host_trees:
+        for node in ast.walk(tree):
             if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
                 continue
             first = node.elts[0]
@@ -53,21 +62,21 @@ def _interpreter_argv() -> list[tuple[str, list[object]]]:
                 continue
             if first.value.rsplit("/", 1)[-1].startswith("python"):
                 literal = [getattr(element, "value", None) for element in node.elts]
-                found.append((f"{path.relative_to(REPO)}:{node.lineno}", literal))
+                found.append((f"{path}:{node.lineno}", literal))
     return found
 
 
-def test_every_python_the_host_starts_in_a_sandbox_is_isolated():
-    found = _interpreter_argv()
+def test_every_python_the_host_starts_in_a_sandbox_is_isolated(host_trees):
+    found = _interpreter_argv(host_trees)
     assert len(found) > 20, "the scan no longer finds the host's interpreter commands"
     assert [where for where, argv in found if argv[1] != "-I"] == []
 
 
-def test_the_reaper_is_started_by_an_isolated_interpreter():
+def test_the_reaper_is_started_by_an_isolated_interpreter(host_trees):
     """Its path names no interpreter, so each command that runs it is checked."""
     runs = []
-    for path in sorted(HOST.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(), str(path))):
+    for path, tree in host_trees:
+        for node in ast.walk(tree):
             if not isinstance(node, (ast.List, ast.Tuple)):
                 continue
             for index, element in enumerate(node.elts[:-1]):
@@ -79,16 +88,16 @@ def test_the_reaper_is_started_by_an_isolated_interpreter():
                     and mode.value in {"capture", "reap"}
                 ):
                     prefix = [getattr(item, "value", None) for item in node.elts[:index]]
-                    runs.append((f"{path.relative_to(REPO)}:{node.lineno}", prefix))
+                    runs.append((f"{path}:{node.lineno}", prefix))
     assert len(runs) >= 3
     assert [where for where, prefix in runs if prefix != ["python3", "-I"]] == []
 
 
-def test_no_shell_snippet_starts_python_unisolated():
+def test_no_shell_snippet_starts_python_unisolated(host_trees):
     strings = [
         node.value
-        for path in sorted(HOST.rglob("*.py"))
-        for node in ast.walk(ast.parse(path.read_text(), str(path)))
+        for _path, tree in host_trees
+        for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     ]
     assert any("python3 -I -c" in value for value in strings)

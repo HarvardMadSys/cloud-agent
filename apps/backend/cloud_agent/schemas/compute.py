@@ -22,6 +22,19 @@ from pydantic import (
     model_validator,
 )
 
+from cloud_agent.domain.chameleon import (
+    CHAMELEON_NODE_TYPE,
+    CHAMELEON_RESOURCE_NAME,
+    DEFAULT_CHAMELEON_DURATION,
+    DEFAULT_CHAMELEON_FLAVOR,
+    DEFAULT_CHAMELEON_IMAGE,
+    DEFAULT_CHAMELEON_NETWORK,
+    DEFAULT_CHAMELEON_NODE_TYPES,
+    DEFAULT_CHAMELEON_PUBLIC_NETWORK,
+    DEFAULT_CHAMELEON_SSH_USER,
+    MAX_CHAMELEON_DURATION,
+    MAX_CHAMELEON_NODE_TYPES,
+)
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, normalize_user_public_key
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
@@ -80,6 +93,47 @@ class CloudLabDefaults(ComputeRequest):
         if not value:
             return ""
         return normalize_user_public_key(value)
+
+
+class ChameleonDefaults(ComputeRequest):
+    """Non-secret defaults for new Chameleon servers and auto-scaling policies.
+
+    A new server, or an auto-scaling policy when it is saved, takes one for each
+    field it leaves out. A saved policy then keeps its own values, and every lease
+    it queues uses them, until they are changed in the policy.
+    """
+
+    duration: int = Field(default=DEFAULT_CHAMELEON_DURATION, ge=1, le=MAX_CHAMELEON_DURATION)
+    node_types: list[Annotated[str, Field(pattern=CHAMELEON_NODE_TYPE)]] = Field(
+        default_factory=lambda: list(DEFAULT_CHAMELEON_NODE_TYPES),
+        max_length=MAX_CHAMELEON_NODE_TYPES,
+    )
+    image: str = Field(default=DEFAULT_CHAMELEON_IMAGE, pattern=CHAMELEON_RESOURCE_NAME)
+    flavor: str = Field(default=DEFAULT_CHAMELEON_FLAVOR, pattern=CHAMELEON_RESOURCE_NAME)
+    network: str = Field(default=DEFAULT_CHAMELEON_NETWORK, pattern=CHAMELEON_RESOURCE_NAME)
+    public_network: str = Field(
+        default=DEFAULT_CHAMELEON_PUBLIC_NETWORK, pattern=CHAMELEON_RESOURCE_NAME
+    )
+    ssh_username: str = Field(
+        default=DEFAULT_CHAMELEON_SSH_USER, max_length=128, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
+    )
+    ssh_public_key: str = Field(default="", max_length=8192)
+
+    @field_validator("node_types")
+    @classmethod
+    def validate_node_types(cls, value: list[str]) -> list[str]:
+        """Keep the reviewed order while rejecting duplicate candidates."""
+        if len(set(value)) != len(value):
+            raise ValueError("candidate node types must be distinct")
+        return value
+
+    @field_validator("ssh_public_key")
+    @classmethod
+    def validate_ssh_public_key(cls, value: str) -> str:
+        """Accept one OpenSSH public key, or blank for the deployment key alone."""
+        if not value.strip():
+            return ""
+        return normalize_user_public_key(value.strip())
 
 
 class RenewalPolicy(ComputeRequest):

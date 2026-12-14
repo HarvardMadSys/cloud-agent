@@ -156,16 +156,10 @@ describe('Admin → Teams', () => {
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('says when nothing matches', async () => {
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
-    render(<AdminTeamsPage />);
-    expect(await screen.findByText('No active teams.')).toBeInTheDocument();
-  });
-
   it('names the filter that found nothing', async () => {
     vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
     render(<AdminTeamsPage />);
-    await screen.findByText(/^No /);
+    expect(await screen.findByText('No active teams.')).toBeInTheDocument();
 
     // Active teams may well exist; none of them is deleted.
     fireEvent.click(screen.getByRole('button', { name: 'Deleted' }));

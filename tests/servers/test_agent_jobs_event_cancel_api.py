@@ -58,37 +58,28 @@ async def _stop(client: AsyncClient, job_id: str) -> None:
 async def test_an_upload_answers_whether_the_owner_asked_to_stop(
     client: AsyncClient, store: FakeStorage
 ):
+    """A replay too: an answer lost on the wire is sent again whole; its Stop is current."""
     job_id, auth = await _claimed(client)
 
     before = await _upload(client, job_id, auth, 1, "working")
     await _stop(client, job_id)
+    replay = await _upload(client, job_id, auth, 1, "working")
     after = await _upload(client, job_id, auth, 2, "stopping")
 
-    assert before.status_code == after.status_code == 201
+    assert before.status_code == replay.status_code == after.status_code == 201
+    assert replay.json()["event_ids"] == before.json()["event_ids"]
     assert before.json()["cancel_requested"] is False
+    assert replay.json()["cancel_requested"] is True
     assert after.json()["cancel_requested"] is True
     # The Stop refuses nothing: the turn still reports what it does while it stops.
-    assert [event["payload"]["text"] for event in store.events] == ["working", "stopping"]
+    assert [(event["client_seq"], event["payload"]["text"]) for event in store.events] == [
+        (1, "working"),
+        (2, "stopping"),
+    ], "nothing stored twice"
     heartbeat = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/heartbeat", json={}, headers=auth
     )
     assert heartbeat.json()["cancel_requested"] is True, "the same flag the heartbeat answers"
-
-
-async def test_a_replay_is_answered_with_its_stored_ids_and_the_stop_as_it_is_now(
-    client: AsyncClient, store: FakeStorage
-):
-    """An answer lost on the wire is sent again whole; the Stop it reports is current."""
-    job_id, auth = await _claimed(client)
-
-    first = await _upload(client, job_id, auth, 1, "working")
-    await _stop(client, job_id)
-    replay = await _upload(client, job_id, auth, 1, "working")
-
-    assert first.status_code == replay.status_code == 201
-    assert replay.json()["event_ids"] == first.json()["event_ids"]
-    assert (first.json()["cancel_requested"], replay.json()["cancel_requested"]) == (False, True)
-    assert [event["client_seq"] for event in store.events] == [1], "nothing stored twice"
 
 
 async def test_a_lost_lease_is_still_refused_once_the_owner_asked_to_stop(

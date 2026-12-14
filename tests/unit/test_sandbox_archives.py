@@ -416,36 +416,6 @@ def test_initial_capture_is_synchronous_workspace_only_and_returns_safe_receipt(
     assert uploader.bodies[0].closed
 
 
-def test_a_capture_someone_waits_on_asks_for_the_slot_ahead_of_background_work() -> None:
-    """A first prompt's capture is urgent; a stopped chat's final archive is not."""
-    spec = _spec()
-    running = _Manager(spec, running=True)
-    initial_slot = _ContendedSlot()
-    service = _service(running, _Uploader(_config()), capture_slots=initial_slot)
-    service.start()
-    try:
-        service.capture_initial(
-            RetainedChatBackend(running, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            members=_members(),
-        )
-    finally:
-        service.close()
-    stopped = _Manager(spec, running=False)
-    final_slot = _ContendedSlot()
-    service = _service(stopped, _Uploader(_config()), capture_slots=final_slot)
-    service.start()
-    try:
-        service.queue_final(spec, stopped.current, ())
-    finally:
-        service.close()
-
-    assert initial_slot.urgent == [True]
-    assert final_slot.urgent == [False]
-
-
 class _GateHolder(threading.Thread):
     """One capture holding the gate from when it is admitted until told to finish."""
 
@@ -813,27 +783,17 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
     }
 
 
-def test_authoritative_initial_404_reuploads_the_exact_marked_bundle() -> None:
+def test_authoritative_initial_404_reuploads_the_exact_marked_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    levels = _record_write_levels(monkeypatch)
     spec = _spec()
     manager = _Manager(spec, running=True)
-    uploader = _Uploader(
-        _config(),
-        outcomes=[SystemExit("upload process died")],
-        exists_outcomes=[False],
-    )
+    uploader = _lost_upload()
     service = _service(manager, uploader)
     service.start()
     try:
-        with pytest.raises(SystemExit):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                members=(),
-            )
-        marker = manager.marker
-        assert marker is not None
+        marker = _marked_without_upload(service, manager, spec)
         status = service.probe_initial(
             RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
             expected_container_id=_CONTAINER_ID,
@@ -854,6 +814,8 @@ def test_authoritative_initial_404_reuploads_the_exact_marked_bundle() -> None:
     }
     assert manager.marker == marker
     assert [call["path"] for call in manager.export_calls] == ["/workspace", "/workspace"]
+    # The capture and then one rebuild, at the capture's level.
+    assert levels == [1, 1]
     assert len(uploader.calls) == 2
     assert uploader.calls[1]["payload"] == uploader.calls[0]["payload"]
     assert uploader.calls[1]["size"] == uploader.calls[0]["size"]
@@ -864,28 +826,18 @@ def test_authoritative_initial_404_reuploads_the_exact_marked_bundle() -> None:
     }
 
 
-def test_authoritative_initial_404_preserves_marker_and_fails_closed_on_drift() -> None:
+def test_authoritative_initial_404_preserves_marker_and_fails_closed_on_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     spec = _spec()
     manager = _Manager(spec, running=True)
-    uploader = _Uploader(
-        _config(),
-        outcomes=[SystemExit("upload process died")],
-        exists_outcomes=[False],
-    )
+    uploader = _lost_upload()
     service = _service(manager, uploader)
     service.start()
     try:
-        with pytest.raises(SystemExit):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                members=(),
-            )
-        marker = manager.marker
-        assert marker is not None
+        marker = _marked_without_upload(service, manager, spec)
         manager.payloads["/workspace"] = b"workspace changed after the marked capture"
+        levels = _record_write_levels(monkeypatch)
         with pytest.raises(SandboxError, match="no longer matches"):
             service.probe_initial(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
@@ -896,6 +848,8 @@ def test_authoritative_initial_404_preserves_marker_and_fails_closed_on_drift() 
     finally:
         service.close()
 
+    # Rebuilt once, at the level every initial bundle is written at.
+    assert levels == [1]
     assert manager.marker == marker
     assert [call["path"] for call in manager.export_calls] == ["/workspace", "/workspace"]
     assert len(uploader.calls) == 1
@@ -917,15 +871,7 @@ def test_transient_initial_head_failure_preserves_marker_and_fails_closed() -> N
     service = _service(manager, uploader)
     service.start()
     try:
-        with pytest.raises(SystemExit):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                members=(),
-            )
-        marker = manager.marker
+        marker = _marked_without_upload(service, manager, spec)
         with pytest.raises(SandboxError, match="could not be verified") as excinfo:
             service.probe_initial(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
@@ -985,14 +931,16 @@ def _lost_upload() -> _Uploader:
     )
 
 
-def test_the_initial_and_the_final_bundle_are_written_at_gzip_level_1(
+def test_an_urgent_initial_and_a_background_final_are_both_written_at_gzip_level_1(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A first prompt's capture is urgent; a stopped chat's final archive is not."""
     levels = _record_write_levels(monkeypatch)
     spec = _spec()
     manager = _Manager(spec, running=True)
     uploader = _Uploader(_config())
-    service = _service(manager, uploader)
+    slot = _ContendedSlot()
+    service = _service(manager, uploader, capture_slots=slot)
     service.start()
     try:
         service.capture_initial(
@@ -1007,6 +955,7 @@ def test_the_initial_and_the_final_bundle_are_written_at_gzip_level_1(
     finally:
         service.close()
 
+    assert slot.urgent == [True, False]
     # A first prompt waits for the initial bundle, and a stop for the final
     # one: an idle stop on the thread that guards the network. A final that
     # fits at level 1 is not written at 6 too.

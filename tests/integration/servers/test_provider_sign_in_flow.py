@@ -206,8 +206,12 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     env, pool, provider
 ):
     async with _browser(env) as http:
-        options = await http.get("/v1/auth/options")
-        assert options.json()["sign_in_provider"] == {"name": "Example Inference"}
+        options = (await http.get("/v1/auth/options")).json()
+        assert options["sign_in_provider"] == {"name": "Example Inference"}
+        # No mail transport is set here, so email sign-up cannot run, yet Continue signs up.
+        assert options["signup_enabled"] is False
+        assert options["phone_signup_enabled"] is False
+        assert options["provider_signup_enabled"] is True
 
         created = await _continue_with(http, provider, "gateway-user-1")
         assert created.status_code == 200, created.text
@@ -274,9 +278,10 @@ async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, 
 
 async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env, pool, provider):
     async with _browser(env) as http:
-        await _continue_with(http, provider, "gateway-user-4")
+        created = await _continue_with(http, provider, "gateway-user-4")
     _configure(**{"accounts.signup_enabled": False})
     async with _browser(env) as http:
+        assert (await http.get("/v1/auth/options")).json()["provider_signup_enabled"] is False
         refused = await _continue_with(http, provider, "gateway-user-5")
         assert refused.status_code == 403
         assert refused.json()["detail"]["error"]["type"] == "signup_disabled"
@@ -287,9 +292,12 @@ async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env
             )
             == []
         )
+        # Coming back from another browser signs in to the same account.
         returning = await _continue_with(http, provider, "gateway-user-4")
         assert returning.status_code == 200, returning.text
         assert returning.json()["outcome"] == "signed_in"
+        assert returning.json()["session"]["id"] == created.json()["session"]["id"]
+        assert (await http.get("/v1/auth/account")).status_code == 200
 
 
 async def test_two_sign_ins_started_in_one_browser_each_finish(env, provider):

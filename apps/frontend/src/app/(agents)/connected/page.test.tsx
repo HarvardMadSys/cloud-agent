@@ -47,20 +47,8 @@ describe('AgentsConnectedPage', () => {
     expect(navigation.replace).toHaveBeenCalledWith('/settings/integrations?connected=gitlab');
   });
 
-  it('reads a callback that names no provider as GitHub', async () => {
+  it('submits a single-use OAuth state only once in React Strict Mode, reading a callback that names no provider as GitHub', async () => {
     navigation.search = 'code=github-code&state=signed-state';
-    mockedConnectGitHub.mockResolvedValue({ connections: [{}], repos: [], install_url: null });
-
-    render(<AgentsConnectedPage />);
-
-    await waitFor(() =>
-      expect(mockedConnectGitHub).toHaveBeenCalledWith('github-code', 'signed-state'),
-    );
-    expect(navigation.replace).toHaveBeenCalledWith('/settings/integrations?connected=github');
-  });
-
-  it('submits a single-use OAuth state only once in React Strict Mode', async () => {
-    navigation.search = 'provider=github&code=github-code&state=signed-state';
     mockedConnectGitHub.mockResolvedValue({ connections: [{}], repos: [], install_url: null });
 
     render(
@@ -69,11 +57,18 @@ describe('AgentsConnectedPage', () => {
       </StrictMode>,
     );
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith('/settings/integrations?connected=github'),
+    );
     expect(mockedConnectGitHub).toHaveBeenCalledTimes(1);
+    expect(mockedConnectGitHub).toHaveBeenCalledWith('github-code', 'signed-state');
   });
 
-  it('offers App installation after OAuth finds no accessible installation', async () => {
+  it('offers App installation after OAuth finds no accessible installation, keeping the way back', async () => {
+    sessionStorage.setItem(
+      'agents.github.return',
+      JSON.stringify({ value: '/', savedAt: Date.now() }),
+    );
     navigation.search = 'provider=github&code=github-code&state=signed-state';
     mockedConnectGitHub.mockResolvedValue({
       connections: [],
@@ -89,6 +84,8 @@ describe('AgentsConnectedPage', () => {
       'https://github.com/apps/freeinference/installations/new?state=fresh-state',
     );
     expect(navigation.replace).not.toHaveBeenCalled();
+    // Installing comes back through this page, which then returns to the task.
+    expect(sessionStorage.getItem('agents.github.return')).not.toBeNull();
   });
 
   it('goes back to the task the owner left for GitHub, once', async () => {
@@ -120,25 +117,6 @@ describe('AgentsConnectedPage', () => {
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith('/settings/integrations?connected=github'),
     );
-  });
-
-  it('keeps the way back while the App still has to be installed', async () => {
-    sessionStorage.setItem(
-      'agents.github.return',
-      JSON.stringify({ value: '/', savedAt: Date.now() }),
-    );
-    navigation.search = 'provider=github&code=github-code&state=signed-state';
-    mockedConnectGitHub.mockResolvedValue({
-      connections: [],
-      repos: [],
-      install_url: 'https://github.com/apps/freeinference/installations/new?state=fresh-state',
-    });
-
-    render(<AgentsConnectedPage />);
-
-    expect(await screen.findByRole('link', { name: 'Install GitHub App' })).toBeInTheDocument();
-    // Installing comes back through this page, which then returns to the task.
-    expect(sessionStorage.getItem('agents.github.return')).not.toBeNull();
   });
 
   it('asks to install on the owner’s own account when only an organization has the App', async () => {

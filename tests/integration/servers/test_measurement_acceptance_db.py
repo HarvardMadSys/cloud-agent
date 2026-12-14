@@ -834,63 +834,7 @@ async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain:
 
 
 # ---------------------------------------------------------------------------
-# 3. A terminal attach is stored while the SSE stream stays open
-# ---------------------------------------------------------------------------
-
-
-async def test_a_terminal_attach_is_stored_while_the_stream_is_still_open(chain: _Chain):
-    """Persisting the attach before the terminal's bytes is what keeps it short.
-
-    An SSE body may stay open for an hour. The measurement is the attach
-    handshake, not the stream's lifetime, so the row has to exist while the
-    response body is still unread -- which is asserted on the live response
-    object, not after closing it.
-    """
-    async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
-        listing = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
-        assert listing.status_code == 200
-        interaction_id = listing.json()["profiling"]["interaction_id"]
-        created = await client.post(
-            f"/v1/agent/jobs/{chain.job_id}/terminals",
-            json={"rows": 24, "cols": 80},
-            headers={INTERACTION_HEADER: interaction_id},
-        )
-        assert created.status_code == 200
-
-        async with client.stream(
-            "GET",
-            f"/v1/agent/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
-            headers={INTERACTION_HEADER: interaction_id},
-        ) as response:
-            assert response.status_code == 200
-            assert response.headers["x-agent-profiling-interaction-id"] == interaction_id
-            measurement_id = response.headers["x-agent-profiling-measurement-id"]
-            # The body is the terminal's own bytes and has not been read: the
-            # route answered in headers precisely so this can be asserted while
-            # the stream lives.
-            assert response.is_stream_consumed is False
-            assert response.is_closed is False
-
-            row = await _await_row(chain.pool, measurement_id)
-
-            assert response.is_stream_consumed is False, (
-                "the attach must be stored before the SSE body is consumed"
-            )
-
-    assert row["request_kind"] == "terminal.stream_attach"
-    assert row["operation"] == "terminal.open"
-    assert row["interaction_id"] == interaction_id
-    assert row["job_id"] == chain.job_id
-    assert row["owner_id"] == USER_ID
-    assert row["sandbox_id"] == SANDBOX_ID
-    assert row["outcome"] == "completed"
-    assert row["coverage_scope"] == "server_request"
-    # A terminal request is not an attempt's startup, and the row says so.
-    assert row["attempt_id"] is None
-
-
-# ---------------------------------------------------------------------------
-# 4. Failures are filed by the classification rules
+# 3. Failures are filed by the classification rules
 # ---------------------------------------------------------------------------
 
 
@@ -940,7 +884,7 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
 
 
 # ---------------------------------------------------------------------------
-# 5. Congestion costs samples, never the response
+# 4. Congestion costs samples, never the response
 # ---------------------------------------------------------------------------
 
 
@@ -1015,7 +959,7 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
 
 
 # ---------------------------------------------------------------------------
-# 6. Off means off, down to the counters and the table
+# 5. Off means off, down to the counters and the table
 # ---------------------------------------------------------------------------
 
 
@@ -1085,7 +1029,8 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
 
 
 # ---------------------------------------------------------------------------
-# The Admin read-back of what the chain stored
+# 6. A terminal attach is stored while its SSE stream is open, and the Admin
+#    reads back what the chain stored
 # ---------------------------------------------------------------------------
 
 
@@ -1096,6 +1041,11 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     every request of one terminal open. Reading them back through the real
     Admin routes is what proves the chain stored rows a reader can actually
     join, rather than rows that merely exist.
+
+    The terminal open's attach also proves persistence before bytes: an SSE
+    body may stay open for an hour, and the measurement is the attach
+    handshake, not the stream's lifetime, so its row has to exist while the
+    response body is still unread -- asserted on the live response object.
     """
     measurement = _frozen_startup(chain)
     await asyncio.to_thread(
@@ -1110,18 +1060,46 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
 
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
         listing = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
+        assert listing.status_code == 200
         interaction_id = listing.json()["profiling"]["interaction_id"]
         created = await client.post(
             f"/v1/agent/jobs/{chain.job_id}/terminals",
             json={"rows": 24, "cols": 80},
             headers={INTERACTION_HEADER: interaction_id},
         )
-        streamed = await client.get(
+        assert created.status_code == 200
+
+        async with client.stream(
+            "GET",
             f"/v1/agent/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
             headers={INTERACTION_HEADER: interaction_id},
-        )
-        assert created.status_code == 200 and streamed.status_code == 200
-        await streamed.aread()
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["x-agent-profiling-interaction-id"] == interaction_id
+            attach_id = response.headers["x-agent-profiling-measurement-id"]
+            # The body is the terminal's own bytes and has not been read: the
+            # route answered in headers precisely so this can be asserted while
+            # the stream lives.
+            assert response.is_stream_consumed is False
+            assert response.is_closed is False
+
+            attach = await _await_row(chain.pool, attach_id)
+
+            assert response.is_stream_consumed is False, (
+                "the attach must be stored before the SSE body is consumed"
+            )
+            await response.aread()
+
+    assert attach["request_kind"] == "terminal.stream_attach"
+    assert attach["operation"] == "terminal.open"
+    assert attach["interaction_id"] == interaction_id
+    assert attach["job_id"] == chain.job_id
+    assert attach["owner_id"] == USER_ID
+    assert attach["sandbox_id"] == SANDBOX_ID
+    assert attach["outcome"] == "completed"
+    assert attach["coverage_scope"] == "server_request"
+    # A terminal request is not an attempt's startup, and the row says so.
+    assert attach["attempt_id"] is None
 
     # The writes happen off the request path, so the read-back waits for the
     # three rows this interaction produced rather than assuming they are there

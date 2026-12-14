@@ -15,8 +15,6 @@ import itertools
 from dataclasses import replace
 from types import SimpleNamespace
 
-import pytest
-
 from cloud_agent_host.launch.browser import BrowserFacet
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facets import PREPARE_ORDER
@@ -231,20 +229,6 @@ def _derived(held: ResidentLaunch, offered: ResidentLaunch) -> tuple[str, ...]:
 
 def test_every_field_of_the_launch_is_varied():
     assert set(_CHANGES) == set(ResidentLaunch.__dataclass_fields__)
-
-
-@pytest.mark.parametrize(
-    "change",
-    [change for options in _CHANGES.values() for change in options],
-    ids=lambda change: "+".join(change),
-)
-def test_one_changed_field_names_what_the_hand_list_named(change):
-    offered = replace(_BASE, **change)
-    for held, launch in ((_BASE, offered), (offered, _BASE)):
-        assert _derived(held, launch) == _hand_list(held, launch)
-        assert _derived(held, replace(launch, **_PROBE)) == _hand_list(
-            held, replace(launch, **_PROBE)
-        )
 
 
 def test_every_pair_of_launches_names_what_the_hand_list_named_in_its_order():

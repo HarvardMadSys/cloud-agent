@@ -156,6 +156,11 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     guest exec. A final report that derived its sequence from the census counter
     could come out below a checkpoint made in that window, and the store
     rejects a lower sequence -- leaving a completed turn stored as collecting.
+
+    Uploads must not wait for the agent to say something either: the sampler
+    owns the upload cadence, so a tick alone produces a checkpoint, with no
+    turn event read. It is parked for the turn's stream, the only delivery
+    there is: the sandbox manager builds its supervisor with no observer.
     """
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
@@ -192,8 +197,15 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     # A later configuration must never relabel an already-open measurement.
     group = supervisor.state.members["athr_source"]
     group.spec = replace(group.spec, cpu_limit="4")
-    sequences: list[int] = []
-    for _ in range(3):
+    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
+    supervisor.sample_open_windows()
+    pending = supervisor.take_reported_checkpoint("athr_source", turn)
+    assert pending is not None and pending["state"] == "collecting"
+    assert pending["cpu"]["capacity_cores"] == 0.5
+    # Taking it is what makes forwarding happen once rather than repeatedly.
+    assert supervisor.take_reported_checkpoint("athr_source", turn) is None
+    sequences = [pending["report_seq"]]
+    for _ in range(2):
         supervisor.sample_open_windows()
         checkpoint = supervisor.take_reported_checkpoint("athr_source", turn)
         if checkpoint is not None:
@@ -203,7 +215,6 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
             assert supervisor.take_reported_checkpoint("athr_source", turn) is None
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert sequences, "checkpoints should have been produced"
     assert telemetry.turn_resources is not None
     assert telemetry.turn_resources["report_seq"] > max(sequences)
 
@@ -227,8 +238,10 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     A group can outlive the sandbox manager that made it, and a container that was
     stopped and restarted looks exactly like one that never stopped once it is
     running again. So the action is reported by the code that performed it
-    rather than inferred later from the container's state.
+    rather than inferred later from the container's state. The action is a
+    fact, not a measurement: it is reported while this process is not profiling.
     """
+    assert operation_profiling.active_run() is None
     manager = _Manager()
     spec = _spec()
     if pre_existing:
@@ -245,6 +258,11 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     )
 
     assert lease.container_action == expected
+    assert lease.stages == []
+    if expected == "create":
+        # The fake manager, like the real one, starts what it just created:
+        # the stronger fact must survive.
+        assert manager.starts == [spec.container_name]
 
 
 def test_ensure_resident_reports_a_reopened_native_session():

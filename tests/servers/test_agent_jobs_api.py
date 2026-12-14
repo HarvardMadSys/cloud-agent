@@ -2678,10 +2678,14 @@ async def test_fork_of_an_active_turn_is_refused(client: AsyncClient, store: Fak
     assert running.status_code == 409
 
 
-async def test_failed_turn_is_neither_advertised_nor_accepted_as_a_fork_anchor(
+async def test_fork_is_advertised_only_from_a_succeeded_turn_with_a_native_ordinal(
     client: AsyncClient,
     store: FakeStorage,
 ):
+    """A failed turn is neither advertised nor accepted as a fork anchor.
+
+    A successful turn needs a persisted native ordinal before fork is advertised.
+    """
     job_id = await _create_job(client)
     job = store.jobs[job_id]
     job.update(
@@ -2705,26 +2709,7 @@ async def test_failed_turn_is_neither_advertised_nor_accepted_as_a_fork_anchor(
     assert fork.status_code == 409
     assert fork.json()["detail"]["error"]["type"] == "anchor_not_settled"
 
-
-async def test_successful_turn_needs_a_persisted_native_ordinal_before_advertising_fork(
-    client: AsyncClient,
-    store: FakeStorage,
-):
-    job_id = await _create_job(client)
-    job = store.jobs[job_id]
-    job.update(
-        state="succeeded",
-        native_turn_no=None,
-        thread_sandbox={
-            "sandbox_id": "asbx_shared",
-            "native_fork_capable": True,
-            "native_state": "ready",
-            "fork_operation_id": None,
-            "active_attempt_id": None,
-            "last_settled_job_id": job_id,
-        },
-    )
-
+    job.update(state="succeeded", native_turn_no=None)
     without_ordinal = await client.get(f"/v1/agent/jobs/{job_id}")
     job["native_turn_no"] = 1
     with_ordinal = await client.get(f"/v1/agent/jobs/{job_id}")
@@ -2805,8 +2790,16 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
             f"/v1/agent/jobs/{job_id}/fork",
             headers={"Idempotency-Key": "fork-on-click"},
         )
+        # A lost success response remains idempotent after the host disappears.
+        monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
+        retried = await client.post(
+            f"/v1/agent/jobs/{job_id}/fork",
+            headers={"Idempotency-Key": "fork-on-click"},
+        )
 
     assert response.status_code == 201
+    assert retried.status_code == 201
+    assert retried.json()["id"] == response.json()["id"]
     forked = store.jobs[response.json()["id"]]
     assert forked["thread_id"] != source["thread_id"]
     assert forked["thread_sandbox"]["sandbox_id"] == source["thread_sandbox"]["sandbox_id"]
@@ -2954,63 +2947,6 @@ async def test_same_native_fork_request_has_one_external_coordinator(
     assert competing.json()["detail"]["error"]["type"] == "fork_in_progress"
     assert competing.headers["retry-after"] == "2"
     assert completed.status_code == 201
-    assert sandbox_manager.calls == 1
-
-
-async def test_ready_native_fork_retry_does_not_need_the_host(store: FakeStorage, monkeypatch):
-    """A lost success response remains idempotent after the host disappears."""
-
-    class SandboxManager:
-        calls = 0
-
-        async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
-            self.calls += 1
-            return {
-                "operation_id": kwargs["operation_id"],
-                "sandbox_id": kwargs["identity"]["sandbox_id"],
-                "sandbox_generation": kwargs["identity"]["generation"],
-                "container_id": kwargs["identity"]["expected_container_id"],
-                "runtime_id": kwargs["identity"]["runtime_id"],
-                "runtime_version": kwargs["identity"]["runtime_version"],
-                "source_thread_id": source_thread_id,
-                "source_native_session_id": kwargs["source_native_session_id"],
-                "target_thread_id": kwargs["target_thread_id"],
-                "target_native_session_id": "native-session-child",
-                "target_resident_slot_id": kwargs["target_slot_id"],
-                "source_residency_generation": kwargs["source_launch"]["residency_generation"],
-                "target_residency_generation": kwargs["target_launch"]["residency_generation"],
-                "source_process_generation": 2,
-                "target_process_generation": 1,
-            }
-
-    sandbox_manager = SandboxManager()
-    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
-    app = _build_app(store)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        job_id = await _create_job(client)
-        source = store.jobs[job_id]
-        source["state"] = "succeeded"
-        source["thread_sandbox"] = {
-            "thread_id": source["thread_id"],
-            "sandbox_id": "asbx_shared",
-            "generation": 1,
-            "activation_generation": 1,
-            "container_id": "container-shared",
-            "runtime_id": "claude-code",
-            "runtime_version": "2.1.220",
-            "native_session_id": "native-session-source",
-            "resident_slot_id": 0,
-            "resident_slot_capacity": 8,
-        }
-        path = f"/v1/agent/jobs/{job_id}/fork"
-        headers = {"Idempotency-Key": "lost-success-response"}
-        first = await client.post(path, headers=headers)
-        monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
-        retried = await client.post(path, headers=headers)
-
-    assert first.status_code == 201
-    assert retried.status_code == 201
-    assert retried.json()["id"] == first.json()["id"]
     assert sandbox_manager.calls == 1
 
 
@@ -4531,8 +4467,13 @@ async def test_an_unentitled_repo_is_refused_at_creation(client: AsyncClient):
     assert "repo_not_allowed" in response.text
 
 
-async def test_a_legacy_row_gets_no_credential_at_claim(store: FakeStorage):
-    """A row written before the check existed must not yield a token now."""
+async def test_an_unentitled_row_gets_no_credential_and_does_not_block_the_next_job(
+    store: FakeStorage,
+):
+    """A row written before the check existed must not yield a token now.
+
+    The refusal is definitive: it ends that oldest job, so it cannot block the next.
+    """
     from cloud_agent.api.deps import get_agent_app_credentials
 
     minted: list[str] = []
@@ -4540,35 +4481,13 @@ async def test_a_legacy_row_gets_no_credential_at_claim(store: FakeStorage):
     class FakeApp:
         async def token_for(self, repo: str, **kwargs: Any) -> str:
             minted.append(repo)
-            return "ghs_should_not_happen"
+            return "ghs_clone_only"
 
     # Straight into the store, bypassing the API — the shape a pre-existing row has.
-    await store.conversation_commands.create_job(
-        user_id=_OWNER,
-        repo="someone-else/private",
-        task_prompt="legacy",
-        runtime="claude-code",
-        model="m",
-    )
-
-    app = _build_app(store)
-    app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-
-    assert claim.status_code == 403
-    assert minted == [], "no credential may be minted for an unentitled repo"
-    # A definitive refusal ends the oldest job so it cannot monopolize claims.
-    assert store.released == []
-    assert next(iter(store.jobs.values()))["state"] == "failed"
-
-
-async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(store: FakeStorage):
     denied = await store.conversation_commands.create_job(
         user_id=_OWNER,
         repo="someone-else/private",
-        task_prompt="oldest",
+        task_prompt="legacy",
         runtime="claude-code",
         model="m",
     )
@@ -4579,12 +4498,19 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
         runtime="claude-code",
         model="m",
     )
-    async with AsyncClient(
-        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
-    ) as client:
+
+    app = _build_app(store)
+    app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
         refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        assert refused.status_code == 403
+        assert minted == [], "no credential may be minted for an unentitled repo"
+        # A definitive refusal ends the oldest job so it cannot monopolize claims.
+        assert store.released == []
+        assert store.jobs[denied["id"]]["state"] == "failed"
         accepted = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    assert refused.status_code == 403
-    assert store.jobs[denied["id"]]["state"] == "failed"
+
     assert accepted.status_code == 200
     assert accepted.json()["job_id"] == ready["id"]
+    assert minted == ["o/n"]

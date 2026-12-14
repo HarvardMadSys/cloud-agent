@@ -86,7 +86,10 @@ def daemon():
         containers={}, networks={}, requests=[], delay=0.0, status=None, raw=None
     )
     server = _Daemon(path, _handler(state))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # A short poll: ``shutdown`` waits for the loop to notice, 0.5 s by default.
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         yield SimpleNamespace(path=path, state=state, engine=DockerEngine(path))

@@ -130,14 +130,11 @@ def _provided_model_actions() -> set[str]:
     return names
 
 
-def test_every_literal_action_a_writer_names_is_declared() -> None:
-    literal, _ = _writes()
+def test_every_action_a_writer_names_is_known_and_declared() -> None:
+    """Literal actions are checked as written, computed ones as what they expand to."""
+    literal, computed = _writes()
     assert literal, "the scan found no audit writes; the writer names above have drifted"
     assert sorted(literal - set(ACTIONS)) == []
-
-
-def test_every_computed_action_is_known_and_declared() -> None:
-    _, computed = _writes()
     assert computed == _COMPUTED
     compute = _compute_actions()
     assert compute, "admin_compute writes no audit row any more?"

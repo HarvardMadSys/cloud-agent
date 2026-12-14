@@ -284,6 +284,7 @@ async def test_only_a_published_exact_version_of_an_updatable_agent_is_accepted(
 
 
 async def test_an_unreachable_registry_shows_on_the_page_and_blocks_updating(api):
+    """The page and the version menu both carry the message, and no update starts."""
     client, store, _audited, registry = api
     registry["client"] = _registry(reachable=False)
 
@@ -291,6 +292,15 @@ async def test_an_unreachable_registry_shows_on_the_page_and_blocks_updating(api
     assert listed["codex"]["latest_version"] is None
     assert listed["codex"]["latest_error"] == "could not reach the npm registry: ConnectError"
     assert listed["codex"]["update_available"] is False
+
+    menu = await client.get("/admin/agent/runtime-upgrades/codex/versions")
+    assert menu.status_code == 200
+    assert menu.json() == {
+        "runtime": "codex",
+        "versions": [],
+        "deprecated": None,
+        "error": "could not reach the npm registry: ConnectError",
+    }
 
     response = await client.post(
         "/admin/agent/runtime-upgrades", json={"runtime": "codex", "version": "0.162.1"}
@@ -371,21 +381,6 @@ async def test_only_an_agent_the_page_can_update_has_a_version_menu(api):
     client, _store, _audited, _registry = api
     response = await client.get("/admin/agent/runtime-upgrades/kilo/versions")
     assert response.status_code == 422
-
-
-async def test_an_unreachable_registry_is_the_version_menus_message(api):
-    client, _store, _audited, registry = api
-    registry["client"] = _registry(reachable=False)
-
-    response = await client.get("/admin/agent/runtime-upgrades/codex/versions")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "runtime": "codex",
-        "versions": [],
-        "deprecated": None,
-        "error": "could not reach the npm registry: ConnectError",
-    }
 
 
 async def test_no_update_starts_while_an_online_server_uses_another_registry(api, monkeypatch):

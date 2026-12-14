@@ -46,6 +46,8 @@ def _literal_parts(node: ast.expr) -> list[str]:
 
 def _deployment_named_temporaries(source: str) -> list[int]:
     """Lines where a tempfile factory is given a FreeInference-named prefix or suffix."""
+    if not any(factory in source for factory in TEMPFILE_FACTORIES):
+        return []  # source that names no factory calls none; parsing is the slow part
     found = []
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):

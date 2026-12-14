@@ -207,30 +207,10 @@ def test_a_stored_pair_out_of_order_falls_back_to_both_defaults():
     )
 
 
-def test_a_stored_key_shorter_than_its_minimum_is_kept_and_reported(caplog):
-    """The default is no key at all, which would orphan everything it signed."""
-    definition = settings.SETTINGS_BY_KEY["compute_encryption_key"]
-    stored = {
-        **settings.initial_settings(),
-        "compute_encryption_key": settings._encode(definition, "a-short-saved-key"),
-    }
-    caplog.set_level(logging.WARNING, logger=settings.__name__)
-
-    settings.apply_settings(1, stored)
-
-    assert settings.setting_env("AGENT_COMPUTE_SECRET_KEY") == "a-short-saved-key"
-    logged = _warnings(caplog)
-    assert len(logged) == 1
-    assert "compute_encryption_key" in logged[0]
-    assert "a-short-saved-key" not in logged[0]
-    settings.validate_settings_update(
-        stored, {**stored, **settings.encode_changes({"github_api_url": "https://main.example"})}
-    )
-    with pytest.raises(ValueError, match="at least 32 bytes"):
-        settings.encode_changes({"compute_encryption_key": "another-short-key"})
-
-
-_KEYS_WITH_A_MINIMUM = ("control_signing_secret",)
+_KEYS_WITH_A_MINIMUM = (
+    "control_signing_secret",
+    "compute_encryption_key",
+)
 
 
 @pytest.mark.parametrize("key", _KEYS_WITH_A_MINIMUM)
@@ -241,13 +221,17 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
 
     The editor, the API and a new deployment's environment refuse a value a
     person could have typed; the editor reads the floor from the definition. A
-    saved one still loads, and is reported by name until it is replaced.
+    saved one still loads, and is reported by name until it is replaced: the
+    default is no key at all, which would orphan everything it signed.
     """
     definition = settings.SETTINGS_BY_KEY[key]
-    assert definition.definition()["minimum_bytes"] == 32
-    with pytest.raises(ValueError, match="at least 32 bytes"):
+    assert definition.definition()["minimum_bytes"] == settings.MINIMUM_CREDENTIAL_BYTES == 32
+    with pytest.raises(ValueError, match="at least 32 bytes") as short:
         settings.encode_changes({key: "cloudagent2026"})
+    assert "cloudagent2026" not in str(short.value)
     assert settings.encode_changes({key: "k" * 32})[key]
+    # Clearing a new one is still a supported answer.
+    assert settings.encode_changes({key: None}) == {key: ""}
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
     with pytest.raises(ValueError, match="at least 32 bytes") as refused:
@@ -259,10 +243,14 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     caplog.set_level(logging.WARNING, logger=settings.__name__)
     settings.apply_settings(1, stored)
     assert settings.text_setting(key) == "k" * 31
+    assert settings.setting_env(definition.env) == "k" * 31
     logged = _warnings(caplog)
     assert len(logged) == 1
     assert key in logged[0]
     assert "k" * 31 not in logged[0]
+    settings.validate_settings_update(
+        stored, {**stored, **settings.encode_changes({"github_api_url": "https://main.example"})}
+    )
 
 
 def test_a_saved_short_signing_key_keeps_its_hosts_working():
