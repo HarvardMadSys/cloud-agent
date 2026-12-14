@@ -1148,6 +1148,12 @@ class ComputeCommands:
             )
         return row
 
+    def _running_release(self) -> str | None:
+        """The commit this control plane runs, when its Host bundle ships with it."""
+        if self.automatic_setup is None:
+            return None
+        return self.automatic_setup.status()["deployment_sha"]
+
     async def _deployment_profile(self, requested: str | None) -> DeploymentProfile:
         """Choose configured setup capacity without sharing a live sandbox manager endpoint."""
         profiles = await self.deployment_profiles()
@@ -1176,11 +1182,22 @@ class ComputeCommands:
             for row in allocations
             if row.get("observed_state") not in {"terminated", "absent"}
         }
-        for profile in profiles.values():
-            if profile.id not in occupied and profile.id not in reserved:
-                # The repository rechecks occupancy under its allocation lock.
-                # Concurrent requests may safely refuse rather than share a route.
-                return profile
+        free = [
+            profile
+            for profile in profiles.values()
+            if profile.id not in occupied and profile.id not in reserved
+        ]
+        if free:
+            # A setup keeps the release it was made from until a server on it
+            # upgrades, so an idle one can fall many releases behind, to one
+            # whose sandbox image cannot be proven any more. One on the running
+            # release comes first, then the oldest. The repository rechecks
+            # occupancy under its allocation lock; concurrent requests may
+            # safely refuse rather than share a route.
+            running = self._running_release()
+            return next(
+                (profile for profile in free if profile.deployment_sha == running), free[0]
+            )
         raise ComputeRefusal(
             "profile_unavailable",
             "All configured server setups are in use. Configure another setup before adding a server.",

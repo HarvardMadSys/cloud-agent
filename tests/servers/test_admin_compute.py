@@ -1281,6 +1281,32 @@ async def test_automatic_server_setup_skips_live_profile(compute_api, state):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("running", "chosen"), [("c" * 40, "current"), ("d" * 40, "older"), (None, "older")]
+)
+async def test_automatic_server_setup_prefers_a_free_setup_on_the_running_release(
+    compute_api, running, chosen
+):
+    client, repo, app = compute_api
+    body, _ = await allocation(client)
+    kata = repo.profiles["kata"]
+    for profile_id, commit in (("older", "a" * 40), ("current", "c" * 40)):
+        configuration = {**kata["configuration"], "deployment_sha": commit}
+        repo.profiles[profile_id] = {**kata, "id": profile_id, "configuration": configuration}
+    app.state.compute_commands.automatic_setup = SimpleNamespace(
+        status=lambda: {"deployment_sha": running}
+    )
+    del body["deployment_profile"]
+    body["request_id"] = "automatic-running-release"
+
+    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+
+    assert response.status_code == 202, response.text
+    created = repo.allocations[response.json()["operation"]["allocation_id"]]
+    assert created["deployment_profile"]["id"] == chosen
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["terminated"])
 async def test_automatic_server_setup_reuses_only_confirmed_released_profile(compute_api, state):
     client, repo, _ = compute_api
