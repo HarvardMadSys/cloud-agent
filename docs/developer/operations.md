@@ -1739,6 +1739,13 @@ hold the server. The API is `DELETE /admin/agent/servers/<allocation_id>` with
 `DELETE /admin/agent/runner-hosts/<host>` for a host without an allocation. Stop
 an unmanaged host agent first; removal does not touch its machine or files.
 
+A server whose lease has run out is removed on its own: once its provider
+confirms the machine is gone, the control plane removes it with the same checks,
+trying again every 10 minutes while one of them keeps it, such as a sandbox not
+yet marked `lost`. A server that ended before its lease end stays until that has
+passed, and one without a known lease end, such as an attached server, stays
+until you remove it.
+
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
 records stay. When you know the machine is gone, use **Force removal**, offered
