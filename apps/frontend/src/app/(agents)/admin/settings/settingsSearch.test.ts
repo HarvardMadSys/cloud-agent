@@ -91,10 +91,11 @@ describe('settings search', () => {
     const token = catalog.find((item) => item.applicationKey === 'control_signing_secret');
     expect(searchSettingsItems(catalog, 'security signing')).toEqual([token]);
     expect(searchSettingsItems(catalog, 'encryption keys credential requests')).toEqual([token]);
+    // Security is no section of its own any more; its name still finds its settings.
     expect(token).toMatchObject({
-      tab: 'application-Security',
+      tab: 'application-Operations',
       targetId: 'application-setting-control_signing_secret',
-      section: 'Security',
+      section: 'Operations',
     });
     const address = catalog.find((item) => item.applicationKey === 'web_base_url');
     expect(searchSettingsItems(catalog, 'general sign in public addresses')).toEqual([address]);
@@ -105,7 +106,7 @@ describe('settings search', () => {
     const catalog = items();
     const advanced = searchSettingsItems(catalog, 'advanced');
     expect(advanced.map((item) => [item.id, item.section])).toEqual([
-      ['application:trust_proxy_headers', 'Security · Advanced'],
+      ['application:trust_proxy_headers', 'Operations · Advanced'],
       ['host:terminal_max_sessions', 'Sandbox · Advanced'],
       ['archive:max_archive_bytes', 'Sandbox archives · Advanced'],
       ['archive:multipart_threshold_bytes', 'Sandbox archives · Advanced'],
@@ -113,7 +114,7 @@ describe('settings search', () => {
     ]);
     // A result still opens the setting itself; the page expands its section.
     expect(advanced[0]).toMatchObject({
-      tab: 'application-Security',
+      tab: 'application-Operations',
       targetId: 'application-setting-trust_proxy_headers',
     });
     expect(catalog.find((item) => item.id === 'archive:s3_uri')?.section).toBe('Sandbox archives');

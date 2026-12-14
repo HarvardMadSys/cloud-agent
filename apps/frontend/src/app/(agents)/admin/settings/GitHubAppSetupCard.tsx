@@ -1,8 +1,8 @@
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
 
-/** The settings category the card heads. */
-export const GITHUB_APP_CATEGORY = 'Source control';
+/** The settings tab the card heads, where the GitHub App's fields are. */
+export const GITHUB_APP_CATEGORY = 'Integrations';
 
 /**
  * The GitHub App's state, and the way to create it on GitHub without copying
@@ -19,7 +19,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
   const github = snapshot.setup?.groups.find((group) => group.key === 'github');
   const missing = github?.missing.map((field) => field.label) ?? [];
   return (
-    <div className="mb-6 rounded-xl border border-border bg-surface-muted p-4">
+    <div className="mt-5 rounded-xl border border-border bg-surface-muted p-4">
       <h3 className="text-sm font-semibold">GitHub App</h3>
       {appId ? (
         <p className="mt-1 text-sm text-muted">

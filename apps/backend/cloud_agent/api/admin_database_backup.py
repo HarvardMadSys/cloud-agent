@@ -53,7 +53,7 @@ _SCHEMES = {"postgresql", "postgres", "postgresql+asyncpg", "postgres+asyncpg"}
 
 TURNED_OFF = (
     "Database backup download is turned off. Turn on Allow database backup download "
-    "in Admin → Settings → Database tools."
+    "in Admin → Settings → Operations → Database tools."
 )
 
 # Module state, read and set between awaits on the one event loop.

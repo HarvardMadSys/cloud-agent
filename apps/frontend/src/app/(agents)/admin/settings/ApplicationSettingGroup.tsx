@@ -323,8 +323,19 @@ export function FieldActionsMenu({
   );
 }
 
-function describedBy(id: string, error: string | undefined): string {
-  return [`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ');
+/** A field's help line, when it has anything to add to its label. */
+function FieldHelp({ id, text }: { id: string; text: string }) {
+  if (!text) return null;
+  return (
+    <p id={`${id}-help`} className="mt-1 break-words text-xs leading-5 text-muted">
+      {text}
+    </p>
+  );
+}
+
+/** The field's help, when it has any, and its error, when it has one. */
+function describedBy(id: string, help: string, error: string | undefined): string | undefined {
+  return [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
 }
 
 /** A dropdown's options: named choices, or the server's own with any unlisted value kept. */
@@ -557,6 +568,8 @@ export function ApplicationSettingGroup({
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
           const error = fieldErrors[key];
+          // A setting with nothing to add to its label shows no help line.
+          const help = `${field.description}${keySourceNote(key, configured)}`.trim();
           const change = (next: string) => {
             setDrafts((previous) => {
               const updated = { ...previous };
@@ -575,7 +588,7 @@ export function ApplicationSettingGroup({
             value,
             disabled: busy,
             'aria-invalid': !!error,
-            'aria-describedby': describedBy(id, error),
+            'aria-describedby': describedBy(id, help, error),
             className: INPUT_CLASS,
           };
           const selectProps = { ...fieldProps, onValueChange: change };
@@ -597,10 +610,7 @@ export function ApplicationSettingGroup({
                 >
                   {field.label}
                 </label>
-                <p id={`${id}-help`} className="mt-1 break-words text-xs leading-5 text-muted">
-                  {field.description}
-                  {keySourceNote(key, configured)}
-                </p>
+                <FieldHelp id={id} text={help} />
                 {editable && !field.secret && (
                   <p className="mt-2 break-words text-xs text-muted">
                     Default: {valueLabel(key, field.default) || '(empty)'}
@@ -615,7 +625,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={describedBy(id, error)}
+                        aria-describedby={describedBy(id, help, error)}
                         className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
                       >
                         {field.secret ? (

@@ -104,24 +104,21 @@ function tabNames(): (string | null)[] {
 }
 
 describe('the Models tab of admin Settings', () => {
-  it('sits last among the integrations, and reads nothing until it is opened', async () => {
+  it('sits after the account sections and before the servers, and reads nothing until opened', async () => {
     render(<AdminSettingsPage />);
     await waitFor(() => expect(getAgentAdminSettings).toHaveBeenCalled());
     const names = tabNames();
-    expect(names.slice(names.indexOf('Models'), names.indexOf('Models') + 2)).toEqual([
+    expect(names.slice(names.indexOf('Models') - 1, names.indexOf('Models') + 2)).toEqual([
+      'Accounts',
       'Models',
-      'Sandbox',
+      'Compute',
     ]);
-    const integrations = within(screen.getByRole('tablist', { name: 'Integrations' }))
-      .getAllByRole('tab')
-      .map((tab) => tab.textContent);
-    expect(integrations.at(-1)).toBe('Models');
     expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'false');
     expect(listOperatorModelConnections).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: 'Models this deployment provides' })).toBeNull();
   });
 
-  it('is not opened first when no category sits before the integrations', async () => {
+  it('is not opened first when no category sits before it', async () => {
     const snapshot = applicationSnapshot();
     vi.mocked(getAgentAdminSettings).mockResolvedValue({
       ...snapshot,
@@ -131,9 +128,9 @@ describe('the Models tab of admin Settings', () => {
       })),
     });
     render(<AdminSettingsPage />);
-    const security = await screen.findByRole('tab', { name: 'Security' });
+    const operations = await screen.findByRole('tab', { name: 'Operations' });
     expect(tabNames()[0]).toBe('Models');
-    expect(security).toHaveAttribute('aria-selected', 'true');
+    expect(operations).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'false');
     expect(listOperatorModelConnections).not.toHaveBeenCalled();
   });
@@ -248,6 +245,9 @@ describe('the Models tab of admin Settings', () => {
     expect(lang(within(results).getByText('模型'))).toBe('zh-Hans');
 
     fireEvent.click(tab);
+    // So are the section's own heading and what it says the section sets.
+    expect(lang(screen.getByRole('heading', { name: '模型', level: 2 }))).toBe('zh-Hans');
+    expect(lang(screen.getByText(/^本部署向所有账号提供的模型/))).toBe('zh-Hans');
     expect(lang(await screen.findByRole('heading', { name: '本部署提供的模型' }))).toBe('zh-Hans');
     window.localStorage.clear();
   });

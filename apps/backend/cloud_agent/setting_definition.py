@@ -67,7 +67,8 @@ class Setting:
     default: SettingValue
     kind: SettingKind = "string"
     env: str | None = None
-    description: str = "Applies to subsequent operations after settings synchronize."
+    #: What the administrator needs to know beyond the label; empty says nothing.
+    description: str = ""
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[str, ...] = ()
@@ -289,7 +290,7 @@ def _numeric(
     maximum: float,
     *,
     env: str | None = None,
-    description: str = "Applies to subsequent operations after settings synchronize.",
+    description: str = "",
     apply_mode: ApplyMode = "unverified",
     apply_description: str = "",
 ) -> Setting:

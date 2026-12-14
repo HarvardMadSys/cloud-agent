@@ -136,16 +136,9 @@ export default function ComputeSettings({
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, selected]);
+  // The tab's heading says what is set up here, and that Servers adds each server.
   return (
     <>
-      <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">
-        Set up servers here, once: server setup, the cloud accounts and SSH keys servers use, the
-        compute services, CloudLab&apos;s defaults and auto-scaling.{' '}
-        <Link href="/admin/hosts" className="font-medium text-accent underline underline-offset-2">
-          Admin → Servers
-        </Link>{' '}
-        then adds each server from what is set up here.
-      </p>
       {visited && (
         <>
           <ErrorNotice error={error} />

@@ -3,7 +3,8 @@ import { expect, test } from './network-change';
 
 type Field = [key: string, category: string, label: string, kind: string, value: unknown];
 
-// Real registry keys: two tabs, each with settings administrators change and tuning.
+// Real registry keys from four registry categories, all on the Operations tab:
+// settings administrators change, and tuning.
 const FIELDS: Field[] = [
   ['log_level', 'Operations', 'Control-plane log level', 'string', 'INFO'],
   ['queue_alert_after_s', 'Operations', 'Queue alert age (seconds)', 'integer', 600],
@@ -78,8 +79,9 @@ for (const width of [1440, 390]) {
     await expect(setting(page, 'log_level')).toBeVisible();
     await expect(setting(page, 'pgadmin_url')).toBeVisible();
     const advanced = panel.locator('summary', { hasText: 'Advanced' });
-    await expect(advanced).toHaveText(/Advanced\s*2 settings/);
+    await expect(advanced).toHaveText(/Advanced\s*4 settings/);
     await expect(setting(page, 'queue_alert_after_s')).toBeHidden();
+    await expect(setting(page, 'trust_proxy_headers')).toBeHidden();
     expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
       true,
     );

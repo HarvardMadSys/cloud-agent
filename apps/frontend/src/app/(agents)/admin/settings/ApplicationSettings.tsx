@@ -304,6 +304,21 @@ export function categoryTabId(category: string): string {
   return `application-${encodeURIComponent(category)}`;
 }
 
+/** Reads the application settings again, as they are saved now. */
+export function RefreshSettingsButton({ settings }: { settings: ApplicationSettingsState }) {
+  const { busy, loading, load } = settings;
+  return (
+    <button
+      type="button"
+      disabled={busy || loading}
+      onClick={() => void load()}
+      className="ui-button ui-button-ghost min-h-9 shrink-0 self-start text-xs sm:self-auto [@media(pointer:coarse)]:min-h-11"
+    >
+      Refresh settings
+    </button>
+  );
+}
+
 export function ApplicationSettingsHeader({
   settings,
   title = 'Application settings',
@@ -311,7 +326,6 @@ export function ApplicationSettingsHeader({
   settings: ApplicationSettingsState;
   title?: string;
 }) {
-  const { busy, loading, load } = settings;
   return (
     <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -322,14 +336,7 @@ export function ApplicationSettingsHeader({
             Changes require review
           </span>
         </div>
-        <button
-          type="button"
-          disabled={busy || loading}
-          onClick={() => void load()}
-          className="ui-button ui-button-ghost min-h-9 self-start text-xs sm:self-auto [@media(pointer:coarse)]:min-h-11"
-        >
-          Refresh settings
-        </button>
+        <RefreshSettingsButton settings={settings} />
       </div>
       <p className="mt-2 text-sm leading-6 text-muted">
         View current values or edit a group. Saved changes apply across the deployment.

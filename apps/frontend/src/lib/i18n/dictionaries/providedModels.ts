@@ -11,6 +11,8 @@
 export const providedModelsEn = {
   'provided.title': 'Available models',
   'adminModels.tab': 'Models',
+  'adminModels.section':
+    'Models this deployment provides to every account, sign-in at a model provider for an owner’s own key, and the subscriptions owners may bring.',
   'adminModels.title': 'Models this deployment provides',
   'adminModels.description':
     'Connections every admitted account can run tasks on with no setup of its own. Add one with a name, a Base URL and an API key: it offers every model the provider lists for that key, so choose the models, and cap the spending, on the key at the provider. The key stays on the control plane and never enters a sandbox. Accounts with no history start on the oldest enabled connection’s first model.',

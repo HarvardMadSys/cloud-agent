@@ -304,7 +304,8 @@ writes and arbitrary SQL, use pgAdmin.
 
 **Admin → Database → Download backup** saves a full backup of the Agent
 database to the administrator's computer. It is off until an administrator turns
-on **Allow database backup download** under **Settings → Database tools**. The
+on **Allow database backup download** under **Settings → Operations → Database
+tools**. The
 control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
 streams the archive to the browser without writing it to its own disk; the
 password reaches `pg_dump` in its environment, never on its command line, and
@@ -518,7 +519,7 @@ The composer, job creation, claims and workspace reads check repositories
 **as the user** through `/user/installations/{id}/repositories`, and only
 repositories the user can **push** to qualify. The answer is cached per user for
 **GitHub repository cache duration** (60 seconds by default; under Advanced on
-**Admin → Settings → Source control**). Do not replace this
+**Admin → Settings → Integrations**). Do not replace this
 check with an installation-token listing: GitHub can report an organization's
 installation to a collaborator who can see only one of its repositories, and the
 installation token would expose the rest.
@@ -1200,7 +1201,7 @@ is not a claim credential, and never enters a chat container.
 
 **Creating the GitHub App from the dashboard.** On github.com, an
 administrator can skip registering the App by hand: **Admin → Settings →
-Source control → Create the GitHub App** opens a setup page that posts a
+Integrations → Create the GitHub App** opens a setup page that posts a
 manifest to GitHub (GitHub's
 [App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
 The control plane builds the manifest from **Web app URL**: the connect
@@ -1417,7 +1418,7 @@ To turn it on:
    as well. `permitopen` limits only local TCP forwards: without the block, the
    key could still reach Unix sockets on that machine and listen on its
    loopback.
-4. Set **Agent commit co-author** under **Admin → Settings → Source control**
+4. Set **Agent commit co-author** under **Admin → Settings → Integrations**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,

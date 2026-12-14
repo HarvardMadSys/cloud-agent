@@ -311,7 +311,7 @@ lists the permissions, retention and verification requirements.
 
 Every variable here except `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` and
 `AGENT_GITHUB_APP_PRIVATE_KEY_FILE` is an *initial import* into Admin → Settings
-→ Source control (`AGENT_GITHUB_API` under Advanced).
+→ Integrations (`AGENT_GITHUB_API` under Advanced).
 
 | Variable | Value / who provisions |
 |---|---|
@@ -338,8 +338,9 @@ servers nor grant access to them. Credentials live per user in
 `agent_mcp_connections`, encrypted with
 [`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base URL,
 GitHub sign-in and both `ALLOW` switches below are *initial imports* into
-Admin → Settings → MCP, all but GitHub sign-in under Advanced; the switches apply to new MCP transports after the MCP
-listener restarts. The MCP tunnel is a host setting
+Admin → Settings → Integrations: GitHub sign-in in its MCP group, the rest under
+Advanced. The switches apply to new MCP transports after the MCP listener
+restarts. The MCP tunnel is a host setting
 ([Tunnels and relays](#tunnels-and-relays)).
 
 | Variable | Value / who provisions |
@@ -361,8 +362,8 @@ listener restarts. The MCP tunnel is a host setting
 
 | Variable | Value / who provisions |
 |---|---|
-| `WEB_SEARCH_PROVIDER` | *Optional initial import.* Provider behind the built-in `web_search` tool: `auto` (default), `serper`, `brave` or `parallel`. Saved in Admin → Settings → Web search. The supported control-plane Compose file does not pass it: set it in Admin Settings, or pass it through an override for the first import. |
-| `SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` / `PARALLEL_API_KEY` | *Optional initial import.* Provider keys for the built-in `web_search` tool, stored encrypted in Admin → Settings → Web search and never sent to a sandbox. Imported once, as above. |
+| `WEB_SEARCH_PROVIDER` | *Optional initial import.* Provider behind the built-in `web_search` tool: `auto` (default), `serper`, `brave` or `parallel`. Saved in Admin → Settings → Integrations → Web search. The supported control-plane Compose file does not pass it: set it in Admin Settings, or pass it through an override for the first import. |
+| `SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` / `PARALLEL_API_KEY` | *Optional initial import.* Provider keys for the built-in `web_search` tool, stored encrypted in Admin → Settings → Integrations → Web search and never sent to a sandbox. Imported once, as above. |
 
 ### Sandbox settings from the admin pages
 

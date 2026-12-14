@@ -96,7 +96,7 @@ afterEach(() => {
 });
 
 it('describes the saved GitHub key without claiming all processes have applied it', async () => {
-  window.history.replaceState(null, '', '/admin/settings?tab=application-Source%20control');
+  window.history.replaceState(null, '', '/admin/settings?tab=application-Integrations');
   render(<AdminSettingsPage />);
   expect(
     await screen.findByText(/A saved key is configured and takes precedence.*when applied/),
