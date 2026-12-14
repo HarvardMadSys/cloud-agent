@@ -31,7 +31,17 @@ async def _refused(pool, error: type[Exception], sql: str, *params) -> None:
             await conn.execute(sql, *params)
 
 
-async def test_a_job_stays_in_its_thread_under_its_owner(job_pool, job_store: Storage) -> None:
+async def test_a_job_is_owned_by_its_threads_owner(job_pool, job_store: Storage) -> None:
+    job = await _create_job(job_store)
+    await _refused(
+        job_pool,
+        asyncpg.ForeignKeyViolationError,
+        "UPDATE agent_jobs SET user_id = 'someone-else' WHERE id = $1",
+        job["id"],
+    )
+
+
+async def test_a_job_stays_in_its_thread(job_pool, job_store: Storage) -> None:
     first = await _create_job(job_store)
     second = await _create_job(job_store)
     # A job belongs to an existing thread.
@@ -45,13 +55,6 @@ async def test_a_job_stays_in_its_thread_under_its_owner(job_pool, job_store: St
         job_pool,
         asyncpg.NotNullViolationError,
         "UPDATE agent_jobs SET thread_id = NULL WHERE id = $1",
-        first["id"],
-    )
-    # It is owned by its thread's owner.
-    await _refused(
-        job_pool,
-        asyncpg.ForeignKeyViolationError,
-        "UPDATE agent_jobs SET user_id = 'someone-else' WHERE id = $1",
         first["id"],
     )
     # Its state is a closed vocabulary.
@@ -160,8 +163,24 @@ async def test_an_attempt_and_its_rows_stay_with_its_job(job_pool, job_store: St
     )
 
 
-async def test_a_membership_stays_in_its_tenant_and_thread(job_pool, job_store: Storage) -> None:
-    job, _claim_row, sandbox = await _reserve_shared_chat(job_store)
+async def test_a_membership_cannot_cross_tenants(job_pool, job_store: Storage) -> None:
+    _job, _claim_row, sandbox = await _reserve_shared_chat(job_store)
+    foreign = await _create_job(job_store, user_id="someone-else")
+    # Either owner column is wrong for one of the two parents.
+    for owner in ("someone-else", "user-1"):
+        await _refused(
+            job_pool,
+            asyncpg.ForeignKeyViolationError,
+            "INSERT INTO agent_thread_sandbox_memberships (thread_id, user_id, sandbox_id) "
+            "VALUES ($1, $2, $3)",
+            foreign["thread_id"],
+            owner,
+            sandbox["sandbox_id"],
+        )
+
+
+async def test_a_membership_stays_in_its_thread(job_pool, job_store: Storage) -> None:
+    job, _claim_row, _sandbox = await _reserve_shared_chat(job_store)
     other = await _create_job(job_store)
     other_claim = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60)
     assert other_claim["id"] == other["id"]
@@ -188,16 +207,3 @@ async def test_a_membership_stays_in_its_tenant_and_thread(job_pool, job_store: 
         "SET residency_status = 'hot', residency_lease_expires_at = NULL WHERE thread_id = $1",
         job["thread_id"],
     )
-    # A membership cannot cross tenants: either owner column is wrong for one
-    # of the two parents.
-    foreign = await _create_job(job_store, user_id="someone-else")
-    for owner in ("someone-else", "user-1"):
-        await _refused(
-            job_pool,
-            asyncpg.ForeignKeyViolationError,
-            "INSERT INTO agent_thread_sandbox_memberships (thread_id, user_id, sandbox_id) "
-            "VALUES ($1, $2, $3)",
-            foreign["thread_id"],
-            owner,
-            sandbox["sandbox_id"],
-        )
