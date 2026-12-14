@@ -33,8 +33,15 @@ from tests.support.environment_snapshots import (
 )
 from tests.support.environments import save as _save_environment
 from tests.support.follow_ups import append_follow_up
+from tests.support.local_accounts import (
+    LOCAL_SECRET,
+    act as _act,
+    make_account as _make_account,
+)
 from tests.support.sandbox_restores import covered as _covered, state as _restore_state
 
+from cloud_agent.accounts import config as account_config
+from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
@@ -1282,6 +1289,80 @@ async def test_a_claims_budget_is_a_share_of_the_servers_deadlock_timeout(
         finally:
             await _settle(claim)
     assert claimed is None and cancelled == "UPDATE 1"
+
+
+async def test_a_goal_round_created_on_its_own_takes_the_conversation_before_its_turns(
+    job_pool, job_store: Storage
+):
+    """A round created outside the goal controller waits for the conversation, holding nothing."""
+    job = await _create_job(job_store)
+    goal = await job_store.goals.set_goal(
+        thread_id=job["thread_id"], user_id=job["user_id"], goal=GoalInput(objective="ship it")
+    )
+    assert goal is not None
+    creating = None
+    async with job_pool.acquire() as owner:
+        try:
+            async with owner.transaction():
+                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+                creating = asyncio.create_task(
+                    job_store.conversation_commands.create_goal_round(
+                        thread_id=job["thread_id"],
+                        goal_id=goal["goal_id"],
+                        revision=goal["revision"],
+                        kind="work",
+                        round_number=1,
+                        prompt='<goal_round kind="work" round="1">',
+                        client_request_id=f"goal:{job['thread_id']}:{goal['goal_id']}:work:1",
+                        client_request_fingerprint="goal-round:work:1",
+                    )
+                )
+                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    owner, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            created = await asyncio.wait_for(creating, timeout=10)
+        finally:
+            await _settle(creating)
+    assert created is not None and created["turn_no"] == job["turn_no"] + 1
+
+
+async def test_erasing_an_account_takes_its_conversations_before_their_turns(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """An erasure waits for a conversation its turns are written under, holding none of them."""
+    monkeypatch.setenv(account_config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
+    owner = await _make_account(job_store, "erased@example.edu")
+    job = await _create_job(job_store, user_id=owner)
+    await _act(job_store, owner, "delete")
+    await job_store.owner_work.end_owner_work(owner)
+    async with job_pool.acquire() as conn:
+        # As if the termination pass had acknowledged the deletion's cleanup.
+        await conn.execute(
+            "UPDATE agent_local_access_terminations SET completed_at = NOW() WHERE account_id = $1",
+            owner,
+        )
+    erasing = None
+    async with job_pool.acquire() as writer:
+        try:
+            async with writer.transaction():
+                await writer.execute(_HOLD_CONVERSATION, job["thread_id"])
+                erasing = asyncio.create_task(
+                    job_store.local_accounts.erase_account(
+                        account_id=owner,
+                        actor_id="admin-token",
+                        actor_account_id=None,
+                        admin_ip="test",
+                    )
+                )
+                await _blocked_by(job_pool, await writer.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    writer, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
+                )
+            erased = await asyncio.wait_for(erasing, timeout=10)
+        finally:
+            await _settle(erasing)
+    assert erased.deleted.get("agent_jobs") == 1
 
 
 async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(
