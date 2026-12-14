@@ -28,12 +28,14 @@ So a turn's write is now a write to its conversation, and a writer takes the
 conversation before the turn, as the lock order in ``cloud_agent.storage``
 already asks. The writers that did not are changed with this revision: a
 claim, which holds its turn by then, waits for the turn's conversation at most
-200 milliseconds, well within ``deadlock_timeout``, and gives the turn up if
-the conversation stays busy; the passes that fail queued turns or cancel stale
-automatic rounds take the conversations first, ``SKIP LOCKED``; recording a
-pull request, an activation released while its group ran out of restores, a
-round created outside the goal controller and a Fork's finalization take the
-conversation first.
+200 milliseconds at a time and never later than 0.8 seconds after it selected
+the turn, before an owner waiting for that turn would look for a deadlock
+(``deadlock_timeout``, one second), and gives the turn up if the conversation
+stays busy; the passes that fail queued turns or cancel stale automatic rounds
+take the conversations first, ``SKIP LOCKED``; recording a pull request, an
+activation released while its group ran out of restores, a round created
+outside the goal controller and a Fork's finalization take the conversation
+first.
 
 A change of ``last_activity_at`` alone no longer moves the conversation's
 ``revision``: ``agent_threads_bump_revision`` is replaced by one that compares

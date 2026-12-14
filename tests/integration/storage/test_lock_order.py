@@ -1051,8 +1051,9 @@ async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
     another write held for a few milliseconds would start it that much later.
     """
     # Far past the hold, so a loaded machine cannot stretch the hold past the
-    # claim's patience; the bound itself is the next tests'.
+    # claim's patience; the bound and the budget themselves are the next tests'.
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 10_000)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 10)
     job = await _create_job(job_store)
     claim = None
     async with job_pool.acquire() as writer:
@@ -1105,9 +1106,11 @@ async def test_an_owner_who_asks_for_the_claimed_turn_gets_it_as_the_claim_gives
 
 
 async def test_a_claim_gives_its_turn_up_once_the_conversation_stays_busy_for_the_bound(
-    job_pool, job_store: Storage
+    job_pool, job_store: Storage, monkeypatch
 ):
     """A conversation held longer than the bound costs the claim the bound, then the turn."""
+    # The bound alone ends this wait, not what is left of the budget.
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 10)
     job = await _create_job(job_store)
     bound = attempt_claims.CLAIM_CONVERSATION_WAIT_MS / 1000
     async with job_pool.acquire() as owner, owner.transaction():
@@ -1135,12 +1138,50 @@ async def test_the_claims_wait_leaves_the_transactions_lock_timeout_as_it_was(
         await holder.execute(_HOLD_CONVERSATION, job["thread_id"])
         async with job_pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL lock_timeout = '7s'")
-            assert not await take(conn, job["thread_id"])
+            assert not await take(conn, job["thread_id"], deadline=time.monotonic() + 60)
             assert await conn.fetchval("SHOW lock_timeout") == "7s"
     async with job_pool.acquire() as conn, conn.transaction():
         await conn.execute("SET LOCAL lock_timeout = '7s'")
-        assert await take(conn, job["thread_id"])
+        assert await take(conn, job["thread_id"], deadline=time.monotonic() + 60)
         assert await conn.fetchval("SHOW lock_timeout") == "7s"
+
+
+async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spent(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """Once its budget is spent, a claim asks for the conversation without waiting.
+
+    An owner who holds the conversation and asks for the claimed turn looks for
+    a deadlock no sooner than ``deadlock_timeout`` after the selection, so every
+    wait of the claim for the conversation ends within the budget from the
+    selection, however long it waited for its group. The bound here is longer
+    than the test's patience: the first ask waits out what is left of the
+    budget, and the second, once the group is held, finds it spent.
+    """
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
+    monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_S", 0.3)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    follow = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert follow is not None and follow.get("error") is None
+
+    def claim_next():
+        return _claim(
+            job_store,
+            worker_id="next-turn",
+            lease_ttl_seconds=60,
+            host=_HOST,
+            host_credential_hash=_HOST_CREDENTIAL,
+        )
+
+    async with job_pool.acquire() as owner, owner.transaction():
+        await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
+        busy = await asyncio.wait_for(claim_next(), timeout=10)
+    assert busy is None
+    claimed = await claim_next()
+    assert claimed is not None and claimed["id"] == follow["id"]
 
 
 async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(

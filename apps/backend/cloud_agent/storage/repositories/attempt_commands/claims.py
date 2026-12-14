@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 from typing import Any
 
 import asyncpg
@@ -64,31 +65,47 @@ from cloud_agent_shared.sandbox_restore import (
 )
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
-#: How long a claim waits for its turn's conversation, in milliseconds.
-#: Starting the turn writes the conversation's activity time, through a
-#: trigger, and a conversation comes before its turns, so a claim, which holds
-#: the turn by then, may wait for it only briefly: an owner who holds the
-#: conversation and asks for that turn must get it when the claim gives up,
-#: before either of them looks for a deadlock after ``deadlock_timeout`` (one
-#: second; nothing here changes it), and a claim may ask twice. A writer that
-#: moves the conversation holds it for milliseconds.
+#: How long a claim waits for its turn's conversation at one ask, in
+#: milliseconds. Starting the turn writes the conversation's activity time,
+#: through a trigger, and a conversation comes before its turns, so a claim,
+#: which holds the turn by then, waits for the conversation only briefly. A
+#: writer that moves the conversation holds it for milliseconds.
 CLAIM_CONVERSATION_WAIT_MS = 200
+
+#: How long after selecting its turn a claim may still wait for the turn's
+#: conversation, in seconds. An owner who holds the conversation and asks for
+#: that turn can only start waiting for it after the claim selected it, so the
+#: owner looks for a deadlock ``deadlock_timeout`` (one second; nothing here
+#: changes it) after the selection at the earliest. Every wait of the claim for
+#: the conversation ends within this budget, however long the claim waited for
+#: its group in between, and the rest of that second covers the round trips
+#: around a wait: the claim has given up before the owner looks, and the
+#: owner's write goes on without an error.
+CLAIM_CONVERSATION_BUDGET_S = 0.8
 
 #: ``NO KEY``, so a foreign-key check of the conversation never waits for it.
 _TAKE_CONVERSATION_SQL = "SELECT TRUE FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
 _SET_LOCK_TIMEOUT_SQL = "SELECT set_config('lock_timeout', $1, true)"
 
 
-async def _take_conversation(conn: Any, thread_id: str) -> bool:
-    """Lock a claimed turn's conversation, waiting at most :data:`CLAIM_CONVERSATION_WAIT_MS`.
+async def _take_conversation(conn: Any, thread_id: str, *, deadline: float) -> bool:
+    """Lock a claimed turn's conversation, waiting until ``deadline`` at the latest.
 
-    In a savepoint, so a wait that runs out undoes only itself, and with it the
-    shorter ``lock_timeout``; one that succeeds puts the caller's back.
+    ``deadline`` is a :func:`time.monotonic` time. One wait lasts at most
+    :data:`CLAIM_CONVERSATION_WAIT_MS`; with less than a millisecond left the
+    conversation is only asked for, since a ``lock_timeout`` of zero means no
+    limit at all. A wait runs in a savepoint, so one that runs out undoes only
+    itself, and with it the shorter ``lock_timeout``; one that succeeds puts
+    the caller's back.
     """
+    left_ms = (deadline - time.monotonic()) * 1000
+    if left_ms < 1:
+        return bool(await conn.fetchval(_TAKE_CONVERSATION_SQL + " SKIP LOCKED", thread_id))
     try:
         async with conn.transaction():
             previous = await conn.fetchval("SELECT current_setting('lock_timeout')")
-            await conn.execute(_SET_LOCK_TIMEOUT_SQL, f"{CLAIM_CONVERSATION_WAIT_MS}ms")
+            wait_ms = min(CLAIM_CONVERSATION_WAIT_MS, int(left_ms))
+            await conn.execute(_SET_LOCK_TIMEOUT_SQL, f"{wait_ms}ms")
             held = await conn.fetchval(_TAKE_CONVERSATION_SQL, thread_id)
             await conn.execute(_SET_LOCK_TIMEOUT_SQL, previous)
     except asyncpg.LockNotAvailableError:
@@ -365,9 +382,14 @@ class ClaimsMixin(AttemptCommandsBase):
             )
             if job_row is None:
                 return None
+            # An owner can wait for the turn only from here on, so the
+            # conversation's budget starts now.
+            conversation_deadline = time.monotonic() + CLAIM_CONVERSATION_BUDGET_S
             job_id = job_row["id"]
             thread_sandbox = load_json(job_row["thread_sandbox"])
-            conversation_held = await _take_conversation(conn, job_row["thread_id"])
+            conversation_held = await _take_conversation(
+                conn, job_row["thread_id"], deadline=conversation_deadline
+            )
             # A turn without a group whose conversation stays busy waits for
             # the next claim; one with a group, see below.
             if not (conversation_held or isinstance(thread_sandbox, dict)):
@@ -398,15 +420,19 @@ class ClaimsMixin(AttemptCommandsBase):
                     thread_sandbox["sandbox_id"],
                     restore,
                 )
-                # A conversation that stayed busy is asked for once more, as
-                # briefly, once the group is held and before anything is
-                # written. A cold group's deletion holds the conversations
-                # while it waits for the group, and gives way to a claim that
-                # holds one of their queued turns (``_discard_cold_group``):
-                # the claim keeps the turn until then. One still busy gives
-                # the turn up to the next claim.
+                # A conversation that stayed busy is asked for once more once
+                # the group is held, before anything is written, within what
+                # is left of the budget, and without waiting once it is spent.
+                # A cold group's deletion holds the conversations while it
+                # waits for the group, and gives way to a claim that holds one
+                # of their queued turns (``_discard_cold_group``): the claim
+                # keeps the turn until then. One still busy gives the turn up
+                # to the next claim.
                 if not claimable or not (
-                    conversation_held or await _take_conversation(conn, job_row["thread_id"])
+                    conversation_held
+                    or await _take_conversation(
+                        conn, job_row["thread_id"], deadline=conversation_deadline
+                    )
                 ):
                     return None
                 if take_silent:
