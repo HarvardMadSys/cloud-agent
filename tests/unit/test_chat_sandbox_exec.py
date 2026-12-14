@@ -30,7 +30,6 @@ from cloud_agent_host.container.chat_sandbox import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import INSPECT_BATCH
-from cloud_agent_host.container.exact_container import ProvenContainers
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 
 _NAMESPACE = "this-stack"
@@ -207,17 +206,6 @@ def test_a_network_proof_makes_the_same_promise(monkeypatch):
     assert docker.inspections() == []
 
 
-def test_without_a_proof_an_exec_still_inspects_first(monkeypatch):
-    manager, docker = _world(monkeypatch)
-    spec = _spec()
-    docker.add("container-one", spec)
-
-    manager.exec_capture(spec, ["true"])
-
-    assert [argv[1] for argv in docker.calls] == ["container", "exec"]
-    assert docker.targets() == ["container-one"]
-
-
 def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
     spec = _chat_spec()
     manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -242,6 +230,7 @@ def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
     )
 
     assert result.stdout == b"ok\n"
+    assert [argv[1] for argv in calls] == ["container", "exec"], "unproven: it inspects first"
     exec_command = calls[-1]
     assert exec_command[:2] == ["docker", "exec"]
     assert exec_command[exec_command.index("--workdir") + 1] == CHAT_WORKDIR
@@ -357,23 +346,12 @@ def test_a_privileged_helper_is_still_refused_a_proven_container_not_under_kata(
     assert docker.calls == []
 
 
-def test_a_proof_names_one_spec_and_goes_with_its_container():
-    proven = ProvenContainers()
-    spec = _spec()
-    inspection = object()
-
-    assert proven.record(spec, inspection) is inspection  # type: ignore[arg-type]
-    assert proven.get(spec) is inspection
-    assert proven.get(_spec(generation=4)) is None, "another generation inspects first"
-    proven.forget(spec)
-    assert proven.get(spec) is None
-
-
 def test_only_an_inspection_of_exactly_the_spec_is_recorded_as_its_proof(monkeypatch):
     manager, _docker, spec = _proven(monkeypatch)
     proven = manager.exact.proven_container(spec)
     assert proven is not None
     manager.exact.forget_proof(spec)
+    assert manager.exact.proven_container(spec) is None, "a proof goes with its container"
     other = _spec(generation=4)
 
     with pytest.raises(SandboxError, match="outside this chat/generation"):
@@ -381,6 +359,7 @@ def test_only_an_inspection_of_exactly_the_spec_is_recorded_as_its_proof(monkeyp
     assert manager.exact.proven_container(other) is None
     assert manager.exact.record_proof(spec, proven) is proven
     assert manager.exact.proven_container(spec) is proven
+    assert manager.exact.proven_container(other) is None, "another generation inspects first"
 
 
 def test_creating_a_container_forgets_the_proof_its_name_held(monkeypatch):

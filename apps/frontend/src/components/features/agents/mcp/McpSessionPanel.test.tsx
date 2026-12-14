@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { receiveHint } from '../agentPush';
+import { PUSH_BATCH_MS, receiveHint } from '../agentPush';
 import { McpSessionPanel } from './McpSessionPanel';
 import type { McpBindingApi, McpInvocationApi } from '@/lib/api/mcp';
 import { setPageHidden } from '@/test/pageVisibility';
@@ -142,16 +142,6 @@ describe('McpSessionPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Please retry this decision.');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-  });
-
-  it('shows connected servers automatically without an attach step or save requirement', async () => {
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
-    expect(await screen.findByRole('switch', { name: /Use Team wiki/ })).toBeChecked();
-    expect(screen.queryByRole('button', { name: /Attach/ })).not.toBeInTheDocument();
-    expect(mockedUpdate).not.toHaveBeenCalled();
-    expect(screen.getByText('Tools and permissions').closest('details')).not.toHaveAttribute(
-      'open',
-    );
   });
 
   it('persists a conversation opt-out immediately while preserving its custom rules', async () => {
@@ -304,7 +294,7 @@ describe('McpSessionPanel', () => {
     expect(screen.getByRole('switch')).toBeChecked();
   });
 
-  it('shows an actionable connection error alongside healthy servers', async () => {
+  it('shows connected servers automatically, without an attach step or save, and an actionable connection error alongside them', async () => {
     mockedBindings.mockResolvedValue({ bindings: [binding, { ...unavailable, enabled: true }] });
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     expect(await screen.findByText('Needs attention')).toBeInTheDocument();
@@ -313,6 +303,11 @@ describe('McpSessionPanel', () => {
       '/settings/plugins',
     );
     expect(screen.getByRole('switch', { name: /Use Team wiki/ })).toBeChecked();
+    expect(screen.queryByRole('button', { name: /Attach/ })).not.toBeInTheDocument();
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(screen.getByText('Tools and permissions').closest('details')).not.toHaveAttribute(
+      'open',
+    );
   });
 
   it('offers a direct setup link when there are no servers', async () => {
@@ -497,6 +492,8 @@ describe('McpSessionPanel', () => {
     expect(await screen.findByText(/Always allow was recorded/)).toHaveTextContent(
       'you can leave this page',
     );
+    // The intent travels in the decision request itself, so closing the page loses nothing.
+    expect(mockedDecide).toHaveBeenCalledWith(11, true, true);
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
 
@@ -519,25 +516,29 @@ describe('McpSessionPanel', () => {
   it.each(['allow', 'deny'] as const)(
     'refreshes the current %s rule after a saved intent while preserving other draft edits',
     async (policy) => {
+      vi.useFakeTimers();
       let calls: McpInvocationApi[] = [];
       mockedInvocations.mockImplementation(({ pendingOnly }) =>
         Promise.resolve({
           invocations: pendingOnly ? [] : calls,
         }),
       );
-      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
-      const prompt = await screen.findByRole('radiogroup', { name: 'Policy for summarize' });
+      await act(async () => {
+        render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
+      });
+      const prompt = screen.getByRole('radiogroup', { name: 'Policy for summarize' });
       fireEvent.click(within(prompt).getByRole('radio', { name: 'Deny' }));
       mockedBindings.mockResolvedValue({ bindings: [{ ...binding, tools: { search: policy } }] });
       calls = [{ ...invocation, status: 'completed', always_allow_status: 'applied' }];
-      receiveHint('mcp', 'job-1');
-      await waitFor(() =>
-        expect(
-          within(screen.getByRole('radiogroup', { name: 'Policy for search' })).getByRole('radio', {
-            name: policy === 'allow' ? 'Allow' : 'Deny',
-          }),
-        ).toBeChecked(),
-      );
+      await act(async () => {
+        receiveHint('mcp', 'job-1');
+        await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+      });
+      expect(
+        within(screen.getByRole('radiogroup', { name: 'Policy for search' })).getByRole('radio', {
+          name: policy === 'allow' ? 'Allow' : 'Deny',
+        }),
+      ).toBeChecked();
       expect(within(prompt).getByRole('radio', { name: 'Deny' })).toBeChecked();
     },
   );
@@ -622,6 +623,7 @@ describe('McpSessionPanel', () => {
   });
 
   it('keeps a newer pending snapshot when the initial history read finishes late', async () => {
+    vi.useFakeTimers();
     let finishHistory!: (value: { invocations: McpInvocationApi[] }) => void;
     let reads = 0;
     mockedInvocations.mockImplementation(({ pendingOnly }) => {
@@ -633,8 +635,11 @@ describe('McpSessionPanel', () => {
       return Promise.resolve({ invocations: pendingOnly && reads > 2 ? [invocation] : [] });
     });
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
-    receiveHint('mcp', 'job-1');
-    expect(await screen.findByText('Team wiki wants to call search')).toBeInTheDocument();
+    await act(async () => {
+      receiveHint('mcp', 'job-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
     await act(async () => finishHistory({ invocations: [] }));
     expect(screen.getByText('Team wiki wants to call search')).toBeInTheDocument();
   });

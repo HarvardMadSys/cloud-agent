@@ -406,40 +406,18 @@ async def test_a_connection_that_cannot_be_used_says_why_instead_of_vanishing(
 async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     client: AsyncClient, store: FakeStorage
 ):
-    """One disconnected integration must not prevent unrelated conversation work."""
+    """One disconnected integration must not prevent unrelated conversation work.
+
+    A job keeps the connection it was created with and loses the credential.
+    Nothing hunts down live jobs on disconnect: bindings are read per call, so
+    the job's own list stays as it was and each call fails the usability check.
+    """
     row = store.connect_mcp(user_id=_OWNER, label="GitHub")
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
     )
     job_id = created.json()["id"]
-    assert (
-        await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
-    )
-
-    follow_up = await _next_turn(client, store, job_id, {"prompt": "again"})
-
-    assert follow_up["state"] == "queued"
-    from cloud_agent.mcp.registry import servers_for_thread
-
-    assert await servers_for_thread(store.mcp, thread_id=created.json()["thread_id"]) == {}
-
-
-async def test_disconnecting_leaves_a_running_jobs_binding_list_alone(
-    client: AsyncClient, store: FakeStorage
-):
-    """A job keeps the connection it was created with and loses the credential.
-
-    Nothing hunts down live jobs on disconnect: bindings are read per call, so
-    the job's own list stays as it was and each call fails the usability check
-    -- which is what the follow-up case above pins at the HTTP surface.
-    """
-    row = store.connect_mcp(user_id=_OWNER)
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
-    job_id = created.json()["id"]
     assert created.json()["mcp_bindings"][0]["connection_id"] == row["id"]
-
     assert (
         await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
     )
@@ -449,6 +427,13 @@ async def test_disconnecting_leaves_a_running_jobs_binding_list_alone(
         {"connection_id": row["id"], "alias": "github", "label": "GitHub"}
     ]
     assert row["access_token_ciphertext"] is None
+
+    follow_up = await _next_turn(client, store, job_id, {"prompt": "again"})
+
+    assert follow_up["state"] == "queued"
+    from cloud_agent.mcp.registry import servers_for_thread
+
+    assert await servers_for_thread(store.mcp, thread_id=created.json()["thread_id"]) == {}
 
 
 async def test_the_integrations_page_sees_every_connection_and_its_reason(
@@ -518,7 +503,9 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     assert "wiki.example.com" not in json.dumps(body)
 
 
-async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
+async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address(
+    client: AsyncClient, monkeypatch
+):
     """The member's MCP credential comes with its residency, never with the claim.
 
     The claim used to carry an attempt-scoped ``mcp`` token as well, which no
@@ -528,7 +515,15 @@ async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
 
     The runner's control token is the only worker token in the claim, under
     whatever name a second one might come back.
+
+    The relay is the claiming host's own, so the control plane names none.
+    It used to hand one over from `AGENT_SANDBOX_MCP_URL`, a copy of every
+    host's tunnel alias that nothing kept in step with the hosts. Left unset,
+    every turn whose owner had connected a tool failed at its resident launch.
+    A control plane whose environment still carries the variable must not
+    bring the copy back.
     """
+    monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
     await _create_job(client)
 
     body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
@@ -538,6 +533,8 @@ async def test_the_claim_hands_over_no_mcp_credential(client: AsyncClient):
         key for key, value in body.items() if isinstance(value, str) and value.startswith("ajt.")
     ]
     assert worker_tokens == ["worker_token"]
+    assert "mcp_base_url" not in body
+    assert "agent-mcp" not in json.dumps(body)
 
 
 @pytest.mark.parametrize("runtime", ["claude-code"])
@@ -580,21 +577,3 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
     assert all(
         secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
     )
-
-
-async def test_the_claim_names_no_mcp_relay_address(client: AsyncClient, monkeypatch):
-    """The relay is the claiming host's own, so the control plane names none.
-
-    It used to hand one over from `AGENT_SANDBOX_MCP_URL`, a copy of every
-    host's tunnel alias that nothing kept in step with the hosts. Left unset,
-    every turn whose owner had connected a tool failed at its resident launch.
-    A control plane whose environment still carries the variable must not
-    bring the copy back.
-    """
-    monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
-    await _create_job(client)
-
-    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
-
-    assert "mcp_base_url" not in body
-    assert "agent-mcp" not in json.dumps(body)

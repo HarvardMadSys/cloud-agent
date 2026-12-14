@@ -381,8 +381,8 @@ afterEach(() => {
 });
 
 describe('Command Executions and File Activity in the one-flow layout', () => {
-  it('keeps both compact cards below the events, one of each', async () => {
-    show();
+  it('keeps both compact cards below the events, one of each, and opens their items with the page callbacks', async () => {
+    const { onOpenPoint, onOpenTurn } = show();
     const events = await vi.waitFor(() => card('Context events'));
     const files = await vi.waitFor(() => card('File Activity'));
     const commands = await vi.waitFor(() => card('Command Executions'));
@@ -395,11 +395,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Command Executions' })).toHaveLength(1);
     expect(screen.getAllByRole('heading', { name: 'File Activity' })).toHaveLength(1);
-  });
 
-  it('opens a command and a file operation with the page callbacks', async () => {
-    const { onOpenPoint, onOpenTurn } = show();
-    const commands = await vi.waitFor(() => card('Command Executions'));
     // The card's heading renders before its executions have loaded.
     const list = await within(commands).findByRole('list', { name: 'Command Executions' });
     const first = (await within(list).findAllByRole('listitem'))[0];
@@ -411,7 +407,6 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
 
     // This card's heading, too, renders before its files have loaded.
-    const files = await vi.waitFor(() => card('File Activity'));
     fireEvent.click(await within(files).findByLabelText('Show operations on a.ts'));
     expect(await within(files).findByText(/of 1 recorded operations shown/)).toBeInTheDocument();
     fireEvent.click(within(files).getAllByRole('button', { name: 'Step' })[0]);

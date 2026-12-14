@@ -76,7 +76,11 @@ async def store(pool):
 
 
 async def _connect_gitlab(
-    store: PostgresSourceControlRepository, *, user_id: str, token: str = "at"
+    store: PostgresSourceControlRepository,
+    *,
+    user_id: str,
+    token: str = "at",
+    expires_at: datetime | None = None,
 ) -> int:
     """Store one GitLab identity the way the OAuth callback will."""
     return await store.upsert_gitlab_connection(
@@ -87,7 +91,7 @@ async def _connect_gitlab(
         web_url="https://gitlab.com/octocat",
         access_token_ciphertext=token,
         refresh_token_ciphertext="rt",
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        expires_at=expires_at or datetime.now(UTC) + timedelta(hours=1),
     )
 
 
@@ -145,10 +149,21 @@ async def _connect_github(
 async def test_connecting_makes_the_grants_exactly_what_github_reported(
     store: PostgresSourceControlRepository,
 ) -> None:
-    """A reconnect drops an installation the user lost, keeps and relabels the rest."""
-    await _connect_github(store, installations=((7, "acme"), (8, "octocat")))
-    await _connect_github(store, installations=((8, "octocat-renamed"), (9, "neworg")))
+    """A reconnect, even as another account, drops a lost installation and relabels the rest."""
+    # The set-based UPSERT keeps the loop's last-answer-wins behavior for a repeated id.
+    await _connect_github(store, installations=((7, "old"), (8, "octocat"), (7, "acme")))
+    assert await store.list_repo_grants(user_id=_OWNER) == [
+        {"installation_id": 7, "account_login": "acme"},
+        {"installation_id": 8, "account_login": "octocat"},
+    ]
 
+    # One account per user: reconnecting as another replaces it.
+    await _connect_github(
+        store, login="hubot", installations=((8, "octocat-renamed"), (9, "neworg"))
+    )
+
+    account = await store.get_github_account(user_id=_OWNER)
+    assert account is not None and account["login"] == "hubot"
     assert await store.list_repo_grants(user_id=_OWNER) == [
         {"installation_id": 8, "account_login": "octocat-renamed"},
         {"installation_id": 9, "account_login": "neworg"},
@@ -349,12 +364,14 @@ async def test_forgetting_a_refused_token_spares_a_newer_one_and_other_users(sto
 
 
 async def test_disconnecting_github_removes_only_this_users_connection(store) -> None:
-    await _connect_with_token(store)
+    """The locked delete returns the exact current, reconnected token snapshot it removed."""
+    await _connect_with_token(store, access="ct-old")
+    await _connect_with_token(store, access="ct-new")
     await _connect_with_token(store, user_id=_OTHER)
 
     account = await store.disconnect_github_account(user_id=_OWNER)
     assert account is not None
-    assert account["access_token_ciphertext"] == "ct-access"
+    assert account["access_token_ciphertext"] == "ct-new"
 
     assert await store.get_github_account(user_id=_OWNER) is None
     assert await store.list_repo_grants(user_id=_OWNER) == []
@@ -545,21 +562,6 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
 # ── Repository grants ─────────────────────────────────────────────────
 
 
-async def test_one_reconnect_deduplicates_its_bulk_grant_input(
-    store: PostgresSourceControlRepository,
-) -> None:
-    """The set-based UPSERT keeps the loop's last-answer-wins behavior."""
-    await _connect_github(
-        store,
-        installations=((7, "old"), (8, "other"), (7, "new")),
-    )
-
-    assert await store.list_repo_grants(user_id=_OWNER) == [
-        {"installation_id": 7, "account_login": "new"},
-        {"installation_id": 8, "account_login": "other"},
-    ]
-
-
 async def test_revoking_leaves_another_users_grant_alone(
     store: PostgresSourceControlRepository,
 ) -> None:
@@ -570,32 +572,14 @@ async def test_revoking_leaves_another_users_grant_alone(
     assert await store.revoke_repo_grant(user_id=_OWNER, installation_id=7) is True
     # Uninstalling twice is not an error, but it is not a removal either.
     assert await store.revoke_repo_grant(user_id=_OWNER, installation_id=7) is False
+    assert await store.list_repo_grants(user_id=_OWNER) == []
+    # An installation whose account could not be read is still a grant.
     assert await store.list_repo_grants(user_id=_OTHER) == [
         {"installation_id": 7, "account_login": None}
     ]
 
 
 # ── OAuth state ───────────────────────────────────────────────────────
-
-
-async def test_oauth_state_is_consumed_exactly_once(store: PostgresSourceControlRepository) -> None:
-    """A replayed callback must find nothing to consume."""
-    await store.create_oauth_state(
-        state_hash="hash-one",
-        user_id=_OWNER,
-        provider="github",
-        code_verifier_ciphertext="sealed",
-        expires_at=datetime.now(UTC) + timedelta(minutes=10),
-    )
-
-    consumed = await store.consume_oauth_state(
-        state_hash="hash-one", user_id=_OWNER, provider="github"
-    )
-    assert consumed == {"code_verifier_ciphertext": "sealed"}
-    assert (
-        await store.consume_oauth_state(state_hash="hash-one", user_id=_OWNER, provider="github")
-        is None
-    )
 
 
 async def test_recent_oauth_states_are_counted_per_user_and_provider(pool, store) -> None:
@@ -637,7 +621,7 @@ async def test_oauth_state_is_scoped_to_its_user_and_provider(
         state_hash="hash-two",
         user_id=_OWNER,
         provider="github",
-        code_verifier_ciphertext=None,
+        code_verifier_ciphertext="sealed",
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
 
@@ -649,9 +633,13 @@ async def test_oauth_state_is_scoped_to_its_user_and_provider(
         await store.consume_oauth_state(state_hash="hash-two", user_id=_OWNER, provider="gitlab")
         is None
     )
+    assert await store.consume_oauth_state(
+        state_hash="hash-two", user_id=_OWNER, provider="github"
+    ) == {"code_verifier_ciphertext": "sealed"}
+    # Consumed exactly once: a replayed callback must find nothing to consume.
     assert (
         await store.consume_oauth_state(state_hash="hash-two", user_id=_OWNER, provider="github")
-        is not None
+        is None
     )
 
 
@@ -966,38 +954,32 @@ async def test_a_gitlab_connection_is_only_read_by_its_owner(
     assert await store.get_gitlab_connection(user_id=_OTHER) is None
 
 
-async def test_rotating_tokens_cannot_cross_ownership(
-    store: PostgresSourceControlRepository,
-) -> None:
-    """The update is keyed by id *and* owner, so a guessed id is not enough."""
-    connection_id = await _connect_gitlab(store, user_id=_OWNER)
-    connection = await store.get_gitlab_connection(user_id=_OWNER)
-    assert connection is not None
-
-    assert (
-        await store.update_gitlab_tokens(
-            connection_id=connection_id,
-            user_id=_OTHER,
-            refresh_generation=connection["refresh_generation"],
-            access_token_ciphertext="stolen",
-            refresh_token_ciphertext="stolen",
-            expires_at=datetime.now(UTC) + timedelta(hours=1),
-        )
-        is False
-    )
-    connection = await store.get_gitlab_connection(user_id=_OWNER)
-    assert connection is not None
-    assert connection["access_token_ciphertext"] == "at"
-
-
 async def test_deleting_a_gitlab_connection_reports_and_is_scoped(
     store: PostgresSourceControlRepository,
 ) -> None:
     """Disconnecting twice is not an error, and never reaches another user."""
-    connection_id = await _connect_gitlab(store, user_id=_OWNER)
+    connection_id = await _connect_gitlab(store, user_id=_OWNER, token="at-a")
+    # One identity per platform user: a reconnect as another account keeps the row.
+    reconnected_id = await store.upsert_gitlab_connection(
+        user_id=_OWNER,
+        external_user_id=84,
+        username="new-account",
+        display_name="New Account",
+        web_url="https://gitlab.com/new-account",
+        access_token_ciphertext="at-b",
+        refresh_token_ciphertext="rt-b",
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    assert reconnected_id == connection_id
+
     assert await store.delete_gitlab_connection(user_id=_OTHER, connection_id=connection_id) is None
+    # The locked delete returns exactly the current token snapshot it removed.
     deleted = await store.delete_gitlab_connection(user_id=_OWNER, connection_id=connection_id)
-    assert deleted is not None and deleted["access_token_ciphertext"] == "at"
+    assert deleted is not None
+    assert deleted["external_user_id"] == 84
+    assert deleted["username"] == "new-account"
+    assert deleted["access_token_ciphertext"] == "at-b"
+    assert await store.get_gitlab_connection(user_id=_OWNER) is None
     assert await store.delete_gitlab_connection(user_id=_OWNER, connection_id=connection_id) is None
 
 
@@ -1029,8 +1011,14 @@ async def _connect_due_gitlab(
 async def test_a_gitlab_token_that_does_not_need_refresh_is_not_claimed(
     store: PostgresSourceControlRepository,
 ) -> None:
-    connection_id = await _connect_gitlab(store, user_id=_OWNER)
+    expires_at = datetime.now(UTC) + timedelta(hours=1)
+    connection_id = await _connect_gitlab(store, user_id=_OWNER, expires_at=expires_at)
 
+    # The column is TIMESTAMPTZ, which is what the refresh comparison assumes.
+    connection = await store.get_gitlab_connection(user_id=_OWNER)
+    assert connection is not None
+    assert connection["expires_at"].tzinfo is not None
+    assert abs((connection["expires_at"] - expires_at).total_seconds()) < 1
     assert (
         await store.claim_gitlab_token_refresh(
             connection_id=connection_id, user_id=_OWNER, lease_seconds=30, margin_seconds=300
@@ -1091,6 +1079,41 @@ async def test_one_gitlab_refresh_claim_wins_and_the_loser_cannot_write(
         "cipher-winner-refresh",
     )
     assert connection["refresh_lease_expires_at"] is None
+
+
+async def test_rotating_tokens_cannot_cross_ownership(
+    store: PostgresSourceControlRepository,
+) -> None:
+    """The claim and the update are keyed by id *and* owner, so a guessed id is not enough."""
+    connection_id = await _connect_due_gitlab(store)
+    # Due and unleased: only the owner check stands between another user and the refresh token.
+    assert (
+        await store.claim_gitlab_token_refresh(
+            connection_id=connection_id, user_id=_OTHER, lease_seconds=30, margin_seconds=300
+        )
+        is None
+    )
+    claim = await store.claim_gitlab_token_refresh(
+        connection_id=connection_id, user_id=_OWNER, lease_seconds=30, margin_seconds=300
+    )
+    assert claim is not None
+
+    async def rotate(user_id: str, token: str) -> bool:
+        return await store.update_gitlab_tokens(
+            connection_id=connection_id,
+            user_id=user_id,
+            refresh_generation=claim["refresh_generation"],
+            access_token_ciphertext=token,
+            refresh_token_ciphertext=token,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+
+    # The winner's lease is live and the generation is its own: only the owner differs.
+    assert await rotate(_OTHER, "stolen") is False
+    connection = await store.get_gitlab_connection(user_id=_OWNER)
+    assert connection is not None
+    assert connection["access_token_ciphertext"] == "cipher-a-access"
+    assert await rotate(_OWNER, "renewed") is True
 
 
 async def test_reconnecting_gitlab_during_a_refresh_keeps_the_new_account(

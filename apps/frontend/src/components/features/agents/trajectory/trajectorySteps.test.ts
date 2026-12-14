@@ -74,6 +74,9 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps).toHaveLength(2);
     expect(steps.every((step) => step.nativeMessageId === undefined)).toBe(true);
+    // Usage it never reported stays null rather than zero.
+    expect(steps[0].usage?.outputTokens).toBeNull();
+    expect(steps[0].usage?.reasoningTokens).toBeNull();
   });
 
   it('never attributes a tool to a neighbouring message without a recorded identity', () => {
@@ -227,16 +230,6 @@ describe('buildTrajectorySteps', () => {
     expect(assistant.nativeMessageId).toBe(response);
     expect(assistant.usage?.inputTokens).toBe(10);
     expect(assistant.usage?.outputTokens).toBe(1);
-  });
-
-  it('leaves unrecorded usage null rather than zero', () => {
-    const [step] = buildTrajectorySteps(
-      [event({ id: 1, job_id: 'a', turn_no: 1, payload: { text: 'hi' } })],
-      idle,
-    );
-
-    expect(step.usage?.outputTokens).toBeNull();
-    expect(step.usage?.reasoningTokens).toBeNull();
   });
 
   it('reads reasoning only when a runtime states it, never by subtraction', () => {

@@ -207,17 +207,48 @@ function fillSshForm() {
 }
 
 describe('server acquisition UI', () => {
-  it('requests CloudLab using separate cloud and SSH connections, and only enabled providers', async () => {
+  it('requests CloudLab with catalog defaults, optional values and separate cloud and SSH connections, and only enabled providers', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
-    renderAdd();
+    const cloudLabCatalog: ComputeCatalog = {
+      ...catalog,
+      providers: catalog.providers.map((provider) => {
+        if (provider.id !== 'cloudlab') return provider;
+        return {
+          ...provider,
+          fields: [
+            ...provider.fields.map((field) =>
+              field.key === 'project'
+                ? { ...field, default: 'FAST25-AE' }
+                : field.key === 'profile'
+                  ? { ...field, default: 'small-lan' }
+                  : field,
+            ),
+            { key: 'group', label: 'Project group', type: 'text', advanced: true },
+            {
+              key: 'bindings',
+              label: 'Profile parameters',
+              type: 'json',
+              default: {},
+              advanced: true,
+            },
+          ],
+        };
+      }),
+    };
+    renderAdd(vi.fn(), cloudLabCatalog);
     expect(screen.queryByRole('radio', { name: /AWS/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
+    expect(screen.getByLabelText('Project')).toHaveValue('FAST25-AE');
+    expect(screen.getByLabelText('Profile')).toHaveValue('small-lan');
     fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Cloud machine' } });
-    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'FAST25-AE' } });
-    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'small-lan' } });
     fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
       target: { value: '/mnt/cloudlab-data' },
     });
+    expect(screen.getByText('Additional options')).toBeVisible();
+    expect(screen.getByLabelText('Project group')).toBeVisible();
+    expect(screen.getByLabelText('Profile parameters')).toBeVisible();
+    expect(screen.getByLabelText('Project group').closest('details')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Project group'), { target: { value: 'research' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await waitFor(() =>
       expect(api.createComputeServer).toHaveBeenCalledWith(
@@ -229,6 +260,8 @@ describe('server acquisition UI', () => {
           configuration: {
             project: 'FAST25-AE',
             profile: 'small-lan',
+            group: 'research',
+            bindings: {},
             host_key_source: 'registration',
           },
           sandbox_storage_path: '/mnt/cloudlab-data',
@@ -343,63 +376,6 @@ describe('server acquisition UI', () => {
       expect(api.getComputeOperations).not.toHaveBeenCalled();
     },
   );
-
-  it('shows optional CloudLab values and retains them with defaults on submit', async () => {
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
-    const withAdvancedFields: ComputeCatalog = {
-      ...catalog,
-      providers: catalog.providers.map((provider) => {
-        if (provider.id !== 'cloudlab') return provider;
-        return {
-          ...provider,
-          fields: [
-            ...provider.fields,
-            { key: 'group', label: 'Project group', type: 'text', advanced: true },
-            {
-              key: 'bindings',
-              label: 'Profile parameters',
-              type: 'json',
-              default: {},
-              advanced: true,
-            },
-          ],
-        };
-      }),
-    };
-    render(
-      <AddComputeServer
-        catalog={withAdvancedFields}
-        connections={connections}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Cloud machine' } });
-    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'FAST25-AE' } });
-    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'small-lan' } });
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-      target: { value: '/mnt/cloudlab-data' },
-    });
-    expect(screen.getByText('Additional options')).toBeVisible();
-    expect(screen.getByLabelText('Project group')).toBeVisible();
-    expect(screen.getByLabelText('Profile parameters')).toBeVisible();
-    expect(screen.getByLabelText('Project group').closest('details')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Project group'), { target: { value: 'research' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
-    await waitFor(() =>
-      expect(api.createComputeServer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          configuration: {
-            project: 'FAST25-AE',
-            profile: 'small-lan',
-            group: 'research',
-            bindings: {},
-            host_key_source: 'registration',
-          },
-        }),
-      ),
-    );
-  });
 
   it('requires a choice when several keys are saved, then reuses the chosen key', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
@@ -1393,7 +1369,7 @@ describe('resource dashboard', () => {
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
-  it('offers removal alone once a server is released', async () => {
+  it('describes an empty active inventory and offers removal alone once a server is released', async () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [
         allocation({ name: 'Released server', state: 'terminated', allowed_actions: [] }),
@@ -1403,7 +1379,12 @@ describe('resource dashboard', () => {
       observed_at: '2026-10-04T08:00:00Z',
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Show released/ }));
+    expect(
+      await screen.findByText('No active servers. Released servers are hidden.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Add your first server to run sandboxes.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show released (1)' }));
+    expect(screen.getByRole('listitem', { name: 'Released server' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Released server' }));
     const dialog = screen.getByRole('dialog', { name: 'Released server' });
     expect(

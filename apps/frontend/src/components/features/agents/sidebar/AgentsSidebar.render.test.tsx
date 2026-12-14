@@ -120,12 +120,21 @@ describe('AgentsSidebar layout', () => {
     vi.resetAllMocks();
   });
 
-  it('renders at the remembered width and resizes from the seam', async () => {
+  it('renders at the remembered width, ends with the account menu, and resizes from the seam', async () => {
     render(<AgentsSidebar />);
     await waitFor(() => expect(screen.getByText('No tasks yet.')).toBeInTheDocument());
 
-    const sidebar = document.getElementById('agents-sidebar');
+    const sidebar = document.getElementById('agents-sidebar')!;
     expect(sidebar).toHaveStyle({ width: '288px' });
+
+    // The account menu closes the list, in place of separate settings and documentation links.
+    const archived = within(sidebar).getByRole('link', { name: 'Archived' });
+    const account = within(sidebar).getByTestId('account-menu');
+    expect(
+      archived.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'My Settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Documentation' })).not.toBeInTheDocument();
 
     const seam = screen.getByRole('separator', { name: 'Resize task list' });
     expect(seam).toHaveAttribute('aria-controls', 'agents-sidebar');
@@ -143,20 +152,6 @@ describe('AgentsSidebar layout', () => {
     expect(document.getElementById('agents-sidebar')).not.toBeInTheDocument();
     expect(screen.queryByRole('separator', { name: 'Resize task list' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
-  });
-
-  it('ends with the account menu instead of separate settings and documentation links', async () => {
-    render(<AgentsSidebar />);
-    await waitFor(() => expect(screen.getByText('No tasks yet.')).toBeInTheDocument());
-
-    const sidebar = document.getElementById('agents-sidebar')!;
-    const archived = within(sidebar).getByRole('link', { name: 'Archived' });
-    const account = within(sidebar).getByTestId('account-menu');
-    expect(
-      archived.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'My Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Documentation' })).not.toBeInTheDocument();
   });
 });
 
@@ -240,7 +235,7 @@ describe('AgentsSidebar project tree', () => {
     vi.resetAllMocks();
   });
 
-  it('groups tasks under project folders and opens the most recent one', async () => {
+  it('groups tasks under project folders, opens the most recent one, and offers each its own new-task link', async () => {
     render(<AgentsSidebar />);
 
     await waitFor(() =>
@@ -251,21 +246,14 @@ describe('AgentsSidebar project tree', () => {
     expect(project).toHaveAttribute('title', 'murphy/hybridInference');
     expect(screen.getByText('Add Git terminal')).toBeInTheDocument();
 
+    const newTask = screen.getByRole('link', { name: 'New task in hybridInference' });
+    expect(newTask).toHaveAttribute('href', '/?repo=murphy%2FhybridInference');
+    expect(project).not.toContainElement(newTask);
+
     // The quiet project is a folder of its own, closed, with its rows unloaded.
     const quiet = screen.getByRole('button', { name: /sglang/ });
     expect(quiet).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Profile the scheduler')).not.toBeInTheDocument();
-  });
-
-  it('offers a separate new-task link for each project', async () => {
-    render(<AgentsSidebar />);
-
-    const project = await screen.findByRole('button', { name: /hybridInference/ });
-    const newTask = screen.getByRole('link', { name: 'New task in hybridInference' });
-
-    expect(newTask).toHaveAttribute('href', '/?repo=murphy%2FhybridInference');
-    expect(project).not.toContainElement(newTask);
-    expect(project).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('loads a quiet project only once its folder is opened, and remembers that', async () => {

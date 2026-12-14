@@ -21,7 +21,7 @@ _REAP = (
 _HOME = (
     "import os,sys\nopen(os.environ['MARKS'],'a').write(f'home {sys.argv[1]} {os.getpid()}\\n')\n"
 )
-_TOOLS = 'printf "tools %s %s\\n" "$$" "$(pwd -P)" >> "$MARKS"'
+_TOOLS = 'printf "tools %s %s %s\\n" "$$" "$(pwd -P)" "${LC_CTYPE-unset}" >> "$MARKS"'
 
 
 def _prepare(tmp_path, *, reap=_REAP, home=_HOME, tools=_TOOLS, limit="10", workspace_exists=True):
@@ -53,6 +53,9 @@ def test_the_three_steps_run_in_order_the_reap_in_the_one_process(tmp_path):
     reap_pid, home_pid, tools_pid = marks[0][2], marks[1][2], marks[2][1]
     assert reap_pid == home_pid != tools_pid
     assert marks[2][2] == str(workspace.resolve())
+    # The tool home has the exec's environment, not Python's: Python's start
+    # sets LC_CTYPE for itself in a C locale (PEP 538); the shell never had it.
+    assert marks[2][3] == "unset"
 
 
 @pytest.mark.parametrize(
@@ -69,16 +72,6 @@ def test_a_failing_step_stops_the_rest_and_says_which(tmp_path, step, failure, s
 
     assert done.returncode == status
     assert [mark[0] for mark in marks] == ran
-
-
-def test_the_tool_home_has_the_execs_environment_not_pythons(tmp_path):
-    """Python's start sets LC_CTYPE for itself in a C locale (PEP 538); the shell never had it."""
-    tools = 'printf "tools %s\\n" "${LC_CTYPE-unset}" >> "$MARKS"'
-
-    done, marks, _workspace = _prepare(tmp_path, tools=tools)
-
-    assert done.returncode == 0, done.stderr
-    assert marks[2] == ["tools", "unset"]
 
 
 def test_a_tool_home_that_cannot_start_is_its_own_failure(tmp_path):

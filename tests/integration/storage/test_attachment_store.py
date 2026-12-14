@@ -7,9 +7,9 @@ from tests.support.agent_jobs import (
     claim_job as _claim,
     create_job as _create_job,
     expire_attempt as _expire_attempt,
-    settled as _settled,
 )
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host, settled_stopped_group
 from tests.support.uploads import thread_uploads
 
 from cloud_agent.attachments import models
@@ -29,13 +29,6 @@ async def stage(store, path="notes.md", *, user_id="user-1", content=b"hello"):
     return await store.attachments.create_attachment(
         user_id=user_id, path=path, content=content, content_type="text/plain"
     )
-
-
-async def test_a_staged_upload_reports_its_size_and_never_its_bytes(job_store):
-    row = await stage(job_store, content=b"hello world")
-    assert row["size_bytes"] == 11
-    assert "content" not in row
-    assert row["job_id"] is None
 
 
 async def test_uploads_are_scoped_to_their_owner(job_store):
@@ -59,12 +52,14 @@ async def test_an_oversized_file_is_refused_by_the_store_as_well(job_store):
         await stage(job_store, content=b"")
 
 
-async def test_the_staging_quota_counts_bytes_not_only_files(job_store):
-    # Four files of 5 MB fit the 20 MB total; a fifth does not.
+async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypatch):
+    # Four files at the per-file limit fit the total; a fifth does not.
+    monkeypatch.setattr(attachment_repository, "attachment_max_file_bytes", lambda: 5)
+    monkeypatch.setattr(attachment_repository, "attachment_max_total_bytes", lambda: 20)
     for index in range(4):
-        await stage(job_store, f"{index}.bin", content=b"x" * MAX_ATTACHMENT_FILE_BYTES)
-    with pytest.raises(AttachmentError):
-        await stage(job_store, "5.bin", content=b"x" * MAX_ATTACHMENT_FILE_BYTES)
+        await stage(job_store, f"{index}.bin", content=b"x" * 5)
+    with pytest.raises(AttachmentError, match="no more than 20 bytes"):
+        await stage(job_store, "5.bin", content=b"x" * 5)
 
 
 async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_store, monkeypatch):
@@ -87,6 +82,10 @@ async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_st
 
 async def test_creating_a_job_binds_its_uploads_and_frees_the_staging_quota(job_pool, job_store):
     staged = await stage(job_store)
+    # A staged upload reports its size, never its bytes, and belongs to no job yet.
+    assert staged["size_bytes"] == 5
+    assert "content" not in staged
+    assert staged["job_id"] is None
     manifest = await resolve_attachments(
         job_store.attachments, user_id="user-1", attachment_ids=[staged["id"]]
     )
@@ -105,15 +104,7 @@ async def test_creating_a_job_binds_its_uploads_and_frees_the_staging_quota(job_
     assert job["attachments"] == [
         {"id": staged["id"], "path": "notes.md", "size_bytes": 5, "content_type": "text/plain"}
     ]
-
-
-async def test_a_second_submission_cannot_take_uploads_a_job_already_holds(job_store):
-    """Both resolve, both create — and the loser must not keep a broken job."""
-    staged = await stage(job_store)
-    manifest = await resolve_attachments(
-        job_store.attachments, user_id="user-1", attachment_ids=[staged["id"]]
-    )
-    await _create_job(job_store, attachments=manifest)
+    # A second submission that resolved the same uploads must not take them too.
     with pytest.raises(AttachmentError):
         await _create_job(job_store, attachments=manifest)
 
@@ -425,23 +416,40 @@ async def test_a_current_runner_without_uploads_gets_an_empty_manifest(job_store
 
 
 async def test_a_finished_runner_cannot_read_later_conversation_uploads(job_store, job_pool):
-    """A former turn's signed token must not expose uploads to later turns."""
-    job, _upload, fence = await claimed_upload(job_store)
-    await _settled(job_pool, job_store, job["id"])
-    assert await job_store.attempt_commands.transition(
-        **fence, from_states=("running",), to_state="succeeded"
-    )
+    """A former turn's signed token must not expose uploads to later turns.
+
+    The first turn succeeds in its sandbox on ``runner-a``, and the same host
+    runs the follow-up that attaches ``later.txt``: only the token is old.
+    """
+    job, _group = await settled_stopped_group(job_pool, job_store)
+    async with job_pool.acquire() as conn:
+        first = await conn.fetchrow(
+            "SELECT id, lease_generation FROM agent_attempts WHERE job_id = $1", job["id"]
+        )
+    finished = {
+        "job_id": job["id"],
+        "attempt_id": first["id"],
+        "lease_generation": first["lease_generation"],
+    }
     later = await stage(job_store, path="later.txt", content=b"later private upload")
-    await append_follow_up(
-        job_pool,
-        parent_job_id=job["id"],
-        user_id="user-1",
-        prompt="now read this",
-        attachments=await resolve_attachments(
-            job_store.attachments, user_id="user-1", attachment_ids=[later["id"]]
-        ),
-    )
-    await assert_worker_reads_rejected(job_store, fence, later["id"])
+    follow_up = await attach(job_pool, job_store, job, later)
+    assert follow_up is not None and "error" not in follow_up, follow_up
+
+    # The upload is the conversation's: the follow-up's live attempt reads it.
+    claim = await claim_on_host(job_store, "runner-a", ARCHIVE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    live = {
+        "job_id": follow_up["id"],
+        "attempt_id": claim["attempt_id"],
+        "lease_generation": claim["lease_generation"],
+    }
+    rows = await job_store.attachments.list_worker_attachments(**live)
+    assert [row["id"] for row in rows] == [later["id"]]
+    assert await job_store.attachments.read_worker_attachment(
+        **live, attachment_id=later["id"]
+    ) == ("later.txt", b"later private upload", "text/plain")
+
+    await assert_worker_reads_rejected(job_store, finished, later["id"])
 
 
 async def test_an_expired_runner_is_refused_before_the_reaper_runs(job_store, job_pool):

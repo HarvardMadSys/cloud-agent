@@ -54,6 +54,10 @@ async def test_import_preview_exposes_only_names_and_no_store(client):
     assert "demo-private-token" not in response.text
     assert "east" not in response.text
     assert [v["name"] for v in response.json()["variables"]] == ["TOKEN", "REGION"]
+    token, region = response.json()["variables"]
+    assert token["secret"] is True and token["secret_allowed"] is True
+    # A short value needs review before it may be kept as a secret.
+    assert region["secret"] is True and region["secret_allowed"] is False
     repo.get_environment.assert_awaited_once_with("alice", "env")
 
 

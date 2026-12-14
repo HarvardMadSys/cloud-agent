@@ -28,18 +28,16 @@ def _enabled(**changes) -> dict:
     return values
 
 
-def test_policy_defaults_to_one_destination_and_storage_omits_wire_metadata() -> None:
-    policy = SandboxArchivePolicy.from_mapping(_enabled())
-
-    assert policy.bucket == "freeinference"
-    assert policy.as_dict()["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
-    assert policy.as_dict()["revision"] == 3
-    assert "s3_uri" not in policy.as_storage_dict()
-    assert "revision" not in policy.as_storage_dict()
-
-
-def test_the_bucket_is_a_setting_and_the_prefix_is_not() -> None:
+def test_the_bucket_defaults_to_one_destination_is_a_setting_and_the_prefix_is_not() -> None:
     """Another deployment's bucket, under the same prefix every key is built from."""
+    default = SandboxArchivePolicy.from_mapping(_enabled())
+    assert default.bucket == "freeinference"
+    assert default.as_dict()["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
+    assert default.as_dict()["revision"] == 3
+    # Storage omits wire metadata: the default destination and the revision.
+    assert "s3_uri" not in default.as_storage_dict()
+    assert "revision" not in default.as_storage_dict()
+
     uri = "s3://example-archives.eu/cloud-agent/sandbox"
     policy = SandboxArchivePolicy.from_mapping(_enabled(s3_uri=uri))
 
@@ -50,7 +48,7 @@ def test_the_bucket_is_a_setting_and_the_prefix_is_not() -> None:
     assert policy.as_dict()["s3_uri"] == uri
     assert SandboxArchivePolicy.from_mapping(policy.as_dict()) == policy
     # A different bucket is a different policy, so a marker records which one.
-    assert policy != SandboxArchivePolicy.from_mapping(_enabled())
+    assert policy != default
 
 
 @pytest.mark.parametrize(

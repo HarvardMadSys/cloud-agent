@@ -51,31 +51,32 @@ def marker(root, kind, identity=IDENTITY):
 
 
 @pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("active", [False, True])
 def test_public_preflight_rejects_nonempty_source_with_empty_default_targets_read_only(
-    disk, monkeypatch, capsys, store, active
+    disk, monkeypatch, capsys, store
 ):
     source_state(disk, store)
-    disk.daemon_active = active
+    # A stopped daemon behind an active socket: any Docker command would start it.
+    disk.daemon_active = False
     for name in ("docker", "containerd"):
         (disk.root / f"var/lib/{name}").mkdir()
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
     assert not checks["data_mount_conflict_free"]
-    assert disk.daemon_active is active
+    assert disk.daemon_active is False
     assert not any(command[0] == "docker" for command in disk.calls)
 
 
 @pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("active", [False, True])
 @pytest.mark.parametrize("existing_marker", ["missing", "matching"])
 def test_unbound_nonempty_source_is_refused_before_writes_and_remains_refused_on_retry(
-    tmp_path, machine, monkeypatch, capsys, store, active, existing_marker
+    tmp_path, machine, monkeypatch, capsys, store, existing_marker
 ):
     source_state(machine, store)
     for name in ("docker", "containerd"):
         (machine.root / f"var/lib/{name}").mkdir()
-    machine.active = {"docker.socket": True, "docker": active, "containerd": active}
+    # Running daemons; only read-only commands may run (asserted below), so a
+    # stopped daemon would take the same path.
+    machine.active = {"docker.socket": True, "docker": True, "containerd": True}
     root = tmp_path / "deploy"
     marker(root, existing_marker)
     before = snapshot(machine.root)
@@ -86,7 +87,7 @@ def test_unbound_nonempty_source_is_refused_before_writes_and_remains_refused_on
         assert snapshot(machine.root) == before
         assert (snapshot(root) if root.exists() else None) == original_root
         assert not (tmp_path / ".deploy.compute-lock").exists()
-    assert machine.active == {"docker.socket": True, "docker": active, "containerd": active}
+    assert machine.active == {"docker.socket": True, "docker": True, "containerd": True}
     assert all(
         command[0] == "mountpoint" or command[:2] == ["systemctl", "show"]
         for command in machine.calls

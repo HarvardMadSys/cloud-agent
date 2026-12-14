@@ -182,17 +182,18 @@ async def test_a_read_that_fails_offers_nothing_for_a_shorter_while(failure) -> 
 
 @pytest.mark.asyncio
 async def test_a_request_that_goes_away_does_not_stop_the_read_for_the_others() -> None:
+    """Requests at once share one read, and the first of them cannot cancel it."""
     cache = KeptModelCache(clock=_Clock())
     reader = _Reader(["kept-b"])
     reader.gate = asyncio.Event()
 
     gone = asyncio.ensure_future(cache.models(_CONNECTION, reader))
-    staying = asyncio.ensure_future(cache.models(_CONNECTION, reader))
+    staying = [asyncio.ensure_future(cache.models(_CONNECTION, reader)) for _ in range(2)]
     await asyncio.sleep(0)
     gone.cancel()
     reader.gate.set()
 
-    assert await staying == ("kept-b",)
+    assert await asyncio.gather(*staying) == [("kept-b",)] * 2
     assert reader.calls == 1
 
 

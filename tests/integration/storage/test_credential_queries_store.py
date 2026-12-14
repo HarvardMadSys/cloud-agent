@@ -61,128 +61,77 @@ async def test_a_live_attempt_resolves_its_owner_model_and_scope(
     assert resolved["thread_id"] == job["thread_id"]
 
 
-async def test_a_superseded_generation_resolves_nothing(
-    credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _stale_generation(db, store: Storage, job: dict, fence: dict) -> None:
     """A generation that is not the attempt's is a stale worker asking."""
-    job, claim = await _live(credential_store)
-
-    assert (
-        await credentials.resolve_model_credential(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"] + 1,
-        )
-        is None
-    )
+    fence["lease_generation"] += 1
 
 
-async def test_an_attempt_the_job_no_longer_points_at_resolves_nothing(
-    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _superseded(db, store: Storage, job: dict, fence: dict) -> None:
     """The job's own fence: a superseded attempt is not the current one.
 
-    Only this predicate moves. The attempt still exists, still carries its
-    generation, is still ``running`` and still holds a live lease, so a
-    ``None`` here can only come from the job's own pointer -- which is what
-    makes this a test of that predicate rather than of the read as a whole.
+    The attempt still exists, still carries its generation, is still
+    ``running`` and still holds a live lease: only the job's pointer moves.
     """
-    job, claim = await _live(credential_store)
-
-    assert (
-        await credentials.resolve_model_credential(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-        )
-        is not None
-    )
-
-    async with credential_db.acquire() as conn:
+    async with db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
         )
 
-    assert (
-        await credentials.resolve_model_credential(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-        )
-        is None
-    )
 
-
-async def test_an_expired_lease_resolves_nothing(
-    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _expired(db, store: Storage, job: dict, fence: dict) -> None:
     """The lease is the clock, and the query reads it."""
-    job, claim = await _live(credential_store)
-    await _expire_attempt(credential_db, credential_store, claim["attempt_id"])
-
-    assert (
-        await credentials.resolve_model_credential(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-        )
-        is None
-    )
+    await _expire_attempt(db, store, fence["attempt_id"])
 
 
-async def test_a_settled_job_resolves_nothing(
-    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _settled_turn(db, store: Storage, job: dict, fence: dict) -> None:
     """Once the turn is over there is nothing left to authorize.
 
     A success carries its native ordinal, so the row is prepared before the
     transition -- the schema refuses a succeeded job without one -- and then
     the transition itself moves the state the read checks.
     """
-    job, claim = await _live(credential_store)
-    fence = {
-        "job_id": job["id"],
-        "attempt_id": claim["attempt_id"],
-        "lease_generation": claim["lease_generation"],
-    }
-    await _settled(credential_db, credential_store, job["id"])
-    await credential_store.attempt_commands.transition(
-        **fence, from_states=("running",), to_state="succeeded"
-    )
-
-    assert await credentials.resolve_model_credential(**fence) is None
+    await _settled(db, store, job["id"])
+    await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
 
 
-async def test_a_stopped_turn_resolves_nothing(
-    credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _stopped(db, store: Storage, job: dict, fence: dict) -> None:
     """Stop takes effect on the next tool call, not when the lease runs out.
 
     Cancelling a running turn only raises a flag: the job stays ``running``
     and the attempt keeps its lease so the worker can settle. The relay's
     fence reads that flag, so a stopped turn calls no more of the owner's
-    tools — including one parked waiting for an approval.
+    tools -- including one parked waiting for an approval.
     """
-    job, claim = await _live(credential_store)
-    fence = {
-        "job_id": job["id"],
-        "attempt_id": claim["attempt_id"],
-        "lease_generation": claim["lease_generation"],
-    }
-    assert await credentials.resolve_model_credential(**fence) is not None
-
-    assert await credential_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
-
-    assert await credentials.resolve_model_credential(**fence) is None
+    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
 
 
-async def test_a_removed_hosts_attempt_resolves_nothing(
-    credential_store: Storage, credentials: PostgresCredentialQueries
-) -> None:
+async def _host_removed(db, store: Storage, job: dict, fence: dict) -> None:
     """The MCP token names an attempt, never a host; the fence asks about both.
 
-    Disabling the machine changes neither the attempt nor the job, so only
-    the host predicate can be what refuses here.
+    Disabling the machine changes neither the attempt nor the job.
+    """
+    assert await store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
+
+
+@pytest.mark.parametrize(
+    "move",
+    [
+        pytest.param(_stale_generation, id="stale-generation"),
+        pytest.param(_superseded, id="superseded"),
+        pytest.param(_expired, id="expired-lease"),
+        pytest.param(_settled_turn, id="settled"),
+        pytest.param(_stopped, id="stopped"),
+        pytest.param(_host_removed, id="removed-host"),
+    ],
+)
+async def test_each_fence_predicate_alone_refuses_a_read_that_resolved(
+    move, credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
+) -> None:
+    """Moving one predicate of the fence, and only that one, refuses the read.
+
+    The same attempt resolved just before, so the ``None`` can only come from
+    the predicate that moved: each row tests its predicate, not the read as a
+    whole.
     """
     job, claim = await _live(credential_store)
     fence = {
@@ -192,9 +141,7 @@ async def test_a_removed_hosts_attempt_resolves_nothing(
     }
     assert await credentials.resolve_model_credential(**fence) is not None
 
-    assert (
-        await credential_store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
-    )
+    await move(credential_db, credential_store, job, fence)
 
     assert await credentials.resolve_model_credential(**fence) is None
 
@@ -364,14 +311,17 @@ async def _mcp_connection(store: Storage, label: str, *, location: str = "remote
 
 async def _kept_by_its_own_read(
     credentials: PostgresCredentialQueries, attempt: tuple[str, int, int]
-) -> set[int]:
-    """What the session reaper kept for one attempt, from that attempt's own read."""
+) -> set[int] | None:
+    """What the session reaper kept for one attempt, from that attempt's own read.
+
+    ``None`` when the fence refused that read outright.
+    """
     job_id, attempt_id, lease_generation = attempt
     identity = await credentials.resolve_model_credential(
         job_id=job_id, attempt_id=attempt_id, lease_generation=lease_generation
     )
     if identity is None:
-        return set()
+        return None
     return {
         row["connection_id"]
         for row in identity["mcp_bindings"]
@@ -455,9 +405,12 @@ async def test_one_read_names_each_attempts_live_connections_as_its_own_read_did
     kept = {
         attempt: await _kept_by_its_own_read(credentials, attempt) for attempt in attempts.values()
     }
+    # Each predicate of the fence refuses its own attempt's read outright.
+    assert {name for name, attempt in attempts.items() if kept[attempt] is None} == (
+        attempts.keys() - {"live", "narrowed"}
+    )
     assert kept[attempts["live"]] == {docs["id"], wiki["id"]}
     assert kept[attempts["narrowed"]] == {docs["id"]}
-    assert not any(kept[attempts[name]] for name in attempts if name not in {"live", "narrowed"})
     assert browser["id"] not in kept[attempts["live"]]
 
     answered = await credentials.live_mcp_connections(set(attempts.values()))

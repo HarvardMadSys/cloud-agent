@@ -20,14 +20,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 ORGANIZATION = REPO_ROOT / "apps/frontend/src/app/(agents)/admin/settings/settingsOrganization.ts"
 
 
-def test_every_account_setting_belongs_to_a_group_on_the_settings_page() -> None:
-    grouped = set(re.findall(r"'(accounts\.[a-z0-9_]+)'", ORGANIZATION.read_text()))
-    registered = {setting.key for setting in ACCOUNT_SETTINGS}
-    assert sorted(registered - grouped) == []
-    assert sorted(grouped - registered) == []
-
-
 def test_every_setting_is_placed_on_the_settings_page() -> None:
-    listed = set(re.findall(r"'([a-z0-9_.]+)'", ORGANIZATION.read_text()))
+    page = ORGANIZATION.read_text()
+    listed = set(re.findall(r"'([a-z0-9_.]+)'", page))
     registered = {setting.key for setting in SETTINGS}
     assert sorted(registered - listed) == []
+
+    # Every account setting is grouped, and the page groups no account key the registry lacks.
+    grouped = set(re.findall(r"'(accounts\.[a-z0-9_]+)'", page))
+    account_keys = {setting.key for setting in ACCOUNT_SETTINGS}
+    assert sorted(account_keys - grouped) == []
+    assert sorted(grouped - account_keys) == []

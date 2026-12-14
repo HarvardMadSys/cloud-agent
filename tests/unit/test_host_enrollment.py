@@ -236,21 +236,16 @@ def test_the_runner_and_the_control_plane_mean_the_same_statuses() -> None:
     statuses and is rejected outright by the schema's CHECK constraint. Every
     test built its own identity with that same invented value, so the suite
     agreed with the bug.
+
+    The whole vocabulary, not just the constant: fixing `CLAIMABLE_STATUSES`
+    alone left a third `"active"` behind, in a fallback no fake exercised. The
+    module's own source is read so a fourth cannot be added quietly.
     """
     assert enrollment.CLAIMABLE_STATUSES == host_pool.CLAIMABLE_STATUSES
     assert enrollment.DEFAULT_STATUS in host_pool.HOST_STATUSES
     for status in enrollment.CLAIMABLE_STATUSES:
         assert status in host_pool.HOST_STATUSES, f"{status} is not a status the schema allows"
 
-
-def test_every_status_this_module_writes_is_one_the_schema_allows() -> None:
-    """The whole vocabulary, not just the constant.
-
-    Fixing `CLAIMABLE_STATUSES` alone left a third `"active"` behind, in the
-    fallback `register` uses when an older control plane answers without a
-    status — a path no fake exercised, because every fake supplied one. This
-    reads the module's own source so a fourth cannot be added quietly.
-    """
     source = pathlib.Path(enrollment.__file__).read_text()
     # A word-literal following `status` on the same line, excluding the ones
     # that are dict keys or lookups (`"status":`, `.get("status")`) — those are
@@ -400,36 +395,21 @@ def test_the_readiness_marker_is_compared_with_the_value_at_startup(tmp_path) ->
 
     assert not beat._readiness_marker_moved(), "an unchanged marker woke the beat"
 
+    # The deployment truncates this file in place — every replica has the
+    # inode bind-mounted — so a poll can see nothing. Beating on that would
+    # also reset the baseline to empty, making the value that landed look like
+    # a second change.
+    marker.write_text("")
+    assert not beat._readiness_marker_moved(), "a torn read woke the beat"
+
     marker.write_text("target\n")
-    assert beat._readiness_marker_moved()
+    assert beat._readiness_marker_moved(), "the value that landed was swallowed by the torn read"
     assert not beat._readiness_marker_moved(), "the same value woke the beat twice"
 
     missing = enrollment.HostHeartbeat(
         base_url="http://cp", identity=identity, readiness_marker=str(tmp_path / "absent")
     )
     assert not missing._readiness_marker_moved(), "an unreadable marker woke the beat"
-
-
-def test_a_torn_read_of_the_marker_is_not_a_change(tmp_path) -> None:
-    """The deployment truncates this file in place, so a poll can see nothing.
-
-    Keeping the inode is deliberate — every replica has it bind-mounted — so
-    the empty window is inherent to the write. Beating on it would be a
-    heartbeat per poll for the duration of the write, and it would reset the
-    baseline to empty, making the value that landed look like a second change.
-    """
-    marker = tmp_path / "shared-live-ready"
-    marker.write_text("pending:target\n")
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp", identity=identity, readiness_marker=str(marker)
-    )
-
-    marker.write_text("")
-    assert not beat._readiness_marker_moved(), "a torn read woke the beat"
-
-    marker.write_text("target\n")
-    assert beat._readiness_marker_moved(), "the value that landed was swallowed by the torn read"
 
 
 def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monkeypatch) -> None:

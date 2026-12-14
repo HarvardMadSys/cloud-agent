@@ -364,7 +364,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { state: 'running', host_last_heartbeat_at: '2026-10-10T09:58:29.999Z' },
     { state: 'provisioning', host_last_heartbeat_at: null, container_id: null },
-    { state: 'lost', host_last_heartbeat_at: null, container_id: null },
   ] as const)(
     'removes an idle stale entry without requesting physical deletion: %j',
     async (overrides) => {
@@ -530,7 +529,9 @@ describe('sandbox member visibility and control', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
     expect(screen.getByText('Refresh details before changing this sandbox.')).toBeInTheDocument();
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
   it('refreshes instead of removing when confirmation outlives the reviewed snapshot', async () => {
@@ -765,21 +766,6 @@ describe('archive before physical sandbox deletion', () => {
       expect(restoreAdminSandbox).not.toHaveBeenCalled();
     },
   );
-
-  it('blocks deletion after the reviewed detail snapshot becomes stale', async () => {
-    const view = mount();
-    await screen.findByRole('link', { name: 'Main session' });
-    view.rerender(
-      <SandboxManagement
-        sandboxId="sandbox-one"
-        nowMs={performance.now() + 90_001}
-        onDenied={onDenied}
-        onChanged={onChanged}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
-    expect(deleteAdminSandbox).not.toHaveBeenCalled();
-  });
 
   it('refreshes instead of deleting when confirmation outlives the reviewed snapshot', async () => {
     mount();

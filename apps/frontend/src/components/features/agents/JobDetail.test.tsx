@@ -688,8 +688,13 @@ describe('JobDetail', () => {
     await waitFor(() => expect(watch).toBeEnabled());
   });
 
-  it('keeps PR watching disabled when a successful queue read has no latest turn', async () => {
-    vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId));
+  it.each([
+    ['a successful queue read has no latest turn', null],
+    ['the latest queue turn state is null', 'ajob_1'],
+  ] as const)('keeps PR watching disabled when %s', async (_case, latestJobId) => {
+    vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
+      emptyQueue(threadId, latestJobId, null),
+    );
     render(
       <JobDetail
         job={makeJob({
@@ -707,32 +712,6 @@ describe('JobDetail', () => {
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
-
-  it.each([null])(
-    'keeps PR watching disabled when the latest queue turn state is %s',
-    async (latestJobState) => {
-      vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
-        emptyQueue(threadId, 'ajob_1', latestJobState),
-      );
-      render(
-        <JobDetail
-          job={makeJob({
-            state: 'done',
-            conversationState: 'idle',
-            threadId: 'original-thread',
-            prUrl: 'https://github.com/owner/repository/pull/7',
-          })}
-          userId="alice"
-        />,
-      );
-      await act(async () => undefined);
-
-      const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-      expect(watch).toBeDisabled();
-      fireEvent.click(watch);
-      expect(submitThreadMessage).not.toHaveBeenCalled();
-    },
-  );
 
   it('refreshes a changed conversation after refusing the watch without retrying or disturbing the draft', async () => {
     let latestJobId = 'ajob_1';
@@ -1777,35 +1756,16 @@ describe('JobDetail', () => {
     expect(screen.queryByText('Running tool call')).not.toBeInTheDocument();
   });
 
-  it('renders the conversation first, including history and the full current prompt', () => {
-    render(
-      <JobDetail
-        job={makeJob({
-          threadMessages: [
-            {
-              id: 1,
-              role: 'user',
-              content: 'Earlier question',
-              jobId: 'ajob_0',
-              createdAt: null,
-            },
-            {
-              id: 2,
-              role: 'assistant',
-              content: 'Earlier answer',
-              jobId: 'ajob_0',
-              createdAt: null,
-            },
-          ],
-        })}
-      />,
-    );
+  it('renders the conversation first, with history and the full current prompt, and no synthetic fork without a retained sandbox', () => {
+    render(<JobDetail job={makeJob({ threadMessages: HISTORY })} />);
 
     expect(screen.getByText('Earlier question')).toBeInTheDocument();
     expect(screen.getByText('Earlier answer')).toBeInTheDocument();
     expect(screen.getByText(/with all of its detail/)).toBeInTheDocument();
     expect(screen.getByText('Run started')).toBeInTheDocument();
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
   });
 
   it("keeps a previous turn's tool activity after a follow-up is appended", () => {
@@ -2134,17 +2094,13 @@ describe('JobDetail', () => {
     },
   );
 
-  it.each(['running', 'failed'] as const)(
+  it.each(['running'] as const)(
     'keeps the current turn actionable while the conversation is %s',
     (state) => {
       render(<JobDetail job={makeJob({ state })} />);
       expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
       expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
-      if (state === 'failed') {
-        expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-      } else {
-        expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-      }
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
     },
   );
 
@@ -2325,6 +2281,7 @@ describe('JobDetail', () => {
     const { rerender } = render(<JobDetail job={job} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
+    // A stopped run can continue from saved intermediate work.
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New chat' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
@@ -2333,12 +2290,15 @@ describe('JobDetail', () => {
     expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
-  it('keeps the failure reason and recovery guidance in the conversation', () => {
+  it('keeps the failed turn, its failure reason and recovery guidance in the conversation', () => {
     render(<JobDetail job={makeJob({ state: 'failed', stateNote: 'Agent exited 1' })} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText('Agent exited 1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View failure event' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Inspect raw events' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
+    expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
   it('does not suggest a follow-up when the repository is over the import limit', () => {
@@ -3244,6 +3204,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
   });
 
+  // One row per platform; the two rows also cover both letter cases.
   it.each([
     ['MacIntel', { key: 'j', metaKey: true }],
     ['Win32', { key: 'J', ctrlKey: true }],
@@ -4040,13 +4001,6 @@ describe('JobDetail', () => {
     expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBeNull();
   });
 
-  it('does not offer a synthetic fork when no retained sandbox exists', () => {
-    render(<JobDetail job={makeJob({ threadMessages: HISTORY })} />);
-
-    expect(screen.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
-  });
-
   // `/goal` on a conversation that already exists is the thread's own endpoint:
   // the owner's set is the authorization, and the platform schedules the first
   // round from it. Nothing is sent to the model, so nothing has to be typed
@@ -4360,23 +4314,6 @@ describe('the trajectory tab', () => {
     expect(screen.queryByLabelText('Search steps')).toBeNull();
   });
 
-  it('opens the selected step in the right-hand region, not under the row', async () => {
-    render(<JobDetail job={makeJob()} events={STORED_CALL} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    fireEvent.click(await screen.findByText('Bash'));
-    await screen.findByRole('button', { name: 'Close details' });
-
-    const panel = screen.getByRole('region', { name: 'Step details' });
-    // The turn's User input is step 1; its joined tool call/result is step 2.
-    expect(await screen.findByText('user')).toBeInTheDocument();
-    expect(within(panel).getByText(/Tool · Turn 1 · Step 2/)).toBeInTheDocument();
-    expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
-    // The result joined its call rather than becoming a second row.
-    expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
-  });
-
   it('keeps one right-hand region: opening the workspace closes the details', async () => {
     render(<JobDetail job={makeJob()} events={STORED_CALL} />);
 
@@ -4397,12 +4334,21 @@ describe('the trajectory tab', () => {
     expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
   });
 
-  it('closes the details on Escape without also stopping the run', async () => {
+  it('opens the selected step in the right-hand region, not under the row, and closes it on Escape without also stopping the run', async () => {
     render(<JobDetail job={makeJob({ state: 'running' })} events={STORED_CALL} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
     await screen.findByRole('button', { name: 'Close details' });
+
+    const panel = screen.getByRole('region', { name: 'Step details' });
+    // The turn's User input is step 1; its joined tool call/result is step 2.
+    expect(await screen.findByText('user')).toBeInTheDocument();
+    expect(within(panel).getByText(/Tool · Turn 1 · Step 2/)).toBeInTheDocument();
+    expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
+    // The result joined its call rather than becoming a second row.
+    expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
 
     fireEvent.keyDown(document.body, { key: 'Escape' });
 
@@ -4622,8 +4568,8 @@ describe('conversation turn navigation', () => {
     expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
   });
 
-  it('anchors every rendered turn and row for the scroll controller', () => {
-    const { container } = render(<JobDetail job={multiTurnJob()} />);
+  it('anchors every rendered turn and row, and jumps inside the chat without navigating, forking or switching attempts', async () => {
+    const { container } = renderNavigableChat();
 
     // The rail addresses turns by job id; the reading position is restored by
     // row, so both identities have to be on the elements the transcript draws.
@@ -4634,10 +4580,7 @@ describe('conversation turn navigation', () => {
     expect(container.querySelector('[data-block-key="ajob_0:m1"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_0:e11"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_1:prompt"]')).not.toBeNull();
-  });
 
-  it('jumps inside the chat without navigating, forking or switching attempts', async () => {
-    renderNavigableChat();
     const rail = await screen.findByRole('navigation', { name: 'Conversation turns' });
     fireEvent.click(within(rail).getAllByRole('button')[0]);
 

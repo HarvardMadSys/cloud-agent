@@ -153,7 +153,10 @@ def test_every_parser_of_a_cli_line_reads_the_record_of_one_nested_past_the_boun
     line = _line_nested(levels)
     claude = ClaudeCodeRuntime()
 
-    assert parsed_cli_line(line) == _read_past_the_bound()
+    first, second = parsed_cli_line(line), parsed_cli_line(line)
+    assert first == second == _read_past_the_bound()
+    # Read again, the line is read alike and as a new value.
+    assert first is not second
     event = claude.parse_event(line)
     assert event.event_type == "tool_use"
     assert event.payload["input"] == _read_past_the_bound()["message"]["content"][0]["input"]
@@ -173,6 +176,11 @@ def test_a_line_nested_as_deep_as_the_bound_is_read_whole():
     assert parsed_cli_line(line) == json.loads(line)
     assert ClaudeCodeRuntime().parse_event(line).event_type == "tool_use"
     assert JsonResidentSession._object(line) == json.loads(line)
+    # Codex's raw row carries a whole notification, in a frame two levels
+    # deeper than its line: the bound leaves both encoders room for it.
+    notification = parsed_cli_line(line)
+    frame = json.dumps({"kind": "event", "payload": {"notification": notification}})
+    assert json.loads(frame)["payload"]["notification"] == notification
 
 
 def test_only_nesting_counts_against_the_bound():
@@ -191,12 +199,8 @@ def test_only_nesting_counts_against_the_bound():
 
 @pytest.mark.parametrize(
     "line",
-    ["{", "[" * 12_000, _tool_use_line("[" * 12_000)],
-    ids=[
-        "unclosed",
-        "unclosed-past-what-json-reads",
-        "cut-off-past-the-bound",
-    ],
+    ["{", _tool_use_line("[" * 12_000)],
+    ids=["unclosed", "cut-off-past-the-bound"],
 )
 def test_a_line_that_is_not_json_still_raises_a_decode_error(line):
     with pytest.raises(json.JSONDecodeError):
@@ -217,15 +221,6 @@ def test_a_malformed_long_line_is_refused_in_linear_time(head):
 
     # Linear time is about ten milliseconds.
     assert time.perf_counter() - started < 2
-
-
-def test_a_long_line_read_again_is_read_alike_and_as_a_new_value():
-    line = _line_nested(12_000)
-
-    first, second = parsed_cli_line(line), parsed_cli_line(line)
-
-    assert first == second == _read_past_the_bound()
-    assert first is not second
 
 
 @pytest.mark.parametrize("pad", [0, 20_000], ids=["short-line", "long-line"])
@@ -321,15 +316,6 @@ def test_a_plan_whose_input_nests_past_the_recursion_limit_is_approved(tmp_path)
     reply = json.loads(process.sent[-1])
     assert reply["response"]["request_id"] == "plan-native-1"
     assert reply["response"]["response"] == {"behavior": "allow", "updatedInput": original}
-
-
-def test_the_frame_of_the_deepest_line_read_is_encoded_and_read_again():
-    # Codex's raw row carries a whole notification, in a frame two levels
-    # deeper than its line: the bound leaves both encoders room for it.
-    notification = parsed_cli_line(_line_nested(MAX_CLI_LINE_DEPTH))
-    frame = json.dumps({"kind": "event", "payload": {"notification": notification}})
-
-    assert json.loads(frame)["payload"]["notification"] == notification
 
 
 def _acp_tool_call(raw_input_json: str) -> str:

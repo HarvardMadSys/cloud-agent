@@ -41,18 +41,9 @@ async def test_a_refusal_marks_the_refused_revision_without_taking_a_new_one(
     assert row["observed_at"] is not None
     replaced = await _account(repo, revision=saved["revision"], secret="token-v2")
     assert replaced["status"] == "unverified"
-
-
-async def test_a_late_refusal_of_a_replaced_credential_leaves_the_new_one_alone(
-    host_pool_db, host_pool_store
-):
-    repo = host_pool_store.compute_resources
-    old = await _account(repo)
-    new = await _account(repo, revision=old["revision"], secret="token-v2")
-
-    assert not await repo.reject_connection(connection_id=old["id"], revision=old["revision"])
-
-    assert (await repo.get_connection(new["id"]))["status"] == "unverified"
+    # A late refusal of the replaced credential leaves the new one alone.
+    assert not await repo.reject_connection(connection_id=saved["id"], revision=saved["revision"])
+    assert (await repo.get_connection(replaced["id"]))["status"] == "unverified"
 
 
 async def test_an_answered_read_clears_only_the_rejection_it_was_made_with(

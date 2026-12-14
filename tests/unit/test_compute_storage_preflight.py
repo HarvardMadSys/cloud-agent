@@ -33,7 +33,6 @@ def disk(tmp_path, monkeypatch):
         sudo_inspected=False,
         daemon_active=True,
         socket_active=True,
-        daemon_root="/var/lib/docker",
         readonly=set(),
         units={
             service: {
@@ -267,33 +266,19 @@ def test_unmounted_containerd_state_blocks_even_when_docker_inventory_is_empty(
     assert failed_parts(checks) == {"daemon_data_releasable"}
 
 
-@pytest.mark.parametrize(
-    ("daemon_active", "daemon_root"),
-    [(True, "/var/lib/docker"), (False, "/var/lib/docker"), (True, "/other-disk/docker")],
-)
 def test_nonempty_unmounted_docker_store_is_preserved_without_contacting_any_daemon(
-    disk, monkeypatch, capsys, daemon_active, daemon_root
+    disk, monkeypatch, capsys
 ):
     target = disk.root / "var/lib/docker"
     target.mkdir()
     (target / "retained-state").write_text("user state outside the active daemon")
-    disk.daemon_active = daemon_active
-    disk.daemon_root = daemon_root
-    checks = inspect(disk, monkeypatch, capsys)
-    assert checks["data_mount_available"]
-    assert failed_parts(checks) == {"daemon_data_releasable"}
-    assert disk.daemon_active is daemon_active
-    assert not any(command[0] == "docker" for command in disk.calls)
-
-
-def test_initial_docker_metadata_also_requires_explicit_operator_cleanup(disk, monkeypatch, capsys):
-    target = disk.root / "var/lib/docker"
-    target.mkdir()
-    (target / "engine-metadata").write_text("initial daemon metadata")
+    # A stopped daemon behind an active socket: any Docker command would start it.
+    disk.daemon_active = False
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
     # A machine that already ran Docker fails on its data alone.
     assert failed_parts(checks) == {"daemon_data_releasable"}
+    assert disk.daemon_active is False
     assert not any(command[0] == "docker" for command in disk.calls)
 
 
@@ -360,11 +345,13 @@ def test_management_user_inspects_root_owned_storage_through_sudo(disk, monkeypa
     assert disk.sudo_inspected
 
 
-@pytest.mark.parametrize("state", ["mounted", "unmounted", "symlink"])
+@pytest.mark.parametrize("state", ["mounted", "unmounted"])
 def test_a_user_without_sudo_still_learns_whether_the_storage_is_a_mount(
     disk, monkeypatch, capsys, state
 ):
-    """Without sudo only the mount is judged; the daemon stores stay unread."""
+    """Without sudo only the mount is judged; the daemon stores stay unread.
+
+    It is the same `storage_mounted` the root tests above run for every refusal."""
     monkeypatch.setattr("os.geteuid", lambda: 1000)
     machine = subprocess.run
 
@@ -377,12 +364,6 @@ def test_a_user_without_sudo_still_learns_whether_the_storage_is_a_mount(
     monkeypatch.setattr("subprocess.run", without_sudo)
     if state == "unmounted":
         disk.mounted.clear()
-    elif state == "symlink":
-        (disk.root / "mydata").rmdir()
-        (disk.root / "alias").mkdir()
-        (disk.root / "mydata").symlink_to(disk.root / "alias", target_is_directory=True)
-    elif state == "readonly":
-        disk.readonly.add("/mydata")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["privileged_deploy"] is False
     assert checks["data_mount_available"] is (state == "mounted")

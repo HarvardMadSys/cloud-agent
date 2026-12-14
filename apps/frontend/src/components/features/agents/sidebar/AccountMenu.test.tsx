@@ -114,13 +114,18 @@ function submenu(name: string) {
 }
 
 describe('account menu', () => {
-  it("shows who is signed in, with the account's fixed companion until a photo is uploaded", async () => {
+  it("shows who is signed in, with the account's fixed companion until a photo is uploaded, and a name saved elsewhere in the tab without reloading", async () => {
     renderMenu();
     const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
     expect(trigger).toHaveTextContent('Ada Lovelace');
     expect(trigger.querySelector('img')).toHaveAttribute('src', PROFILE.companion_data_url);
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    act(() => announceProfileSaved({ ...PROFILE, first_name: 'Augusta', revision: 2 }));
+    expect(
+      screen.getByRole('button', { name: 'Account menu: Augusta Lovelace' }),
+    ).toBeInTheDocument();
+    expect(getUserProfile).toHaveBeenCalledTimes(1);
   });
 
   it('shows a placeholder, not a stale picture, until the profile answers', () => {
@@ -160,16 +165,6 @@ describe('account menu', () => {
     expect(within(menu).getByText('ada-lab')).toBeInTheDocument();
   });
 
-  it('shows a name saved elsewhere in the tab without reloading', async () => {
-    renderMenu();
-    await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
-    act(() => announceProfileSaved({ ...PROFILE, first_name: 'Augusta', revision: 2 }));
-    expect(
-      screen.getByRole('button', { name: 'Account menu: Augusta Lovelace' }),
-    ).toBeInTheDocument();
-    expect(getUserProfile).toHaveBeenCalledTimes(1);
-  });
-
   it('holds the account pages, preferences, help and sign-out', async () => {
     pathname = '/settings/my-settings';
     renderMenu({ docsUrl: 'https://docs.example/agents' });
@@ -187,7 +182,7 @@ describe('account menu', () => {
     expect(document.activeElement).toBe(settings);
   });
 
-  it('switches account through the login page, back to this page', async () => {
+  it('switches account through the login page, back to this page, and leaves out Help without docs or contact', async () => {
     pathname = '/ajob_123';
     renderMenu();
     const menu = await openMenu();
@@ -197,15 +192,10 @@ describe('account menu', () => {
 
     expect(url.pathname).toBe('/login');
     expect(url.searchParams.get('return_to')).toBe('/ajob_123');
-  });
-
-  it('leaves out Help without docs or contact', async () => {
-    renderMenu();
-    const menu = await openMenu();
     expect(
       within(menu)
         .getAllByRole('menuitem')
-        .map((item) => item.textContent),
+        .map((entry) => entry.textContent),
     ).toEqual(['My Settings', 'Appearance', 'Language', 'Switch account', 'Log out']);
     expect(menu.querySelector('a[href=""]')).toBeNull();
   });

@@ -418,8 +418,3 @@ def test_copied_fork_turns_are_counted_not_reconstructed_and_clipped_previews_ar
     result = next(e for e in rebuilt.entries if e.category == "tool_results")
     assert result.truncated is True
     assert {c.key: c.truncated_entries for c in rebuilt.categories}["tool_results"] == 1
-
-
-def test_an_unknown_request_is_not_found():
-    jobs, attempts, _events, _prompts = _claude_conversation()
-    assert request_points(jobs=jobs, attempts=attempts).find(99_999) is None

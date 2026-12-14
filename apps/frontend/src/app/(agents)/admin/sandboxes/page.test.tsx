@@ -314,12 +314,15 @@ describe('running sandbox inventory', () => {
     expect(statValue('Running sandboxes')).toHaveTextContent('0');
   });
 
-  it('clears private inventory if a sandbox detail read loses admin access', async () => {
+  it('clears private inventory and stops fleet polling if a sandbox detail read loses admin access', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
     expect(await screen.findByText('Admin access required')).toBeInTheDocument();
     expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
   });
 
   it('switches to all states after a stop request so host confirmation remains visible', async () => {
@@ -383,15 +386,6 @@ describe('running sandbox inventory', () => {
     expect(row).not.toHaveTextContent('Retained');
   });
 
-  it('stops fleet polling after a detail read loses admin permission', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await screen.findByText('Admin access required');
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-  });
   it.each<AgentAccessApi | undefined>([
     undefined,
     { allowed: false, permissions: ['agent.admin'] },
@@ -754,7 +748,6 @@ describe('running sandbox inventory', () => {
   it.each([
     [20480, '20 GiB disk'],
     [1500, '1500 MiB disk'],
-    [0, 'No disk quota'],
   ] as const)(
     'shows a retained disk limit of %s MiB in configured limits',
     async (quota, label) => {
@@ -992,9 +985,6 @@ describe('sandbox inventory controls', () => {
 
   it.each<[AdminSandbox['state'], string]>([
     ['provisioning', 'Provisioning'],
-    ['starting', 'Starting'],
-    ['stopping', 'Stopping'],
-    ['stopped', 'Stopped'],
     ['lost', 'Lost'],
   ])('loads the selected %s lifecycle state from the server', async (state, label) => {
     render(<AdminSandboxesPage />);

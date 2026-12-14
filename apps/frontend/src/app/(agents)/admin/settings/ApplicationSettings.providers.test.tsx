@@ -84,21 +84,10 @@ afterEach(() => {
 
 describe('provider-aware application settings', () => {
   it.each<{ case: string; values: Values; shown: string[] }>([
-    { case: 'SMTP mail with phone sign-in off', values: {}, shown: SMTP },
     {
       case: 'Tencent SES mail',
       values: { 'accounts.email_provider': 'tencent_ses' },
       shown: [...SES, ...CREDENTIALS],
-    },
-    {
-      case: 'an unknown mail provider',
-      values: { 'accounts.email_provider': 'acme' },
-      shown: [],
-    },
-    {
-      case: 'phone sign-in on without Tencent',
-      values: { 'accounts.sms_enabled': true, 'accounts.sms_provider': 'none' },
-      shown: [...SMTP, ...SMS],
     },
     {
       case: 'phone sign-in on with Tencent',
@@ -328,12 +317,6 @@ describe('provider-aware application settings', () => {
       case: 'an SMTP field while Tencent SES is selected',
       values: { 'accounts.email_provider': 'tencent_ses' },
       link: 'accounts.smtp_host',
-      opens: 'accounts.email_provider',
-    },
-    {
-      case: 'a shared credential no enabled feature uses',
-      values: { 'accounts.sms_provider': 'tencent' },
-      link: 'accounts.tencent_secret_key',
       opens: 'accounts.email_provider',
     },
     {

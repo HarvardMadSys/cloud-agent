@@ -62,18 +62,14 @@ afterEach(() => {
 });
 
 describe('Git panel diff length', () => {
-  it('draws the first 4,000 lines of a long diff and says how many it shows', () => {
+  it('draws the first 4,000 lines of a long diff and says so, then 4,000 more on each request, then the rest, and offers no more', () => {
     render(<GitPanel job={job([LOCKFILE])} active />);
 
-    const rows = drawnRows('package-lock.json');
-    expect(rows).toHaveLength(4000);
-    expect(rows[3999]).toHaveTextContent('+line 3999');
+    const first = drawnRows('package-lock.json');
+    expect(first).toHaveLength(4000);
+    expect(first[3999]).toHaveTextContent('+line 3999');
     expect(screen.getByText(note(4000, 8001))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: MORE })).toHaveAttribute('type', 'button');
-  });
-
-  it('draws 4,000 more lines on each request, then the rest, and offers no more', () => {
-    render(<GitPanel job={job([LOCKFILE])} active />);
 
     fireEvent.click(screen.getByRole('button', { name: MORE }));
     expect(drawnRows('package-lock.json')).toHaveLength(8000);

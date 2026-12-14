@@ -1604,7 +1604,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
+    result, _control, supervisor, _finish = _run_shared_boundary_case(
         monkeypatch,
         code=0,
         frame={"kind": "result", "status": "completed", "exit_code": 0},
@@ -1618,6 +1618,14 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     )
 
     assert result == 0
+    # The sandbox manager serves one call at a time; only the runner knows the
+    # attempt, so it hands its selection to each call.
+    acquire_context = supervisor.acquire_shared.call_args.kwargs["profiling"]
+    resident_context = supervisor.ensure_shared_resident.call_args.kwargs["profiling"]
+    assert acquire_context["run_id"] == "runner-stages-1"
+    assert acquire_context["operation"] == host_service.STARTUP_OPERATION
+    assert acquire_context["expires_at"] > time.time()
+    assert resident_context["run_id"] == "runner-stages-1"
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["outcome"] == "dispatched"
@@ -1891,39 +1899,6 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     assert record["stages"][-1]["stage"] == "prompt_dispatch"
     assert record["stages"][-1]["duration_us"] >= 0
     assert record["collection_complete"] is True
-
-
-def test_the_runner_hands_its_selection_to_the_sandbox_manager(monkeypatch, tmp_path):
-    """The sandbox manager serves one call at a time; only the runner knows the attempt."""
-    _configure_host(monkeypatch)
-    _enable_profiling(monkeypatch)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    _result, _control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-    )
-
-    acquire_context = supervisor.acquire_shared.call_args.kwargs["profiling"]
-    resident_context = supervisor.ensure_shared_resident.call_args.kwargs["profiling"]
-    assert acquire_context["run_id"] == "runner-stages-1"
-    assert acquire_context["operation"] == host_service.STARTUP_OPERATION
-    assert acquire_context["expires_at"] > time.time()
-    assert resident_context["run_id"] == "runner-stages-1"
 
 
 def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(monkeypatch):

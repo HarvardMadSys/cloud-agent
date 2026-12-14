@@ -30,47 +30,45 @@ from cloud_agent_host.runtimes.codex import member as codex_member
 
 
 def test_codex_fork_rebases_indexed_rollouts_into_the_child_home(tmp_path: Path):
-    runtime_id = "codex"
     _private_state_root(tmp_path)
     manager = _LocalMemberShell(tmp_path)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     source_launch = replace(
-        _launch("athr_source", native_session_id="native-source", slot=0), runtime_id=runtime_id
+        _launch("athr_source", native_session_id="native-source", slot=0), runtime_id="codex"
     )
     target_launch = replace(
-        _launch("athr_child", native_session_id=None, slot=2), runtime_id=runtime_id
+        _launch("athr_child", native_session_id=None, slot=2), runtime_id="codex"
     )
     source_home = member_state_dir(source_launch)
     factory._prepare_member_state(_spec(), source_launch, source_home)
     source = manager.local(source_home)
     (source / "sessions").mkdir()
     (source / "sessions/rollout.jsonl").write_text('{"id":"native-source"}\n')
-    if runtime_id == "codex":
-        index = sqlite3.connect(source / "state_5.sqlite")
-        index.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)")
-        index.executemany(
-            "INSERT INTO threads (id, rollout_path) VALUES (?, ?)",
-            [
-                ("native-source", str(source / "sessions/rollout.jsonl")),
-                ("codex fork child", str(source / "sessions/child-rollout.jsonl")),
-                ("unrelated", "/outside/source/home/rollout.jsonl"),
-                ("prefix collision", str(source) + "-sibling/rollout.jsonl"),
-                (
-                    "already target-rooted",
-                    str(manager.local(member_state_dir(target_launch)) / "sessions/target.jsonl"),
-                ),
-            ],
-        )
-        index.commit()
-        index.close()
-        (source / "sessions/child-rollout.jsonl").write_text("child\n")
-        (source / "state_5.sqlite").chmod(0o600)
-        source_index_before = (source / "state_5.sqlite").read_bytes()
+    index = sqlite3.connect(source / "state_5.sqlite")
+    index.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)")
+    index.executemany(
+        "INSERT INTO threads (id, rollout_path) VALUES (?, ?)",
+        [
+            ("native-source", str(source / "sessions/rollout.jsonl")),
+            ("codex fork child", str(source / "sessions/child-rollout.jsonl")),
+            ("unrelated", "/outside/source/home/rollout.jsonl"),
+            ("prefix collision", str(source) + "-sibling/rollout.jsonl"),
+            (
+                "already target-rooted",
+                str(manager.local(member_state_dir(target_launch)) / "sessions/target.jsonl"),
+            ),
+        ],
+    )
+    index.commit()
+    index.close()
+    (source / "sessions/child-rollout.jsonl").write_text("child\n")
+    (source / "state_5.sqlite").chmod(0o600)
+    source_index_before = (source / "state_5.sqlite").read_bytes()
     (source / ".hidden").write_text("dotfile")
     (source / "tmp").mkdir(exist_ok=True)
     (source / "tmp/scratch").write_text("never copied")
-    (source / f"{runtime_id}/state/{runtime_id}/locks").mkdir(parents=True)
-    (source / f"{runtime_id}/state/{runtime_id}/locks/server.lock").write_text("pid")
+    (source / "codex/state/codex/locks").mkdir(parents=True)
+    (source / "codex/state/codex/locks/server.lock").write_text("pid")
     manager.calls.clear()
 
     factory._clone_private_member_state(_spec(), source_launch, target_launch)
@@ -105,8 +103,8 @@ def test_codex_fork_rebases_indexed_rollouts_into_the_child_home(tmp_path: Path)
     assert (child / ".hidden").read_text() == "dotfile"
     assert list((child / "tmp").iterdir()) == []
     assert (child / ".freeinference-member-state-v1").exists()
-    locks = child / f"{runtime_id}/state/{runtime_id}/locks"
-    assert locks.exists() is (runtime_id == "codex")
+    locks = child / "codex/state/codex/locks"
+    assert locks.exists()
     assert (source / "tmp/scratch").exists(), "the source home is read, never changed"
 
 

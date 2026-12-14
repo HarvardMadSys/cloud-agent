@@ -32,8 +32,9 @@ describe('TurnRail', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
-  it('puts one named mark on the rail per turn', () => {
-    render(<TurnRail entries={ENTRIES} activeKey="t2" onNavigate={vi.fn()} />);
+  it('puts one named mark on the rail per turn and reports only the turn a mark addresses', () => {
+    const onNavigate = vi.fn();
+    render(<TurnRail entries={ENTRIES} activeKey="t2" onNavigate={onNavigate} />);
     const rail = screen.getByRole('navigation', { name: 'Conversation turns' });
     expect(within(rail).getAllByRole('button')).toHaveLength(3);
     expect(within(rail).getByRole('button', { name: 'Go to turn 2' })).toHaveAttribute(
@@ -43,11 +44,7 @@ describe('TurnRail', () => {
     expect(within(rail).getByRole('button', { name: 'Go to turn 1' })).not.toHaveAttribute(
       'aria-current',
     );
-  });
 
-  it('reports the turn a mark addresses, and nothing else', () => {
-    const onNavigate = vi.fn();
-    render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={onNavigate} />);
     fireEvent.click(screen.getByRole('button', { name: 'Go to turn 3' }));
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(onNavigate).toHaveBeenCalledWith('t3');

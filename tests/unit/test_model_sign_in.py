@@ -25,16 +25,6 @@ _VALUES = {
 }
 
 
-def test_a_complete_configuration_is_read_as_a_connection_would_save_it():
-    assert configured_provider(_VALUES) == SignInProvider(
-        name="Example Inference",
-        authorize_url="https://console.provider.example/authorize/key",
-        key_url="https://console.provider.example/v1/auth/keys",
-        base_url="https://api.provider.example/v1",
-        models=("model-a", "model-b", "org/model-c"),
-    )
-
-
 @pytest.mark.parametrize("key", ["model_sign_in.base_url", "model_sign_in.name"])
 def test_any_empty_setting_turns_the_feature_off(key):
     assert configured_provider({**_VALUES, key: "  "}) is None
@@ -79,7 +69,17 @@ _ONE_CLICK = {
 }
 
 
-def test_an_account_url_makes_setting_up_one_click_without_the_trip():
+def test_a_complete_configuration_is_read_as_a_connection_would_save_it():
+    trip = configured_provider(_VALUES)
+    assert trip == SignInProvider(
+        name="Example Inference",
+        authorize_url="https://console.provider.example/authorize/key",
+        key_url="https://console.provider.example/v1/auth/keys",
+        base_url="https://api.provider.example/v1",
+        models=("model-a", "model-b", "org/model-c"),
+    )
+    assert not trip.creates_account
+    # An account URL makes setting up one click, without the trip.
     provider = configured_provider(_ONE_CLICK)
     assert provider == SignInProvider(
         name="Example Inference",
@@ -93,9 +93,6 @@ def test_an_account_url_makes_setting_up_one_click_without_the_trip():
     # The trip's URLs left in place change nothing: an operator who set the
     # account URL meant one click.
     assert configured_provider({**_VALUES, **_ONE_CLICK}) == provider
-    trip = configured_provider(_VALUES)
-    assert trip is not None
-    assert not trip.creates_account
 
 
 @pytest.mark.parametrize(

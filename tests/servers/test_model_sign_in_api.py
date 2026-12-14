@@ -226,6 +226,14 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
     key_endpoint, verifier
 ):
     store = _Store()
+    # Before: the Models page offers the provider by name and base URL.
+    async with await _client(_app(store)) as client:
+        offered = (await client.get("/v1/agent/model-connections")).json()
+    assert offered["sign_in"] == {
+        "name": "Example Inference",
+        "base_url": "https://api.provider.example/v1",
+        "creates_account": False,
+    }
     params = await _start(store)
     response = await _finish(store, params["state"])
 
@@ -448,16 +456,6 @@ async def test_nothing_is_offered_or_started_until_every_setting_is_filled_in():
     assert started.status_code == 404
     assert started.json()["detail"]["error"]["type"] == "model_sign_in_unavailable"
     assert store.source_control.rows == {}
-
-
-async def test_the_models_page_offers_the_provider_by_name_and_base_url():
-    async with await _client(_app(_Store())) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
-    assert listed["sign_in"] == {
-        "name": "Example Inference",
-        "base_url": "https://api.provider.example/v1",
-        "creates_account": False,
-    }
 
 
 async def test_switched_off_connections_offer_and_start_nothing(monkeypatch):

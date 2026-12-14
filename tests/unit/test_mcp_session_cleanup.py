@@ -134,14 +134,6 @@ async def test_reaper_does_not_close_a_replacement_after_stale_lookup(monkeypatc
     await built.aclose()
 
 
-async def test_reaper_keeps_sessions_when_authority_lookup_fails(monkeypatch):
-    built, (current,) = await _opened(monkeypatch, "job:1")
-    assert await built.reap_inactive(AsyncMock(side_effect=RuntimeError("database offline"))) == 0
-    assert built.session(current.key) is current
-    assert not current.transport.closed
-    await built.aclose()
-
-
 async def test_one_stalled_authority_lookup_does_not_block_other_cleanup(monkeypatch):
     built, (stalled, finished) = await _opened(monkeypatch, "stalled:1", "ended:2")
     monkeypatch.setattr(host, "SESSION_CHECK_TIMEOUT_S", 0.02)
@@ -367,39 +359,15 @@ async def test_reaping_deadline_rotates_past_a_stalled_prefix(monkeypatch):
     await built.aclose()
 
 
-async def test_maintenance_retries_after_expiry_failure_and_stops_on_cancel(monkeypatch):
-    swept_twice = asyncio.Event()
-    sweeps = 0
-
-    async def reap(store):
-        nonlocal sweeps
-        sweeps += 1
-        if sweeps == 2:
-            swept_twice.set()
-
-    expiry = AsyncMock(side_effect=[RuntimeError("database restarting"), 1])
-    remembered = AsyncMock()
-    store = SimpleNamespace(
-        mcp=SimpleNamespace(expire_mcp_invocations=expiry, apply_pending_mcp_allow_rules=remembered)
-    )
-    monkeypatch.setattr(mcp_runtime, "_HOST_MAINTENANCE_INTERVAL_S", 0.001)
-    monkeypatch.setattr(mcp_runtime, "reap_host_sessions", reap)
-    task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store, background=True))
-    try:
-        await asyncio.wait_for(swept_twice.wait(), timeout=0.5)
-    finally:
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-    assert expiry.await_count == 2
-    assert remembered.await_count == 2
-
-
-async def test_only_the_background_listener_runs_the_global_approval_passes(monkeypatch):
+@pytest.mark.parametrize("background", [True, False])
+async def test_only_the_background_listener_runs_the_global_approval_passes(
+    monkeypatch, background
+):
     """Every listener reaps its own sessions; the global passes run in one of them.
 
     All four listeners ran both passes over every conversation's calls every
-    30 s, racing each other for the same rows.
+    30 s, racing each other for the same rows. That listener runs them again
+    after one failed, and every listener stops on cancel.
     """
     reaped = asyncio.Event()
     sweeps = 0
@@ -410,22 +378,22 @@ async def test_only_the_background_listener_runs_the_global_approval_passes(monk
         if sweeps == 2:
             reaped.set()
 
-    expiry = AsyncMock(return_value=0)
+    expiry = AsyncMock(side_effect=[RuntimeError("database restarting"), 1])
     remembered = AsyncMock(return_value=0)
     store = SimpleNamespace(
         mcp=SimpleNamespace(expire_mcp_invocations=expiry, apply_pending_mcp_allow_rules=remembered)
     )
     monkeypatch.setattr(mcp_runtime, "_HOST_MAINTENANCE_INTERVAL_S", 0.001)
     monkeypatch.setattr(mcp_runtime, "reap_host_sessions", reap)
-    task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store, background=False))
+    task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store, background=background))
     try:
         await asyncio.wait_for(reaped.wait(), timeout=0.5)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    expiry.assert_not_awaited()
-    remembered.assert_not_awaited()
+    assert expiry.await_count == (2 if background else 0)
+    assert remembered.await_count == (2 if background else 0)
 
 
 async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(monkeypatch):

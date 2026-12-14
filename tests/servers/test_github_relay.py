@@ -171,20 +171,6 @@ async def test_the_conversation_s_repository_is_reached_with_the_owner_s_token()
     assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
 
 
-async def test_an_escaped_environment_name_does_not_reach_its_variables():
-    """GitHub reads ``prod%2Feu`` as one environment; the policy reads it decoded."""
-    github = _GitHub()
-    response = await _send(
-        _Store(),
-        github,
-        "GET",
-        "https://api.github.com/repos/owner/repo/environments/prod%2Feu/variables",
-        auth=f"token {_placeholder()}",
-    )
-    assert response.status_code == 403
-    assert github.requests == []
-
-
 @pytest.mark.parametrize(
     ("method", "url"),
     [
@@ -295,6 +281,8 @@ async def test_a_placeholder_without_a_running_turn_buys_nothing():
         ("POST", "https://api.github.com/graphql"),
         # A branch of another repository in the fork network.
         ("GET", "https://api.github.com/repos/owner/repo/compare/main...someone%3Afork%3Asecret"),
+        # GitHub reads ``prod%2Feu`` as one environment; the policy reads it decoded.
+        ("GET", "https://api.github.com/repos/owner/repo/environments/prod%2Feu/variables"),
     ],
 )
 async def test_refused_requests_never_reach_github(method, url):
@@ -305,7 +293,15 @@ async def test_refused_requests_never_reach_github(method, url):
     assert github.requests == []
 
 
-@pytest.mark.parametrize(("configured", "app_name"), [(None, "Cloud Agent"), ("Acme", "Acme")])
+@pytest.mark.parametrize(
+    ("configured", "app_name"),
+    [
+        (None, "Cloud Agent"),
+        ("Acme", "Acme"),
+        # A name an admin cleared shows as the web app shows it, not as a gap.
+        ("   ", "Cloud Agent"),
+    ],
+)
 async def test_an_owner_without_github_is_told_to_connect_it(monkeypatch, configured, app_name):
     """The message names this deployment's application, and links nowhere of its own.
 
@@ -330,24 +326,6 @@ async def test_an_owner_without_github_is_told_to_connect_it(monkeypatch, config
         f"in {app_name} before this chat can act on GitHub as them."
     }
     assert github.requests == []
-
-
-@pytest.mark.parametrize("saved", ["   "])
-async def test_an_application_name_an_admin_cleared_still_reads_cloud_agent(monkeypatch, saved):
-    """An empty saved name shows as the web app shows it, not as a gap in the sentence."""
-    monkeypatch.setattr(github_relay, "text_setting", lambda _key: saved)
-    response = await _send(
-        _Store(connected=False),
-        _GitHub(),
-        "GET",
-        "https://api.github.com/repos/owner/repo",
-        auth=f"token {_placeholder()}",
-    )
-    assert response.status_code == 403
-    assert response.json() == {
-        "message": "The owner of this chat has not connected GitHub, or must reconnect it, "
-        "in Cloud Agent before this chat can act on GitHub as them."
-    }
 
 
 async def test_an_owner_s_own_credential_passes_through_untouched():
@@ -377,12 +355,20 @@ async def test_an_escaped_repository_segment_is_refused():
     assert github.requests == []
 
 
-async def test_a_created_pull_request_is_recorded_for_the_conversation():
+@pytest.mark.parametrize(
+    "html_url",
+    [
+        "https://github.com/owner/repo/pull/42",
+        # GitHub names a repository in its own letter case, whatever the conversation's.
+        "https://github.com/Owner/Repo/pull/42",
+    ],
+)
+async def test_a_created_pull_request_is_recorded_for_the_conversation(html_url):
     github = _GitHub(
         201,
         {
             "number": 42,
-            "html_url": "https://github.com/owner/repo/pull/42",
+            "html_url": html_url,
             "head": {"ref": "fix/model-picker"},
             "base": {"ref": "dev"},
             "draft": True,
@@ -407,7 +393,7 @@ async def test_a_created_pull_request_is_recorded_for_the_conversation():
             "user_id": "user_1",
             "repo": "owner/repo",
             "number": 42,
-            "url": "https://github.com/owner/repo/pull/42",
+            "url": html_url,
             "head_ref": "fix/model-picker",
             "base_ref": "dev",
             "draft": True,
@@ -443,13 +429,6 @@ async def test_an_answer_naming_another_page_records_no_pull_request(html_url):
     assert response.status_code == 201
     assert response.json()["html_url"] == html_url
     assert store.recorded == []
-
-
-async def test_a_pull_request_page_in_github_s_letter_case_is_recorded():
-    """GitHub names a repository in its own letter case, whatever the conversation's."""
-    store = _Store()
-    await _create_pull_request(store, "https://github.com/Owner/Repo/pull/42")
-    assert [row["url"] for row in store.recorded] == ["https://github.com/Owner/Repo/pull/42"]
 
 
 async def test_creating_a_tag_through_the_api_is_refused():

@@ -191,21 +191,20 @@ def record() -> None:
 def test_each_request_composes_to_the_json_recorded_before_entries_were_built_lazily(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(context_request, "MAX_REQUEST_ENTRIES", LISTED)
-    recorded = json.loads(RECORDED.read_text())
-    for name, case in _cases().items():
-        assert json.loads(_compose(case).model_dump_json()) == recorded[name], (
-            f"request {name!r} no longer matches {RECORDED.relative_to(REPO_ROOT)}. If the "
-            "change is intended, run record() and say in the pull request what moved."
-        )
-
-
-def test_the_cases_keep_what_listing_lazily_could_get_wrong(monkeypatch: pytest.MonkeyPatch):
     cases = _cases()
     monkeypatch.setattr(context_request, "MAX_REQUEST_ENTRIES", LISTED + 3)
     wider = {name: _compose(case).reconstructed for name, case in cases.items()}
     monkeypatch.setattr(context_request, "MAX_REQUEST_ENTRIES", LISTED)
-    rebuilt = {name: _compose(case).reconstructed for name, case in cases.items()}
+    composed = {name: _compose(case) for name, case in cases.items()}
+    recorded = json.loads(RECORDED.read_text())
+    for name, composition in composed.items():
+        assert json.loads(composition.model_dump_json()) == recorded[name], (
+            f"request {name!r} no longer matches {RECORDED.relative_to(REPO_ROOT)}. If the "
+            "change is intended, run record() and say in the pull request what moved."
+        )
+
+    # The recorded cases keep what listing lazily could get wrong.
+    rebuilt = {name: composition.reconstructed for name, composition in composed.items()}
     for name in ("zero-token cut", "last"):
         listed, more = rebuilt[name].entries, wider[name].entries
         # The cut falls between equal tokens: the earlier entry is listed.

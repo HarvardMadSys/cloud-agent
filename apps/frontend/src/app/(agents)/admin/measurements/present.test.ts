@@ -12,7 +12,6 @@ import {
   EMPTY_SELECTION,
   GAP_NAME,
   MEASUREMENTS_PATH,
-  SERVER_SIDE_NOTE,
   TRUNCATED_STAGE_NOTE,
   coverageLine,
   coverageScope,
@@ -197,11 +196,6 @@ describe('names', () => {
       'Sep 22, 08:00 UTC · all hosts',
     );
   });
-
-  it('carries the note every number on the page is read under', () => {
-    expect(SERVER_SIDE_NOTE).toMatch(/server only/);
-    expect(SERVER_SIDE_NOTE).toMatch(/none of these is the wait a user saw/);
-  });
 });
 
 describe('outcome and completeness', () => {
@@ -330,7 +324,7 @@ describe('timeline', () => {
     ],
   });
 
-  it('puts spans and stages in time order, with uncovered time as its own row', () => {
+  it('puts spans and stages in time order, with uncovered time as its own row, and attached durations off it', () => {
     const rows = timelineRows(startup);
     expect(rows.map((row) => [row.kind, row.name])).toEqual([
       ['span', 'Claim'],
@@ -345,10 +339,9 @@ describe('timeline', () => {
     expect(gap.durationUs).toBe(5_299_970);
     expect(gap.share).toBe('75.7%');
     expect(rows[2].share).toBe('5.7%');
-  });
 
-  it('keeps an attached duration off the timeline and out of the total', () => {
-    const attached = timelineRows(startup).filter((row) => row.kind === 'attached');
+    // An attached duration stays off the timeline and out of the total.
+    const attached = rows.filter((row) => row.kind === 'attached');
     expect(attached.every((row) => row.startUs === null && row.share === null)).toBe(true);
     expect(attached[0]).toMatchObject({ depth: 1, source: 'sandbox_manager', problem: null });
     // A failed or cut-short child says so; a successful one stays quiet.

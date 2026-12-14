@@ -11,7 +11,6 @@ import pytest
 from cloud_agent.storage._sql.events import insert_event
 
 
-@pytest.mark.parametrize("truncated", [False, True])
 @pytest.mark.parametrize(
     "owner",
     [
@@ -21,14 +20,14 @@ from cloud_agent.storage._sql.events import insert_event
         {"agent_thread_id": "child-thread", "parent_tool_use_id": "call-spawn"},
     ],
 )
-async def test_subagent_reply_is_recorded_without_an_assistant_transcript_mirror(truncated, owner):
+async def test_subagent_reply_is_recorded_without_an_assistant_transcript_mirror(owner):
     """Fallback transcript reads and goal reports receive only the main answer."""
     conn = SimpleNamespace(fetchval=AsyncMock(return_value=42), execute=AsyncMock())
     payload = {
         "text": "The child agent's findings",
         **owner,
         "usage_id": "child-message",
-        "truncated": truncated,
+        "truncated": True,
     }
     event_id = await insert_event(
         conn, job_id="job", attempt_id=1, event_type="message", payload=payload

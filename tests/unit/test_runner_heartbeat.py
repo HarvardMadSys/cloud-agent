@@ -51,36 +51,6 @@ def test_brief_control_outage_recovers_before_the_original_lease_expires(monkeyp
     assert attempts[-1] < 120
 
 
-def test_the_first_renewal_is_sent_as_soon_as_the_heartbeat_starts(monkeypatch):
-    """The lease runs from the claim, and the turn's process has spent part of it starting.
-
-    The heartbeat starts only after the child's handover and preflight, and
-    its first renewal then waited a whole interval more, so a slow start
-    reached a lease that had already expired, which the control plane
-    refuses to renew.
-    """
-    clock = SimpleNamespace(now=0.0)
-    beats = []
-
-    class Stop:
-        def wait(self, delay):
-            clock.now += delay
-            return len(beats) >= 3
-
-    def heartbeat(_ttl):
-        beats.append(clock.now)
-        return {}
-
-    control = Mock(job_id="ajob_prompt")
-    control.heartbeat.side_effect = heartbeat
-    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
-    heart = attempt_lease.Heartbeater(control, ttl=120, interval=30)
-    heart._stop = Stop()
-    heart._run()
-
-    assert beats == [0, 30, 60]
-
-
 def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monkeypatch, caplog):
     """Error diagnostics contain identity, type and status, never request secrets."""
     clock = SimpleNamespace(now=0.0)
@@ -110,6 +80,8 @@ def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monk
     heart._stop = Stop()
     heart._run()
 
+    # The first renewal goes out at once (the lease runs from the claim), a
+    # failed one is retried fast, and a success restores the normal cadence.
     assert waits == [0, 5, 30]
     assert "status_code=503" in caplog.text
     assert "agent_heartbeat_recovered" in caplog.text

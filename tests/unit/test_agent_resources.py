@@ -35,20 +35,16 @@ def _stats(*, cpu_ns=1_000_000, mem=1000, inactive=0, io=None, net=None) -> dict
     return doc
 
 
-def test_cpu_arrives_in_nanoseconds_and_is_stored_as_microseconds():
-    """The daemon's unit is not the column's unit, and the gap is 1000x."""
-    sample = sample_from_stats(_stats(cpu_ns=12_000_000_000), mono=0.0)
-    assert sample.cpu_usec == 12_000_000
+def test_cpu_and_memory_are_stored_as_docker_stats_shows_a_person():
+    """CPU arrives in nanoseconds and is stored as microseconds: the gap is 1000x.
 
-
-def test_memory_matches_what_docker_stats_shows_a_person():
-    """Page cache is subtracted, as the CLI does on cgroup v2.
-
-    An operator who runs `docker stats` against the same container while
-    reading our number must not be shown two different answers to the same
-    question.
+    Memory subtracts page cache, as the CLI does on cgroup v2. An operator who
+    runs `docker stats` against the same container while reading our number
+    must not be shown two different answers to the same question.
     """
-    assert sample_from_stats(_stats(mem=1000, inactive=400), mono=0.0).mem_bytes == 600
+    sample = sample_from_stats(_stats(cpu_ns=12_000_000_000, mem=1000, inactive=400), mono=0.0)
+    assert sample.cpu_usec == 12_000_000
+    assert sample.mem_bytes == 600
 
 
 def test_an_unpopulated_blkio_is_unmeasured_rather_than_zero():

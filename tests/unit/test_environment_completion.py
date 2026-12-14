@@ -35,13 +35,16 @@ from cloud_agent_host.environment_process import EnvironmentProcess
 
 #: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
 NOT_YET = 3
-from cloud_agent_host.setup import SCRIPT_OUTPUT_WAIT_S, run_setup
+from cloud_agent_host.setup import run_setup
 
 #: How long a script's last output takes to arrive once its receipt is read:
 #: the tens of milliseconds bytes take to cross a docker or kata exec.
 _IN_FLIGHT_S = 0.03
 _SECRET = "demo-secret-123456"
 _SERVICE = {"chatty": b"service output\n", "flood": b"x" * 65536}
+#: The wait for a start's counted bytes where a test waits it out, shorter
+#: than ``SCRIPT_OUTPUT_WAIT_S`` for speed.
+_OUTPUT_WAIT_S = 0.3
 
 
 def _eventually(check, seconds=5.0):
@@ -285,7 +288,7 @@ def test_a_rest_cut_at_the_deadline_shows_nothing_held_back(scripts):
     )
     output = []
 
-    result, _ = _run(script, "setup", output, timeout_s=1.0)
+    result, _ = _run(script, "setup", output, timeout_s=0.5)
 
     assert result.exit_code == 1
     assert "".join(output) == "working\nerror: it failed\ntoken "
@@ -298,10 +301,10 @@ def test_the_rest_of_a_reaped_phase_is_read_no_longer_than_its_deadline(scripts)
     output = []
     started = time.monotonic()
 
-    result, _ = _run(script, "setup", output, timeout_s=1.0)
+    result, _ = _run(script, "setup", output, timeout_s=0.5)
 
     assert result.exit_code == 1
-    assert time.monotonic() - started < 1.0 + 0.3
+    assert time.monotonic() - started < 0.5 + 0.3
     assert "working\nerror: it failed\n" in "".join(output)
 
 
@@ -321,7 +324,8 @@ def test_a_start_whose_service_output_was_read_first_hands_over_at_once(scripts)
     assert handed_over < 0.2
 
 
-def test_a_start_whose_counted_bytes_never_arrive_hands_over_after_its_wait(scripts):
+def test_a_start_whose_counted_bytes_never_arrive_hands_over_after_its_wait(scripts, monkeypatch):
+    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", _OUTPUT_WAIT_S)
     script = scripts(code=0, last="listening\n", service="silent", missing=10)
     output = []
 
@@ -329,7 +333,7 @@ def test_a_start_whose_counted_bytes_never_arrive_hands_over_after_its_wait(scri
 
     assert result.exit_code == 0
     assert "".join(output) == "working\nlistening\n"
-    assert SCRIPT_OUTPUT_WAIT_S - 0.1 < handed_over < SCRIPT_OUTPUT_WAIT_S + 0.5
+    assert _OUTPUT_WAIT_S - 0.1 < handed_over < _OUTPUT_WAIT_S + 0.5
 
 
 def test_a_start_whose_stream_ends_short_of_its_count_is_finished(scripts):
@@ -349,16 +353,17 @@ def test_a_start_whose_stream_ends_short_of_its_count_is_finished(scripts):
     assert not started - draining
 
 
-def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts):
+def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, monkeypatch):
     # Reporting the first of the counted bytes takes longer than their whole
     # wait, while the rest, and the service's output, queue behind them.
+    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", _OUTPUT_WAIT_S)
     script = scripts(code=0, last=["error: first\n", "error: second\n"], service="chatty")
     output = []
 
     def report(text):
         output.append(text)
         if "first" in text:
-            time.sleep(SCRIPT_OUTPUT_WAIT_S + 0.3)
+            time.sleep(_OUTPUT_WAIT_S + 0.3)
 
     result, _ = _run(script, "start", output, on_output=report)
 
@@ -740,29 +745,6 @@ class _Local(_Guest):
             wait.kill()
 
 
-class _ClockGuest(_Sandbox):
-    """A guest on a clock the test turns, whose script ends at ``ends_at``."""
-
-    def __init__(self, ends_at):
-        super().__init__()
-        self.now = 0.0
-        self.ends_at = ends_at
-        self._turned = threading.Condition()
-
-    def guest_wait(self, limit):
-        with self._turned:
-            until = min(self.now + limit, self.ends_at)
-            self._turned.wait_for(lambda: self.now >= until, timeout=10)
-            if self.now >= self.ends_at:
-                return SimpleNamespace(returncode=0, stdout=b"0 0")
-            return SimpleNamespace(returncode=NOT_YET, stdout=b"")
-
-    def turn(self, seconds):
-        with self._turned:
-            self.now += seconds
-            self._turned.notify_all()
-
-
 @pytest.fixture
 def guest(tmp_path):
     made = _Guest(tmp_path)
@@ -889,22 +871,6 @@ def test_completion_is_noticed_within_a_guest_check(guest):
     # One check every 50 ms and the wait's own exit.
     assert time.monotonic() - written < 0.25
     assert guest.limits() == ["30"]
-
-
-def test_a_long_script_costs_one_exec_per_guest_wait(monkeypatch):
-    # Ten minutes of a script that holds its output: a read a second was 600
-    # execs. The floor between starts keeps real time; this clock is the test's.
-    monkeypatch.setattr(environment_process, "_RETRY_S", 0)
-    guest = _ClockGuest(ends_at=600)
-    process = guest.spawn_environment_script(phase="setup", script="./build", env={})
-
-    while (code := process.poll()) is None:
-        guest.turn(1)
-        time.sleep(0.001)
-
-    assert code == 0
-    # One exec per 30 s wait, two a minute, and the one that saw the receipt.
-    assert 2 <= len(guest.calls) <= 21
 
 
 def test_a_guest_wait_that_runs_out_is_followed_by_the_next(guest, monkeypatch):

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { listMcpCatalog, previewMcpImport, saveMcpImport, type McpCatalogApi } from '@/lib/api/mcp';
@@ -57,8 +57,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
+
+/** Skip a debounce (search 250 ms, import preview 400 ms) instead of waiting it out. */
+async function skipDebounce(ms: number) {
+  await act(async () => vi.advanceTimersByTimeAsync(ms));
+}
 
 function show(onAdded = vi.fn()) {
   render(
@@ -71,6 +77,7 @@ function show(onAdded = vi.fn()) {
 }
 
 it('uses fetched publisher metadata and reviews generated configuration before adding', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const added = vi.fn();
   vi.mocked(saveMcpImport).mockResolvedValue({
     saved: [{ id: 12, label: 'Docs' }],
@@ -81,6 +88,7 @@ it('uses fetched publisher metadata and reviews generated configuration before a
   fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
   expect(screen.getByLabelText('MCP configuration')).toHaveValue(config);
   expect(saveMcpImport).not.toHaveBeenCalled();
+  await skipDebounce(400);
   fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
   await waitFor(() =>
     expect(saveMcpImport).toHaveBeenCalledWith(config, { Docs: 'remote' }, {}, undefined, {}),
@@ -102,6 +110,7 @@ it('keeps endpoint selection and token configuration explicit', async () => {
 });
 
 it('paginates and resets to the first page for a new search', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   show();
   await waitFor(() => expect(listMcpCatalog).toHaveBeenCalledWith('', 0, true));
   fireEvent.click(screen.getByRole('button', { name: 'All servers' }));
@@ -109,10 +118,12 @@ it('paginates and resets to the first page for a new search', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
   await waitFor(() => expect(listMcpCatalog).toHaveBeenLastCalledWith('', 24, false));
   fireEvent.change(screen.getByLabelText('Search MCP servers'), { target: { value: 'knowledge' } });
+  await skipDebounce(250);
   await waitFor(() => expect(listMcpCatalog).toHaveBeenLastCalledWith('knowledge', 0, false));
 });
 
 it('searches the whole directory from Recommended and restores recommendations on clear', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   show();
   await waitFor(() => expect(listMcpCatalog).toHaveBeenLastCalledWith('', 0, true));
   expect(screen.getByRole('button', { name: 'Recommended' })).toHaveAttribute(
@@ -123,6 +134,7 @@ it('searches the whole directory from Recommended and restores recommendations o
   fireEvent.change(screen.getByLabelText('Search MCP servers'), {
     target: { value: 'unlisted service' },
   });
+  await skipDebounce(250);
   await waitFor(() =>
     expect(listMcpCatalog).toHaveBeenLastCalledWith('unlisted service', 0, false),
   );
@@ -131,6 +143,7 @@ it('searches the whole directory from Recommended and restores recommendations o
 });
 
 it('ignores an older search completing after a newer one', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let resolveOld!: (value: McpCatalogApi) => void;
   vi.mocked(listMcpCatalog).mockImplementation((query) => {
     if (query === 'old')
@@ -141,13 +154,15 @@ it('ignores an older search completing after a newer one', async () => {
   });
   show();
   fireEvent.change(screen.getByLabelText('Search MCP servers'), { target: { value: 'old' } });
+  await skipDebounce(250);
   await waitFor(() => expect(listMcpCatalog).toHaveBeenCalledWith('old', 0, false));
   fireEvent.change(screen.getByLabelText('Search MCP servers'), { target: { value: 'new' } });
+  await skipDebounce(250);
   await screen.findByText(/No matching servers/);
-  resolveOld(catalog);
-  await waitFor(() =>
-    expect(screen.queryByRole('button', { name: 'Docs' })).not.toBeInTheDocument(),
-  );
+  // Let the stale answer land before checking: a waitFor here passed at once,
+  // before the old response was even handled.
+  await act(async () => resolveOld(catalog));
+  expect(screen.queryByRole('button', { name: 'Docs' })).not.toBeInTheDocument();
 });
 
 it('falls back and retries when the catalog endpoint is unavailable', async () => {

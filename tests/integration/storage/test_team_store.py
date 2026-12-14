@@ -611,12 +611,17 @@ async def test_demotion_racing_approval_cannot_authorize_a_later_admin_write(job
         await job_store.teams.decide_join_request("bob", team.id, request.id, approve=True)
 
 
-async def test_active_links_and_pending_requests_remain_visible_after_fifty_closed_links(job_store):
+async def test_active_links_and_pending_requests_remain_visible_after_a_full_page_of_closed_links(
+    job_store, monkeypatch
+):
+    from cloud_agent.storage.repositories import teams as repository
+
+    monkeypatch.setattr(repository, "LISTING_LIMIT", 2)
     team = await new_team(job_store)
     active = await invite(job_store, team.id, label="keep-open")
     pending = await invite(job_store, team.id, label="keep-pending")
     await job_store.teams.claim_invitation("bob", token_hash=token_hash("keep-pending"))
-    for i in range(50):
+    for i in range(3):
         closed = await invite(job_store, team.id, label=f"closed-{i}")
         await job_store.teams.revoke_invitation("alice", team.id, closed.id)
     listed = {i.id: i for i in await job_store.teams.list_invitations("alice", team.id)}

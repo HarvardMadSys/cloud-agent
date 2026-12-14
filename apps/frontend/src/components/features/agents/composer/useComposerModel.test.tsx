@@ -34,23 +34,20 @@ afterEach(cleanup);
 
 describe('a provided model a new owner starts on', () => {
   it('runs with nothing chosen, and nothing counted down beside it', () => {
-    const { result } = composer(loaded());
-    expect(result.current.missingModel).toBe(false);
-    expect(result.current.choice).toEqual(PROVIDED);
-    expect(result.current.requestFields).toEqual({
-      model: 'model-1',
-      model_connection_id: TEST_PROVIDED,
-    });
-    expect(result.current.unavailableHint).toBe('');
-    expect(result.current.picker).not.toHaveProperty('optionNotes');
-    expect(result.current.picker).not.toHaveProperty('disabledOptions');
-  });
-
-  it('sets no timer: there is no day to wait out', () => {
     vi.useFakeTimers();
     try {
-      composer(loaded());
+      const { result } = composer(loaded());
+      // No timer is set: there is no day to wait out.
       expect(vi.getTimerCount()).toBe(0);
+      expect(result.current.missingModel).toBe(false);
+      expect(result.current.choice).toEqual(PROVIDED);
+      expect(result.current.requestFields).toEqual({
+        model: 'model-1',
+        model_connection_id: TEST_PROVIDED,
+      });
+      expect(result.current.unavailableHint).toBe('');
+      expect(result.current.picker).not.toHaveProperty('optionNotes');
+      expect(result.current.picker).not.toHaveProperty('disabledOptions');
     } finally {
       vi.useRealTimers();
     }

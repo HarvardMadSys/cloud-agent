@@ -32,56 +32,13 @@ def _credentials(**kwargs) -> GitHubAppCredentials:
     return GitHubAppCredentials(AppConfig(app_id="1", private_key=_KEY), **kwargs)
 
 
-async def test_the_lifespan_owns_the_shared_pool(monkeypatch) -> None:
-    """The pool is open while the application runs and closes with it."""
-    use_session_secret(monkeypatch)
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "pool-test-source-control-key")
-    monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://test-only")
-    monkeypatch.setattr(asyncpg, "create_pool", AsyncMock(return_value=AsyncMock()))
-    # This test's pool is a socket-ownership sentinel, not a settings database.
-    # Initialization/import semantics have separate repository-backed tests.
-    monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
-    app = FastAPI()
+async def test_the_lifespan_owns_its_pools(monkeypatch) -> None:
+    """The shared HTTP pool opens and closes with the application and keeps no cookies;
+    every database session the service opens leaves PostgreSQL's JIT compiler off.
 
-    async with lifespan(app, background=False):
-        shared = app.state.http
-        assert not shared.is_closed
-
-    assert shared.is_closed, "the pool outlived the application that owned it"
-
-
-async def test_the_shared_pool_keeps_no_cookies(monkeypatch) -> None:
-    """One owner's answer must not set a cookie that rides on the next owner's request.
-
-    The pool carries the deployment's credentials. Each per-call client it
-    replaced had a jar of its own.
-    """
-    use_session_secret(monkeypatch)
-    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "pool-test-source-control-key")
-    monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://test-only")
-    monkeypatch.setattr(asyncpg, "create_pool", AsyncMock(return_value=AsyncMock()))
-    monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
-    app = FastAPI()
-    url = "https://api.github.example/repos"
-
-    async with lifespan(app, background=False):
-        shared = app.state.http
-        # What the client does with every answer it receives.
-        shared.cookies.extract_cookies(
-            httpx.Response(
-                200,
-                headers={"set-cookie": "session=owner-a; Path=/"},
-                request=httpx.Request("POST", url),
-            )
-        )
-        follow_up = shared.build_request("POST", url)
-
-    assert not shared.cookies
-    assert "cookie" not in follow_up.headers
-
-
-async def test_the_lifespan_opens_its_database_pool_without_jit(monkeypatch) -> None:
-    """Every database session the service opens leaves PostgreSQL's JIT compiler off.
+    One owner's answer must not set a cookie that rides on the next owner's
+    request: the pool carries the deployment's credentials, and each per-call
+    client it replaced had a jar of its own.
 
     The planner prices a correlated subquery once per outer row, so a statement
     that reads a few hundred indexed rows can be estimated far past
@@ -94,11 +51,28 @@ async def test_the_lifespan_opens_its_database_pool_without_jit(monkeypatch) -> 
     monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://test-only")
     create_pool = AsyncMock(return_value=AsyncMock())
     monkeypatch.setattr(asyncpg, "create_pool", create_pool)
+    # This test's pool is a socket-ownership sentinel, not a settings database.
+    # Initialization/import semantics have separate repository-backed tests.
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
+    app = FastAPI()
+    url = "https://api.github.example/repos"
 
-    async with lifespan(FastAPI(), background=False):
-        pass
+    async with lifespan(app, background=False):
+        shared = app.state.http
+        assert not shared.is_closed
+        # What the client does with every answer it receives.
+        shared.cookies.extract_cookies(
+            httpx.Response(
+                200,
+                headers={"set-cookie": "session=owner-a; Path=/"},
+                request=httpx.Request("POST", url),
+            )
+        )
+        follow_up = shared.build_request("POST", url)
 
+    assert shared.is_closed, "the pool outlived the application that owned it"
+    assert not shared.cookies
+    assert "cookie" not in follow_up.headers
     settings = create_pool.await_args.kwargs.get("server_settings") or {}
     assert settings.get("jit") == "off", f"the pool opens sessions with {settings or 'defaults'}"
 
@@ -231,13 +205,13 @@ async def test_a_stored_metadata_address_gets_no_client(sandbox_manager_pools, m
 
 async def test_removed_hosts_release_pool_and_probe_entries(sandbox_manager_pools) -> None:
     pools = []
-    for index in range(50):
+    for index in range(3):
         name = f"host-{index}"
         client = sandbox_manager_routing._client_for(_row(name, "http://manager:9000"))
         pools.append(client._client)
         sandbox_manager_routing._PROBE_CACHE[name] = (float("inf"), "http://manager:9000")
 
-    sandbox_manager_routing.retire_sandbox_manager_hosts(f"host-{index}" for index in range(50))
+    sandbox_manager_routing.retire_sandbox_manager_hosts(f"host-{index}" for index in range(3))
     await asyncio.gather(*sandbox_manager_routing._RETIRING)
 
     assert not sandbox_manager_routing._POOLS

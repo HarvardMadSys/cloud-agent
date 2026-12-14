@@ -1700,16 +1700,6 @@ async def test_unsafe_autoscale_acquisition_does_not_advertise_cancel(
 
 
 @pytest.mark.asyncio
-async def test_catalog_exposes_no_deployment_secret_paths(compute_api):
-    client, _, _ = compute_api
-    response = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert response.status_code == 200
-    assert response.json()["deployment_profiles"] == [{"id": "kata", "label": "Kata"}]
-    assert "stored-profile:kata" not in response.text
-    assert "environment_ref" not in response.text
-
-
-@pytest.mark.asyncio
 async def test_unresolved_external_result_returns_safe_conflict(compute_api, monkeypatch):
     """Storage fencing stays an actionable refusal when a prior provider call is unknown."""
     client, repo, _ = compute_api
@@ -1737,45 +1727,36 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("state", "external_id", "provider_id", "expected"),
+    ("state", "external_id", "provider_id", "expected", "stale"),
     [
-        ("ready", "experiment-a", "cloudlab", 75),
-        ("unknown", None, "cloudlab", None),
-        ("terminated", "experiment-a", "cloudlab", None),
-        ("ready", "experiment-a", "unconfigured", None),
+        ("ready", "experiment-a", "cloudlab", 75, True),
+        ("unknown", None, "cloudlab", None, True),
+        ("terminated", "experiment-a", "cloudlab", None, False),
+        ("ready", "experiment-a", "unconfigured", None, True),
     ],
 )
 async def test_inventory_reports_configured_period_only_for_observable_resources(
-    compute_api, state, external_id, provider_id, expected
+    compute_api, state, external_id, provider_id, expected, stale
 ):
-    """A periodic interval is configuration, not a promised next execution timestamp."""
+    """A periodic interval is configuration, not a promised next execution timestamp.
+
+    A failed observation of a released resource is not a stale-observation warning.
+    """
     client, repo, _ = compute_api
     _, operation = await allocation(client)
     repo.allocations[operation["allocation_id"]].update(
-        observed_state=state, external_id=external_id, provider_id=provider_id
+        observed_state=state,
+        external_id=external_id,
+        provider_id=provider_id,
+        observation_error="credentials_expired",
     )
     response = await client.get("/admin/agent/servers", headers=ADMIN)
     assert response.status_code == 200
     resource = response.json()["allocations"][0]
     assert resource["check_interval_seconds"] == expected
     assert "next_check_at" not in resource
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["terminated"])
-async def test_inventory_omits_stale_observation_warning_for_terminal_resources(compute_api, state):
-    client, repo, _ = compute_api
-    _, operation = await allocation(client)
-    repo.allocations[operation["allocation_id"]].update(
-        observed_state=state,
-        observation_error="credentials_expired",
-    )
-
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
-
-    assert response.status_code == 200
-    reasons = response.json()["allocations"][0]["blocked_reasons"]
-    assert not any(reason["code"] == "observation_stale" for reason in reasons)
+    reasons = resource["blocked_reasons"]
+    assert any(reason["code"] == "observation_stale" for reason in reasons) is stale
 
 
 @pytest.mark.asyncio
@@ -1838,5 +1819,11 @@ async def test_admin_profile_inputs_are_encrypted_and_never_returned(compute_api
     assert "private-key-canary" not in str(stored["configuration"])
 
     catalog = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert {"id": "admin-kata", "label": "Admin Kata"} in catalog.json()["deployment_profiles"]
+    assert catalog.status_code == 200
+    assert catalog.json()["deployment_profiles"] == [
+        {"id": "kata", "label": "Kata"},
+        {"id": "admin-kata", "label": "Admin Kata"},
+    ]
     assert "private-key-canary" not in catalog.text
+    assert "stored-profile:" not in catalog.text
+    assert "environment_ref" not in catalog.text

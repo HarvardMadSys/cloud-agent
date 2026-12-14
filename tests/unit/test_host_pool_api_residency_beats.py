@@ -14,7 +14,6 @@ import pytest
 # ruff: noqa: F811
 from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtures
     FakeHostPoolStore,
-    _build_app,
     _enroll,
     residency_client,
 )
@@ -43,7 +42,7 @@ def _shared_group(sandbox_id: str, *, running: bool, members: list[dict[str, Any
     }
 
 
-async def test_a_beat_offers_for_release_only_the_residencies_still_open(residency_client):
+async def test_a_stopped_group_releases_each_member_residency_still_open(residency_client):
     """A stopped group stays listed until its chats are deleted; its release happens once."""
     client, store = residency_client
     credential = await _enroll(client, store)
@@ -59,7 +58,9 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
                     running=False,
                     members=[
                         _shared_member("athr_released", 4, "stopped"),
-                        _shared_member("athr_open", 5, "stopped"),
+                        # Each open member is released at its own generations.
+                        {**_shared_member("athr_source", 7, "stopped"), "process_generation": 11},
+                        {**_shared_member("athr_child", 8, "stopped"), "process_generation": 12},
                     ],
                 )
             ]
@@ -68,7 +69,11 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
     )
 
     assert response.status_code == 200, response.text
-    assert store.release_calls == [("athr_open", 5, "runner-a", 3)]
+    assert store.release_calls == [
+        ("athr_source", 7, "runner-a", 11),
+        ("athr_child", 8, "runner-a", 12),
+    ]
+    assert response.json()["residencies_lost"] == []
 
 
 async def test_every_live_member_of_a_beat_is_extended_in_one_batch(residency_client):

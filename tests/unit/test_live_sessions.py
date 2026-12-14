@@ -372,12 +372,22 @@ def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
     assert len(spawned) == 1 and not process.killed
 
 
-def test_close_ends_the_residency(tmp_path, monkeypatch):
+def test_process_alive_tracks_spawn_death_and_close(tmp_path, monkeypatch):
+    """What the platform labels ``hot`` hangs off ``process_alive``: unspawned and
+    closed sessions are not alive, and a process that died idle stops counting.
+    Close ends the residency."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
+    assert session.process_alive() is False  # lazy spawn: nothing yet
+
     process.feed = _turn_lines(_RESULT)
     session.start_turn(TurnInput(prompt="p", model="m")).wait()
+    assert session.process_alive() is True
 
+    process.poll = lambda: 1  # died while idle
+    assert session.process_alive() is False
+
+    process.poll = lambda: None
     clock = iter([0.0, 3.0])
     monkeypatch.setattr(
         "cloud_agent_host.runtimes.claude.session.time.monotonic", lambda: next(clock)
@@ -385,6 +395,7 @@ def test_close_ends_the_residency(tmp_path, monkeypatch):
     session.close()
 
     assert process.stdin_closed and process.killed
+    assert session.process_alive() is False
     with pytest.raises(DriverError, match="closed"):
         session.start_turn(TurnInput(prompt="again", model="m"))
 
@@ -443,25 +454,6 @@ def test_launch_live_without_the_live_spawn_refuses(tmp_path):
     object.__setattr__(context, "spawn_live", None)
     with pytest.raises(DriverError, match="live-input spawn"):
         driver_for(ClaudeCodeRuntime()).launch_live(context)
-
-
-def test_process_alive_tracks_spawn_death_and_close(tmp_path):
-    """What the platform labels ``hot`` hangs off this: unspawned and closed
-    sessions are not alive, and a process that died idle stops counting."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    assert session.process_alive() is False  # lazy spawn: nothing yet
-
-    process.feed = _turn_lines(_RESULT)
-    session.start_turn(TurnInput(prompt="p", model="m")).wait()
-    assert session.process_alive() is True
-
-    process.poll = lambda: 1  # died while idle
-    assert session.process_alive() is False
-
-    process.poll = lambda: None
-    session.close()
-    assert session.process_alive() is False
 
 
 def test_launch_resident_live_needs_the_state_mount(tmp_path):
@@ -828,16 +820,7 @@ def test_codex_refuses_a_resume_answered_with_another_thread(tmp_path):
 
 
 def test_codex_mutable_tool_updates_emit_one_tool_use(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="run it", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     tool_item = {
         "type": "commandExecution",
         "id": "tool-a",
@@ -1404,16 +1387,7 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
 
 
 def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="read", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     words = ["Hel", "lo ", "the", "re."]
     process.feed = _turn_lines(
         *(
@@ -1438,16 +1412,7 @@ def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):
 
 
 def test_codex_trajectory_keeps_native_identity_and_structured_streams(tmp_path):
-    process = _LiveProcess()
-    context, _spawned = _protocol_context(process, tmp_path)
-    process.feed = _turn_lines(
-        {"id": "initialize-1", "result": {"userAgent": "codex"}},
-        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
-    )
-    session = driver_for(CodexRuntime()).launch_live(context)
-    session.ensure_started(model="gpt", reasoning_effort=None)
-    process.feed = _turn_lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
-    turn = session.start_turn(TurnInput(prompt="read", model="gpt"))
+    process, turn = _codex_turn(tmp_path)
     delta = {"method": "item/agentMessage/delta", "params": {"itemId": "m", "delta": "x" * 5000}}
     process.feed = _turn_lines(
         {

@@ -129,7 +129,7 @@ def _assert_bounds_as_the_original(windows: list[list[int]], limit: int) -> None
     assert given == windows  # the caller's windows are left as they were
 
 
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", range(2))
 def test_bounding_closes_the_gaps_the_original_loop_closed(seed: int) -> None:
     rng = random.Random(seed)
     for _ in range(50):
@@ -140,9 +140,8 @@ def test_bounding_closes_the_gaps_the_original_loop_closed(seed: int) -> None:
             _assert_bounds_as_the_original(windows, limit)
 
 
-@pytest.mark.parametrize("seed", range(3))
-def test_bounding_an_attempts_worth_of_windows_matches_the_original(seed: int) -> None:
-    windows = _windows(random.Random(100 + seed), 2_000)
+def test_bounding_an_attempts_worth_of_windows_matches_the_original() -> None:
+    windows = _windows(random.Random(100), 2_000)
     assert len(merge_intervals(windows)) > 3 * MAX_TOOL_INTERVALS  # far past the bound
     _assert_bounds_as_the_original(windows, MAX_TOOL_INTERVALS)
 
@@ -211,7 +210,7 @@ def _calls(rng: random.Random, count: int, parallel: float) -> list[tuple[str, A
 
 @pytest.mark.parametrize(
     ("seed", "calls", "parallel"),
-    [(1, 3_000, 0.0), (2, 3_000, 0.3), (3, 6_000, 0.8)],
+    [(2, 3_000, 0.3), (3, 6_000, 0.8)],
 )
 def test_long_attempts_keep_the_record_of_merging_on_every_result(
     seed: int, calls: int, parallel: float

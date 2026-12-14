@@ -124,6 +124,9 @@ def _serve(monkeypatch, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_a_turn_runs_with_the_settings_it_was_handed(monkeypatch):
+    # Turning a quota off cannot fall back to a positive bootstrap quota.
+    monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "32768")
+
     kwargs = _serve(
         monkeypatch,
         {
@@ -131,6 +134,7 @@ def test_a_turn_runs_with_the_settings_it_was_handed(monkeypatch):
             "_host_settings": {
                 "agent_timeout_s": 900,
                 "source_import_max_mib": 4096,
+                "sandbox_disk_mib": 0,
                 # The sandbox manager's, not the runner's, and a value no turn can use:
                 # both are dropped rather than acted on.
                 "terminal_max_sessions": 16,
@@ -140,16 +144,11 @@ def test_a_turn_runs_with_the_settings_it_was_handed(monkeypatch):
     )
 
     assert kwargs["agent_timeout_s"] == 900.0
-    assert kwargs["host_settings"] == {"agent_timeout_s": 900.0, "source_import_max_mib": 4096.0}
-
-
-def test_a_zero_disk_quota_survives_the_turn_handover(monkeypatch):
-    """Turning a quota off cannot fall back to a positive bootstrap quota."""
-    monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "32768")
-
-    kwargs = _serve(monkeypatch, {**_PAYLOAD, "_host_settings": {"sandbox_disk_mib": 0}})
-
-    assert kwargs["host_settings"] == {"sandbox_disk_mib": 0}
+    assert kwargs["host_settings"] == {
+        "agent_timeout_s": 900.0,
+        "source_import_max_mib": 4096.0,
+        "sandbox_disk_mib": 0,
+    }
 
 
 def test_a_turn_handed_no_settings_runs_with_the_hosts_own(monkeypatch):
@@ -639,33 +638,12 @@ def test_a_reservation_cannot_drop_or_change_the_requested_container(monkeypatch
     assert "did not confirm" in run.failure
 
 
-@pytest.mark.parametrize("disk_limit_mib", [0])
-def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch, disk_limit_mib):
+def test_a_response_omitting_the_disk_limit_is_refused(monkeypatch):
     """The control plane answers every limit it reserved, an unbounded disk's zero included."""
-    run = _run_new_chat(
-        monkeypatch,
-        {"sandbox_disk_mib": disk_limit_mib},
-        reservation_omits_disk=True,
-    )
+    run = _run_new_chat(monkeypatch, {"sandbox_disk_mib": 0}, reservation_omits_disk=True)
 
     assert run.result == 2
     assert "did not confirm" in run.failure
-
-
-def test_container_resources_bootstrap_from_the_hosts_environment(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_CPU_MILLICORES", "3500")
-    monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "12288")
-    monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "40960")
-
-    local = local_settings._runner_local_settings(3600)
-    run = _run_new_chat(monkeypatch, None)
-
-    assert local["sandbox_cpu_millicores"] == 3500
-    assert local["sandbox_memory_mib"] == 12288
-    assert local["sandbox_disk_mib"] == 40960
-    assert run.reserved["cpu_limit"] == "3.5"
-    assert run.reserved["memory_limit"] == "12288m"
-    assert run.reserved["disk_limit_mib"] == 40960
 
 
 def test_a_new_chat_takes_its_capacity_import_limit_and_idle_timeout_from_the_settings(
@@ -683,25 +661,36 @@ def test_a_new_chat_takes_its_capacity_import_limit_and_idle_timeout_from_the_se
 
 
 def test_with_no_settings_a_new_chat_reads_the_environment_as_before(monkeypatch):
+    """The container resources bootstrap the runner's own settings from it too."""
+    monkeypatch.setenv("AGENT_SANDBOX_CPU_MILLICORES", "3500")
+    monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "12288")
+    monkeypatch.setenv("AGENT_SANDBOX_DISK_MIB", "40960")
+
+    local = local_settings._runner_local_settings(3600)
     run = _run_new_chat(monkeypatch, None)
 
+    assert local["sandbox_cpu_millicores"] == 3500
+    assert local["sandbox_memory_mib"] == 12288
+    assert local["sandbox_disk_mib"] == 40960
     assert run.result == 0
+    assert run.reserved["cpu_limit"] == "3.5"
+    assert run.reserved["memory_limit"] == "12288m"
+    assert run.reserved["disk_limit_mib"] == 40960
     assert run.reserved["resident_slot_capacity"] == 8
     assert run.checkouts[0]["max_bytes"] is None, "the checkout reads its own limit"
     assert run.settled["idle_timeout_seconds"] == 1800
 
 
-@pytest.mark.parametrize("capacity", [16])
 @pytest.mark.parametrize("disk_limit_mib", [0, 16384])
 def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_with(
-    monkeypatch, capacity, disk_limit_mib
+    monkeypatch, disk_limit_mib
 ):
     """Settings changes preserve the retained group, an unbounded disk included."""
     settings = {
         "sandbox_cpu_millicores": 4000,
         "sandbox_memory_mib": 8192,
         "sandbox_disk_mib": 32768,
-        **({} if capacity is None else {"shared_resident_capacity": capacity}),
+        "shared_resident_capacity": 16,
     }
     existing = {
         "runtime_id": "claude-code",

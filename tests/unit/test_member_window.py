@@ -220,9 +220,14 @@ class TestExitEstimate:
         assert window.duplicate_exits == 1
 
     def test_a_short_lived_process_is_measured_without_any_census(self) -> None:
-        """The sub-second case a one-second sampler would otherwise lose."""
+        """The sub-second case a one-second sampler would otherwise lose.
+
+        Two such processes that shared a TID at different times are two
+        instances: merged, the second would restate the first and bill 300.
+        """
         window = reducer()
-        window.observe_exit(exit_of(99, starttime=7, cpu_ns=400_000))
+        window.observe_exit(exit_of(42, starttime=100, cpu_ns=100_000))
+        window.observe_exit(exit_of(42, starttime=200, cpu_ns=300_000))
 
         result = summary(window)
 
@@ -403,13 +408,6 @@ class TestMemory:
         assert result["memory"]["status"] == STATUS_PARTIAL
         assert "address_space_share_unverified" in result["memory"]["reason_codes"]
 
-    def test_the_gap_between_valid_cycles_is_recorded(self) -> None:
-        window = reducer()
-        window.observe_sample(cycle(0, reading(7), pss_bytes=1_000, mono_ns=1_000_000_000))
-        window.observe_sample(cycle(1, reading(7), pss_bytes=1_000, mono_ns=5_000_000_000))
-
-        assert summary(window)["memory"]["max_gap_ms"] == 4_000
-
     def test_a_missing_cycle_makes_the_plan_short(self) -> None:
         """A gap in the requester's own counter is a cycle that never ran."""
         window = reducer()
@@ -420,6 +418,8 @@ class TestMemory:
 
         assert result["memory"]["expected_samples"] == 5
         assert "sampling_over_budget" in result["memory"]["reason_codes"]
+        # The time between the two valid cycles is recorded as the gap.
+        assert result["memory"]["max_gap_ms"] == 4_000
 
 
 class TestWindowShape:
@@ -441,6 +441,7 @@ class TestWindowShape:
 
         assert result["window"]["duration_ms"] == 130_000
         assert result["window"]["observed_through_ms"] == 12_000
+        assert result["state"] == "collecting"
         assert result["cpu"]["status"] == STATUS_PARTIAL
         assert "window_prefix_retained" in result["cpu"]["reason_codes"]
         assert result["memory"]["status"] == STATUS_PARTIAL
@@ -731,24 +732,23 @@ class TestProductionChainRegressions:
             }
         )
 
-    def reduce(self, payload: bytes, *, opened_ns: int | None = None):
+    def reduce(self, payload: bytes, *, duration_ms: int = 0):
         from cloud_agent_host.observe.member_resources import reduce_window
 
-        origin = self.OPENED_NS if opened_ns is None else opened_ns
         samples = parse_window_samples(
             payload,
             measurement_id=MEASUREMENT,
             boot_id=BOOT,
-            opened_guest_mono_ns=origin,
+            opened_guest_mono_ns=self.OPENED_NS,
         )
         return reduce_window(
             uid=11001,
             measurement_id=MEASUREMENT,
             boot_id=BOOT,
             samples=samples,
-            opened_guest_mono_ns=origin,
+            opened_guest_mono_ns=self.OPENED_NS,
             state="final",
-            duration_ms=0,
+            duration_ms=duration_ms,
         )
 
     def test_a_child_born_inside_the_window_is_not_baselined_away(self) -> None:
@@ -773,6 +773,10 @@ class TestProductionChainRegressions:
         result = self.reduce((first + "\n" + second + "\n").encode())
 
         assert result["cpu"]["usec"] == 500_000
+        # Two zeroes from an unverified filesystem are not a measured nothing.
+        assert result["storage_io"]["status"] == STATUS_UNAVAILABLE
+        assert result["storage_io"]["read_bytes"] is None
+        assert "filesystem_attribution_unverified" in result["storage_io"]["reason_codes"]
 
     def test_the_prefix_report_is_accepted_by_the_api_schema(self) -> None:
         """A shortened window must not produce a report the API refuses.
@@ -787,23 +791,8 @@ class TestProductionChainRegressions:
         payload = (
             self.window_record(tid=7, starttime_ticks=ticks, cpu_ns=1_000_000, seq=1) + "\n"
         ).encode()
-        samples = parse_window_samples(
-            payload,
-            measurement_id=MEASUREMENT,
-            boot_id=BOOT,
-            opened_guest_mono_ns=self.OPENED_NS,
-        )
-        from cloud_agent_host.observe.member_resources import reduce_window
 
-        snapshot = reduce_window(
-            uid=11001,
-            measurement_id=MEASUREMENT,
-            boot_id=BOOT,
-            samples=samples,
-            opened_guest_mono_ns=self.OPENED_NS,
-            state="final",
-            duration_ms=60_000,
-        )
+        snapshot = self.reduce(payload, duration_ms=60_000)
         snapshot["report_seq"] = 1
         # As the census completes it: this sandbox has no CPU quota.
         snapshot["cpu"]["capacity_cores"] = None
@@ -812,19 +801,6 @@ class TestProductionChainRegressions:
         assert snapshot["window"]["duration_ms"] == 60_000
         assert snapshot["window"]["observed_through_ms"] < 60_000
         WorkerTurnResourcesRequest.model_validate(snapshot)
-
-    def test_an_unproven_filesystem_reports_no_io_rather_than_a_zero(self) -> None:
-        """Two zeroes from an unverified filesystem are not a measured nothing."""
-        ticks = (self.OPENED_NS - 60_000_000_000) // 10_000_000
-        payload = (
-            self.window_record(tid=7, starttime_ticks=ticks, cpu_ns=1_000_000) + "\n"
-        ).encode()
-
-        result = self.reduce(payload)
-
-        assert result["storage_io"]["status"] == STATUS_UNAVAILABLE
-        assert result["storage_io"]["read_bytes"] is None
-        assert "filesystem_attribution_unverified" in result["storage_io"]["reason_codes"]
 
 
 class TestTaskNumberReuse:

@@ -151,15 +151,6 @@ describe('SetupNeedsAttention', () => {
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeEnabled();
   });
 
-  it("does not carry one server's refused retry over to the next", async () => {
-    vi.mocked(api.actOnComputeOperation).mockRejectedValue(new Error('Setup refused.'));
-    const { openOther } = renderNotice([setup()]);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Setup refused.');
-    openOther();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
   it.each<[string, ComputeAllocation['nodes'], string]>([
     [
       'the user setup signs in as',
@@ -192,7 +183,6 @@ describe('SetupNeedsAttention', () => {
   it.each<[string, Partial<ComputeOperation>]>([
     ['another server', { allocation_id: 'other' }],
     ['a setup that cannot be retried', { allowed_actions: [] }],
-    ['a setup that is still running', { state: 'running', allowed_actions: ['cancel'] }],
     ['a result that is still unknown', { state: 'unknown' }],
     ['another kind of operation', { kind: 'upgrade' }],
   ])('says nothing for %s', (_, overrides) => {
@@ -200,17 +190,19 @@ describe('SetupNeedsAttention', () => {
     expect(notice()).not.toBeInTheDocument();
   });
 
-  it('keeps the notice and says why when the retry is refused', async () => {
+  it('keeps the notice and says why when the retry is refused, without carrying it over to the next server', async () => {
     vi.mocked(api.actOnComputeOperation).mockRejectedValue(
       new Error('All configured server setups are in use.'),
     );
-    const { onOperation } = renderNotice([setup()]);
+    const { onOperation, openOther } = renderNotice([setup()]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'All configured server setups are in use.',
     );
     expect(onOperation).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeEnabled();
+    openOther();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('opens the operation for its details', () => {

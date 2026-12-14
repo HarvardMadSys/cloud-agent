@@ -105,13 +105,19 @@ async def test_the_surface_requires_an_administrator(setup):
 
 
 async def test_reads_are_never_cached(setup):
-    """A cached measurement was read at a time nobody chose."""
-    app, _ = setup
+    """A cached measurement was read at a time nobody chose.
+
+    The same unfiltered read must not narrow to attempt ``0`` or an empty id.
+    """
+    app, capability = setup
 
     response = await get(app, MEASUREMENTS)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
+    kwargs = capability.list_operation_measurements.await_args.kwargs
+    assert kwargs["attempt_id"] is None
+    assert kwargs["interaction_id"] is None
 
 
 async def test_an_unexpected_admin_read_failure_is_not_cacheable(setup):
@@ -272,17 +278,6 @@ async def test_filters_reach_the_query_as_they_were_asked(setup):
     assert kwargs["interaction_id"] == "aint_1"
 
 
-async def test_the_precise_keys_are_absent_when_they_were_not_asked_for(setup):
-    """An unfiltered read must not narrow to attempt ``0`` or an empty id."""
-    app, capability = setup
-
-    await get(app, MEASUREMENTS)
-
-    kwargs = capability.list_operation_measurements.await_args.kwargs
-    assert kwargs["attempt_id"] is None
-    assert kwargs["interaction_id"] is None
-
-
 async def test_a_negative_attempt_id_is_refused(setup):
     """An attempt id is a positive generation; 422 rather than an empty page."""
     app, _capability = setup
@@ -348,7 +343,7 @@ async def test_a_missing_measurement_is_a_404(setup):
 
 async def test_the_catalogue_reports_how_many_runs_it_returned(setup):
     """A page does not imply it returned every experiment."""
-    app, _capability = setup
+    app, capability = setup
 
     response = await get(app, f"{RUNS}?limit=10")
 
@@ -356,6 +351,10 @@ async def test_the_catalogue_reports_how_many_runs_it_returned(setup):
     assert body["count"] == 1
     assert body["limit"] == 10
     assert body["runs"] == [{"run_id": "run-1"}]
+
+    # No implicit time filter: an unqualified read is the newest page.
+    await get(app, RUNS)
+    assert capability.list_profiling_runs.await_args.kwargs == {"since": None, "limit": 50}
 
 
 async def test_a_detail_read_returns_the_frozen_record(setup):
@@ -372,12 +371,3 @@ async def test_a_detail_read_returns_the_frozen_record(setup):
     assert body["collection_complete"] is True
     assert body["end_to_end_complete"] is False
     assert body["coverage_scope"] == "server_request"
-
-
-async def test_the_route_does_not_invent_a_window(setup):
-    """No implicit time filter: an unqualified read is the newest page."""
-    app, capability = setup
-
-    await get(app, RUNS)
-
-    assert capability.list_profiling_runs.await_args.kwargs == {"since": None, "limit": 50}

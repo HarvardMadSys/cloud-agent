@@ -194,13 +194,14 @@ async def test_a_stale_revision_is_refused_on_every_write(client, store):
     assert current.json()["goal"]["state"] == "paused"
 
 
-async def test_editing_only_the_objective_keeps_the_bound_it_did_not_mention(client, store):
+async def test_an_omitted_bound_is_kept_and_only_a_stated_null_lifts_it(client, store):
     """Opening the editor and pressing Save must not delete a stated limit.
 
     The inline editor edits one thing — the objective — so the request it sends
     says nothing about the bound. If omission meant "no limit", every such edit
     would silently remove a constraint the owner had written, with no prompt and
-    nothing to undo it.
+    nothing to undo it. The other half of the tri-state: an explicit ``null``
+    does remove it.
     """
     _, thread_id = await _conversation(client, store)
     await _set(client, thread_id, objective="ship it", max_rounds=5)
@@ -209,13 +210,7 @@ async def test_editing_only_the_objective_keeps_the_bound_it_did_not_mention(cli
 
     assert edited["goal"]["max_rounds"] == 5
 
-
-async def test_stating_no_bound_is_how_a_bound_is_lifted(client, store):
-    """The other half of the tri-state: an explicit ``null`` does remove it."""
-    _, thread_id = await _conversation(client, store)
-    await _set(client, thread_id, objective="ship it", max_rounds=5)
-
-    lifted = await _set(client, thread_id, objective="ship it", max_rounds=None, revision=1)
+    lifted = await _set(client, thread_id, objective="ship it safely", max_rounds=None, revision=2)
 
     assert lifted["goal"]["max_rounds"] is None
 

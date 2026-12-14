@@ -152,6 +152,14 @@ async def _start(store: _Store, admin: str = "admin-1", **body: Any) -> dict[str
 
 
 async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
+    """The App asks for these permissions and none over workflow files.
+
+    Without ``workflows``, GitHub refuses a push that creates or changes a workflow.
+    An owner's user token holds only what both the App and the owner may do. A
+    workflow pushed from a sandbox would run with the repository's secrets and
+    a write token, and could do with it what the GitHub relay refuses. Reruns
+    and cancels of existing runs need ``actions``, which stays.
+    """
     started = await _start(_Store())
 
     assert started["page"] == "https://github.com/settings/apps/new"
@@ -167,22 +175,8 @@ async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
         "default_events": [],
         "default_permissions": flow.PERMISSIONS,
     }
-    for needed in ("contents", "pull_requests", "repository_creation"):
-        assert flow.PERMISSIONS[needed] == "write"
-    assert "workflows" not in flow.PERMISSIONS
-
-
-async def test_the_app_asks_for_these_permissions_and_none_over_workflow_files():
-    """Without ``workflows``, GitHub refuses a push that creates or changes a workflow.
-
-    An owner's user token holds only what both the App and the owner may do. A
-    workflow pushed from a sandbox would run with the repository's secrets and
-    a write token, and could do with it what the GitHub relay refuses. Reruns
-    and cancels of existing runs need ``actions``, which stays.
-    """
-    started = await _start(_Store())
-
-    assert started["manifest"]["default_permissions"] == {
+    # Exactly these: contents, pull requests and repository creation to write, no workflows.
+    assert flow.PERMISSIONS == {
         "actions": "write",
         "checks": "read",
         "contents": "write",
@@ -195,24 +189,18 @@ async def test_the_app_asks_for_these_permissions_and_none_over_workflow_files()
 
 
 async def test_an_organization_gets_its_own_page_and_a_private_app_stays_private():
-    started = await _start(_Store(), organization="example-org", public=False)
+    """Spaces around a login are dropped."""
+    started = await _start(_Store(), organization=" example-org ", public=False)
 
     assert started["page"] == "https://github.com/organizations/example-org/settings/apps/new"
     assert started["manifest"]["public"] is False
 
 
-@pytest.mark.parametrize(
-    ("organization", "page"),
-    [
-        ("", "https://github.com/settings/apps/new"),
-        (" example-org ", "https://github.com/organizations/example-org/settings/apps/new"),
-    ],
-)
-async def test_an_empty_organization_is_the_administrators_own_account(organization, page):
-    """The page sends an empty login for that account; spaces around a login are dropped."""
-    started = await _start(_Store(), organization=organization)
+async def test_an_empty_organization_is_the_administrators_own_account():
+    """The page sends an empty login for that account."""
+    started = await _start(_Store(), organization="")
 
-    assert started["page"] == page
+    assert started["page"] == "https://github.com/settings/apps/new"
 
 
 @pytest.mark.parametrize(

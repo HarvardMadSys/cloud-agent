@@ -111,25 +111,6 @@ def test_a_test_that_skipped_fails_the_step(tmp_path: Path) -> None:
     assert ci_tests_ran.main([str(report)]) == 1
 
 
-def test_a_module_skipped_at_collection_fails_the_step(tmp_path: Path) -> None:
-    """junit records this skip without the type a skipped test carries."""
-    report = _report(
-        tmp_path,
-        """
-        import pytest
-
-        pytest.skip("needs a Docker daemon", allow_module_level=True)
-
-        def test_never_collected():
-            pass
-        """,
-    )
-    ran, skipped = ci_tests_ran.declined(report)
-    assert ran == 1
-    assert len(skipped) == 1
-    assert ci_tests_ran.main([str(report)]) == 1
-
-
 def test_a_report_without_a_single_test_fails_the_step(tmp_path: Path) -> None:
     report = _report(tmp_path, "")
     assert ci_tests_ran.declined(report) == (0, [])
@@ -153,7 +134,11 @@ def test_a_report_below_its_floor_fails_the_step(tmp_path: Path) -> None:
 
 
 def test_running_skips_only_lets_a_module_skipped_at_collection_pass(tmp_path: Path) -> None:
-    """The database tier selects by marker, so its run imports modules outside it too."""
+    """The database tier selects by marker, so its run imports modules outside it too.
+
+    junit records a module skipped at collection without the type a skipped test
+    carries; a plain read still fails the step for it.
+    """
     report = _report(
         tmp_path,
         """
@@ -166,6 +151,9 @@ def test_running_skips_only_lets_a_module_skipped_at_collection_pass(tmp_path: P
         pytest.skip("needs a Docker daemon", allow_module_level=True)
         """,
     )
+    ran, skipped = ci_tests_ran.declined(report)
+    assert ran == 2
+    assert len(skipped) == 1
     assert ci_tests_ran.main([str(report)]) == 1
     assert ci_tests_ran.main(["--running-skips-only", str(report)]) == 0
 

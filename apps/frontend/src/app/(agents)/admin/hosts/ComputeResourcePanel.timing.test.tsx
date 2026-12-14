@@ -47,7 +47,7 @@ function renderPanel(resource: ComputeAllocation) {
 }
 
 describe('renewal timing fields', () => {
-  it('shows every timing field directly under a descriptive heading with its saved value', () => {
+  it('shows every timing field directly under a descriptive heading with its saved value, and blocks saving while a required one is empty', () => {
     const group = renderPanel(allocation({ move_out_before_seconds: 5400 }));
     expect(group.closest('details')).toBeNull();
     expect(screen.queryByText('Advanced timing')).not.toBeInTheDocument();
@@ -66,6 +66,9 @@ describe('renewal timing fields', () => {
     expect(binding).toBeVisible();
     expect(binding).toHaveValue('phystype');
     expect(binding).toBeRequired();
+    fireEvent.change(binding, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
+    expect(setComputePolicy).not.toHaveBeenCalled();
   });
 
   it('keeps the move-out default and hides it while node replacement handles expiry', () => {
@@ -119,15 +122,6 @@ describe('renewal timing fields', () => {
         undefined,
       ),
     );
-  });
-
-  it('blocks saving while a now-visible required timing value is empty', () => {
-    const group = renderPanel(allocation());
-    fireEvent.change(within(group).getByLabelText('Node type parameter of the provider profile'), {
-      target: { value: '' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
-    expect(setComputePolicy).not.toHaveBeenCalled();
   });
 });
 

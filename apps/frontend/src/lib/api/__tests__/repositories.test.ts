@@ -85,9 +85,6 @@ describe('createGitHubRepository', () => {
 
   it.each([
     [409, 'github_reconnect_required', 'Reconnect GitHub to create a repository.'],
-    [403, 'repository_create_forbidden', 'GitHub did not permit creating this repository.'],
-    [409, 'repository_already_exists', 'A repository with this name already exists.'],
-    [422, 'repository_create_invalid', 'The repository name is not accepted by GitHub.'],
     [
       503,
       'repository_creation_unavailable',

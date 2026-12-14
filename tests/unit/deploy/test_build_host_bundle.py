@@ -164,9 +164,18 @@ def test_missing_host_asset_is_refused(source_tree: Path) -> None:
         hb.build(source_tree)
 
 
+@pytest.mark.parametrize("commit", ["unknown", "A" * 40, "a" * 41])
+def test_non_revision_identity_cannot_publish_a_release(
+    source_tree: Path, tmp_path: Path, commit: str
+) -> None:
+    with pytest.raises(hb.HostBundleError, match="40-character"):
+        hb.write_release(source_tree, tmp_path / "release", commit)
+
+
 def test_release_manifest_binds_the_exact_archive_and_source_revision(
     source_tree: Path, tmp_path: Path
 ) -> None:
+    """A later manual build with an unknown revision leaves no selectable release."""
     output = tmp_path / "release"
     assert hb.write_release(source_tree, output, COMMIT)
     manifest = json.loads((output / "release.json").read_text())
@@ -177,20 +186,6 @@ def test_release_manifest_binds_the_exact_archive_and_source_revision(
         "bundle": "source.tar.gz",
     }
 
-
-@pytest.mark.parametrize("commit", ["unknown", "A" * 40, "a" * 41])
-def test_non_revision_identity_cannot_publish_a_release(
-    source_tree: Path, tmp_path: Path, commit: str
-) -> None:
-    with pytest.raises(hb.HostBundleError, match="40-character"):
-        hb.write_release(source_tree, tmp_path / "release", commit)
-
-
-def test_manual_build_with_unknown_revision_has_no_selectable_release(
-    source_tree: Path, tmp_path: Path
-) -> None:
-    output = tmp_path / "release"
-    hb.write_release(source_tree, output, COMMIT)
     assert not hb.write_release(source_tree, output, "unknown", allow_unknown=True)
     assert output.is_dir()
     assert not (output / "release.json").exists()

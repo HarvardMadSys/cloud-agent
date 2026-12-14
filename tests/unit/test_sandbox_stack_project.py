@@ -192,8 +192,6 @@ def test_the_shared_guard_uses_compose_resolved_values(tmp_path: Path) -> None:
         [
             "STATE_BASE=/var/lib/hybridinference",
             "AGENT_HOST_STATE_ROOT=${STATE_BASE}/agent-host",
-            "AGENT_WORKDIR_ROOT=/var/lib/freeinference-cloud-agent-prod/jobs",
-            "AGENT_SNAPSHOT_ROOT=/var/lib/freeinference-cloud-agent-prod/snapshots",
             "",
         ]
     )
@@ -210,13 +208,8 @@ def test_the_shared_guard_uses_compose_resolved_values(tmp_path: Path) -> None:
 
 def test_the_shared_guard_canonicalizes_state_roots(tmp_path: Path) -> None:
     """Equivalent legacy paths must not evade an exact string comparison."""
-    dotenv = _SHARED_HOST_ENV + "\n".join(
-        [
-            "AGENT_HOST_STATE_ROOT=/var/lib/hybridinference/agent-host/../agent-host///",
-            "AGENT_WORKDIR_ROOT=/var/lib/freeinference-cloud-agent-prod/jobs",
-            "AGENT_SNAPSHOT_ROOT=/var/lib/freeinference-cloud-agent-prod/snapshots",
-            "",
-        ]
+    dotenv = _SHARED_HOST_ENV + (
+        "AGENT_HOST_STATE_ROOT=/var/lib/hybridinference/agent-host/../agent-host///\n"
     )
 
     result = _run(_host(tmp_path, dotenv=dotenv), "up")

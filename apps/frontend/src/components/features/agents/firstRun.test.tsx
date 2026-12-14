@@ -102,31 +102,25 @@ describe('FirstRunProvider', () => {
 
   afterEach(() => cleanup());
 
-  it('asks once, and gives every reader the same answer', async () => {
-    vi.mocked(listAgentConversations).mockResolvedValue(page([]));
-
-    render(app());
-
-    // The step waits on a second answer, `/config`, asked only of a newcomer.
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"connect","done":0'),
-    );
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('"newcomer":true');
-    expect(screen.getByTestId('page')).toHaveTextContent(
-      screen.getByTestId('sidebar').textContent ?? '',
-    );
-    // Archived conversations count: putting one away does not make its owner new.
-    expect(listAgentConversations).toHaveBeenCalledTimes(1);
-    expect(listAgentConversations).toHaveBeenCalledWith({ includeArchived: true, limit: 2 });
-  });
-
-  it('asks again on each page change, until the owner has two conversations', async () => {
+  it('asks once for every reader, and again on each page change, until the owner has two conversations', async () => {
     vi.mocked(listAgentConversations)
       .mockResolvedValueOnce(page([]))
       .mockResolvedValueOnce(page([conversation('thread_1')]))
       .mockResolvedValue(page([conversation('thread_2'), conversation('thread_1')]));
     const view = render(app());
     await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('"newcomer":true'));
+    // The step waits on a second answer, `/config`, asked only of a newcomer.
+    await waitFor(() =>
+      expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"connect","done":0'),
+    );
+    expect(screen.getByTestId('sidebar')).toHaveTextContent('"newcomer":true');
+    // Every reader gets the same answer.
+    expect(screen.getByTestId('page')).toHaveTextContent(
+      screen.getByTestId('sidebar').textContent ?? '',
+    );
+    // Archived conversations count: putting one away does not make its owner new.
+    expect(listAgentConversations).toHaveBeenCalledTimes(1);
+    expect(listAgentConversations).toHaveBeenCalledWith({ includeArchived: true, limit: 2 });
 
     // The first task is created on the new-task page and explained on its own.
     nav.pathname = '/job-thread_1';
@@ -213,21 +207,6 @@ describe('FirstRunProvider', () => {
     expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":null}');
   });
 
-  it('puts the model connection first: nothing runs without one', async () => {
-    vi.mocked(listAgentConversations).mockResolvedValue(page([]));
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ model_connections_enabled: true, model_connection_required: true }),
-    );
-
-    render(app());
-
-    await waitFor(() =>
-      expect(screen.getByTestId('page')).toHaveTextContent(
-        '"step":{"next":"model","done":0,"total":4}',
-      ),
-    );
-  });
-
   it('gives a step the enable key only when it is one Enable away', async () => {
     vi.mocked(listAgentConversations).mockResolvedValue(page([]));
     const steps: unknown[] = [];
@@ -285,7 +264,12 @@ describe('FirstRunProvider', () => {
       config({ model_connections_enabled: true, model_connection_required: true }),
     );
     render(app());
-    await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('"next":"model"'));
+    // The model connection comes first: nothing runs without one.
+    await waitFor(() =>
+      expect(screen.getByTestId('page')).toHaveTextContent(
+        '"step":{"next":"model","done":0,"total":4}',
+      ),
+    );
 
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ model_connections_enabled: true, model_connection_required: false }),

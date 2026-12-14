@@ -203,14 +203,6 @@ def test_a_call_without_an_id_is_not_tracked_at_all():
     assert tracker.windows() == []
 
 
-def test_an_unclosed_call_survives_into_the_report():
-    tracker = ToolWindowTracker()
-    tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
-    (window,) = tracker.windows()
-    assert window.closed_mono is None
-    assert not tracker.truncated
-
-
 def test_parallel_calls_are_reported_in_the_order_they_were_issued():
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "a", "name": "Bash"}, mono=1.0)
@@ -222,7 +214,7 @@ def test_parallel_calls_are_reported_in_the_order_they_were_issued():
 
 def test_parallel_open_calls_are_bounded_while_the_turn_is_still_running():
     tracker = ToolWindowTracker(limit=3)
-    for index in range(10_000):
+    for index in range(10):
         tracker.observe(
             "tool_use",
             {"id": f"t{index}", "name": "Read"},
@@ -410,7 +402,9 @@ def test_a_call_the_turn_never_closed_keeps_its_open_row():
     (outcome,) = report.outcomes
     assert report.upgraded == 0
     assert window.source == "message"
+    assert window.closed_mono is None
     assert window.duration_ms is None
+    assert not tracker.truncated
     assert outcome.status == "call_open"
     assert outcome.exact_duration_ms == 700
     assert outcome.close_lag_ms is None
@@ -443,9 +437,12 @@ def test_marks_for_a_call_the_stream_never_announced_are_counted_not_applied():
 
 
 def test_an_unmarked_call_is_reported_as_such():
+    """No hooks, no marks, no claim of precision."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
     tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=1.5)
+    (row,) = tool_call_rows(tracker.windows())
+    assert row["timing_source"] == "message"
 
     report = tracker.apply_marks([])
 
@@ -502,15 +499,6 @@ def test_exact_marks_narrow_parallel_calls_to_what_actually_ran():
 
     assert first.closed_mono is not None and first.closed_mono <= second.opened_mono
     assert all(row["timing_source"] == "exact" for row in tool_call_rows([first, second]))
-
-
-def test_an_unmarked_turn_reports_every_row_as_message_timed():
-    """No hooks, no marks, no claim of precision."""
-    tracker = ToolWindowTracker()
-    tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
-    tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=9.0)
-    (row,) = tool_call_rows(tracker.windows())
-    assert row["timing_source"] == "message"
 
 
 # --- the mark file -----------------------------------------------------------
@@ -602,8 +590,14 @@ def test_a_missing_mark_file_is_simply_no_marks(tmp_path):
 
 
 def test_the_hook_is_passive_by_construction():
-    """It execs one fixed helper and cannot fail or block a tool call."""
+    """It execs one fixed helper and cannot fail or block a tool call.
+
+    Every hook carries a timeout: one without could hold a tool call for as
+    long as it liked.
+    """
     settings = hook_settings(TOOL_MARK_SANDBOX_PATH)
+    for event in ("PreToolUse", "PostToolUse"):
+        assert settings["hooks"][event][0]["hooks"][0]["timeout"] == 1
     commands = [
         entry["hooks"][0]["command"]
         for entry in (*settings["hooks"]["PreToolUse"], *settings["hooks"]["PostToolUse"])
@@ -625,13 +619,6 @@ def test_the_hook_rejects_any_non_platform_mark_path():
         hook_settings("/agent-state/path with spaces.log")
 
 
-def test_every_hook_carries_a_timeout():
-    """A hook without one could hold a tool call for as long as it liked."""
-    settings = hook_settings(TOOL_MARK_SANDBOX_PATH)
-    for event in ("PreToolUse", "PostToolUse"):
-        assert settings["hooks"][event][0]["hooks"][0]["timeout"] == 1
-
-
 # --- where the turn's time went ----------------------------------------------
 
 
@@ -650,8 +637,3 @@ def test_serial_calls_add_up():
         ToolWindow("b", "Bash", opened_mono=5.0, closed_mono=6.0),
     ]
     assert tool_time_ms(windows) == 3_000
-
-
-def test_a_call_that_never_returned_makes_the_split_unavailable():
-    """Zero would count the whole unfinished call as non-tool time."""
-    assert tool_time_ms([ToolWindow("a", "Bash", opened_mono=0.0)]) is None

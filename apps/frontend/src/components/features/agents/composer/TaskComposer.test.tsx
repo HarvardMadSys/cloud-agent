@@ -1111,21 +1111,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'model-b' }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1150,21 +1135,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'retired-model' }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
 
     render(<TaskComposer />);
 
@@ -1181,21 +1151,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: null }),
     );
-    vi.mocked(listSkills).mockResolvedValue([]);
-    vi.mocked(listEnvironments).mockResolvedValue({
-      globals: {
-        id: null,
-        name: 'Global',
-        repo: null,
-        revision: 0,
-        variables: [],
-        setup_script: '',
-        start_script: '',
-        verify_script: '',
-        actions: [],
-      },
-      environments: [],
-    });
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1931,7 +1886,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('base_ref');
   });
 
-  it('runs the task on Enter and keeps Shift+Enter a newline', async () => {
+  it('runs the task on Enter, and keeps Shift+Enter a newline and Enter to the IME while it composes', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
@@ -1945,6 +1900,10 @@ describe('TaskComposer source-control onboarding', () => {
     // Shift+Enter and Alt+Enter stay the newline, so the browser keeps them.
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(fireEvent.keyDown(composer, { key: 'Enter', altKey: true })).toBe(true);
+    // Committing a Chinese, Japanese or Korean candidate reaches the page as an
+    // Enter keypress. Sending on it would cut the message off mid-word.
+    fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
     expect(createAgentJob).not.toHaveBeenCalled();
 
     fireEvent.keyDown(composer, { key: 'Enter' });
@@ -1965,28 +1924,8 @@ describe('TaskComposer source-control onboarding', () => {
         { account: account.id },
       ),
     );
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
     expect(navigation.push).toHaveBeenCalledWith('/ajob_1');
-  });
-
-  it('leaves Enter to the IME while a candidate is being composed', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
-
-    render(<TaskComposer />);
-    await chooseRepository();
-
-    const composer = screen.getByRole('textbox');
-    fireEvent.change(composer, { target: { value: '\u4fee\u590d' } });
-    await untilRunnable();
-
-    // Committing a Chinese, Japanese or Korean candidate reaches the page as an
-    // Enter keypress. Sending on it would cut the message off mid-word.
-    fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
-    fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
-    expect(createAgentJob).not.toHaveBeenCalled();
-
-    fireEvent.keyDown(composer, { key: 'Enter' });
-    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
   });
 
   it('swallows Enter on an empty task rather than growing a blank line', async () => {

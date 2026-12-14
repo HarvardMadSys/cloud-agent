@@ -270,7 +270,8 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
 
     The row is kept so a binding can say *this was disconnected* rather than
     *this never existed*, and every version a decision was fenced against moves
-    so approvals made against the old credential stop resolving.
+    so approvals made against the old credential stop resolving. Nothing that
+    was in flight when the owner disconnected can write back.
     """
     row = await _connect(
         mcp_store,
@@ -308,6 +309,33 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     assert (await mcp_store.mcp.get_mcp_connection(connection_id=row["id"]))[
         "authorization_epoch"
     ] == gone["authorization_epoch"]
+
+    # Nor can a refresh claim the tombstone, even at its current version.
+    assert (
+        await mcp_store.mcp.claim_mcp_refresh(
+            connection_id=row["id"],
+            expected_credential_version=int(gone["credential_version"]),
+            lease_seconds=60,
+        )
+        is None
+    )
+    # A discovery that finishes afterwards writes nothing. Zero rather than an
+    # error is deliberate: the row's own status already says it is gone.
+    assert (
+        await mcp_store.mcp.save_mcp_capabilities(
+            connection_id=row["id"],
+            config_revision=gone["config_revision"],
+            protocol_version="2025-11-25",
+            server_name="github",
+            server_version="1",
+            tools=[],
+            resources=[],
+            resource_templates=[],
+            prompts=[],
+            support={},
+        )
+        == 0
+    )
 
 
 async def test_a_manual_replacement_moves_the_epoch_and_fences_the_old_one(
@@ -468,7 +496,8 @@ async def test_claiming_an_approved_call_has_exactly_one_winner(mcp_store: Stora
 
     The call may already have produced an external side effect, so the loser
     reporting "somebody else has it" is the only safe answer -- a second send is
-    how the same issue gets filed twice.
+    how the same issue gets filed twice. Finishing is fenced the same way: a
+    superseded worker cannot rewrite the outcome of a call it no longer owns.
     """
     job = await _create_job(mcp_store)
     connection = await _connect(mcp_store, _OWNER)
@@ -489,20 +518,7 @@ async def test_claiming_an_approved_call_has_exactly_one_winner(mcp_store: Stora
     assert winners[0]["dispatch_generation"] == 1
     assert await mcp_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"]) is None
 
-
-async def test_finishing_a_call_is_fenced_by_its_dispatch_generation(
-    mcp_store: Storage,
-) -> None:
-    """A superseded worker cannot rewrite the outcome of a call it no longer owns."""
-    job = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    invocation = await _invocation(mcp_store, job, connection)
-    await mcp_store.mcp.decide_mcp_invocation(
-        invocation_id=invocation["id"], approve=True, decided_by=_OWNER
-    )
-    claimed = await mcp_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"])
-    assert claimed is not None
-
+    claimed = winners[0]
     assert (
         await mcp_store.mcp.finish_mcp_invocation(
             invocation_id=invocation["id"],
@@ -1278,7 +1294,8 @@ async def test_a_live_refresh_lease_is_exclusive_and_an_expired_one_is_not(
 
     A crashed winner is the other half: the lease expires, and the row is
     claimable again at the next generation rather than frozen until somebody
-    notices.
+    notices -- and the slow winner's answer, which came from a token that is
+    already replaced, cannot write over its successor's.
     """
     connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
     version = int(connection["credential_version"])
@@ -1317,44 +1334,17 @@ async def test_a_live_refresh_lease_is_exclusive_and_an_expired_one_is_not(
     assert replacement is not None
     assert replacement["refresh_generation"] == winner["refresh_generation"] + 1
 
-
-async def test_a_superseded_refresh_cannot_write_over_its_successor(
-    mcp_store: Storage,
-    mcp_pool,
-) -> None:
-    """The slow worker's answer came from a token that is already replaced."""
-    connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
-    version = int(connection["credential_version"])
-    first = await mcp_store.mcp.claim_mcp_refresh(
-        connection_id=connection["id"],
-        expected_credential_version=version,
-        lease_seconds=60,
-    )
-    assert first is not None
-    async with mcp_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_mcp_connections "
-            "SET refresh_lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
-            connection["id"],
-        )
-    successor = await mcp_store.mcp.claim_mcp_refresh(
-        connection_id=connection["id"],
-        expected_credential_version=version,
-        lease_seconds=60,
-    )
-    assert successor is not None
-
     assert not await mcp_store.mcp.set_mcp_credential(
         connection_id=connection["id"],
-        expected_authorization_epoch=int(first["authorization_epoch"]),
+        expected_authorization_epoch=int(winner["authorization_epoch"]),
         access_token_ciphertext="stale-access",
-        expected_refresh_generation=int(first["refresh_generation"]),
+        expected_refresh_generation=int(winner["refresh_generation"]),
     )
     assert await mcp_store.mcp.set_mcp_credential(
         connection_id=connection["id"],
-        expected_authorization_epoch=int(successor["authorization_epoch"]),
+        expected_authorization_epoch=int(replacement["authorization_epoch"]),
         access_token_ciphertext="fresh-access",
-        expected_refresh_generation=int(successor["refresh_generation"]),
+        expected_refresh_generation=int(replacement["refresh_generation"]),
     )
     row = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
     assert row["access_token_ciphertext"] == "fresh-access"
@@ -1469,24 +1459,6 @@ async def test_releasing_a_refresh_claim_is_fenced_on_its_generation(
     )
     live = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
     assert live["refresh_lease_expires_at"] is not None
-
-
-async def test_a_refresh_cannot_claim_a_connection_that_was_disconnected(
-    mcp_store: Storage,
-) -> None:
-    """A refresh in flight must not resurrect what its owner removed."""
-    connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
-    await mcp_store.mcp.disconnect_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
-    refreshed = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
-    assert refreshed is not None
-    assert (
-        await mcp_store.mcp.claim_mcp_refresh(
-            connection_id=connection["id"],
-            expected_credential_version=int(refreshed["credential_version"]),
-            lease_seconds=60,
-        )
-        is None
-    )
 
 
 async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
@@ -1702,32 +1674,6 @@ async def test_deleted_conversation_invocations_are_hidden_from_owners_but_retai
     assert [row["id"] for row in audit] == [deleted_completed["id"], deleted_pending["id"]]
     retained = await mcp_store.mcp.get_mcp_invocation(invocation_id=int(deleted_pending["id"]))
     assert retained is not None and retained["status"] == "pending"
-
-
-async def test_capabilities_cannot_be_saved_for_a_disconnected_connection(
-    mcp_store: Storage,
-) -> None:
-    """Discovery that finishes after a disconnect writes nothing.
-
-    Returning zero rather than raising is deliberate: the caller is a diagnostic
-    that has already dialled, and the honest answer is "that connection is gone",
-    which the row's own status now says.
-    """
-    connection = await _connect(mcp_store, _OWNER)
-    await mcp_store.mcp.disconnect_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
-    revision = await mcp_store.mcp.save_mcp_capabilities(
-        connection_id=connection["id"],
-        config_revision=1,
-        protocol_version="2025-11-25",
-        server_name="github",
-        server_version="1",
-        tools=[],
-        resources=[],
-        resource_templates=[],
-        prompts=[],
-        support={},
-    )
-    assert revision == 0
 
 
 async def _transport_sessions(pool, connection_id: int) -> list[dict[str, Any]]:

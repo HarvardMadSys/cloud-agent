@@ -2,7 +2,7 @@
 
 Source: ``tests/unit/serving/test_responses_translator.py`` at commit df40a9a82a6d5a39a9ffbdfebde3650f94cb5146 (MIT;
 see ``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``). Only the
-import paths changed. They guard the vendored kernel against drift
+import paths changed, and overlapping tests were merged. They guard the vendored kernel against drift
 during the refactors this repository's complexity limits required.
 """
 
@@ -123,22 +123,6 @@ def test_merge_leading_system_noop_when_no_system():
     assert merge_leading_system_messages(msgs) == msgs
 
 
-def test_merge_leading_system_combines_instructions_and_developer():
-    # e.g. top-level `instructions` plus a "developer" item folded to
-    # system within `input` — both meant as leading context, sent as two
-    # separate system messages. Backends like sglang reject >1 system
-    # message, so they must collapse into one.
-    msgs = [
-        {"role": "system", "content": "top-level instructions"},
-        {"role": "system", "content": "be terse"},
-        {"role": "user", "content": "hi"},
-    ]
-    assert merge_leading_system_messages(msgs) == [
-        {"role": "system", "content": "top-level instructions\n\nbe terse"},
-        {"role": "user", "content": "hi"},
-    ]
-
-
 def test_merge_leading_system_preserves_extra_keys():
     # Hoisting/merging must not drop fields beyond role/content (e.g. `name`).
     msgs = [
@@ -150,6 +134,10 @@ def test_merge_leading_system_preserves_extra_keys():
         {"role": "user", "content": "hi"},
     ]
 
+    # e.g. top-level `instructions` plus a "developer" item folded to
+    # system within `input` — both meant as leading context, sent as two
+    # separate system messages. Backends like sglang reject >1 system
+    # message, so they must collapse into one.
     msgs2 = [
         {"role": "system", "content": "top-level", "name": "policy"},
         {"role": "system", "content": "be terse"},
@@ -331,31 +319,21 @@ def test_chat_response_text():
 
 
 def test_stream_accumulates_reasoning_into_assistant_message():
+    # Each of the three field names upstreams put reasoning under.
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"reasoning_content":"think "}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{"reasoning_content":"more"}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
-    ]
-    t, joined = _collect(chunks)
-    # reasoning is carried into the persisted assistant message...
-    assert t.assistant_message["reasoning_content"] == "think more"
-    assert t.assistant_message["content"] == "hi"
-    # ...but is not emitted as Responses output text.
-    assert "think" not in joined
-
-
-def test_stream_accumulates_thinking_into_assistant_message():
-    chunks = [
-        'data: {"choices":[{"index":0,"delta":{"thinking":"think "}}]}\n\n',
+        'data: {"choices":[{"index":0,"delta":{"thinking":"ponder "}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{"reasoning":"more"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
     t, joined = _collect(chunks)
-    assert t.assistant_message["reasoning_content"] == "think more"
+    # reasoning is carried into the persisted assistant message...
+    assert t.assistant_message["reasoning_content"] == "think ponder more"
     assert t.assistant_message["content"] == "hi"
+    # ...but is not emitted as Responses output text.
     assert "think" not in joined
+    assert "ponder" not in joined
 
 
 def test_chat_response_nested_usage_details_preserved():
@@ -492,6 +470,14 @@ def _collect(chunks):
     return t, "".join(out)
 
 
+def _output_item_added_events(joined: str) -> list[dict]:
+    return [
+        json.loads(line[len("data: ") :])
+        for line in joined.splitlines()
+        if line.startswith("data: ") and '"response.output_item.added"' in line
+    ]
+
+
 def test_stream_text_event_sequence():
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n',
@@ -520,13 +506,6 @@ def test_stream_text_event_sequence():
     assert t.assistant_message == {"role": "assistant", "content": "Hello"}
 
 
-def test_stream_sequence_numbers_monotonic_from_zero():
-    _, joined = _collect(['data: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'])
-    seqs = [int(x) for x in re.findall(r'"sequence_number": (\d+)', joined)]
-    assert seqs == sorted(seqs)
-    assert seqs[0] == 0
-
-
 def test_stream_keepalive_comment_forwarded():
     # Upstream keepalive comments are forwarded so idle streams stay alive.
     t = ResponsesStreamTranslator(response_id="r", created_at=1, model="m", request_body={})
@@ -547,6 +526,10 @@ def test_stream_tool_call():
     assert '"name": "get_weather"' in joined
     assert "event: response.function_call_arguments.delta" in joined
     assert "event: response.function_call_arguments.done" in joined
+    # With no text, the tool call is the first item, at output_index 0.
+    added = _output_item_added_events(joined)
+    assert added and added[0]["output_index"] == 0
+    assert added[0]["item"]["type"] == "function_call"
     fc = t.final_response["output"][0]
     assert fc["type"] == "function_call"
     assert fc["arguments"] == '{"c":1}'
@@ -563,43 +546,6 @@ def test_stream_split_tool_name_accumulates():
     ]
     t, _ = _collect(chunks)
     assert t.final_response["output"][0]["name"] == "get_weather"
-
-
-def _output_item_added_events(joined: str) -> list[dict]:
-    return [
-        json.loads(line[len("data: ") :])
-        for line in joined.splitlines()
-        if line.startswith("data: ") and '"response.output_item.added"' in line
-    ]
-
-
-def test_stream_tool_only_first_item_at_output_index_0():
-    chunks = [
-        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1",'
-        '"type":"function","function":{"name":"f","arguments":"{}"}}]}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
-    ]
-    t, joined = _collect(chunks)
-    added = _output_item_added_events(joined)
-    assert added and added[0]["output_index"] == 0
-    assert added[0]["item"]["type"] == "function_call"
-    assert t.final_response["output"][0]["type"] == "function_call"
-
-
-def test_stream_text_then_tool_indices_are_sequential():
-    chunks = [
-        'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c",'
-        '"type":"function","function":{"name":"f","arguments":"{}"}}]}}]}\n\n',
-        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
-    ]
-    t, joined = _collect(chunks)
-    added = _output_item_added_events(joined)
-    assert added[0]["output_index"] == 0
-    assert added[0]["item"]["type"] == "message"
-    assert added[1]["output_index"] == 1
-    assert added[1]["item"]["type"] == "function_call"
-    assert [o["type"] for o in t.final_response["output"]] == ["message", "function_call"]
 
 
 def test_tool_choice_function_not_a_dict_does_not_raise():
@@ -645,7 +591,13 @@ def test_stream_text_tool_text_keeps_both_messages():
         'data: {"choices":[{"index":0,"delta":{"content":"second"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
-    t, _ = _collect(chunks)
+    t, joined = _collect(chunks)
+    added = _output_item_added_events(joined)
+    assert [(a["output_index"], a["item"]["type"]) for a in added] == [
+        (0, "message"),
+        (1, "function_call"),
+        (2, "message"),
+    ]
     out = t.final_response["output"]
     assert [o["type"] for o in out] == ["message", "function_call", "message"]
     assert out[0]["content"][0]["text"] == "first"
@@ -681,3 +633,7 @@ def test_stream_events_are_well_formed_sse():
         assert lines[0].startswith("event: ")
         assert lines[1].startswith("data: ")
         json.loads(lines[1][len("data: ") :])
+    # Sequence numbers are monotonic from zero.
+    seqs = [int(x) for x in re.findall(r'"sequence_number": (\d+)', joined)]
+    assert seqs == sorted(seqs)
+    assert seqs[0] == 0

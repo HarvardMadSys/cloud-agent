@@ -76,16 +76,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('what was used of a connection', () => {
-  it('says cost is tokens at the listed prices, an estimate and not the provider’s bill', async () => {
-    render(<ProvidedModelsSettings />);
-    const usage = await openUsage();
-    expect(usage).toHaveTextContent(
-      'What each account used per UTC day and model, as the provider’s answers reported it. Cost is the tokens each answer said it used, at the prices the provider listed for the model at the time: an estimate, not the provider’s bill, and nothing is limited by it. Input tokens include the cached ones.',
-    );
-    // Nothing is read until a range is asked for.
-    expect(api.getOperatorModelUsage).not.toHaveBeenCalled();
-  });
-
   it('reads a date range and lists requests, tokens and cost per day, account and model', async () => {
     vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
       rows: [
@@ -202,9 +192,10 @@ describe('what was used of a connection', () => {
     expect(within(usage).queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('will not ask for a range that ends before it starts', async () => {
+  it('reads nothing until a range is asked for, and will not ask for one that ends before it starts', async () => {
     render(<ProvidedModelsSettings />);
     const usage = await openUsage();
+    expect(api.getOperatorModelUsage).not.toHaveBeenCalled();
     fireEvent.change(within(usage).getByLabelText('From (UTC day)'), {
       target: { value: '2026-11-12' },
     });

@@ -153,9 +153,18 @@ def _native_stub(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
     return env, config, log
 
 
-def test_claude_installs_unique_marketplaces_and_caches_only_complete_success(tmp_path):
+def test_claude_installs_in_the_workspace_without_importing_from_it_and_caches_success(tmp_path):
+    """Each marketplace is added once, and a complete success is cached.
+
+    The installer starts in the workspace as isolated Python: the project's own
+    module, named like the standard library's, is never imported.
+    """
     env, config, log = _native_stub(tmp_path)
-    manager = _LocalManager()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "types.py").write_text("UserId = int\n")
+    env["PLUGIN_TEST_CWD"] = str(tmp_path / "cwd")
+    manager = _LocalManager(workspace)
     for _ in range(2):
         install_claude_plugins(
             manager,  # type: ignore[arg-type]
@@ -174,6 +183,9 @@ def test_claude_installs_unique_marketplaces_and_caches_only_complete_success(tm
     assert (config / ".freeinference-plugins.json").stat().st_mode & 0o777 == 0o600
     assert manager.calls[0]["user_uid"] == 11002
     assert manager.calls[0]["env"]["CLAUDE_CONFIG_DIR"] == str(config)
+    assert manager.calls[0]["workdir"] == CHAT_WORKDIR
+    # The CLI it runs still starts in the workspace.
+    assert (tmp_path / "cwd").read_text() == str(workspace.resolve())
 
 
 def test_failed_claude_install_is_retried_with_bounded_diagnostics(tmp_path):
@@ -203,28 +215,6 @@ def test_marketplace_source_is_passed_as_one_literal_argument(tmp_path):
         slot_id=1,
     )
     assert json.loads(log.read_text().splitlines()[0])[-1] == source
-
-
-def test_claude_installer_starts_in_the_workspace_without_importing_from_it(tmp_path):
-    env, config, log = _native_stub(tmp_path)
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    # The project's own module, named like the standard library's.
-    (workspace / "types.py").write_text("UserId = int\n")
-    env["PLUGIN_TEST_CWD"] = str(tmp_path / "cwd")
-    manager = _LocalManager(workspace)
-    install_claude_plugins(
-        manager,  # type: ignore[arg-type]
-        _spec(),
-        _PLUGINS,
-        config_dir=str(config),
-        env=env,
-        slot_id=1,
-    )
-    assert manager.calls[0]["workdir"] == CHAT_WORKDIR
-    assert len(log.read_text().splitlines()) == 3
-    # The CLI it runs still starts in the workspace.
-    assert (tmp_path / "cwd").read_text() == str(workspace.resolve())
 
 
 def test_plugin_deadline_kills_and_reaps_even_when_output_is_already_closed():

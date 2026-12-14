@@ -204,17 +204,17 @@ def test_the_pinned_install_starts_the_binary_the_shim_would_have(tmp_path):
     }
 
 
-@pytest.mark.parametrize("machine", sorted(_TARGETS))
 @_LINUX
-def test_the_machine_picks_the_platform_package_and_triple(tmp_path, machine):
+def test_the_machine_picks_the_platform_package_and_triple(tmp_path):
+    """An aarch64 machine's; x86_64's is the pinned install's, above."""
     root = tmp_path.resolve()
-    package = _install(root, machine=machine, native=_reporter("native"))
-    env = _environment(root, root / f"opt/runtimes/codex/{_PINNED}/bin", machine=machine)
+    package = _install(root, machine="aarch64", native=_reporter("native"))
+    env = _environment(root, root / f"opt/runtimes/codex/{_PINNED}/bin", machine="aarch64")
 
     _, report = _run(_launch(root, reviewed=_pinned_shim()), env, "app-server")
 
     assert report["ran"] == "native"
-    assert report["argv"][0] == _native(package, machine)
+    assert report["argv"][0] == _native(package, "aarch64")
 
 
 @_LINUX
@@ -352,7 +352,7 @@ def test_each_shim_clears_exactly_the_flags_it_clears(tmp_path, reviewed):
 @pytest.mark.parametrize(
     ("variables", "flag"),
     [
-        pytest.param({}, "CODEX_MANAGED_BY_NPM", id="plain launch"),
+        # A plain launch, with neither variable, is the pinned install's, above.
         pytest.param(
             {"npm_config_user_agent": "bun/1.3.14 npm/? node/v24.3.0 linux x64"},
             "CODEX_MANAGED_BY_BUN",

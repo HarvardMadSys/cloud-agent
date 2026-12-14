@@ -31,12 +31,12 @@ def test_a_new_database_refuses_an_invalid_value(monkeypatch) -> None:
         settings.initial_settings()
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("40", 40), ("", 24)])
-def test_the_stream_ceiling_imports_its_environment_value(monkeypatch, raw, expected):
-    monkeypatch.setenv("AGENT_MAX_STREAMS_PER_USER", raw)
+def test_the_stream_ceiling_imports_its_environment_value(monkeypatch):
+    """An empty value is no value: the seeded row holds the default ceiling."""
+    monkeypatch.setenv("AGENT_MAX_STREAMS_PER_USER", "")
     row = settings.initial_settings()
     settings.apply_settings(1, row)
-    assert max_streams_per_user() == expected
+    assert max_streams_per_user() == 24
 
 
 @pytest.mark.parametrize("raw", ["0", "-3", "many"])

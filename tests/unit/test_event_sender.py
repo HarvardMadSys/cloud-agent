@@ -140,24 +140,6 @@ def test_events_reach_the_control_plane_without_a_drain(monkeypatch):
     assert plane.uploads() == [[1]]
 
 
-def test_events_reported_during_an_upload_share_the_next_one():
-    """A slow control plane gets fewer, larger uploads instead of a slower turn."""
-    held = _Held()
-    plane = _Plane(held)
-    control = _control(plane)
-    try:
-        control.append_event(_event(0))
-        assert held.arrived.wait(_WAIT_S)
-        for index in range(1, 11):
-            control.append_event(_event(index))
-        held.release.set()
-        control.flush()
-    finally:
-        control.close()
-
-    assert plane.uploads() == [[1], list(range(2, 12))]
-
-
 def _held_back(*events: NormalizedEvent) -> _Plane:
     """Upload ``events`` queued behind one upload held on the wire, and return the wire."""
     held = _Held()
@@ -176,6 +158,7 @@ def _held_back(*events: NormalizedEvent) -> _Plane:
 
 
 def test_an_upload_carries_at_most_its_number_of_events():
+    """Events reported during a slow upload share the next ones, up to the cap."""
     plane = _held_back(*(_event(index) for index in range(1, 251)))
 
     assert [len(upload) for upload in plane.uploads()] == [1, 100, 100, 50]
@@ -284,7 +267,7 @@ def test_an_append_waits_while_the_sender_holds_its_fill(monkeypatch, bound):
         control.append_event(_event(2))
         waiting = threading.Thread(target=control.append_event, args=(_event(3),))
         waiting.start()
-        waiting.join(0.2)
+        waiting.join(0.05)
         assert waiting.is_alive(), "the append went past a full queue"
         held.release.set()
         waiting.join(_WAIT_S)

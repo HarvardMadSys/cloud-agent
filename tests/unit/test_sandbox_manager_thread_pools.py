@@ -144,10 +144,12 @@ def _feeding_threads() -> list[threading.Thread]:
 async def test_with_48_idle_turn_streams_open_a_request_waits_on_no_pool_thread():
     """Forty-eight quiet turns leave anyio's pool alone, and a request needs none of it.
 
-    On the pool, forty of them held every token, and each request's token
-    check, a plain function FastAPI ran there, queued behind them in steps of
-    up to a quarter of a second. Here every token is held elsewhere, and an
-    authenticated request still answers.
+    Pulled through anyio's thread pool, the frames held a token for each of
+    their quarter-second waits on a silent CLI: forty of them held every token,
+    and each request's token check, a plain function FastAPI ran there, queued
+    behind them in steps of up to a quarter of a second. Here the streams' frames
+    have threads of their own that end with them, every token is held elsewhere,
+    and an authenticated request still answers.
     """
     supervisor, listening, turns = _quiet_supervisor()
     app = manager_app(supervisor)
@@ -159,6 +161,7 @@ async def test_with_48_idle_turn_streams_open_a_request_waits_on_no_pool_thread(
         assert await _until(lambda: len(listening) == len(readers))
         await asyncio.sleep(0.3)  # past one of each stream's waits on its silent CLI
         assert limiter.borrowed_tokens == 0
+        assert _feeding_threads()
 
         holders = [
             asyncio.ensure_future(anyio.to_thread.run_sync(hold.wait))

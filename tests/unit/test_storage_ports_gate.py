@@ -86,21 +86,15 @@ def test_mypy_accepts_the_narrow_callers_of_unported_repositories(
     )
 
 
-def test_mypy_rejects_the_miswired_fixture(
-    mypy_run: subprocess.CompletedProcess[str],
-) -> None:
-    """If this passes, the fixture was accepted and the gate proves nothing."""
-    assert mypy_run.returncode != 0, (
-        "mypy accepted a deliberately mis-wired fixture, so the gate cannot be "
-        f"shown to reject one:\nstdout:\n{mypy_run.stdout}\nstderr:\n{mypy_run.stderr}"
-    )
-
-
 @pytest.mark.parametrize("label, pattern", EXPECTED_CASES, ids=[c[0] for c in EXPECTED_CASES])
 def test_each_negative_case_is_reported(
     mypy_run: subprocess.CompletedProcess[str], label: str, pattern: str
 ) -> None:
     """Each shape is rejected for its own reason, not by one blanket failure."""
+    assert mypy_run.returncode != 0, (
+        "mypy accepted a deliberately mis-wired fixture, so the gate cannot be "
+        f"shown to reject one:\nstdout:\n{mypy_run.stdout}\nstderr:\n{mypy_run.stderr}"
+    )
     assert re.search(pattern, mypy_run.stdout), (
         f"{label}: expected a rejection matching {pattern!r}, got:\n{mypy_run.stdout}"
     )

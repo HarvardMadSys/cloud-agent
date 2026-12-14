@@ -505,14 +505,18 @@ class TestTokenResponses:
     def test_an_issuer_that_never_rotates_survives_a_refresh_that_omits_the_token(self) -> None:
         """The sequence the flag exists to get right, for the issuer that does not rotate.
 
-        A token that came back unchanged must not make the *next* response,
-        which omits the field, look like a rotating issuer losing one.
+        Sending a refresh token is not evidence that the issuer rotates: RFC 6749
+        §6 lets an issuer that never invalidates the old token send the same one
+        back, and lets any issuer omit the field on a later refresh. A token that
+        came back unchanged must not make the *next* response, which omits the
+        field, look like a rotating issuer losing one: a forced reconnection.
         """
         first = oauth.apply_refresh(
             {"refresh_token": "same", "issuer": _ISSUER, "resource": _RESOURCE},
             oauth.TokenSet(access_token="a2", refresh_token="same"),
             rotates=False,
         )
+        assert first["refresh_rotates"] is False
         second = oauth.apply_refresh(
             first,
             oauth.TokenSet(access_token="a3"),

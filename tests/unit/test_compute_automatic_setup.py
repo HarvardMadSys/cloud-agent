@@ -689,6 +689,8 @@ async def test_setup_uses_only_the_control_machine_and_records_no_inference_mach
     assert {call[0] for call in harness.tunnels.calls} == {"discover", "control"}
     saved = harness.repository.defaults["automatic_setup"]["request"]
     assert "gateway" not in saved and "gateway_port" not in saved
+    status_defaults = (await harness.restart().read_status())["defaults"]
+    assert "gateway" not in status_defaults and "gateway_port" not in status_defaults
     for profile in result["profiles"]:
         assets = harness.assets(profile["id"])
         env = dotenv_values(stream=io.StringIO(assets["environment"]))

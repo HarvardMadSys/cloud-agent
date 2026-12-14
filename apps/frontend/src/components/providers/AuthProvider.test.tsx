@@ -59,22 +59,6 @@ describe('Agent permission validation', () => {
 });
 
 describe('AuthProvider current decision', () => {
-  it('accepts explicit administration for an identified account', async () => {
-    getMe.mockResolvedValue({
-      id: 'u1',
-
-      agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-    });
-    render(
-      <AuthProvider>
-        <Consumer />
-      </AuthProvider>,
-    );
-    await waitFor(() => expect(current().loading).toBe(false));
-    expect(current().isAuthenticated).toBe(true);
-    expect(hasAgentPermission(current().user.agent_access, 'agent.admin')).toBe(true);
-  });
-
   it('keeps an identity response identifiable without granting access', async () => {
     getMe.mockResolvedValue({ id: 'u1' });
     render(
@@ -102,6 +86,8 @@ describe('AuthProvider current decision', () => {
     await waitFor(() =>
       expect(hasAgentPermission(current().user?.agent_access, 'agent.admin')).toBe(true),
     );
+    expect(current().loading).toBe(false);
+    expect(current().isAuthenticated).toBe(true);
     getMe.mockResolvedValue({
       id: 'u1',
 
@@ -160,26 +146,12 @@ it('retains only the documented identity fields of a session', async () => {
   expect(current().user).not.toHaveProperty('user_name');
 });
 
-it('clears only the signing-out user’s unsent side drafts', async () => {
+it('clears only the signing-out user’s unsent side and composer drafts', async () => {
   getMe.mockResolvedValue({ id: 'draft-owner' });
-  const own = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
-  const other = sideChatKeys('other-owner', 'main', 'side-chat-1').draft;
-  sessionStorage.setItem(own, 'private draft');
-  sessionStorage.setItem(other, 'other draft');
-  render(
-    <AuthProvider>
-      <Consumer />
-    </AuthProvider>,
-  );
-  await waitFor(() => expect(current().loading).toBe(false));
-  fireEvent.click(screen.getByText('Sign out'));
-  await waitFor(() => expect(current().isAuthenticated).toBe(false));
-  expect(sessionStorage.getItem(own)).toBeNull();
-  expect(sessionStorage.getItem(other)).toBe('other draft');
-});
-
-it('clears only the signing-out user’s unsent composer drafts', async () => {
-  getMe.mockResolvedValue({ id: 'draft-owner' });
+  const ownSide = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  const otherSide = sideChatKeys('other-owner', 'main', 'side-chat-1').draft;
+  sessionStorage.setItem(ownSide, 'private draft');
+  sessionStorage.setItem(otherSide, 'other draft');
   const saved = JSON.stringify({ version: 1, value: 'private draft', revision: 1 });
   const own = [
     composerDraftStorageKey('draft-owner', 'new-task'),
@@ -206,6 +178,8 @@ it('clears only the signing-out user’s unsent composer drafts', async () => {
   fireEvent.click(screen.getByText('Sign out'));
   await waitFor(() => expect(current().isAuthenticated).toBe(false));
 
+  expect(sessionStorage.getItem(ownSide)).toBeNull();
+  expect(sessionStorage.getItem(otherSide)).toBe('other draft');
   for (const key of own) expect(localStorage.getItem(key)).toBeNull();
   expect(peekComposerDraft('draft-owner')).toBeNull();
   expect(localStorage.getItem(other)).toBe(saved);

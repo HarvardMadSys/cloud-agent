@@ -65,8 +65,12 @@ def test_missing_and_empty_text_are_both_absent():
 
 
 def test_a_valid_complete_report_is_read_with_its_evidence():
+    """The reason and each evidence item are trimmed."""
     parsed = parse_goal_report(
-        report(reason="pytest: 42 passed", evidence=["pytest -q, exit 0", "git status clean"])
+        report(
+            reason="  pytest: 42 passed  ",
+            evidence=["  pytest -q, exit 0  ", "git status clean"],
+        )
     )
     assert parsed.result == "valid"
     assert parsed.report == GoalReport(
@@ -77,30 +81,13 @@ def test_a_valid_complete_report_is_read_with_its_evidence():
 
 
 def test_a_valid_needs_input_report_is_read():
+    """Evidence is optional: a report without it reads with empty evidence."""
     parsed = parse_goal_report(
         report(outcome="needs_input", reason="which region should I deploy to?")
     )
     assert parsed.result == "valid"
     assert parsed.report == GoalReport(
         outcome="needs_input", reason="which region should I deploy to?"
-    )
-
-
-def test_the_reason_and_each_evidence_item_are_trimmed():
-    parsed = parse_goal_report(
-        block(
-            json.dumps(
-                {
-                    "version": 1,
-                    "outcome": "complete",
-                    "reason": "  green now  ",
-                    "evidence": ["  pytest -q  "],
-                }
-            )
-        )
-    )
-    assert parsed.report == GoalReport(
-        outcome="complete", reason="green now", evidence=("pytest -q",)
     )
 
 

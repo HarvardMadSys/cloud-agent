@@ -70,7 +70,8 @@ def quiet_sandbox_manager():
                 self.wfile.write(b'{"sandboxes":[]}')
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # A short poll interval: shutdown otherwise waits out serve_forever's 0.5 s poll.
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     client = SandboxManagerClient(
         f"http://127.0.0.1:{server.server_port}", "sandbox-manager-token", timeout=0.1
@@ -115,7 +116,8 @@ def _run_turn(client, *, heart=None, control=None, timeout_s=5):
 
 def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):
     """A model can think longer than the control API timeout and still finish."""
-    timer = threading.Timer(0.5, quiet_sandbox_manager.release.set)
+    # Silent for three times the client's 0.1 s lifecycle timeout.
+    timer = threading.Timer(0.3, quiet_sandbox_manager.release.set)
     events = []
 
     def on_event(event):

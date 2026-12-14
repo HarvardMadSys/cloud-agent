@@ -433,15 +433,6 @@ def test_the_report_names_everything_a_machine_lacks_and_changes_nothing(tmp_pat
     assert host.calls == ["kata --check"]
 
 
-def test_a_machine_without_kvm_is_told_it_cannot_run_the_kata_check(tmp_path: Path) -> None:
-    host = _provisioned(tmp_path, kvm=False)
-    result = host.run("--check", "--min-free-gib", "0")
-    assert result.returncode == 1
-    assert "cannot start a Kata VM" in result.stdout
-    assert "take the chameleon label off its runners" in result.stdout
-    assert "kata --check" not in host.calls
-
-
 def test_a_kata_install_that_does_not_pass_its_own_check_is_reported(tmp_path: Path) -> None:
     host = _provisioned(tmp_path, kata_check=1, vsock=False)
     result = host.run("--check", "--min-free-gib", "0")
@@ -536,6 +527,7 @@ def test_install_leaves_kata_alone_on_a_machine_without_kvm(tmp_path: Path) -> N
     assert result.returncode == 1
     assert "skipping the Kata modules and runtime" in result.stderr
     assert "cannot start a Kata VM" in result.stdout
+    assert "take the chameleon label off its runners" in result.stdout
     calls = host.calls
     assert not [call for call in calls if call.startswith(("modprobe", "kata"))]
     assert not (host.root / "etc/modules-load.d").exists()
@@ -882,8 +874,11 @@ def test_a_refusal_kills_the_runner_worker_before_any_later_step(
     worker = tmp_path / "bin/Runner.Worker"
     worker.parent.mkdir()
     _write_executable(worker, FAKE_WORKER)
+    # The hook gives a real worker 3s to report the refusal; this one reports nothing.
+    _write_executable(worker.parent / "sleep", "#!/bin/sh\nexit 0\n")
     status = tmp_path / "hook-status"
     env = _job(tmp_path, "pull_request", payload, HOOK=str(HOOK), HOOK_STATUS=str(status))
+    env["PATH"] = f"{worker.parent}{os.pathsep}{env['PATH']}"
     result = subprocess.run(
         [str(worker)], env=env, capture_output=True, text=True, timeout=30, check=False
     )

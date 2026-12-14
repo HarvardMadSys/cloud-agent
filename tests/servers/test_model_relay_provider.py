@@ -498,6 +498,8 @@ async def _answer(*statuses: int | None, wait: float = 0.0) -> tuple[bool | None
 
 
 async def test_each_way_of_listing_is_asked_until_one_answers() -> None:
+    # A key listed with is not refused, and is asked no further.
+    assert await _answer(200) == (False, ["https://provider.example/api/models"])
     refused, asked = await _answer(401, 200)
     assert refused is False
     assert asked == [

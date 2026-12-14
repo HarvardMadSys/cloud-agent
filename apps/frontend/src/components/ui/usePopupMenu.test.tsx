@@ -91,18 +91,6 @@ describe('usePopupMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
   });
 
-  it('owns Escape, closes only this menu, and restores the trigger', () => {
-    const page = vi.fn();
-    window.addEventListener('keydown', page);
-    render(<Menu />);
-    const menu = openMenu();
-    fireEvent.keyDown(menu, { key: 'Escape' });
-    window.removeEventListener('keydown', page);
-    expect(page).not.toHaveBeenCalled();
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
-  });
-
   it('lets a layered menu consume Escape before closing its outer layer', () => {
     const onEscape = vi.fn(() => true);
     render(<Menu onEscape={onEscape} />);
@@ -122,13 +110,20 @@ describe('usePopupMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('opens from the trigger with ArrowDown on the first row and ArrowUp on the last', () => {
+  it('opens from the trigger with ArrowDown on the first row and ArrowUp on the last, and owns Escape, closing only this menu and restoring the trigger', () => {
     render(<Menu />);
     const trigger = screen.getByRole('button', { name: 'Open' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
 
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    window.removeEventListener('keydown', page);
+    expect(page).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
     fireEvent.keyDown(trigger, { key: 'ArrowUp' });
     expect(screen.getByRole('menuitem', { name: 'Last' })).toHaveFocus();
   });

@@ -55,6 +55,9 @@ def test_no_task_is_distinct_from_no_history(reply, expected):
 
 def test_state_update_checks_user_and_assistant_facts_without_leaking_answers():
     body, expected = recall_payload("state_update")
+    # The fact checks use the observed native CLI reasoning settings too.
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"] == {"effort": "high"}
     assert isinstance(expected, dict)
     assert expected["project_code"] in body["messages"][0]["content"]
     assert expected["original_function_name"] in body["messages"][1]["content"]
@@ -86,6 +89,8 @@ def test_swapping_original_and_current_values_is_a_failure():
 
 def test_negative_control_does_not_supply_or_expect_history():
     body, expected = recall_payload("no_history")
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"] == {"effort": "high"}
     assert len(body["messages"]) == 1
     assert set(expected.values()) == {"UNKNOWN"}
     validate_answer(json.dumps(expected), expected)

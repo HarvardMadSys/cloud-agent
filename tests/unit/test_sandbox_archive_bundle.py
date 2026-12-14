@@ -152,20 +152,13 @@ def test_bundle_is_byte_deterministic_for_identical_inputs(phase: str) -> None:
     assert first[4:8] == b"\0\0\0\0"
 
 
-def test_the_builder_writes_gzip_level_6_when_no_level_is_named() -> None:
-    default, _, _ = _build(_payloads(), phase="initial")
-    level_6, _, _ = _build(_payloads(), phase="initial", compression_level=6)
-    level_9, _, _ = _build(_payloads(), phase="initial", compression_level=9)
-
-    assert DEFAULT_ARCHIVE_COMPRESSION_LEVEL == 6
-    assert default == level_6
-    assert default != level_9
-
-
-def test_the_level_changes_only_the_compressed_bytes() -> None:
+def test_the_level_defaults_to_6_and_changes_only_the_compressed_bytes() -> None:
+    default, _, _ = _build(_payloads())
     level_6, manifest_6, _ = _build(_payloads(), compression_level=6)
     level_9, manifest_9, _ = _build(_payloads(), compression_level=9)
 
+    assert DEFAULT_ARCHIVE_COMPRESSION_LEVEL == 6
+    assert default == level_6
     assert level_6 != level_9
     assert gzip.decompress(level_6) == gzip.decompress(level_9)
     assert manifest_6 == manifest_9

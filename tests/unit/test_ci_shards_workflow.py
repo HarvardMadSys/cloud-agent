@@ -50,8 +50,13 @@ def test_every_event_splits_the_slow_jobs(job: str) -> None:
 
 
 @pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
-def test_each_shard_asks_for_the_tier_its_pytest_runs(job: str, step: str) -> None:
-    """A shard computed for one marker and run with another drops tests silently."""
+def test_each_shard_asks_for_its_pytest_tier_and_never_falls_back_to_the_whole_suite(
+    tmp_path: Path, job: str, step: str
+) -> None:
+    """A shard computed for one marker and run with another drops tests silently.
+
+    A failed collection fails the step instead of running every test path.
+    """
     script = _step(job, step)["run"]
     assert "set -euo pipefail" in script
     asked = re.search(r'ci_shard\.py --shard "\$\{SHARD\}" -- -m ("[^"]+"|\S+)', script)
@@ -62,6 +67,17 @@ def test_each_shard_asks_for_the_tier_its_pytest_runs(job: str, step: str) -> No
     # pytest an empty list, which would run every test path.
     assert 'files="$(uv run python scripts/ci_shard.py' in script
     assert script.rstrip().endswith('"${paths[@]}"')
+    log = tmp_path / "commands"
+    completed = subprocess.run(
+        ["bash", "-c", 'uv() { echo "$*" >> "$COMMAND_LOG"; return 1; }\n' + script],
+        env={**os.environ, "SHARD": "2/2", "COMMAND_LOG": str(log)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode != 0
+    commands = log.read_text().splitlines()
+    assert len(commands) == 1 and "ci_shard.py" in commands[0]
 
 
 @pytest.mark.parametrize(
@@ -103,6 +119,13 @@ def test_the_real_docker_checks_run_once_per_commit_beside_pytest() -> None:
     assert "test-docker" in jobs["ci-gate"]["needs"]
     gate = _step("ci-gate", "Every job succeeded or was deliberately skipped")
     assert "test-docker=${{ needs.test-docker.result }}" in gate["env"]["RESULTS"]
+    # The released-node tests each start their own node; one after another they took 173 s.
+    released = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "A released node stops its runner and inventories clean"
+    )
+    assert "uv run pytest -q -n 4 --dist load -m external" in released["run"]
 
 
 @pytest.mark.parametrize(
@@ -197,21 +220,3 @@ def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     else:
         assert f"ci_shard.py --shard {shard}" in commands[0]
         assert commands[-1].endswith(" tests/integration/example.py tests/unit/example.py")
-
-
-@pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
-def test_failed_shard_collection_never_falls_back_to_the_whole_suite(
-    tmp_path: Path, job: str, step: str
-) -> None:
-    log = tmp_path / "commands"
-    script = _step(job, step)["run"]
-    completed = subprocess.run(
-        ["bash", "-c", 'uv() { echo "$*" >> "$COMMAND_LOG"; return 1; }\n' + script],
-        env={**os.environ, "SHARD": "2/2", "COMMAND_LOG": str(log)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode != 0
-    commands = log.read_text().splitlines()
-    assert len(commands) == 1 and "ci_shard.py" in commands[0]

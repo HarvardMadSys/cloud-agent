@@ -22,35 +22,16 @@ const FULL_ENV = {
 };
 
 describe('parseRuntimeSiteConfig', () => {
-  it('falls back to the neutral identity when nothing is configured', () => {
+  it('falls back to the neutral identity when nothing is configured or values are blank', () => {
     expect(parseRuntimeSiteConfig({})).toEqual(NEUTRAL_SITE_CONFIG);
-  });
-
-  it('reads the six documented variables and nothing else', () => {
-    expect(parseRuntimeSiteConfig(FULL_ENV)).toEqual({
-      branding: {
-        appName: 'Acme Agents',
-        orgName: 'Acme Research',
-        orgUrl: 'https://acme.example/about',
-        statusUrl: 'https://status.acme.example/',
-        docsUrl: 'https://docs.acme.example/agents/',
-        contactUrl: 'mailto:support@acme.example',
-      },
-    });
-  });
-
-  it('treats a blank name as unset rather than rendering an empty header', () => {
-    expect(parseRuntimeSiteConfig({ AGENT_WEB_APP_NAME: '   ' }).branding.appName).toBe(
-      NEUTRAL_SITE_CONFIG.branding.appName,
-    );
-  });
-
-  it('keeps optional links hidden when they are unset or empty', () => {
-    const site = parseRuntimeSiteConfig({ AGENT_WEB_ORG_URL: '', AGENT_WEB_STATUS_URL: '  ' });
-    expect(site.branding.orgUrl).toBe('');
-    expect(site.branding.statusUrl).toBe('');
-    expect(site.branding.docsUrl).toBe('');
-    expect(site.branding.contactUrl).toBe('');
+    // A blank name is unset rather than an empty header; empty links stay hidden.
+    expect(
+      parseRuntimeSiteConfig({
+        AGENT_WEB_APP_NAME: '   ',
+        AGENT_WEB_ORG_URL: '',
+        AGENT_WEB_STATUS_URL: '  ',
+      }),
+    ).toEqual(NEUTRAL_SITE_CONFIG);
   });
 
   it.each([
@@ -82,6 +63,17 @@ describe('parseRuntimeSiteConfig', () => {
       AGENT_WEB_APP_NAME_EXTRA: sentinel,
     });
 
+    // The six documented variables, normalized, and nothing else.
+    expect(site).toEqual({
+      branding: {
+        appName: 'Acme Agents',
+        orgName: 'Acme Research',
+        orgUrl: 'https://acme.example/about',
+        statusUrl: 'https://status.acme.example/',
+        docsUrl: 'https://docs.acme.example/agents/',
+        contactUrl: 'mailto:support@acme.example',
+      },
+    });
     expect(Object.keys(site).sort()).toEqual(['branding']);
     expect(Object.keys(site.branding).sort()).toEqual([
       'appName',

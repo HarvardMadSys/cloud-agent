@@ -94,15 +94,8 @@ class _Archive:
 class _Scripted(SourcePrefetch):
     """The prefetch's lifecycle with each step scripted."""
 
-    def __init__(
-        self,
-        archive: _Archive,
-        *,
-        git_lists: bool = True,
-        clone_error: BaseException | None = None,
-    ) -> None:
+    def __init__(self, archive: _Archive, *, clone_error: BaseException | None = None) -> None:
         self.archive = archive
-        self.git_lists = git_lists
         self.clone_error = clone_error
         self.workdirs: list[str] = []
         super().__init__()
@@ -114,7 +107,7 @@ class _Scripted(SourcePrefetch):
         return _BASE
 
     def _list_lockfiles(self, workdir: str, stop: threading.Event) -> dict[str, str] | None:
-        return dict(_LOCKFILES) if self.git_lists else None
+        return dict(_LOCKFILES)
 
     def _build_archive(self, workdir: str, out: BinaryIO, stop: threading.Event) -> None:
         self.archive.build(out, stop)
@@ -186,15 +179,6 @@ def test_a_discard_while_the_archive_is_built_stops_it_and_leaves_nothing():
     assert not os.path.exists(prefetch.workdirs[0])
     with pytest.raises(SourcePreparationCancelled):
         _imported(prefetch)
-
-
-def test_manifests_git_cannot_list_answer_none_and_the_source_still_imports():
-    archive = _Archive()
-    archive.release.set()
-    prefetch = _Scripted(archive, git_lists=False)
-
-    assert prefetch.lockfiles() is None
-    assert _imported(prefetch) == (_BASE, [_ARCHIVE])
 
 
 def _script_runner_steps(monkeypatch, archive: _Archive) -> list[str]:

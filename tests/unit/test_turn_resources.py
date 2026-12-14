@@ -87,6 +87,8 @@ class TestTurnSummaryRefusals:
 
     def test_no_snapshot_is_no_summary(self) -> None:
         assert summarize_turn_resources(None, attempt_terminal=True) is None
+        # A stored value that is not a mapping is absent too.
+        assert summarize_turn_resources("not json", attempt_terminal=True) is None  # type: ignore[arg-type]
 
     @pytest.mark.parametrize(
         "mutate",
@@ -110,9 +112,6 @@ class TestTurnSummaryRefusals:
 
         assert summarize_turn_resources(body, attempt_terminal=True) is None
 
-    def test_a_non_mapping_snapshot_is_absent(self) -> None:
-        assert summarize_turn_resources("not json", attempt_terminal=True) is None  # type: ignore[arg-type]
-
 
 class TestStateDerivation:
     """State says what actually happened to the collection, not what we wish."""
@@ -124,10 +123,14 @@ class TestStateDerivation:
         assert summary["state"] == "collecting"
 
     def test_a_collecting_snapshot_of_a_terminal_attempt_is_interrupted(self) -> None:
-        summary = summarize_turn_resources(snapshot(state="collecting"), attempt_terminal=True)
+        body = snapshot(state="collecting")
+
+        summary = summarize_turn_resources(body, attempt_terminal=True)
 
         assert summary is not None
         assert summary["state"] == "interrupted"
+        # The reader derives the state; it never rewrites the stored snapshot.
+        assert body["state"] == "collecting"
 
     def test_an_interrupted_snapshot_keeps_how_far_it_actually_reached(self) -> None:
         """The whole point of the state: a prefix must not be rounded up."""
@@ -141,17 +144,18 @@ class TestStateDerivation:
         assert summary["window"]["duration_ms"] == 130_000
 
     def test_a_final_snapshot_stays_final(self) -> None:
+        """Memory keeps its own sampling evidence, and with no timestamp supplied
+        the reader invents none: it never reads a clock."""
         summary = summarize_turn_resources(snapshot(), attempt_terminal=True)
 
         assert summary is not None
         assert summary["state"] == "final"
-
-    def test_the_reader_does_not_rewrite_the_stored_state(self) -> None:
-        body = snapshot(state="collecting")
-
-        summarize_turn_resources(body, attempt_terminal=True)
-
-        assert body["state"] == "collecting"
+        assert summary["memory"]["sample_interval_ms"] == 1000
+        assert summary["memory"]["valid_samples"] == 131
+        assert summary["memory"]["expected_samples"] == 131
+        assert summary["memory"]["max_gap_ms"] == 1000
+        assert summary["memory"]["method"] == "sampled_member_pss"
+        assert summary["received_at"] is None
 
 
 class TestMetricProjection:
@@ -196,22 +200,19 @@ class TestMetricProjection:
 class TestRunFolding:
     """A run's totals describe its executions, and admit what they omit."""
 
-    def test_cpu_is_summed_across_executions(self) -> None:
-        run = summarize_run_resources(
-            [snapshot(cpu_usec=30_000_000), snapshot(cpu_usec=50_000_000)]
-        )
-
-        assert run is not None
-        assert run["cpu_usec"] == 80_000_000
-        assert run["cpu"]["status"] == "available"
-
-    def test_memory_peaks_are_compared_and_never_added(self) -> None:
+    def test_cpu_is_summed_and_memory_peaks_are_compared_never_added(self) -> None:
         """Two executions that each peaked at 1 GiB did not use 2 GiB at once."""
         run = summarize_run_resources(
-            [snapshot(peak_bytes=1_000), snapshot(peak_bytes=1_500), snapshot(peak_bytes=900)]
+            [
+                snapshot(cpu_usec=30_000_000, peak_bytes=1_000),
+                snapshot(cpu_usec=50_000_000, peak_bytes=1_500),
+                snapshot(cpu_usec=20_000_000, peak_bytes=900),
+            ]
         )
 
         assert run is not None
+        assert run["cpu_usec"] == 100_000_000
+        assert run["cpu"]["status"] == "available"
         assert run["memory_peak_bytes"] == 1_500
 
     def test_a_missing_execution_makes_every_metric_a_floor(self) -> None:
@@ -292,13 +293,6 @@ class TestRunFolding:
 
         assert summary is not None
         assert summary["received_at"] == "2026-09-11T00:00:00+00:00"
-
-    def test_the_reader_never_reads_a_clock(self) -> None:
-        """A summary with no supplied timestamp reports none."""
-        summary = summarize_turn_resources(snapshot(), attempt_terminal=True)
-
-        assert summary is not None
-        assert summary["received_at"] is None
 
 
 @pytest.mark.parametrize(

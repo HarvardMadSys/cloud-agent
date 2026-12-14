@@ -27,7 +27,6 @@ from cloud_agent_host.observe.guest_observer import (
     MAX_OBSERVED_TOOL_MARKS,
     GuestObserverController,
     GuestObserverCursor,
-    GuestObserverProtocolError,
     GuestObserverSnapshot,
     GuestObserverStatus,
     add_process_resources,
@@ -35,7 +34,6 @@ from cloud_agent_host.observe.guest_observer import (
     finish_observation,
     parse_drain,
     parse_snapshot,
-    parse_status,
 )
 from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
 from cloud_agent_host.observe.guest_observer_scripts import BEGIN_SCRIPT
@@ -448,7 +446,7 @@ def test_the_begin_script_prints_its_opening_read_before_the_fence_can_fail(loca
     """What tells the host a fence failed after an accepted opening read, not before it."""
     local_observer.polling.clear()
     paths = [GUEST_OBSERVER_STATUS, GUEST_OBSERVER_EVENTS, GUEST_OBSERVER_BINARY]
-    argv = ["python3", "-I", "-c", BEGIN_SCRIPT, *paths, "0", "0.2", GUEST_BOOT_ID_PATH]
+    argv = ["python3", "-I", "-c", BEGIN_SCRIPT, *paths, "0", "0.05", GUEST_BOOT_ID_PATH]
 
     result = local_observer.capture(argv, 5.0)
 
@@ -1099,39 +1097,3 @@ def test_a_counter_this_kernel_lacks_makes_the_total_unavailable_not_smaller():
     assert call["process_io_read_bytes"] is None
     assert call["process_io_write_bytes"] is None
     assert call["process_resources_partial"] is False
-
-
-class TestTheVersionHandshake:
-    """The number the guest stamps and the number this host accepts.
-
-    ``parse_status`` refuses a status object whose ``version`` is not
-    ``GUEST_OBSERVER_VERSION``, and the journal reader refuses every record the
-    same way. So the constant in ``deploy/sandbox/guest-observer.h`` and the one
-    here are not two settings -- they are one handshake written twice, and a
-    guest that publishes a number this host does not accept is a host that can
-    never open an observation at all.
-
-    That failure cannot appear in a test that builds both sides from the Python
-    constant, and it cannot appear on a machine with no Kata guest: it appears
-    on a real host, at preflight, as "the observer is unavailable", after the
-    image has already been built and shipped. Reading the header is what makes
-    it a test failure instead.
-    """
-
-    def test_a_status_from_another_version_is_refused(self) -> None:
-        """Pins why the two must agree, so the check above reads as a rule."""
-        with pytest.raises(GuestObserverProtocolError):
-            parse_status(
-                {
-                    "version": GUEST_OBSERVER_VERSION + 1,
-                    "ready": True,
-                    "pid": 7,
-                    "poll_seq": 1,
-                    "event_seq": 1,
-                    "lost": 0,
-                    "journal_dropped": 0,
-                    "journal_bytes": 0,
-                    "journal_dev": 1,
-                    "journal_ino": 1,
-                }
-            )

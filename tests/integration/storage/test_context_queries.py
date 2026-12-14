@@ -39,7 +39,6 @@ from cloud_agent.context.context_insights import ContextInsightsCursor, context_
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import assemble_thread_context
 from cloud_agent.storage.repositories import context_queries
-from cloud_agent.usage.admin_usage import MAX_USAGE_RUNS
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
@@ -47,7 +46,9 @@ from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_thread_context_is_the_owners_and_reads_real_payloads(ledger_db, ledger_store):
+async def test_thread_context_is_the_owners_and_reads_real_payloads(
+    ledger_db, ledger_store, monkeypatch
+):
     [first, second] = await _thread(ledger_db, ledger_store, "athr_ctx", turns=2)
     await _events(
         ledger_db,
@@ -84,6 +85,15 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(ledger_db, l
         ],
     )
     other_thread = await _thread(ledger_db, ledger_store, "athr_stranger", user_id=OTHER)
+    # Every Context read decodes the conversation's profiles; not on the loop.
+    threads: list[threading.Thread] = []
+    decode = context_queries._thread_result
+
+    def recorded(*args):
+        threads.append(threading.current_thread())
+        return decode(*args)
+
+    monkeypatch.setattr(context_queries, "_thread_result", recorded)
 
     assert (
         await ledger_store.context_queries.thread_context(job_id=other_thread[0], user_id=OWNER)
@@ -117,28 +127,12 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(ledger_db, l
     again = await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER)
     assert again is not None
     assert again["attempts"][1]["profile"]["summary"]["main_requests"] == 2
+    # Both answered reads, derived and stored, decoded on a thread.
+    assert len(threads) == 2 and threading.main_thread() not in threads
 
     async with ledger_db.acquire() as conn:
         await conn.execute("UPDATE agent_threads SET deleted_at = NOW() WHERE id = 'athr_ctx'")
     assert await ledger_store.context_queries.thread_context(job_id=first, user_id=OWNER) is None
-
-
-async def test_profiles_are_decoded_off_the_event_loop(ledger_db, ledger_store, monkeypatch):
-    """Every Context read decodes the conversation's profiles; not on the loop."""
-    [job] = await _thread(ledger_db, ledger_store, "athr_decoded")
-    await _events(ledger_db, job, [_claude("msg_a", 1000)])
-    threads: list[threading.Thread] = []
-    decode = context_queries._thread_result
-
-    def recorded(*args):
-        threads.append(threading.current_thread())
-        return decode(*args)
-
-    monkeypatch.setattr(context_queries, "_thread_result", recorded)
-    for _ in range(2):  # derived on the first read, stored for the second
-        result = await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
-        assert result is not None and result["attempts"][0]["profile"]["requests"]
-    assert len(threads) == 2 and threading.main_thread() not in threads
 
 
 async def test_dna_and_compositions_are_built_off_the_event_loop(
@@ -275,14 +269,10 @@ async def test_insights_rank_page_and_report_unprofiled_attempts(ledger_db, ledg
 
 
 async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_store, monkeypatch):
-    # This is about the sums across selections, not their speed: locally the
-    # usage read takes about 0.6 s of each statement's 5 s and the context page
-    # about 1 s, and a busy CI database ran each of them past it.
-    monkeypatch.setattr("cloud_agent.storage.repositories.admin.usage.STATEMENT_TIMEOUT_MS", 60_000)
-    monkeypatch.setattr(
-        "cloud_agent.storage.repositories.context_queries.INSIGHTS_STATEMENT_TIMEOUT_MS", 60_000
-    )
-    runs = MAX_USAGE_RUNS + 250
+    # The sums across selections, not the size of one: a 100-run selection
+    # bound, read by the routes as well, splits 150 runs as 10,000 would split more.
+    monkeypatch.setitem(owner_usage.__kwdefaults__, "max_runs", 100)
+    runs = 150
     expected = await _bulk_history(
         ledger_db, ledger_store, user_id=OWNER, runs=runs, span_days=400, reported=True
     )

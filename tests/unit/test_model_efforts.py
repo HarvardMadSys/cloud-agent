@@ -209,15 +209,6 @@ def _listed(entry: dict[str, Any]) -> dict[str, dict[str, Any]]:
     )[entry["id"]]
 
 
-def test_an_effort_levels_listing_speaks_for_chat_completions_only():
-    facts = _listed(_EFFORT_ENTRY)
-    assert _status(facts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
-    assert facts["chat_completions"]["source"] == "models_listing_effort"
-    # Nothing in it describes Responses or Messages; neither is assumed.
-    assert _status(facts["responses"]) == ("unknown", [], "not_declared")
-    assert _status(facts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
-
-
 def test_both_shapes_in_one_entry_must_agree():
     agreeing = {**_EFFORT_ENTRY, "reasoning": {"supported_efforts": ["max", "high", "low"]}}
     facts = _listed(agreeing)
@@ -321,6 +312,9 @@ def test_the_screenshots_pairing_reads_the_gateways_anthropic_declaration_direct
     direct = _row(["chat_completions", "anthropic_messages"], facts)
     assert _offer(direct, "claude-code") == ("supported", ["high", "max"], "")
     assert _offer(direct, "opencode") == ("supported", ["high", "max"], "")
+    # A declared level runs, and Auto always does.
+    for level in (None, "high", "max"):
+        require_usable(direct, runtime="claude-code", model=DEEPSEEK_LIKE, reasoning_effort=level)
 
 
 @pytest.mark.parametrize(
@@ -345,8 +339,13 @@ def test_a_configured_gateway_route_offers_its_three_public_levels(protocols):
             assert refused.value.offered == ["low", "high", "max"]
 
 
-def test_a_deepseek_style_listing_offers_chat_levels_without_none():
+def test_a_deepseek_style_listing_speaks_for_chat_completions_only_and_offers_no_none():
     facts = _listed(_EFFORT_ENTRY)
+    assert _status(facts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
+    assert facts["chat_completions"]["source"] == "models_listing_effort"
+    # Nothing in it describes Responses or Messages; neither is assumed.
+    assert _status(facts["responses"]) == ("unknown", [], "not_declared")
+    assert _status(facts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
     row = _row(["chat_completions"], facts, model="m")
     # Codex's CLI can send ``none``; the declaration does not list it, so it is not offered.
     assert _offer(row, "codex", model="m") == ("supported", ["low", "high", "max"], "")
@@ -379,12 +378,6 @@ def test_an_unknown_declaration_offers_auto_only_and_says_why():
 
 
 # -- what a turn may run at ----------------------------------------------------
-
-
-def test_a_declared_level_runs_and_auto_always_does():
-    row = _row(["anthropic_messages"], _gateway_facts([DEEPSEEK_LIKE])[DEEPSEEK_LIKE])
-    for level in (None, "high", "max"):
-        require_usable(row, runtime="claude-code", model=DEEPSEEK_LIKE, reasoning_effort=level)
 
 
 @pytest.mark.parametrize(

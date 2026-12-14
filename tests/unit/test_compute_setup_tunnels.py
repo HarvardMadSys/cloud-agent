@@ -106,22 +106,35 @@ def test_endpoint_rejects_non_bridge_addresses(address):
 
 
 @pytest.mark.asyncio
-async def test_transport_uses_fixed_script_and_json_stdin_only():
+async def test_provision_uses_fixed_script_and_stdin_and_model_has_own_account_and_port():
     transport = AsyncMock()
     transport.run.return_value = json.dumps({"ok": True})
     helper = SshTunnelSetup(transport=transport)
-    key, other, model = (generate_tunnel_key() for _ in range(3))
-    await helper.provision_control(
-        SSH, key.public_key, other.public_key, ENDPOINT, 8092, "setup-1", model.public_key
-    )
+    key = generate_tunnel_key()
+    mcp, control, model = key.public_key, *(generate_tunnel_key().public_key for _ in range(2))
+    await helper.provision_control(SSH, mcp, control, ENDPOINT, 18092, "setup-1", model)
     call = transport.run.call_args
     assert call.args[0] == SSH
     assert call.args[1].startswith("sudo -n python3 -c ")
-    assert key.public_key not in call.args[1]
+    assert mcp not in call.args[1]
     params = json.loads(call.kwargs["stdin"])
-    assert params["mcp_key"] == key.public_key
+    assert params["mcp_key"] == mcp
     assert params["mcp_username"] == tunnel_username("setup-1", "mcp")
     assert key.private_key.get_secret_value() not in call.kwargs["stdin"].decode()
+    # The model tunnel has its own key, account and port.
+    assert params["model_key"] == model
+    assert params["model_username"] == tunnel_username("setup-1", "model")
+    transport.run.reset_mock()
+    for model_key, endpoint, reverse in [
+        (mcp, ENDPOINT, 18092),
+        (model, ENDPOINT.model_copy(update={"model_port": 8101}), 18092),
+        (model, ENDPOINT, 8102),
+    ]:
+        with pytest.raises(ProviderError):
+            await helper.provision_control(
+                SSH, mcp, control, endpoint, reverse, "setup-1", model_key
+            )
+    transport.run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -713,27 +726,6 @@ def test_operator_admission_failure_happens_before_fragment_or_key_authorization
     with pytest.raises(namespace["Blocked"], match="ssh_admission_blocked"):
         namespace["ensure_policy"]("ca-m-test", 8101)
     assert writes == []
-
-
-@pytest.mark.asyncio
-async def test_the_model_tunnel_has_its_own_key_account_and_port():
-    transport = AsyncMock()
-    transport.run.return_value = json.dumps({"ok": True})
-    helper = SshTunnelSetup(transport=transport)
-    mcp, control, model = (generate_tunnel_key().public_key for _ in range(3))
-    await helper.provision_control(SSH, mcp, control, ENDPOINT, 18092, "setup-1", model)
-    params = json.loads(transport.run.call_args.kwargs["stdin"])
-    assert params["model_key"] == model
-    assert params["model_username"] == tunnel_username("setup-1", "model")
-    transport.run.reset_mock()
-    for key, endpoint, reverse in [
-        (mcp, ENDPOINT, 18092),
-        (model, ENDPOINT.model_copy(update={"model_port": 8101}), 18092),
-        (model, ENDPOINT, 8102),
-    ]:
-        with pytest.raises(ProviderError):
-            await helper.provision_control(SSH, mcp, control, endpoint, reverse, "setup-1", key)
-    transport.run.assert_not_awaited()
 
 
 def test_remote_provision_gives_the_model_key_its_own_account_and_port():

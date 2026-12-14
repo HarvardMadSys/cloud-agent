@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+from argon2 import PasswordHasher
 from starlette.responses import Response
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
@@ -234,6 +235,10 @@ async def test_a_saturated_pool_refuses_new_work_at_once(monkeypatch):
 # ── Rehash: the losing compare-and-swap re-reads the winner's hash ───────
 
 
+# The race is about which hash is read, not what it costs to compute.
+_CHEAP_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
+
 class _RehashAccounts:
     """The two calls a rehashing sign-in makes, as another sign-in won the race."""
 
@@ -249,6 +254,7 @@ class _RehashAccounts:
 
 
 async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monkeypatch):
+    monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     winner = await passwords.hash_password("Correct1Horse")
     accounts = _RehashAccounts(winner)
     flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
@@ -258,6 +264,7 @@ async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monk
 
 
 async def test_a_password_changed_during_the_race_is_refused(monkeypatch):
+    monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     accounts = _RehashAccounts(await passwords.hash_password("Another1Horse"))
     flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
     monkeypatch.setattr(flows_module, "needs_rehash", lambda stored: True)

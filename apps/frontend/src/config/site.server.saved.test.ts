@@ -47,16 +47,6 @@ afterEach(() => {
 });
 
 describe('request-time saved appearance settings', () => {
-  it('uses the saved response and fetches without caching', async () => {
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => saved() });
-    vi.stubGlobal('fetch', fetch);
-    expect((await readRuntimeSiteConfig()).branding.appName).toBe('Saved app');
-    expect(fetch).toHaveBeenCalledWith('http://control-plane:8000/v1/agent/site-config', {
-      cache: 'no-store',
-      signal: expect.any(AbortSignal),
-    });
-  });
-
   it.each(['network', 'saved URL'])(
     'keeps the root display available after a %s configuration failure',
     async (failure) => {
@@ -93,22 +83,20 @@ describe('request-time saved appearance settings', () => {
     expect((await readRuntimeSiteConfig()).branding.appName).toBe('Edited name');
     expect((await readRuntimeSiteConfig()).branding.appName).toBe('Edited name');
     expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledWith('http://control-plane:8000/v1/agent/site-config', {
+      cache: 'no-store',
+      signal: expect.any(AbortSignal),
+    });
   });
 
-  it.each(['network', 'saved URL'])(
+  // A read that rejects after a valid one (offline, or a bad JSON body, which
+  // reaches the same catch) is covered by the fresh-read and allowlist tests.
+  it.each(['saved URL'])(
     'retains the last valid appearance after a %s configuration failure',
     async (failure) => {
       const fetch = vi.fn().mockResolvedValueOnce(response(saved()));
-      if (failure === 'network') fetch.mockRejectedValueOnce(new Error('unavailable'));
-      else if (failure === 'http') fetch.mockResolvedValueOnce({ ok: false });
-      else if (failure === 'json') {
-        fetch.mockResolvedValueOnce({
-          ok: true,
-          json: async () => {
-            throw new SyntaxError('invalid response');
-          },
-        });
-      } else {
+      if (failure === 'http') fetch.mockResolvedValueOnce({ ok: false });
+      else {
         fetch.mockResolvedValueOnce(
           response({ ...saved(), branding: { ...saved().branding, orgUrl: 'https://%' } }),
         );

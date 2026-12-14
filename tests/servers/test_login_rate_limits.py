@@ -81,7 +81,11 @@ async def test_unicode_spellings_of_one_mailbox_share_its_windows(counters):
     assert [await _attempt(counters, spelling, "198.51.100.9") for spelling in spellings] == [
         200
     ] * 5
-    assert await _attempt(counters, composed, "198.51.100.9") == 429
+    with pytest.raises(HTTPException) as refused:
+        await auth.enforce_login_limits(_request(counters, "198.51.100.9"), composed)
+    assert refused.value.status_code == 429
+    # A refusal waits for the window that refused.
+    assert refused.value.headers["Retry-After"] == str(15 * 60)
     assert counters.count("login_email", composed) == 5
 
 
@@ -103,14 +107,6 @@ async def test_an_address_that_cannot_be_counted_is_refused(counters):
     counters.fail_bucket = "login_email_ip"
     assert await _attempt(counters, _OWNER, "198.51.100.11") == 503
     assert counters.calls[-1] == "login_email_ip"
-
-
-async def test_a_refusal_waits_for_the_window_that_refused(counters):
-    for _ in range(5):
-        await _attempt(counters, _OWNER, "198.51.100.12")
-    with pytest.raises(HTTPException) as refused:
-        await auth.enforce_login_limits(_request(counters, "198.51.100.12"), _OWNER)
-    assert refused.value.headers["Retry-After"] == str(15 * 60)
 
 
 # ── Sign-ups whose client address cannot be told (scope review G11) ──────

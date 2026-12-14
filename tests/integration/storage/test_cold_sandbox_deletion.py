@@ -165,7 +165,11 @@ async def _assert_deleted(pool, store: Storage, follow_up: dict[str, Any]) -> No
 async def test_a_cold_sandbox_of_a_removed_host_is_deleted_at_once(
     job_pool, job_store: Storage, forgotten: bool
 ):
-    """Its host was removed from the pool, or forgotten as well: nothing can be asked."""
+    """Its host was removed from the pool, or forgotten as well: nothing can be asked.
+
+    Should the removed host come back, the container it kept is superseded: a
+    deleted group keeps nothing on any host, so the old host may remove it.
+    """
     follow_up = await _cold(job_pool, job_store)
     if forgotten:
         assert await job_store.host_pool.forget_runner_host(host="runner-a") == "deleted"
@@ -173,6 +177,15 @@ async def test_a_cold_sandbox_of_a_removed_host_is_deleted_at_once(
 
     assert await _delete(job_store, group) == "accepted"
     await _assert_deleted(job_pool, job_store, follow_up)
+    deleted = await _group(job_pool)
+    reported = {
+        "sandbox_id": _SANDBOX,
+        "generation": deleted["generation"],
+        "container_id": "container-aa",
+        "origin_thread_id": deleted["origin_thread_id"],
+    }
+    async with job_pool.acquire() as conn:
+        assert await superseded_containers(conn, "runner-a", [reported]) == [reported]
     # The same review again changes nothing more.
     assert await _delete(job_store, group) == "accepted"
     assert await _deletion_requests(job_pool) == 1
@@ -360,25 +373,3 @@ async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
 
     await _assert_deleted(job_pool, job_store, follow_up)
     assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
-
-
-async def test_a_cold_deletion_leaves_a_returning_host_its_container_to_remove(
-    job_pool, job_store: Storage
-):
-    """Should the removed host come back, the container it kept is superseded.
-
-    A deleted group keeps nothing on any host, so the container the old host
-    may still report is one it may remove.
-    """
-    follow_up = await _cold(job_pool, job_store)
-    assert await _delete(job_store, await _group(job_pool)) == "accepted"
-    await _assert_deleted(job_pool, job_store, follow_up)
-    group = await _group(job_pool)
-    reported = {
-        "sandbox_id": _SANDBOX,
-        "generation": group["generation"],
-        "container_id": "container-aa",
-        "origin_thread_id": group["origin_thread_id"],
-    }
-    async with job_pool.acquire() as conn:
-        assert await superseded_containers(conn, "runner-a", [reported]) == [reported]

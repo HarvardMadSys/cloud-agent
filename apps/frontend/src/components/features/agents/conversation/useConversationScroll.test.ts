@@ -61,11 +61,9 @@ describe('reading line', () => {
 describe('activeTurnKey', () => {
   it('picks the last turn that started above the line', () => {
     expect(activeTurnKey(TURNS, 500, false)).toBe('t2');
-  });
-
-  it('keeps a long turn current after its own question scrolls away', () => {
-    // Reading deep inside turn 2: its opening is far above the line, and the
-    // next turn has not started yet.
+    // A long turn stays current after its own question scrolls away: reading
+    // deep inside turn 2, its opening is far above the line, and the next turn
+    // has not started yet.
     expect(activeTurnKey(TURNS, 1100, false)).toBe('t2');
   });
 
@@ -93,15 +91,11 @@ describe('reading anchors', () => {
     { key: 'b3', top: 1300 },
   ];
 
-  it('anchors to the row under the reading line', () => {
+  it('anchors to the row under the reading line, and holds it when content above grows', () => {
     const anchor = readingAnchorOf(TURNS, blocks, 420, 500);
     expect(anchor).toMatchObject({ blockKey: 'b2', turnKey: 't2', turnIndex: 1 });
     // Restoring puts that row back at the same distance from the top.
     expect(restoreScrollTop(anchor!, TURNS, blocks, 5000)).toBe(420);
-  });
-
-  it('holds the reader place when content above grows', () => {
-    const anchor = readingAnchorOf(TURNS, blocks, 420, 500);
     // Everything above the anchored row shifted down by 300px.
     const grown = blocks.map((block) => ({ ...block, top: block.top + 300 }));
     expect(restoreScrollTop(anchor!, TURNS, grown, 5000)).toBe(720);
@@ -239,15 +233,12 @@ describe('shouldHoldReading', () => {
     ).toBe(true);
   });
 
-  it('does not hold it when a queued turn starts and gains its first attempt', () => {
+  it('does not hold it when a queued turn starts or a retry becomes the live run', () => {
     // Nothing the reader did: the turn moved on by itself, and the output that
     // follows must still be followed.
     expect(
       shouldHoldReading({ jobId: turn, attemptNo: 0 }, { jobId: turn, attemptNo: 1 }, null, 1),
     ).toBe(false);
-  });
-
-  it('does not hold it when a retry arrives and becomes the live run', () => {
     expect(
       shouldHoldReading({ jobId: turn, attemptNo: 1 }, { jobId: turn, attemptNo: 2 }, null, 2),
     ).toBe(false);

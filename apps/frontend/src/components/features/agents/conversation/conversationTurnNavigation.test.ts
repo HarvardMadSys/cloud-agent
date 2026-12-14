@@ -71,12 +71,6 @@ describe('previewText', () => {
     );
   });
 
-  it('counts the ellipsis inside the budget', () => {
-    const clipped = previewText('a'.repeat(120), PROMPT_PREVIEW_LIMIT);
-    expect(clipped).toBe(`${'a'.repeat(PROMPT_PREVIEW_LIMIT - 1)}…`);
-    expect([...clipped]).toHaveLength(PROMPT_PREVIEW_LIMIT);
-  });
-
   it('never cuts a grapheme cluster in half', () => {
     // A ZWJ family is one character to a reader and four code points to a
     // string; slicing by index would leave half of a person on the card.
@@ -115,14 +109,6 @@ describe('describeConversationTurns', () => {
     ],
   );
 
-  it('lists stored turns first and the current turn last', () => {
-    const job = makeJob({ historyTurns: [earlier], turnNo: 3 });
-    const turns = describeConversationTurns(job);
-    expect(turns.map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
-    expect(turns.map((turn) => turn.isCurrent)).toEqual([false, true]);
-    expect(turns.map((turn) => turn.displayNo)).toEqual([2, 3]);
-  });
-
   it('renders one turn per job, however many attempts it ran', () => {
     const job = makeJob({
       historyTurns: [earlier],
@@ -143,14 +129,17 @@ describe('describeConversationTurns', () => {
     expect(entries[1].responsePreview).toBe('');
   });
 
-  it('separates the stored turns from the one being written', () => {
+  it('separates the stored turns, listed first, from the one being written, listed last', () => {
     // The split is what lets a page hold onto the stored replies while a run
     // streams into the newest turn.
     const job = makeJob({ historyTurns: [earlier], turnNo: 3 });
     expect(describeHistoryTurns(job).map((turn) => turn.key)).toEqual(['ajob_0']);
     expect(describeCurrentTurn(job).key).toBe('ajob_1');
     expect(describeHistoryTurns(makeJob())).toEqual([]);
-    expect(describeConversationTurns(job).map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
+    const turns = describeConversationTurns(job);
+    expect(turns.map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
+    expect(turns.map((turn) => turn.isCurrent)).toEqual([false, true]);
+    expect(turns.map((turn) => turn.displayNo)).toEqual([2, 3]);
   });
 
   it('filters a flat job by the selected attempt too', () => {

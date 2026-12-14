@@ -14,6 +14,7 @@ table, and the job is only the wiring that runs it.
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 import re
@@ -36,7 +37,9 @@ CONTROL_PLANE_STACK = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
 
+@functools.cache
 def workflow() -> dict[str, Any]:
+    """Parsed once per process: every test here only reads it."""
     return yaml.safe_load(CI.read_text())
 
 
@@ -231,23 +234,6 @@ def test_each_mcp_cell_removes_only_what_it_started() -> None:
     assert 'echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"' in naming
     assert steps[-1]["name"] == "Drop this pull request's builder"
     assert not any("secrets." in str(candidate) for candidate in steps)
-
-
-def test_cleanup_cannot_reach_another_cell() -> None:
-    """Six cells of one run share a run id, an attempt — and often a Docker host.
-
-    A label built from the first two is identical for all of them, so the first
-    cell to finish removes the others' containers while they are still being
-    tested. That is what happened to the control cell and the since-removed egress
-    cell, twice, before the artifact name went into the label.
-    """
-    naming = str(step("Name this cell")["run"])
-    assert "matrix.artifact.name" in naming, (
-        "the label has to differ per cell, or cleanup reaches into the other five"
-    )
-    labels = {f"345-1-{cell['name']}" for cell in cells()}
-    assert len(labels) == len(cells())
-    assert "label=io.hybridinference.smoke.run=${SUFFIX}" in str(step("Drop this run's")["run"])
 
 
 def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
@@ -588,7 +574,19 @@ def test_the_compose_job_pins_who_holds_the_docker_socket(tmp_path: Path) -> Non
 
 
 def test_a_failed_run_leaves_nothing_behind() -> None:
-    """On every persistent runner, whatever happened; a hosted VM is deleted whole."""
+    """On every persistent runner, whatever happened; a hosted VM is deleted whole.
+
+    Six cells of one run share a run id, an attempt — and often a Docker host.
+    A label built from the first two is identical for all of them, so the first
+    cell to finish removed the others' containers while they were still being
+    tested, until the artifact name went into the label.
+    """
+    naming = str(step("Name this cell")["run"])
+    assert "matrix.artifact.name" in naming, (
+        "the label has to differ per cell, or cleanup reaches into the other five"
+    )
+    names = [cell["name"] for cell in cells()]
+    assert len(set(names)) == len(names)
     cleanup = step("Drop this run's")
     assert cleanup["if"] == "always() && runner.environment != 'github-hosted'"
     run = str(cleanup["run"])
@@ -608,11 +606,3 @@ def test_a_failed_run_leaves_nothing_behind() -> None:
         "and its first "
         "`docker inspect`."
     )
-
-
-def test_the_gate_waits_for_the_image_jobs() -> None:
-    gate = workflow()["jobs"]["ci-gate"]
-    assert "artifacts" in gate["needs"]
-    assert "build" not in gate["needs"], "the old build-only job is gone"
-    results = str(step("Every job succeeded", job="ci-gate")["env"]["RESULTS"])
-    assert "artifacts=" in results

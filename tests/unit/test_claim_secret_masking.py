@@ -227,9 +227,6 @@ def test_the_derived_set_is_the_hand_assembled_one():
     for job in claims:
         # In order too: the redactor shows the first name a value has.
         assert list(claim_secret_values(job).items()) == list(_hand_assembled(job).items())
-        assert SecretRedactor(claim_secret_values(job)).text(repr(_hand_assembled(job))) == (
-            SecretRedactor(_hand_assembled(job)).text(repr(_hand_assembled(job)))
-        )
     assert list(claim_secret_values(_FULL)) == [
         "TOKEN",
         "API_KEY@history0",

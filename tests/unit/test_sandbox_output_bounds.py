@@ -268,7 +268,7 @@ def test_a_capture_past_its_timeout_is_killed():
         capture_bounded(
             [sys.executable, "-c", "import time; time.sleep(60)"],
             env=None,
-            timeout=0.5,
+            timeout=0.1,
             max_stdout_bytes=1,
             max_stderr_bytes=1,
         )

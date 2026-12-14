@@ -98,6 +98,15 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
             == "verified"
         )
 
+    # A workspace request, a capture or a base import may name a turn that
+    # ran before the move, such as a sibling chat's latest one. Its attempt's
+    # host no longer holds the group; the request must reach the group itself.
+    for named in (job["id"], follow_up["id"]):
+        owner = await job_store.host_pool.host_for_job(job_id=named)
+        assert owner is not None
+        assert owner["host"] == "runner-c"
+        assert owner["status"] == "online"
+
 
 async def _expiring_host(store: Storage, host: str, capabilities: list[str]) -> None:
     """A restore-capable Host on a managed machine whose lease ends in 20 minutes."""
@@ -647,8 +656,14 @@ async def test_a_workspace_request_hands_on_a_group_its_late_checkpoint_covers(
 async def test_a_workspace_request_to_a_removed_hosts_group_starts_nothing(
     job_pool, job_store: Storage
 ):
-    """Refused without a fence, so a checkpoint still in flight moves the group."""
+    """Refused without a fence, so a checkpoint still in flight moves the group.
+
+    A beat authenticated before the revocation may finish writing after it.
+    Its checkpoint then covers a stopped group bound to a host that will never
+    beat again, and the revocation's hand-over has already looked.
+    """
     job, group = await _settled_stopped_group(job_pool, job_store)
+    # Its checkpoint is not here yet, so the administrator agrees to leave it.
     assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == (
@@ -659,6 +674,7 @@ async def test_a_workspace_request_to_a_removed_hosts_group_starts_nothing(
     assert await job_store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
     )
+    assert (await _state(job_pool))["state"] == "stopped"
     assert await job_store.host_pool.finish_host_removals() == []
     assert (await _state(job_pool))["state"] == "cold"
 

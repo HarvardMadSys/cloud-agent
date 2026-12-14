@@ -255,20 +255,25 @@ def _recorded() -> dict[str, Any]:
     return json.loads(RECORDED.read_text())
 
 
-def test_the_whole_view_is_the_json_recorded_before_points_were_built_lazily(monkeypatch):
-    """Every field of every point, turn, compaction and change, as recorded."""
-    view = _view(monkeypatch, None)
+def test_the_view_is_the_json_recorded_before_points_were_built_lazily(monkeypatch):
+    """Every field of every point, turn, compaction and change, as recorded.
 
-    assert json.loads(view.model_dump_json()) == _recorded(), (
+    With the cut inside an attempt, only the list and its omitted count
+    change, and the conversation keeps the cases a lazy build could get wrong.
+    """
+    whole = _view(monkeypatch, None)
+    recorded = _recorded()
+
+    assert json.loads(whole.model_dump_json()) == recorded, (
         f"the view no longer matches {RECORDED.relative_to(REPO_ROOT)}. If the change is "
         "intended, run record() and say in the pull request what moved."
     )
+    # After each completed compaction that a request followed, not the aborted one.
+    assert [p.index for p in whole.requests if p.after_compaction] == [9, 16]
+    # The undated request, and the one before it, whose step would end at it.
+    assert [p.index for p in whole.requests if p.step_ms is None] == [14, 15]
 
-
-def test_a_cut_view_lists_the_latest_points_and_keeps_everything_else(monkeypatch):
-    """With the cut inside an attempt, only the list and its omitted count change."""
     view = _view(monkeypatch, CUT)
-    recorded = _recorded()
     omitted = len(recorded["requests"]) - CUT
 
     assert json.loads(view.model_dump_json()) == {
@@ -276,10 +281,6 @@ def test_a_cut_view_lists_the_latest_points_and_keeps_everything_else(monkeypatc
         "requests": recorded["requests"][omitted:],
         "coverage": {**recorded["coverage"], "points_omitted": omitted},
     }
-
-
-def test_the_conversation_keeps_the_cases_a_lazy_build_could_get_wrong(monkeypatch):
-    view = _view(monkeypatch, CUT)
     assert view.coverage.main_requests == 27
     assert [point.index for point in view.requests] == list(range(21, 27))
     # The peak ends a superseded attempt before the cut; index 22 ties it.
@@ -292,11 +293,6 @@ def test_the_conversation_keeps_the_cases_a_lazy_build_could_get_wrong(monkeypat
     assert min(index for _, index in changes) < 21
     assert view.latest is not None and view.latest.compacted_after is True
     assert [c.completed for c in view.compactions] == [True, True, True]
-    whole = _view(monkeypatch, 10_000)
-    # After each completed compaction that a request followed, not the aborted one.
-    assert [p.index for p in whole.requests if p.after_compaction] == [9, 16]
-    # The undated request, and the one before it, whose step would end at it.
-    assert [p.index for p in whole.requests if p.step_ms is None] == [14, 15]
 
 
 class _Counted(ContextPoint):
