@@ -44,12 +44,9 @@ export function SettingsSectionNav({
   focusedTab: MutableRefObject<HTMLButtonElement | null>;
 }) {
   return (
+    // The navigation names the list; naming the tablist too would be read twice.
     <nav aria-label="Settings sections" className="mt-6">
-      <div
-        role="tablist"
-        aria-label="Settings sections"
-        className="flex flex-wrap gap-1 lg:flex-col"
-      >
+      <div role="tablist" className="flex flex-wrap gap-1 lg:flex-col">
         {tabs.map(({ id, label, lang }, index) => {
           const active = selected === id;
           return (

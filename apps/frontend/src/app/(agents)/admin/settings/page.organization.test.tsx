@@ -163,8 +163,10 @@ describe('settings categories', () => {
       'Agent versions',
       'Operations',
     ]);
-    // No groups within it, and no links that repeat the admin navigation.
+    // No groups within it, and no links that repeat the admin navigation. The
+    // navigation names it, once, so screen readers do not read the name twice.
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Settings sections')).toEqual([sections]);
     expect(within(sections).queryByRole('heading')).not.toBeInTheDocument();
     expect(within(sections).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
@@ -177,7 +179,7 @@ describe('settings categories', () => {
     }
   });
 
-  it('puts source control, MCP and web search in Integrations, and security in Operations', async () => {
+  it('puts source control, MCP and web search in Integrations, and security in Operations with its keys under Advanced', async () => {
     open();
     await screen.findByRole('tab', { name: 'General' });
     for (const name of ['Source control', 'MCP', 'Web search', 'Security']) {
@@ -186,11 +188,16 @@ describe('settings categories', () => {
     for (const label of ['GitHub App ID', 'MCP registry URL', 'Web search provider']) {
       expect(within(panel('Integrations')).getByLabelText(label)).toBeInTheDocument();
     }
-    // The keys generated on first start come after what administrators change.
+    // The keys generated on first start come after what administrators change,
+    // collapsed.
+    fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
     const operations = panel('Operations');
     const logging = within(operations).getByLabelText('Control-plane log level');
     const key = within(operations).getByLabelText('Host and worker signing key');
     expect(logging.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(logging).toBeVisible();
+    expect(key).not.toBeVisible();
+    expect(section('Host and worker signing key')).not.toHaveAttribute('open');
   });
 
   it('heads the shown section once, says what it sets, and points to Servers from it', async () => {

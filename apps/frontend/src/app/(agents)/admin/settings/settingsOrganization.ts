@@ -265,8 +265,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['task_titles.max_chars'],
   },
-  // Operations, with Security after the settings administrators change most:
-  // its keys are generated on first start.
+  // Operations, with Security after the settings administrators change most.
+  // Its keys are generated on first start and stay under Advanced: two cannot
+  // be replaced without re-encrypting what they protect, and replacing the
+  // signing key means re-enrolling every host.
   {
     title: 'Logging',
     keys: ['log_level', 'log_format'],
@@ -281,6 +283,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: 'Signing and encryption keys',
+    advanced: true,
     keys: ['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'],
   },
   {

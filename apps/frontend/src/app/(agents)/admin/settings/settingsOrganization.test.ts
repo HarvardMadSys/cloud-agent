@@ -103,6 +103,15 @@ describe('application settings organization', () => {
     expect(applicationSettingGroup(field)).toBe(group);
   });
 
+  // Generated on first start, and not for everyday changes: two cannot be
+  // replaced without re-encrypting what they protect.
+  it.each(['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'])(
+    'keeps the generated key %s under Advanced',
+    (key) => {
+      expect(isAdvancedSetting(definition(key, 'Security'))).toBe(true);
+    },
+  );
+
   it('keeps related keys together regardless of whether they are read only', () => {
     const field = definition('source_control_encryption_key', 'Security');
     expect(applicationSettingGroup(field)).toBe('Signing and encryption keys');
