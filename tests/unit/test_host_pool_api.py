@@ -1583,7 +1583,6 @@ async def test_fenced_drain_acquires_and_reports_creator_state(client):
 async def test_fenced_drain_requires_a_canonical_expected_epoch(client, epoch):
     async_client, store = client
     seeded = store.seed("runner-a")
-
     response = await async_client.post(
         "/admin/agent/runner-hosts/runner-a/drain",
         headers=ADMIN,

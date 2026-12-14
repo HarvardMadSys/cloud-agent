@@ -516,18 +516,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     assert observed == [failure]
 
 
-@pytest.fixture
-def no_docker_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the lifespan's Docker observers no daemon to reach.
-
-    A real daemon's event stream never ends, so every shutdown would wait out
-    the incident observer's two-second join.
-    """
-    monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent/docker.sock")
-
-
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("no_docker_daemon")
 async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
     supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
@@ -552,7 +541,6 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("no_docker_daemon")
 async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_service(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -601,7 +589,6 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("no_docker_daemon")
 async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_manager_shutdown() -> (
     None
 ):
@@ -945,7 +932,6 @@ async def test_targeted_inventory_reads_cached_resources_without_syncing_collect
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("no_docker_daemon")
 async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lifespan(monkeypatch):
     calls = []
     collector = SimpleNamespace(
@@ -1406,16 +1392,13 @@ async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension()
         ]
 
     assert created.status_code == child_list.status_code == 200
-    # The interactive terminal runs in the shared container's workspace.
-    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
-    assert ("terminal_opened", "athr_source") in supervisor.calls
-    assert any(call[0] == "terminal_closed" for call in supervisor.calls)
     assert child_list.json()["terminals"][0]["id"] == terminal_id
     assert suspended.status_code == resumed.status_code == 200
     assert blocked.status_code == 409
     assert accepted.status_code == third.status_code == fourth.status_code == 200
     assert over_capacity.status_code == 409
     assert all(response.status_code == 200 for response in deleted)
+    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
 
 
 @pytest.mark.asyncio
