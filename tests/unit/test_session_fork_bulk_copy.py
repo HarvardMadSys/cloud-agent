@@ -8,6 +8,21 @@ from unittest.mock import AsyncMock, patch
 
 from cloud_agent.storage.repositories.session_fork import PostgresSessionForkRepository
 
+#: The last copy's plain fields, checked as one; its JSON fields are checked decoded.
+_COPIED_FIELDS = (
+    "parent_job_id",
+    "turn_no",
+    "native_turn_no",
+    "base_sha",
+    "task_prompt",
+    "runtime",
+    "model",
+    "reasoning_effort",
+    "state",
+    "published_pr_url",
+    "detail",
+)
+
 
 class _Transaction:
     async def __aenter__(self) -> _Transaction:
@@ -147,13 +162,14 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         assert await repository.finalize_session_fork(operation_id=operation["id"]) == copied_anchor
 
     # Four locked reads, two history reads, two driver batches, two locks
-    # (the target conversation, then both members in thread order) and five
-    # fixed finalization statements: the connection-await count does not grow
+    # (the target conversation, then both members in thread order), one
+    # statement for every copied turn, five fixed finalization statements and
+    # one driver batch of messages: the connection-await count does not grow
     # with the 1,000-turn history.
     assert len(connection.fetchrow_calls) == 4
     assert len(connection.fetch_calls) == 2
-    assert len(connection.execute_calls) == 7
-    assert len(connection.executemany_calls) == 2
+    assert len(connection.execute_calls) == 8
+    assert len(connection.executemany_calls) == 1
     assert (
         len(connection.fetchrow_calls)
         + len(connection.fetch_calls)
@@ -166,38 +182,47 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         (["source-thread", "target-thread"],),
     ]
 
-    turn_sql, copied_turns = connection.executemany_calls[0]
+    # Every copy in one statement, so the new conversation's activity is
+    # written once, not once a copy.
+    turn_sql, turn_args = connection.execute_calls[2]
     assert "INSERT INTO agent_jobs" in turn_sql
+    assert [sql for sql, _args in connection.execute_calls].count(turn_sql) == 1
+    assert turn_args[1:] == (operation["target_thread_id"], operation["user_id"])
+    copied_turns = json.loads(turn_args[0])
     assert len(copied_turns) == 1000
-    assert len({row[0] for row in copied_turns}) == 1000
-    assert copied_turns[0][2] is None
-    assert [row[2] for row in copied_turns[1:]] == [row[0] for row in copied_turns[:-1]]
-    assert [row[15] for row in copied_turns] == [turn["id"] for turn in turns]
+    assert [row["ordinal"] for row in copied_turns] == list(range(1, 1001))
+    assert len({row["id"] for row in copied_turns}) == 1000
+    assert copied_turns[0]["parent_job_id"] is None
+    assert [row["parent_job_id"] for row in copied_turns[1:]] == [
+        row["id"] for row in copied_turns[:-1]
+    ]
+    assert [row["fork_source_job_id"] for row in copied_turns] == [turn["id"] for turn in turns]
     # Every copied turn keeps the source it ran on, Gateway (null) included.
-    assert [row[17] for row in copied_turns] == [turn["model_connection_id"] for turn in turns]
-    assert [row[11] for row in copied_turns[0:2]] == ["succeeded", "cancelled"]
-    assert copied_turns[-1][1:14] == (
-        operation["target_thread_id"],
-        copied_turns[-2][0],
-        1000,
-        1000,
-        operation["user_id"],
-        "base-1000",
-        "prompt 1000",
-        "codex",
-        "gpt-test",
-        "high",
-        "cancelled",
-        "https://example.test/pr/1000",
-        "detail 1000",
-    )
-    assert json.loads(copied_turns[-1][14]) == {"turn": 1000}
-    assert copied_turns[-1][15] == "source-job-1000"
-    assert json.loads(copied_turns[-1][16]) == [{"name": "skill-1000"}]
+    assert [row["model_connection_id"] for row in copied_turns] == [
+        turn["model_connection_id"] for turn in turns
+    ]
+    assert [row["state"] for row in copied_turns[0:2]] == ["succeeded", "cancelled"]
+    last = copied_turns[-1]
+    assert {key: last[key] for key in _COPIED_FIELDS} == {
+        "parent_job_id": copied_turns[-2]["id"],
+        "turn_no": 1000,
+        "native_turn_no": 1000,
+        "base_sha": "base-1000",
+        "task_prompt": "prompt 1000",
+        "runtime": "codex",
+        "model": "gpt-test",
+        "reasoning_effort": "high",
+        "state": "cancelled",
+        "published_pr_url": "https://example.test/pr/1000",
+        "detail": "detail 1000",
+    }
+    assert json.loads(last["metadata"]) == {"turn": 1000}
+    assert last["fork_source_job_id"] == "source-job-1000"
+    assert json.loads(last["skills"]) == [{"name": "skill-1000"}]
 
-    message_sql, copied_messages = connection.executemany_calls[1]
+    message_sql, copied_messages = connection.executemany_calls[0]
     assert "INSERT INTO agent_thread_messages" in message_sql
-    source_to_copy = {row[15]: row[0] for row in copied_turns}
+    source_to_copy = {row["fork_source_job_id"]: row["id"] for row in copied_turns}
     assert [row[1] for row in copied_messages] == [
         source_to_copy[message["job_id"]] for message in messages
     ]
@@ -209,4 +234,4 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         "created-1000",
         False,
     )
-    read_job.assert_awaited_once_with(connection, copied_turns[-1][0])
+    read_job.assert_awaited_once_with(connection, copied_turns[-1]["id"])

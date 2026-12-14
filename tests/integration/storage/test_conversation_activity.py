@@ -12,6 +12,7 @@ owner has (#815). What only Postgres can settle about it is here:
   heartbeat or an owner's pin, rename or archive moves nothing;
 - the column moving alone leaves the conversation's revision, so the owner's
   open tabs hear of exactly what they heard of before;
+- a Fork's copies, however many, write their new conversation's row once;
 - the upgrade fills it with what the list worked out before;
 - the list pages exactly as it did when it worked activity out on every read:
   the same conversations, in the same order, on the same pages;
@@ -37,6 +38,7 @@ from tests.support.agent_jobs import (
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.session_forks import forked, materialized
 
 from cloud_agent.storage._sql.jobs import QUALIFIED_JOB_SUMMARY_COLUMNS
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
@@ -229,6 +231,103 @@ async def test_activity_moving_alone_leaves_the_conversations_revision(
         job_id=job["id"], user_id=job["user_id"], title="Renamed"
     )
     assert await _revision(job_pool, job["thread_id"]) == revision + 1
+
+
+#: How many turns the Fork below copies.
+_FORKED_TURNS = 40
+
+#: The turns a longer chat ran after its first, settled, as it leaves them.
+_LONGER_CHAT = """
+    INSERT INTO agent_jobs
+        (id, thread_id, user_id, parent_job_id, turn_no, native_turn_no,
+         task_prompt, runtime, model, state)
+    SELECT 'ajob_longer_' || turn, $1, $2,
+           CASE WHEN turn = 2 THEN $3 ELSE 'ajob_longer_' || (turn - 1) END,
+           turn, turn, 'p', $4, $5, 'succeeded'
+    FROM generate_series(2, $6::integer) turn
+"""
+
+#: Every write to a conversation's row, counted by a trigger of the test's own.
+_COUNT_CONVERSATION_WRITES = """
+    CREATE TABLE test_conversation_writes (thread_id text NOT NULL);
+    CREATE FUNCTION test_count_conversation_write() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+        INSERT INTO test_conversation_writes VALUES (NEW.id);
+        RETURN NULL;
+    END;
+    $$;
+    CREATE TRIGGER test_count_conversation_write AFTER UPDATE ON agent_threads
+    FOR EACH ROW EXECUTE FUNCTION test_count_conversation_write();
+"""
+_STOP_COUNTING = """
+    DROP TRIGGER IF EXISTS test_count_conversation_write ON agent_threads;
+    DROP FUNCTION IF EXISTS test_count_conversation_write();
+    DROP TABLE IF EXISTS test_conversation_writes;
+"""
+
+
+async def test_a_fork_writes_its_conversation_once_however_many_turns_it_copies(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A Fork's copies move its new conversation's activity, which is written once.
+
+    Finalization copies the source's turns into the new conversation, each
+    stamped after the one before, so each moves its activity. A statement a
+    copy rewrote the conversation's row once a copy, in one transaction: a Fork
+    of 2,000 turns took 3.2 s, and takes 0.4 s. The copies are one statement,
+    and their triggers run once it is done: only the first finds anything to
+    move.
+    """
+    operation, job = await forked(job_store, monkeypatch, target_sorts_first=False)
+    await materialized(job_store, operation)
+    target = operation["target_thread_id"]
+    async with job_pool.acquire() as conn:
+        # A longer chat than the one turn it ran, forked from its last turn.
+        await conn.execute(
+            _LONGER_CHAT,
+            job["thread_id"],
+            job["user_id"],
+            job["id"],
+            job["runtime"],
+            job["model"],
+            _FORKED_TURNS,
+        )
+        await conn.execute(
+            "UPDATE agent_session_forks SET source_job_id = $2 WHERE id = $1",
+            operation["id"],
+            f"ajob_longer_{_FORKED_TURNS}",
+        )
+        await conn.execute(_STOP_COUNTING)
+        await conn.execute(_COUNT_CONVERSATION_WRITES)
+    try:
+        anchor = await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+        async with job_pool.acquire() as conn:
+            writes = await conn.fetchval(
+                "SELECT count(*) FROM test_conversation_writes WHERE thread_id = $1", target
+            )
+    finally:
+        async with job_pool.acquire() as conn:
+            await conn.execute(_STOP_COUNTING)
+    assert anchor is not None and anchor["thread_id"] == target
+    assert writes == 1
+    async with job_pool.acquire() as conn:
+        copies = await conn.fetch(
+            "SELECT id, parent_job_id, fork_source_job_id, created_at, updated_at "
+            "FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
+            target,
+        )
+    assert [copy["fork_source_job_id"] for copy in copies] == [job["id"]] + [
+        f"ajob_longer_{turn}" for turn in range(2, _FORKED_TURNS + 1)
+    ]
+    assert [copy["parent_job_id"] for copy in copies] == [None] + [
+        copy["id"] for copy in copies[:-1]
+    ]
+    # In their turns' order, as when each copy was a statement of its own.
+    stamps = [copy["created_at"] for copy in copies]
+    assert stamps == sorted(set(stamps))
+    assert [copy["updated_at"] for copy in copies] == stamps
+    assert await _activity(job_pool, target) == stamps[-1]
 
 
 # ── The upgrade's fill ────────────────────────────────────────────────
