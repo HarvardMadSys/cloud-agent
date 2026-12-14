@@ -448,6 +448,12 @@ def create_app(
         max_sessions_per_workspace=int(applied_settings["terminal_max_sessions_per_workspace"]),
         limits=_TerminalLimits.from_settings(applied_settings),
     )
+    if retained_manager is not None:
+        # Only this process may skip a guest's network rewrite: a turn's own
+        # process builds a manager of its own, which always rewrites.
+        retained_manager.network.guest_resync.configure(
+            float(applied_settings["kata_guest_network_resync_s"])
+        )
     install_incident_routes(app, context.incidents, context.authenticate)
     for routes in (
         SettingsRoutes(context, app.state),

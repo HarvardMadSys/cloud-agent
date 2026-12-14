@@ -3,7 +3,11 @@
 The container manager supplies exact identity checks and bounded Docker/guest
 operations. This component owns network creation, reconciliation, verification,
 and release; it never owns member state or archive policy. Fresh evidence is
-kept only for the current operation, never cached across starts.
+kept only for the current operation, never cached across starts. The one
+thing kept longer is :mod:`~cloud_agent_host.network.guest_network_resync`'s
+proof that a guest's network files are shared with the host, for one boot of
+one container and for a bounded time; the files themselves are read again
+every time.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.network import chat_network_disconnect, chat_network_ownership
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
+from cloud_agent_host.network.guest_network_resync import GuestNetworkResync
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S
 
 if TYPE_CHECKING:
@@ -103,14 +108,20 @@ class ChatNetworkContainers(Protocol):
         ...
 
     def sync_guest_network(
-        self, spec: ChatSandboxSpec, addresses: dict[str, str], resolver: str
+        self,
+        spec: ChatSandboxSpec,
+        addresses: dict[str, str],
+        resolver: str,
+        *,
+        mark: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Write the guest's relay hosts and its one resolver, as Kata guest root.
 
         The group network's one guest-root operation, with no argv of its own.
         Running a helper as guest root is not one of :attr:`exact`'s
         operations: only the sandbox manager has it
-        (:mod:`cloud_agent_host.container.guest_root_exec`).
+        (:mod:`cloud_agent_host.container.guest_root_exec`). ``mark`` also
+        writes that mark into both files.
         """
         ...
 
@@ -147,6 +158,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
 
     def __init__(self, containers: ChatNetworkContainers) -> None:
         self._containers = containers
+        #: Skips of a reused guest's network rewrite; off until configured.
+        self.guest_resync = GuestNetworkResync(containers)
 
     @property
     def backend(self) -> ContainerBackend:
@@ -400,6 +413,34 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         result = self._containers.sync_guest_network(spec, addresses, resolver)
         if result.returncode != 0:
             raise SandboxError("Kata guest network sync failed: " + result.stderr[:300])
+
+    def _resync_kata_guest_network(
+        self,
+        spec: ChatSandboxSpec,
+        current: ChatSandboxInspection,
+        addresses: dict[str, str] | None = None,
+        *,
+        observer: StageObserver | None = None,
+    ) -> None:
+        """The guest rewrite of an activation that reuses a running, proved guest.
+
+        :meth:`_sync_kata_guest_network`, unchanged, unless this sandbox
+        manager was given ``kata_guest_network_resync_s`` and reads Docker's
+        Engine API: then :class:`GuestNetworkResync` skips it while both files
+        read back current. A guest without a start time is always rewritten.
+        """
+        if not self.guest_resync.enabled or not current.started_at:
+            self._sync_kata_guest_network(spec, current, addresses)
+            return
+        if self.backend.runtime != KATA_RUNTIME or not current.running:
+            return
+        network = self.network_for(spec)
+        if current.networks != (network,):
+            return
+        if addresses is None:
+            addresses = self.relay_addresses(network)
+        resolver = str(self._network().dns_server)
+        self.guest_resync.resync(spec, current, addresses, resolver, observer=observer)
 
     def _relay_endpoint(self, container_id: str, network: str) -> tuple[set[str], int] | None:
         """A relay's names and gateway priority on ``network``; ``None`` if absent."""

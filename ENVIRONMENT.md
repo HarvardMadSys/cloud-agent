@@ -424,6 +424,7 @@ disk quota**. Apart from this limit, disk is guarded only at admission, by
 | `AGENT_TERMINAL_OUTPUT_MAX_MIB` | 32 MiB of output over one terminal's lifetime. |
 | `AGENT_TERMINAL_INPUT_MAX_KIB` | 64 KiB of input per terminal request. |
 | `AGENT_TERMINAL_MAX_STREAMS_PER_SESSION` | 4 concurrent viewers per terminal. |
+| `AGENT_KATA_GUEST_NETWORK_RESYNC_S` | 0 seconds: every activation of a running Kata sandbox rewrites `/etc/hosts` and `/etc/resolv.conf` inside its guest. Above 0, the sandbox manager skips that while both files read back current. Not yet qualified on a Kata host ([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)): keep 0. |
 
 The Sandbox Manager runs at most 16 workspace commands and Git inspections at
 once per host and 4 per workspace; one more is refused with 429. A command that

@@ -668,8 +668,8 @@ class ChatSandboxManager(
                     addresses=network_snapshot.addresses,
                 )
             with substage(observer, "guest_network_sync"):
-                self._network_lifecycle._sync_kata_guest_network(
-                    spec, current, network_snapshot.addresses
+                self._network_lifecycle._resync_kata_guest_network(
+                    spec, current, network_snapshot.addresses, observer=observer
                 )
             return self.exact.record_proof(spec, current)
         if current.status is ChatSandboxStatus.PAUSED:
@@ -870,7 +870,9 @@ class ChatSandboxManager(
                 "activated again before anything runs in it"
             )
         with substage(observer, "guest_network_sync"):
-            self._network_lifecycle._sync_kata_guest_network(spec, current, snapshot.addresses)
+            self._network_lifecycle._resync_kata_guest_network(
+                spec, current, snapshot.addresses, observer=observer
+            )
         self.exact.record_proof(spec, current)
 
     def ensure_kilo_mcp_runtime(self, spec: ChatSandboxSpec, version: str) -> None:

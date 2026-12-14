@@ -75,6 +75,10 @@ class SettingsRoutes:
             limits=_TerminalLimits.from_settings(applied),
         )
         self._context.supervisor.set_idle_timeout_s(float(applied["chat_idle_timeout_s"]))
+        if self._context.retained_manager is not None:
+            self._context.retained_manager.network.guest_resync.configure(
+                float(applied["kata_guest_network_resync_s"])
+            )
         settings.applied = applied
         return {"applied": applied, "local": settings.local}
 

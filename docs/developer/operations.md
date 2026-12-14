@@ -1620,6 +1620,17 @@ the container gets `--dns` instead. Kata 3.32 does not apply live network
 changes to a running guest, so a running sandbox that is not on exactly its group
 bridge is refused until stopped.
 
+`AGENT_KATA_GUEST_NETWORK_RESYNC_S` (Admin → Settings → Sandbox, 0 by default)
+lets the sandbox manager skip that rewrite when it reuses a running guest. It
+reads both files back through Docker's archive API, the read behind `docker cp`,
+and skips only while they are root-owned, writable by neither group nor others
+and exactly what the helper would write, and for at most that many seconds
+after a rewrite carrying a fresh random mark was read back from them in this
+boot of the container. Where Kata copies the files into the guest instead of
+sharing them, the mark never arrives and every activation rewrites them, as a
+turn's own process always does. It stays at 0 until it is qualified on a Kata
+host ([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)).
+
 #### Existing runc groups and activation checks
 
 A backend change does not change an existing container's runtime, and the

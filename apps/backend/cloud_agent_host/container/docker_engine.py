@@ -24,6 +24,12 @@ process keeps the CLI for every call, since an answer from a daemon the CLI
 does not talk to would be worse than a slow one. The requests are GETs, over
 the socket the processes that build a backend from the environment already
 mount.
+
+One read here has no CLI counterpart in :func:`run_docker`:
+:meth:`DockerEngine.archive`, the tar stream ``docker cp`` reads, which the
+sandbox manager may use to see whether a running Kata guest's relay hosts and
+resolver are already current
+(:mod:`cloud_agent_host.network.guest_network_resync`).
 """
 
 from __future__ import annotations
@@ -36,7 +42,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from cloud_agent_shared.errors import SandboxError
 
@@ -114,6 +120,32 @@ class DockerEngine:
         return subprocess.CompletedProcess(
             list(argv), 1 if missing else 0, json.dumps(found), "".join(missing)
         )
+
+    def archive(
+        self, container_id: str, path: str, *, max_bytes: int, timeout: float
+    ) -> bytes | None:
+        """The tar stream ``docker cp`` reads for ``path`` in a container; ``None`` if unread.
+
+        A stream longer than ``max_bytes`` is unread too: its caller then has
+        no evidence, rather than part of some. Nothing here raises, a timeout
+        included, because the one caller has a way that needs no read.
+        """
+        query = urlencode({"path": path})
+        connection = _UnixHTTPConnection(self.socket_path, timeout=timeout)
+        try:
+            connection.request(
+                "GET",
+                f"/v{API_VERSION}/containers/{quote(container_id, safe='')}/archive?{query}",
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                return None
+            data = response.read(max_bytes + 1)
+        except (OSError, http.client.HTTPException):
+            return None
+        finally:
+            connection.close()
+        return data if len(data) <= max_bytes else None
 
     def _get(self, path: str, *, deadline: float) -> tuple[int, object] | None:
         """One GET's status and decoded body, or ``None`` when it cannot be read."""
