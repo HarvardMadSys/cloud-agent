@@ -17,7 +17,7 @@ import { SettingsSection } from '../SettingsSection';
 const SSH_PUBLIC_KEY_ALGORITHM =
   /^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa)$/;
 
-function sshPublicKeyError(value: string): string | null {
+export function sshPublicKeyError(value: string): string | null {
   const key = value.trim();
   if (!key) return null;
   if (/[\r\n]/.test(value)) return 'SSH public key must be one OpenSSH public key.';

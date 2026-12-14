@@ -13,11 +13,10 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
-from cloud_agent.schemas.compute import CloudLabDefaults
+from cloud_agent.schemas.compute import ChameleonDefaults, CloudLabDefaults
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -515,7 +514,14 @@ class CloudLabAutoscaler:
         request_id = f"autoscale:{provider_id}:up:{policy_revision}:{generation}"
         effective_configuration = dict(policy.get("configuration") or {})
         if provider_id == "chameleon":
-            effective_configuration.setdefault("node_types", list(DEFAULT_CHAMELEON_NODE_TYPES))
+            # The policy's blank fields take the administrator's saved
+            # defaults; a blank extra SSH key adds none.
+            saved = ChameleonDefaults.model_validate(
+                await self.repository.provider_defaults("chameleon")
+            ).model_dump(mode="json")
+            for key, value in saved.items():
+                if value != "":
+                    effective_configuration.setdefault(key, value)
         elif (
             "node_types" not in effective_configuration
             or "node_type_binding" not in effective_configuration

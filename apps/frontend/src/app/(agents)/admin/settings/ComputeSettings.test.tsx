@@ -34,6 +34,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeAutomaticSetup: vi.fn(),
   getCloudLabAutoscaling: vi.fn(),
   getCloudLabDefaults: vi.fn(),
+  getChameleonDefaults: vi.fn(() => new Promise(() => {})),
   getCloudLabPreferredNodes: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),

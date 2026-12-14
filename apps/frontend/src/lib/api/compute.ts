@@ -57,6 +57,18 @@ export interface CloudLabDefaults {
   node_type_binding: string;
 }
 
+export interface ChameleonDefaults {
+  duration: number;
+  /** Bare-metal types each new lease tries in order; empty takes any node. */
+  node_types: string[];
+  image: string;
+  flavor: string;
+  network: string;
+  public_network: string;
+  ssh_username: string;
+  ssh_public_key: string;
+}
+
 export interface ComputeConnection {
   id: string;
   name: string;
@@ -242,6 +254,10 @@ export const getCloudLabDefaults = (signal?: AbortSignal) =>
   get<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', signal);
 export const saveCloudLabDefaults = (defaults: CloudLabDefaults) =>
   write<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', defaults, 'PUT');
+export const getChameleonDefaults = (signal?: AbortSignal) =>
+  get<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', signal);
+export const saveChameleonDefaults = (defaults: ChameleonDefaults) =>
+  write<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', defaults, 'PUT');
 
 export interface ComputeServerSnapshot {
   allocations: ComputeAllocation[];

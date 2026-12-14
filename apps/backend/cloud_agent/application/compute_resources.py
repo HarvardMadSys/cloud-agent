@@ -40,7 +40,12 @@ from cloud_agent.ports.external.compute_provider import ProviderError, ResourceR
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
+from cloud_agent.schemas.compute import (
+    ChameleonDefaults,
+    CloudLabAutoscalingPolicy,
+    CloudLabDefaults,
+    RenewalPolicy,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -176,8 +181,7 @@ class ComputeCommands:
         profiles = await self.deployment_profiles()
         providers = []
         for entry in self.registry.entries.values():
-            defaults = await self.cloudlab_defaults() if entry.id == "cloudlab" else {}
-            providers.append(entry.catalog(defaults))
+            providers.append(entry.catalog(await self.provider_defaults(entry.id)))
         return {
             "providers": providers,
             "deployment_profiles": [{"id": p.id, "label": p.label} for p in profiles.values()],
@@ -362,6 +366,27 @@ class ComputeCommands:
             profile_id=profile_id, expected_revision=expected_revision
         )
         return {"removed": True, "control_plane": control_plane_leftovers(row)}
+
+    async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
+        """The saved defaults a provider's forms start from; none for one without."""
+        if provider_id == "cloudlab":
+            return await self.cloudlab_defaults()
+        if provider_id == "chameleon":
+            return await self.chameleon_defaults()
+        return {}
+
+    async def chameleon_defaults(self) -> dict[str, Any]:
+        """Return validated effective defaults for new Chameleon servers."""
+        self.registry.get("chameleon")
+        stored = await self.repository.provider_defaults("chameleon")
+        return ChameleonDefaults.model_validate(stored).model_dump(mode="json")
+
+    async def set_chameleon_defaults(self, defaults: ChameleonDefaults) -> dict[str, Any]:
+        """Replace the non-secret defaults new Chameleon servers start from."""
+        self.registry.get("chameleon")
+        return await self.repository.set_provider_defaults(
+            "chameleon", defaults.model_dump(mode="json")
+        )
 
     async def cloudlab_defaults(self) -> dict[str, Any]:
         """Return validated effective defaults for the configured CloudLab adapter."""
@@ -1218,15 +1243,18 @@ class ComputeCommands:
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
         if provider_id in {"cloudlab", "chameleon"}:
-            # CloudLab's defaults are an administrator's settings; Chameleon's
-            # are the ones its form offers.
-            defaults = (
-                await self.cloudlab_defaults()
-                if provider_id == "cloudlab"
-                else {
-                    field["key"]: field["default"] for field in entry.fields if "default" in field
+            # An administrator's saved defaults. Chameleon's leave its form's
+            # own for what they do not cover, such as host-key checking.
+            defaults = await self.provider_defaults(provider_id)
+            if provider_id == "chameleon":
+                defaults = {
+                    **{
+                        field["key"]: field["default"]
+                        for field in entry.fields
+                        if "default" in field
+                    },
+                    **defaults,
                 }
-            )
             for field in entry.fields:
                 key = field["key"]
                 if field.get("modes") and mode not in field["modes"]:

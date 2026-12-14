@@ -17,6 +17,7 @@ import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
 import { ErrorNotice } from '../hosts/compute-ui';
+import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { ACCOUNTS_SECTION, SETUP_SECTION } from '../hosts/ComputeCredentials';
 
@@ -96,9 +97,9 @@ function Section({
 
 /**
  * Settings' Compute tab: everything servers need, set up in one place. Server
- * setup, the cloud accounts and SSH keys, the compute services, CloudLab's
- * defaults and auto-scaling are all here; Admin → Servers adds servers from
- * them and never sets them up itself.
+ * setup, the cloud accounts and SSH keys, the compute services, CloudLab's and
+ * Chameleon's defaults and auto-scaling are all here; Admin → Servers adds
+ * servers from them and never sets them up itself.
  */
 export default function ComputeSettings({
   selected,
@@ -140,7 +141,7 @@ export default function ComputeSettings({
     <>
       <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">
         Set up servers here, once: server setup, the cloud accounts and SSH keys servers use, the
-        compute services, CloudLab&apos;s defaults and auto-scaling.{' '}
+        compute services, CloudLab&apos;s and Chameleon&apos;s defaults and auto-scaling.{' '}
         <Link href="/admin/hosts" className="font-medium text-accent underline underline-offset-2">
           Admin → Servers
         </Link>{' '}
@@ -193,6 +194,7 @@ export default function ComputeSettings({
       {visited && (
         <>
           <CloudLabSettings onAccessDenied={onAccessDenied} />
+          <ChameleonSettings onAccessDenied={onAccessDenied} />
           {catalog && (
             <Section
               id="compute-setting-autoscaling"

@@ -10311,6 +10311,67 @@
         "title": "BrowserAccountsResponse",
         "type": "object"
       },
+      "ChameleonDefaults": {
+        "additionalProperties": false,
+        "description": "Non-secret defaults for new Chameleon servers and auto-scaled leases.\n\nA server's form starts from them, and auto-scaling uses one for each field\nits policy leaves blank; either can still set its own value.",
+        "properties": {
+          "duration": {
+            "default": 24,
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Duration",
+            "type": "integer"
+          },
+          "flavor": {
+            "default": "baremetal",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Flavor",
+            "type": "string"
+          },
+          "image": {
+            "default": "CC-Ubuntu24.04",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Image",
+            "type": "string"
+          },
+          "network": {
+            "default": "sharednet1",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Network",
+            "type": "string"
+          },
+          "node_types": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Node Types",
+            "type": "array"
+          },
+          "public_network": {
+            "default": "public",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Public Network",
+            "type": "string"
+          },
+          "ssh_public_key": {
+            "default": "",
+            "maxLength": 8192,
+            "title": "Ssh Public Key",
+            "type": "string"
+          },
+          "ssh_username": {
+            "default": "cc",
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_.-]*$",
+            "title": "Ssh Username",
+            "type": "string"
+          }
+        },
+        "title": "ChameleonDefaults",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "additionalProperties": false,
         "description": "Change the password (``old_password``), or set a first one (``phone_code``).",
@@ -30754,6 +30815,112 @@
           }
         },
         "summary": "Validate Connection"
+      }
+    },
+    "/admin/agent/compute-defaults/chameleon": {
+      "get": {
+        "description": "Read non-secret defaults for new Chameleon servers and auto-scaled leases.",
+        "operationId": "chameleon_defaults_admin_agent_compute_defaults_chameleon_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Chameleon Defaults Admin Agent Compute Defaults Chameleon Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chameleon Defaults"
+      },
+      "put": {
+        "description": "Replace non-secret defaults for new Chameleon servers and auto-scaled leases.",
+        "operationId": "set_chameleon_defaults_admin_agent_compute_defaults_chameleon_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChameleonDefaults"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Chameleon Defaults Admin Agent Compute Defaults Chameleon Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Chameleon Defaults"
       }
     },
     "/admin/agent/compute-defaults/cloudlab": {
