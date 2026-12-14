@@ -17,7 +17,7 @@ collaborator.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent.application.compute_acquisition import ComputeAcquisition
 from cloud_agent.application.compute_diagnostic_values import (
@@ -101,6 +101,32 @@ _CAPACITY_RECHECK_SECONDS = 300
 # readiness check and a provider inspection; at the cap that is six an hour.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
+# How long an expired server whose records the store keeps waits for the next
+# try: 10 minutes, then twice as long after each further refusal for the same
+# reason, up to an hour. Each try holds the runner-policy and compute-topology
+# locks exclusively, as Remove server does, so every claim, heartbeat and Fork
+# waits for it; a server kept until an administrator acts, such as one whose
+# Host is the placement pin, is tried about once an hour.
+_EXPIRED_REMOVAL_RETRY = timedelta(minutes=10)
+_EXPIRED_REMOVAL_RETRY_CAP = timedelta(hours=1)
+
+
+class _Kept(NamedTuple):
+    """An expired server's last refused removal: when, why, and how many in a row."""
+
+    at: datetime
+    reason: str
+    refusals: int
+
+    def wait(self) -> timedelta:
+        doubled = _EXPIRED_REMOVAL_RETRY * 2 ** min(self.refusals - 1, 3)
+        return min(doubled, _EXPIRED_REMOVAL_RETRY_CAP)
+
+
+def _kept_again(kept: _Kept | None, now: datetime, reason: str) -> _Kept:
+    """Count one more refusal; a different reason starts the wait over."""
+    refusals = kept.refusals + 1 if kept is not None and kept.reason == reason else 1
+    return _Kept(now, reason, refusals)
 
 
 def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
@@ -151,17 +177,26 @@ class ComputeReconciler:
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
         self._release_fence_reported: set[str] = set()
+        # Expired servers whose removal the store refused. Kept in memory: a
+        # restarted or second worker tries each once more, then waits again.
+        self._expired_kept: dict[str, _Kept] = {}
 
     async def schedule(self) -> None:
         """Observe leases and submit renewals even while retirement is blocked.
 
-        A released resource not yet seen gone is still read, and only read.
+        A released resource not yet seen gone is still read, and only read;
+        one seen gone is removed once its lease end has passed.
         """
         now = _now()
         observation_seconds = compute_config.current_observation_seconds(
             self.commands.configuration
         )
         snapshot = await self.repository.scheduling_inventory()
+        # A kept server removed meanwhile, by an administrator or another worker.
+        present = {row["id"] for row in snapshot.allocations}
+        self._expired_kept = {
+            key: kept for key, kept in self._expired_kept.items() if key in present
+        }
         release = await load_host_release_for_allocations(
             snapshot.allocations, load_control_plane_host_release
         )
@@ -169,6 +204,7 @@ class ComputeReconciler:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
             if row.get("observed_state") in {"terminated", "absent"}:
+                await self._remove_expired(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
             # A rejected credential is most likely refused again, so its
@@ -312,6 +348,55 @@ class ComputeReconciler:
             host=hosts[0]["host"] if hosts else row["name"],
             reason=f"{len(lost)} groups lost",
         )
+
+    async def _remove_expired(self, row: dict[str, Any], now: datetime) -> None:
+        """Forget a server whose lease has run out, once its provider confirms it gone.
+
+        Nothing is left to release, and its records would otherwise stay in
+        Admin → Servers until an administrator removed them. The removal goes
+        through the store's guards, as **Remove server** does: they keep the
+        records while anything still needs them, such as groups the machine
+        took with it that are not yet marked lost, and a later pass tries
+        again (see ``_EXPIRED_REMOVAL_RETRY``). The autoscaler counts no
+        released server, and the read that found an autoscaled server gone
+        already released it and returned its slot to the pool, unless an
+        operation of its was still queued; the removal then does both.
+
+        A server that ended before its lease end stays until that has passed,
+        so an administrator can see why; one whose lease end is not known
+        stays for an administrator to remove.
+        """
+        expires = _moment(row.get("expires_at"))
+        if expires is None or not row.get("expiration_known") or expires > now:
+            return
+        kept = self._expired_kept.get(row["id"])
+        if kept is not None and now - kept.at < kept.wait():
+            return
+        try:
+            await self.commands.remove_server(row["id"], expected_revision=row["revision"])
+        except StorageConflict as exc:
+            if exc.code in {ConflictCode.REVISION_CONFLICT, ConflictCode.ALLOCATION_NOT_FOUND}:
+                # Changed or removed since this pass read it: the next pass reads it again.
+                return
+            again = _kept_again(kept, now, exc.code.value)
+            if again.refusals == 1:
+                logger.info(
+                    "compute_expired_server_kept",
+                    extra={"allocation_id": row["id"], "reason": exc.code.value},
+                )
+            self._expired_kept[row["id"]] = again
+            return
+        except Exception as exc:
+            # Best effort: a failed removal must not hold up renewals and reads
+            # of the servers still running.
+            logger.warning(
+                "compute_expired_server_removal_failed",
+                extra={"allocation_id": row["id"], "error_type": type(exc).__name__},
+            )
+            self._expired_kept[row["id"]] = _kept_again(kept, now, type(exc).__name__)
+            return
+        self._expired_kept.pop(row["id"], None)
+        logger.info("compute_expired_server_removed", extra={"allocation_id": row["id"]})
 
     async def _remind_unfinished_move_out(
         self, row: dict[str, Any], policy: RenewalPolicy, now: datetime, expires: datetime

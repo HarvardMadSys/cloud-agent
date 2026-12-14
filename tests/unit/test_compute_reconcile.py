@@ -8,6 +8,7 @@ observable requests and admission outcomes, not implementation-only counters.
 from __future__ import annotations
 
 import asyncio
+import logging
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,6 +29,7 @@ from cloud_agent.application.compute_setup import HostRelease
 from cloud_agent.domain.compute import autoscaling_acquire_can_cancel, fingerprint, public_operation
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
     AcquisitionResolution,
     NodeObservation,
@@ -228,6 +230,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         _require_managed=Mock(),
         queue_inspection=AsyncMock(),
         extend=AsyncMock(),
+        remove_server=AsyncMock(),
         configuration=SimpleNamespace(
             poll_seconds=30, observation_seconds=120, admin_settings=False
         ),
@@ -1442,6 +1445,133 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
     assert events == [("compute_groups_lost_with_server", "compute-nodeid", "2 groups lost")]
     # A terminated machine is otherwise left alone.
     h.commands.queue_inspection.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["terminated", "absent"])
+async def test_a_server_whose_lease_ran_out_is_removed_once_its_provider_confirms_it_gone(
+    monkeypatch, state
+):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(observed_state=state, expires_at=NOW - timedelta(minutes=1))
+
+    await h.reconciler.schedule()
+
+    h.commands.remove_server.assert_awaited_once_with("allocation-a", expected_revision=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "expires", "known"),
+    [
+        ("terminated", NOW + timedelta(hours=4), True),
+        ("terminated", NOW - timedelta(minutes=1), False),
+        # What a release leaves: its acknowledged DELETE reports no lease end.
+        ("terminated", None, True),
+        ("terminated", None, False),
+        ("ready", NOW - timedelta(minutes=1), True),
+    ],
+    ids=[
+        "ended-before-its-lease-end",
+        "lease-end-not-known",
+        "released",
+        "no-lease",
+        "not-confirmed-gone",
+    ],
+)
+async def test_a_server_stays_until_its_lease_has_run_out_and_it_is_gone(
+    monkeypatch, state, expires, known
+):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(observed_state=state, expires_at=expires, expiration_known=known)
+
+    await h.reconciler.schedule()
+
+    h.commands.remove_server.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_expired_server_the_store_keeps_is_tried_again_ten_minutes_later(monkeypatch):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(observed_state="terminated", expires_at=NOW - timedelta(minutes=1))
+    h.commands.remove_server.side_effect = StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
+
+    await h.reconciler.schedule()
+    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=9))
+    await h.reconciler.schedule()
+    assert h.commands.remove_server.await_count == 1
+
+    h.commands.remove_server.side_effect = None
+    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+    await h.reconciler.schedule()
+    assert h.commands.remove_server.await_count == 2
+
+    # A server that changed since the pass read it is read again on the next one.
+    h.commands.remove_server.side_effect = StorageConflict(ConflictCode.REVISION_CONFLICT)
+    await h.reconciler.schedule()
+    await h.reconciler.schedule()
+    assert h.commands.remove_server.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_a_server_kept_for_the_same_reason_is_tried_less_often_and_reported_once(
+    monkeypatch, caplog
+):
+    """10, 20 and 40 minutes apart, then hourly; a new reason starts over."""
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(observed_state="terminated", expires_at=NOW - timedelta(minutes=1))
+    h.commands.remove_server.side_effect = StorageConflict(ConflictCode.PLACEMENT_PINNED)
+    tries = []
+
+    async def pass_at(minutes):
+        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=minutes))
+        before = h.commands.remove_server.await_count
+        await h.reconciler.schedule()
+        if h.commands.remove_server.await_count > before:
+            tries.append(minutes)
+
+    with caplog.at_level(logging.INFO, logger=compute_reconcile.__name__):
+        for minutes in range(0, 300, 5):
+            await pass_at(minutes)
+        assert tries == [0, 10, 30, 70, 130, 190, 250]
+
+        h.commands.remove_server.side_effect = StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
+        for minutes in range(300, 330, 5):
+            await pass_at(minutes)
+        assert tries[7:] == [310, 320]
+
+    kept = [r.reason for r in caplog.records if r.getMessage() == "compute_expired_server_kept"]
+    assert kept == ["placement_pinned", "retained_groups_present"]
+
+
+@pytest.mark.asyncio
+async def test_the_wait_of_a_kept_server_removed_meanwhile_is_dropped(monkeypatch):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    h.allocation.update(observed_state="terminated", expires_at=NOW - timedelta(minutes=1))
+    h.commands.remove_server.side_effect = StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
+    await h.reconciler.schedule()
+    assert set(h.reconciler._expired_kept) == {"allocation-a"}
+
+    # An administrator removes it before the next try.
+    h.repository.list_allocations.return_value = []
+    await h.reconciler.schedule()
+
+    assert h.reconciler._expired_kept == {}
+
+
+@pytest.mark.asyncio
+async def test_a_removal_that_fails_does_not_stop_the_pass(monkeypatch):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    ended = {**h.allocation, "observed_state": "terminated", "expires_at": NOW - timedelta(hours=1)}
+    h.repository.list_allocations.return_value = [ended, {**ended, "id": "allocation-b"}]
+    h.commands.remove_server.side_effect = [RuntimeError("database unavailable"), None]
+
+    await h.reconciler.schedule()
+
+    assert [call.args[0] for call in h.commands.remove_server.await_args_list] == [
+        "allocation-a",
+        "allocation-b",
+    ]
 
 
 @pytest.mark.asyncio
