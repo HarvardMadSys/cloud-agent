@@ -166,52 +166,67 @@ async def _pick_turn(
     """
     passed_over: list[str] = []
     for _ in range(CLAIM_CANDIDATES):
-        candidate = conn.transaction()
-        await candidate.start()
-        job_row = await conn.fetchrow(selection, *args, passed_over)
-        if job_row is None:
-            await candidate.rollback()
-            return None
-        selected_at = time.monotonic()
-        thread_sandbox = load_json(job_row["thread_sandbox"])
-        held = await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
-        retained = isinstance(thread_sandbox, dict)
-        restore = retained and thread_sandbox.get("state") == "cold"
-        # Only the silent-Host branch admits a stopped group on another host.
-        take_silent = (
-            retained
-            and thread_sandbox.get("state") == "stopped"
-            and thread_sandbox.get("host") != host
-        )
-        if retained:
-            # Serialize a retained claim with an administrative stop. A claim
-            # committed first is visible to the stop's busy check; a stop
-            # committed first leaves this job queued. A cold group is locked
-            # for the rehome after this, so of two siblings claiming it only
-            # the first moves it.
-            claimable = await conn.fetchval(
-                _CLAIMABLE_GROUP_SQL + ("FOR UPDATE" if restore or take_silent else "FOR SHARE"),
-                thread_sandbox["sandbox_id"],
-                restore,
-            )
-            if not claimable:
-                await candidate.rollback()
-                return None
-            # A conversation that stayed busy is asked for once more once the
-            # group is held, within what is left of the budget, and without
-            # waiting once it is spent. A cold group's deletion holds the
-            # conversations while it waits for the group, and gives way to a
-            # claim that holds one of their queued turns
-            # (``_discard_cold_group``): the claim keeps the turn until then.
-            held = held or await _take_conversation(
-                conn, job_row["thread_id"], selected_at=selected_at
-            )
-        if held:
-            await candidate.commit()
-            return _Pick(job_row, thread_sandbox, restore, take_silent)
-        await candidate.rollback()
-        passed_over.append(job_row["thread_id"])
+        try:
+            # A savepoint per candidate: one passed over is rolled back,
+            # however it ends, and one taken is kept.
+            async with conn.transaction():
+                return await _try_candidate(conn, selection, (*args, passed_over), host=host)
+        except _ConversationBusyError as busy:
+            passed_over.append(busy.thread_id)
     return None
+
+
+class _ConversationBusyError(Exception):
+    """A candidate whose conversation stayed busy, to pass over: a signal, not a failure."""
+
+    def __init__(self, thread_id: str) -> None:
+        super().__init__(thread_id)
+        self.thread_id = thread_id
+
+
+async def _try_candidate(
+    conn: Any, selection: str, args: tuple[Any, ...], *, host: str
+) -> _Pick | None:
+    """Select one turn and take its conversation and group, or raise :class:`_ConversationBusyError`.
+
+    ``None`` when no turn is eligible, or the turn's group cannot be claimed.
+    Nothing is written here.
+    """
+    job_row = await conn.fetchrow(selection, *args)
+    if job_row is None:
+        return None
+    selected_at = time.monotonic()
+    thread_sandbox = load_json(job_row["thread_sandbox"])
+    held = await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
+    retained = isinstance(thread_sandbox, dict)
+    restore = retained and thread_sandbox.get("state") == "cold"
+    # Only the silent-Host branch admits a stopped group on another host.
+    take_silent = (
+        retained and thread_sandbox.get("state") == "stopped" and thread_sandbox.get("host") != host
+    )
+    if retained:
+        # Serialize a retained claim with an administrative stop. A claim
+        # committed first is visible to the stop's busy check; a stop
+        # committed first leaves this job queued. A cold group is locked
+        # for the rehome after this, so of two siblings claiming it only
+        # the first moves it.
+        claimable = await conn.fetchval(
+            _CLAIMABLE_GROUP_SQL + ("FOR UPDATE" if restore or take_silent else "FOR SHARE"),
+            thread_sandbox["sandbox_id"],
+            restore,
+        )
+        if not claimable:
+            return None
+        # A conversation that stayed busy is asked for once more once the
+        # group is held, within what is left of the budget, and without
+        # waiting once it is spent. A cold group's deletion holds the
+        # conversations while it waits for the group, and gives way to a
+        # claim that holds one of their queued turns
+        # (``_discard_cold_group``): the claim keeps the turn until then.
+        held = held or await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
+    if not held:
+        raise _ConversationBusyError(job_row["thread_id"])
+    return _Pick(job_row, thread_sandbox, restore, take_silent)
 
 
 class ClaimsMixin(AttemptCommandsBase):
