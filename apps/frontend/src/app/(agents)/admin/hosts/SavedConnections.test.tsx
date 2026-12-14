@@ -290,8 +290,37 @@ describe('SavedConnections', () => {
     await waitFor(() => expect(copy).toHaveTextContent('Copied'));
     expect(writeText).toHaveBeenCalledWith(publicKey);
     expect(onChanged).toHaveBeenCalledOnce();
-    // A key saved without a public key, as before it was kept, shows none.
+    // A key saved without a public key, as before it was kept, shows none
+    // until Check or a save derives it.
     expect(within(row('spare key')).queryByLabelText(/^Public key of/)).not.toBeInTheDocument();
+  });
+
+  it('says how to copy a public key where the browser has no clipboard', async () => {
+    const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeptBesideItsPrivateKey';
+    vi.mocked(api.getComputeConnections).mockResolvedValue({
+      connections: [
+        {
+          ...connection('spare-key', 'spare key'),
+          configuration: { known_hosts: '', public_key: publicKey },
+        },
+      ],
+    });
+    // A page served over plain HTTP has none.
+    Object.defineProperty(window.navigator, 'clipboard', { value: undefined, configurable: true });
+    await openList();
+
+    const copy = within(row('spare key')).getByRole('button', {
+      name: 'Copy the public key of spare key',
+    });
+    fireEvent.click(copy);
+
+    expect(await within(row('spare key')).findByRole('alert')).toHaveTextContent(
+      'Could not copy. Select the key and copy it.',
+    );
+    expect(copy).toHaveTextContent('Copy');
+    expect(within(row('spare key')).getByLabelText('Public key of spare key')).toHaveTextContent(
+      publicKey,
+    );
   });
 
   it('keeps the generate form open with the refusal when the key cannot be made', async () => {

@@ -612,15 +612,19 @@ class ComputeCommands:
         return public_connection(row)
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
-        """Check credential material; cloud adapters may additionally verify access."""
+        """Check credential material; cloud adapters may additionally verify access.
+
+        Check keeps the configuration the credential validates to, as a save
+        does, so an SSH key saved without its public half gains it.
+        """
         row = await self._connection(connection_id)
         entry = self.registry.get(row["provider_id"])
         secret = self.secrets.decrypt(connection_id, entry.id, row["secret_ciphertext"])
-        entry.validate_secret(row["configuration"], secret)
+        configuration = entry.validate_secret(row["configuration"], secret)
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
         try:
-            await entry.validate_connection(connection_id, row["configuration"])
+            await entry.validate_connection(connection_id, configuration)
         except ProviderError as exc:
             if exc.code == "credential_invalid":
                 await self._keep_refusal(connection_id, row["revision"])
@@ -629,7 +633,7 @@ class ComputeCommands:
             connection_id=connection_id,
             name=row["name"],
             provider_id=entry.id,
-            configuration=row["configuration"],
+            configuration=configuration,
             secret_ciphertext=row["secret_ciphertext"],
             masked_summary=row["masked_summary"],
             status="verified",

@@ -424,14 +424,21 @@ def test_release_integrity_and_revision_fail_before_provisioning(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("defect", ["wrong-provider", "unverified", "missing"])
-async def test_only_existing_verified_ssh_connections_can_provision(
+@pytest.mark.parametrize("defect", ["wrong-provider", "unverified", "no-host-keys", "missing"])
+async def test_only_existing_verified_ssh_connections_with_host_keys_can_provision(
     harness: Harness, defect: str
 ) -> None:
     if defect == "wrong-provider":
         harness.repository.connections["control-key"]["provider_id"] = "cloudlab"
     elif defect == "unverified":
         harness.repository.connections["control-key"]["status"] = "unverified"
+    elif defect == "no-host-keys":
+        # Check verifies a key without host keys, as nodes that register their
+        # own need none, so verified alone must not let setup connect.
+        harness.repository.connections["control-key"]["configuration"] = {
+            "known_hosts": "",
+            "public_key": generate_tunnel_key().public_key,
+        }
     else:
         del harness.repository.connections["control-key"]
     with pytest.raises(ComputeRefusal) as exc:

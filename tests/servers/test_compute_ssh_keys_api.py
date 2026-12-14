@@ -135,6 +135,47 @@ async def test_a_pasted_key_shows_the_public_half_it_derives_not_one_sent_in(com
     }
 
 
+async def test_an_edit_keeps_the_derived_public_half_and_check_fills_in_a_missing_one(
+    compute_api,
+):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+    key = ed25519.Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.OpenSSH,
+        serialization.NoEncryption(),
+    ).decode()
+    saved = (
+        await client.post(
+            KEYS,
+            headers=ADMIN,
+            json={"name": "Pasted", "provider_id": "existing_ssh", "secret": private},
+        )
+    ).json()["connection"]
+
+    # An edit that keeps the private key cannot plant another public half.
+    edited = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={
+            "expected_revision": saved["revision"],
+            "configuration": {"known_hosts": "", "public_key": "ssh-ed25519 AAAAsentin"},
+        },
+    )
+
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["connection"]["configuration"]["public_key"] == _public_half(key)
+
+    # A key saved before keys kept their public half gains it on Check.
+    del repo.connections[saved["id"]]["configuration"]["public_key"]
+    checked = await client.post(f"{KEYS}/{saved['id']}/validate", headers=ADMIN)
+
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["connection"]["configuration"]["public_key"] == _public_half(key)
+    assert repo.connections[saved["id"]]["configuration"]["public_key"] == _public_half(key)
+
+
 async def test_a_pasted_private_key_ssh_cannot_use_is_refused(compute_api):
     client, repo, app = compute_api
     _with_ssh_keys(app)

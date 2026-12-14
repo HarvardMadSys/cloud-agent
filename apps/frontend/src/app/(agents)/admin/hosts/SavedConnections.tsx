@@ -538,32 +538,40 @@ function GenerateKeyForm({
 
 /** An SSH key's public half, to install where the key signs in. */
 function PublicKey({ name, value }: { name: string; value: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | 'failed'>(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied(false);
+      // No clipboard on a page served over plain HTTP, or the browser refused.
+      setCopied('failed');
     }
   };
   return (
-    <div className="flex min-w-0 items-start gap-2">
-      <code
-        aria-label={`Public key of ${name}`}
-        className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs dark:bg-white/5"
-      >
-        {value}
-      </code>
-      <button
-        type="button"
-        className={buttonClass}
-        aria-label={`Copy the public key of ${name}`}
-        onClick={() => void copy()}
-      >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-start gap-2">
+        <code
+          aria-label={`Public key of ${name}`}
+          className="min-w-0 flex-1 select-all break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs dark:bg-white/5"
+        >
+          {value}
+        </code>
+        <button
+          type="button"
+          className={buttonClass}
+          aria-label={`Copy the public key of ${name}`}
+          onClick={() => void copy()}
+        >
+          {copied === true ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      {copied === 'failed' && (
+        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+          Could not copy. Select the key and copy it.
+        </p>
+      )}
     </div>
   );
 }
