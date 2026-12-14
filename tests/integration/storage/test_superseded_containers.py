@@ -427,7 +427,10 @@ async def test_a_handed_over_group_without_a_restore_point_still_holds_its_machi
 class _Machine:
     """Runs the shipped remote scripts as the node would: its files, its containers.
 
-    Only ``/var/lib`` maps to ``root``; Docker answers from ``docker``.
+    Every absolute path a script names maps to ``root``, the deploy root
+    (``/opt/cloud-agent``) included: the machine running the test is not the
+    node, and a CI runner may hold that path itself. Docker answers from
+    ``docker``.
     """
 
     def __init__(self, root: Path, monkeypatch, docker: Docker | None = None) -> None:
@@ -442,7 +445,7 @@ class _Machine:
 
         def isolated_path(value):
             value = str(value)
-            if value.startswith("/var/lib/"):
+            if value.startswith("/"):
                 return self.root / value.lstrip("/")
             return original_path(value)
 
