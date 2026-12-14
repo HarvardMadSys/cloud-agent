@@ -11,12 +11,20 @@ import type { QuestionReadScope } from '@/lib/api/questionReadScope';
 import { useQuestionReads } from '../AgentReadProvider';
 
 /**
- * How often the conversation on screen reads its questions. Nothing pushes a
- * new question yet, and the owner is looking at this one.
+ * How often the conversation on screen reads its questions while the owner's
+ * change stream is not flowing: the owner is looking at this one.
  */
 export const QUESTION_POLL_MS = 2_000;
-/** How often a conversation that is not on screen does: a sidebar row, a notification. */
+/** The same for a conversation that is not on screen: a sidebar row, a notification. */
 export const QUESTION_BACKGROUND_POLL_MS = 12_000;
+/**
+ * How often the conversation on screen still reads its questions while the
+ * stream flows. The host's hint reads it at once; this bounds what a hint
+ * lost on its way, or a stream that stalled without dropping, costs the owner
+ * who is looking at it. Elsewhere the backstop every list keeps applies
+ * (`AgentReadProvider`).
+ */
+export const QUESTION_PUSHED_POLL_MS = 15_000;
 /**
  * The error when the host no longer holds the question being answered. The
  * prompt shows it in the reader's language; other errors are the request's own.
@@ -56,8 +64,10 @@ function sameView(shown: QuestionView, next: QuestionView): boolean {
 /**
  * Native request IDs are only meaningful inside the exact live turn that issued them.
  *
- * Reads on the tab's one clock for the conversation, every `intervalMs` at
- * most: the default is for the conversation on screen.
+ * Reads on the tab's one clock for the conversation: at once on a pushed
+ * hint, and otherwise every `intervalMs` at most while pushes are down and
+ * every `pushedIntervalMs` while they flow. The defaults are for the
+ * conversation on screen.
  */
 export function useNativeQuestions({
   threadId,
@@ -65,12 +75,14 @@ export function useNativeQuestions({
   attemptId,
   active,
   intervalMs = QUESTION_POLL_MS,
+  pushedIntervalMs = QUESTION_PUSHED_POLL_MS,
 }: {
   threadId: string;
   jobId: string;
   attemptId?: number | null;
   active: boolean;
   intervalMs?: number;
+  pushedIntervalMs?: number;
 }) {
   const reads = useQuestionReads();
   const scope = JSON.stringify([threadId, jobId, attemptId ?? null, active]);
@@ -204,13 +216,13 @@ export function useNativeQuestions({
 
     operations.current = { refresh, answer };
     // The clock reads now, then on its ticks, and pauses while the tab is hidden.
-    const leave = reads.watch(threadId, { intervalMs }, () => void refresh());
+    const leave = reads.watch(threadId, { intervalMs, pushedIntervalMs }, () => void refresh());
     return () => {
       disposed = true;
       controller.abort();
       leave();
     };
-  }, [scope, active, threadId, jobId, attemptId, reads, intervalMs]);
+  }, [scope, active, threadId, jobId, attemptId, reads, intervalMs, pushedIntervalMs]);
 
   const visible = active && state.scope === scope && state.reads === reads;
   return {
