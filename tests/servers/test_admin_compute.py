@@ -7,6 +7,7 @@ import base64
 import io
 import tarfile
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -18,6 +19,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_compute
+from cloud_agent.application import compute_resources
 from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
@@ -1282,10 +1284,16 @@ async def test_automatic_server_setup_skips_live_profile(compute_api, state):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("running", "chosen"), [("c" * 40, "current"), ("d" * 40, "older"), (None, "older")]
+    ("running", "chosen"),
+    [
+        ("c" * 40, "current"),
+        ("d" * 40, "older"),
+        (None, "older"),
+        (RuntimeError("unreadable bundle"), "older"),
+    ],
 )
 async def test_automatic_server_setup_prefers_a_free_setup_on_the_running_release(
-    compute_api, running, chosen
+    compute_api, monkeypatch, running, chosen
 ):
     client, repo, app = compute_api
     body, _ = await allocation(client)
@@ -1293,14 +1301,21 @@ async def test_automatic_server_setup_prefers_a_free_setup_on_the_running_releas
     for profile_id, commit in (("older", "a" * 40), ("current", "c" * 40)):
         configuration = {**kata["configuration"], "deployment_sha": commit}
         repo.profiles[profile_id] = {**kata, "id": profile_id, "configuration": configuration}
-    app.state.compute_commands.automatic_setup = SimpleNamespace(
-        status=lambda: {"deployment_sha": running}
-    )
+
+    def release(directory):
+        assert directory == Path("/release")
+        if isinstance(running, Exception):
+            raise running
+        return None if running is None else SimpleNamespace(sha=running)
+
+    monkeypatch.setattr(compute_resources, "load_control_plane_host_release", release)
+    app.state.compute_commands.automatic_setup = SimpleNamespace(release_directory=Path("/release"))
     del body["deployment_profile"]
     body["request_id"] = "automatic-running-release"
 
     response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
 
+    # The release read only orders the choice: one that fails still adds the server.
     assert response.status_code == 202, response.text
     created = repo.allocations[response.json()["operation"]["allocation_id"]]
     assert created["deployment_profile"]["id"] == chosen

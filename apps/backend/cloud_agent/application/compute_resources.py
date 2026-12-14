@@ -7,6 +7,7 @@ runs provider mutations inline with an HTTP request.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -18,6 +19,7 @@ from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
+from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
@@ -1148,11 +1150,25 @@ class ComputeCommands:
             )
         return row
 
-    def _running_release(self) -> str | None:
-        """The commit this control plane runs, when its Host bundle ships with it."""
+    async def _running_release(self) -> str | None:
+        """The commit this control plane deploys, when its Host bundle ships with it.
+
+        Read off the event loop through the reconciler's memoized loader. Only
+        Add server's preference rests on it, so a bundle that cannot be read,
+        for whatever reason, means no release rather than a failed request.
+        """
         if self.automatic_setup is None:
             return None
-        return self.automatic_setup.status()["deployment_sha"]
+        try:
+            release = await asyncio.to_thread(
+                load_control_plane_host_release, self.automatic_setup.release_directory
+            )
+        except Exception as exc:
+            logger.warning(
+                "compute_running_release_unreadable", extra={"error_type": type(exc).__name__}
+            )
+            return None
+        return None if release is None else release.sha
 
     async def _deployment_profile(self, requested: str | None) -> DeploymentProfile:
         """Choose configured setup capacity without sharing a live sandbox manager endpoint."""
@@ -1194,8 +1210,21 @@ class ComputeCommands:
             # release comes first, then the oldest. The repository rechecks
             # occupancy under its allocation lock; concurrent requests may
             # safely refuse rather than share a route.
-            running = self._running_release()
-            return next((profile for profile in free if profile.deployment_sha == running), free[0])
+            running = await self._running_release()
+            chosen = next(
+                (profile for profile in free if profile.deployment_sha == running), free[0]
+            )
+            if running is not None and chosen.deployment_sha != running:
+                # Its sandbox image may be refused only after the node boots.
+                logger.warning(
+                    "compute_setup_not_on_running_release",
+                    extra={
+                        "deployment_profile": chosen.id,
+                        "deployment_sha": chosen.deployment_sha,
+                        "running_sha": running,
+                    },
+                )
+            return chosen
         raise ComputeRefusal(
             "profile_unavailable",
             "All configured server setups are in use. Configure another setup before adding a server.",
