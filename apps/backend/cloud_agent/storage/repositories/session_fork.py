@@ -42,7 +42,73 @@ from cloud_agent.storage._sql.sandbox_transitions import (
 from cloud_agent.storage.repositories.goals import new_goal_id
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from datetime import datetime
+
     import asyncpg
+
+#: A batch of the turns a Fork copies, in one statement. A turn's activity
+#: trigger runs once its statement is done, so the first copy's works the new
+#: conversation's activity out from every copy in the batch and writes it, and
+#: the rest find it current. A statement a copy moved it, and rewrote the
+#: conversation's row, once a copy in one transaction: 2,000 copies took 3.2 s,
+#: where one statement takes 0.4. The copies keep their order, a microsecond
+#: apart from when the first batch is made, as one statement each stamped them:
+#: that batch returns the time, and every later batch is given it as ``$4``.
+#: ``metadata`` and ``skills`` are sent as the JSON text they were.
+_COPY_TURNS_SQL = """
+    WITH made AS MATERIALIZED (
+        SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
+    ), copied AS (
+        INSERT INTO agent_jobs (
+            id, thread_id, parent_job_id, turn_no, native_turn_no, user_id,
+            base_sha, task_prompt, runtime, model, reasoning_effort, state,
+            published_pr_url, detail, metadata,
+            fork_source_job_id, skills, model_connection_id, created_at, updated_at
+        )
+        SELECT copy.id, $2, copy.parent_job_id, copy.turn_no, copy.native_turn_no, $3,
+               copy.base_sha, copy.task_prompt, copy.runtime, copy.model,
+               copy.reasoning_effort, copy.state, copy.published_pr_url, copy.detail,
+               copy.metadata::jsonb, copy.fork_source_job_id, copy.skills::jsonb,
+               copy.model_connection_id,
+               made.at + copy.ordinal * INTERVAL '1 microsecond',
+               made.at + copy.ordinal * INTERVAL '1 microsecond'
+        FROM jsonb_to_recordset($1::jsonb) AS copy(
+            ordinal integer, id text, parent_job_id text, turn_no integer,
+            native_turn_no integer, base_sha text, task_prompt text, runtime text,
+            model text, reasoning_effort text, state text, published_pr_url text,
+            detail text, metadata text, fork_source_job_id text, skills text,
+            model_connection_id text
+        ), made
+        ORDER BY copy.ordinal
+    )
+    SELECT at FROM made
+"""
+
+#: The most JSON text one batch of copies carries. Postgres holds a statement's
+#: whole parameter at once and caps a ``jsonb`` value at 256 MiB, and a chat has
+#: no limit on its turns, so a Fork whose copies are longer than this copies
+#: them in as many statements as that takes, each writing the new conversation's
+#: row once.
+_COPY_BATCH_CHARS = 8 * 1024 * 1024
+
+
+def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
+    """``copies`` in order, as JSON arrays of at most ``limit`` characters.
+
+    A copy longer than ``limit`` on its own is a batch by itself.
+    """
+    batch: list[str] = []
+    size = 1  # the opening bracket
+    for row in copies:
+        encoded = json.dumps(row)
+        if batch and size + len(encoded) + 1 > limit:
+            yield f"[{','.join(batch)}]"
+            batch, size = [], 1
+        batch.append(encoded)
+        size += len(encoded) + 1  # the copy, and the comma or bracket after it
+    if batch:
+        yield f"[{','.join(batch)}]"
 
 
 def _anchor_refusal(source: Any) -> str | None:
@@ -808,58 +874,50 @@ class PostgresSessionForkRepository:
                 )
                 copied: dict[str, str] = {}
                 previous_copy: str | None = None
-                copied_turn_rows: list[tuple[Any, ...]] = []
-                for turn in turns:
+                copied_turns: list[dict[str, Any]] = []
+                for ordinal, turn in enumerate(turns, start=1):
                     copy_id = new_job_id()
                     copied[str(turn["id"])] = copy_id
-                    copied_turn_rows.append(
-                        (
-                            copy_id,
-                            operation["target_thread_id"],
-                            previous_copy,
-                            turn["turn_no"],
-                            turn["native_turn_no"],
-                            operation["user_id"],
-                            turn["base_sha"],
-                            turn["task_prompt"],
-                            turn["runtime"],
-                            turn["model"],
-                            turn["reasoning_effort"],
-                            turn["state"] if turn["state"] in TERMINAL_STATES else CANCELLED,
-                            turn["published_pr_url"],
-                            turn["detail"],
-                            json.dumps(load_json(turn["metadata"]))
+                    copied_turns.append(
+                        {
+                            "ordinal": ordinal,
+                            "id": copy_id,
+                            "parent_job_id": previous_copy,
+                            "turn_no": turn["turn_no"],
+                            "native_turn_no": turn["native_turn_no"],
+                            "base_sha": turn["base_sha"],
+                            "task_prompt": turn["task_prompt"],
+                            "runtime": turn["runtime"],
+                            "model": turn["model"],
+                            "reasoning_effort": turn["reasoning_effort"],
+                            "state": turn["state"]
+                            if turn["state"] in TERMINAL_STATES
+                            else CANCELLED,
+                            "published_pr_url": turn["published_pr_url"],
+                            "detail": turn["detail"],
+                            "metadata": json.dumps(load_json(turn["metadata"]))
                             if turn["metadata"] is not None
                             else None,
-                            turn["id"],
-                            json.dumps(load_json(turn["skills"]))
+                            "fork_source_job_id": turn["id"],
+                            "skills": json.dumps(load_json(turn["skills"]))
                             if turn["skills"] is not None
                             else None,
                             # The side chat continues on the source the copied
                             # turn ran on; it has the same owner, and its next
                             # claim re-checks that connection like any other.
-                            turn["model_connection_id"],
-                        )
+                            "model_connection_id": turn["model_connection_id"],
+                        }
                     )
                     previous_copy = copy_id
-                # This is a driver batch, not a set-based SQL statement.
-                # asyncpg may stream or flush it internally, but finalization
-                # no longer awaits one protocol exchange for every copied turn.
-                await conn.executemany(
-                    """
-                    INSERT INTO agent_jobs (
-                        id, thread_id, parent_job_id, turn_no, native_turn_no, user_id,
-                        base_sha, task_prompt, runtime, model, reasoning_effort, state,
-                        published_pr_url, detail, metadata,
-                        fork_source_job_id, skills, model_connection_id, created_at, updated_at
-                    ) VALUES (
-                        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                        $13, $14, $15::jsonb, $16, $17::jsonb, $18,
-                        clock_timestamp(), clock_timestamp()
+                made_at: datetime | None = None
+                for batch in _copy_batches(copied_turns, _COPY_BATCH_CHARS):
+                    made_at = await conn.fetchval(
+                        _COPY_TURNS_SQL,
+                        batch,
+                        operation["target_thread_id"],
+                        operation["user_id"],
+                        made_at,
                     )
-                    """,
-                    copied_turn_rows,
-                )
                 await conn.executemany(
                     """
                     INSERT INTO agent_thread_messages
