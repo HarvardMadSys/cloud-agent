@@ -193,9 +193,10 @@ export default function ComputeSettings({
       {hosted}
       {visited && (
         <>
-          <CloudLabSettings onAccessDenied={onAccessDenied} />
+          <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
           <ChameleonSettings
             onAccessDenied={onAccessDenied}
+            onSaved={() => void reload()}
             maxDuration={
               catalog?.providers
                 .find((provider) => provider.id === 'chameleon')

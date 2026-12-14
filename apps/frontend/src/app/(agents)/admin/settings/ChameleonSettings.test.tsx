@@ -41,7 +41,8 @@ afterEach(() => cleanup());
 describe('Chameleon defaults', () => {
   it('shows the saved defaults and saves only a change', async () => {
     saveDefaults.mockImplementation(async (sent) => ({ defaults: sent }));
-    render(<ChameleonSettings />);
+    const onSaved = vi.fn();
+    render(<ChameleonSettings onSaved={onSaved} />);
 
     expect(await screen.findByDisplayValue('CC-Ubuntu24.04')).toBeInTheDocument();
     expect(field('Chameleon preferred node types (top to bottom)').value).toBe(
@@ -66,6 +67,8 @@ describe('Chameleon defaults', () => {
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Chameleon defaults saved.');
     expect(save()).toBeDisabled();
+    // So the page reads the catalog again, and the forms that start from it see the change.
+    expect(onSaved).toHaveBeenCalledOnce();
   });
 
   it("refuses a duration past the catalog's bound or a malformed key before sending anything", async () => {
@@ -99,7 +102,8 @@ describe('Chameleon defaults', () => {
 
   it('keeps the draft and says why when the control plane refuses it', async () => {
     saveDefaults.mockRejectedValue(new APIError('invalid', 'Image is invalid.', 422));
-    render(<ChameleonSettings />);
+    const onSaved = vi.fn();
+    render(<ChameleonSettings onSaved={onSaved} />);
     await screen.findByDisplayValue('CC-Ubuntu24.04');
 
     fireEvent.change(field('Chameleon network'), { target: { value: 'sharednet2' } });
@@ -108,6 +112,7 @@ describe('Chameleon defaults', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Image is invalid.');
     expect(field('Chameleon network').value).toBe('sharednet2');
     expect(save()).toBeEnabled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('offers to read again when the defaults cannot be read', async () => {

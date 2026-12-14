@@ -99,8 +99,8 @@ class ChameleonDefaults(ComputeRequest):
     """Non-secret defaults for new Chameleon servers and auto-scaling policies.
 
     A new server, or an auto-scaling policy when it is saved, takes one for each
-    field it leaves out. A saved policy keeps those values, and every lease it
-    queues uses them, until the policy is saved again.
+    field it leaves out. A saved policy then keeps its own values, and every lease
+    it queues uses them, until they are changed in the policy.
     """
 
     duration: int = Field(default=DEFAULT_CHAMELEON_DURATION, ge=1, le=MAX_CHAMELEON_DURATION)

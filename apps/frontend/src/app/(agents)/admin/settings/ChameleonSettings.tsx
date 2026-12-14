@@ -36,15 +36,18 @@ const hintClass = 'block text-xs text-gray-500 dark:text-gray-400';
 
 /**
  * Settings' defaults for new Chameleon servers and auto-scaling policies. A new
- * server, or a policy when it is saved, takes one for each field it leaves out;
- * a saved policy keeps those values until it is saved again. `maxDuration` is
- * the catalog's bound for a lease, when the catalog has loaded.
+ * server, or a policy when it is saved, takes one for each field it leaves
+ * blank; a saved policy then keeps its own values. `maxDuration` is the
+ * catalog's bound for a lease, once the catalog has loaded; `onSaved` lets the
+ * page read the catalog again, so the forms that start from it see the change.
  */
 export default function ChameleonSettings({
   onAccessDenied,
+  onSaved,
   maxDuration,
 }: {
   onAccessDenied?: (cause: unknown) => void;
+  onSaved?: () => void;
   maxDuration?: number;
 }) {
   const [saved, setSaved] = useState<ChameleonDefaults | null>(null);
@@ -120,8 +123,9 @@ export default function ChameleonSettings({
     try {
       show((await saveChameleonDefaults(draft)).defaults);
       setNotice(
-        'Chameleon defaults saved. New servers start from them, and an auto-scaling policy takes them the next time it is saved.',
+        'Chameleon defaults saved. New servers and new auto-scaling policies start from them; a saved policy keeps its own values.',
       );
+      onSaved?.();
     } catch (cause) {
       fail(cause);
     } finally {
@@ -136,8 +140,8 @@ export default function ChameleonSettings({
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Chameleon defaults</h2>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
         What new Chameleon servers and auto-scaling policies start from. Add server can still change
-        any value. An auto-scaling policy takes these for the fields it leaves out when it is saved
-        and keeps them, so save it again to take changed defaults.
+        any value. An auto-scaling policy takes these for the fields it leaves blank when it is
+        saved, then keeps its own values: change them in the policy.
       </p>
       {error && (
         <div
