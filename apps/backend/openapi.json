@@ -15198,6 +15198,23 @@
         "title": "FileOperationsPage",
         "type": "object"
       },
+      "GenerateSshKey": {
+        "additionalProperties": false,
+        "description": "Name an SSH key the control plane makes; only its public half is shown.",
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GenerateSshKey",
+        "type": "object"
+      },
       "GetArchiveObject": {
         "additionalProperties": false,
         "description": "Read one object, or one range of it.",
@@ -30621,6 +30638,65 @@
           }
         },
         "summary": "Create Connection"
+      }
+    },
+    "/admin/agent/compute-connections/ssh-key": {
+      "post": {
+        "description": "Make and save a new SSH key; its private half never leaves the encrypted store.",
+        "operationId": "generate_ssh_key_admin_agent_compute_connections_ssh_key_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateSshKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Ssh Key Admin Agent Compute Connections Ssh Key Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Ssh Key"
       }
     },
     "/admin/agent/compute-connections/{connection_id}": {

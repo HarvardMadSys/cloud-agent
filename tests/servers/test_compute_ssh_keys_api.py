@@ -1,0 +1,201 @@
+"""SSH keys in Accounts & SSH keys: one the control plane makes shows only its
+public half and keeps its private half encrypted like a pasted key's, every key
+shows the public half it derives, and Check verifies a key without host keys,
+which nodes that register their own never use."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa, x25519
+from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
+
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
+from cloud_agent.providers.compute.compute_registry import (
+    ComputeProviderRegistry,
+    build_registry,
+)
+
+pytestmark = pytest.mark.asyncio
+
+KEYS = "/admin/agent/compute-connections"
+
+
+def _with_ssh_keys(app) -> None:
+    """Add the real SSH key entry beside the fixture's CloudLab one."""
+    commands = app.state.compute_commands
+    ssh = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock()).get(
+        "existing_ssh"
+    )
+    commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), ssh])
+
+
+def _public_half(private_key) -> str:
+    return (
+        private_key.public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
+
+
+async def test_a_made_key_shows_only_its_public_half_and_checks_without_host_keys(compute_api):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+
+    response = await client.post(f"{KEYS}/ssh-key", headers=ADMIN, json={"name": "Chameleon nodes"})
+
+    assert response.status_code == 201, response.text
+    assert "PRIVATE KEY" not in response.text
+    made = response.json()["connection"]
+    assert (made["name"], made["provider_id"], made["status"]) == (
+        "Chameleon nodes",
+        "existing_ssh",
+        "unverified",
+    )
+    public_key = made["configuration"]["public_key"]
+    assert public_key.startswith("ssh-ed25519 ")
+    assert made["configuration"]["known_hosts"] == ""
+    stored = repo.connections[made["id"]]
+    private = app.state.compute_commands.secrets.decrypt(
+        made["id"], "existing_ssh", stored["secret_ciphertext"]
+    )
+    loaded = serialization.load_ssh_private_key(private.encode(), password=None)
+    assert _public_half(loaded) == public_key
+    assert repo.audit_rows[-1]["action"] == "agent.compute.connection.create"
+    assert repo.audit_rows[-1]["details"] == {"connection_id": made["id"]}
+    assert "Chameleon nodes" not in str(repo.audit_rows)
+
+    checked = await client.post(f"{KEYS}/{made['id']}/validate", headers=ADMIN)
+
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["connection"]["status"] == "verified"
+    listed = (await client.get(KEYS, headers=ADMIN)).json()["connections"]
+    assert [row["configuration"]["public_key"] for row in listed] == [public_key]
+
+
+async def test_each_made_key_is_new(compute_api):
+    client, _repo, app = compute_api
+    _with_ssh_keys(app)
+
+    made = [
+        (await client.post(f"{KEYS}/ssh-key", headers=ADMIN, json={"name": name})).json()
+        for name in ("First", "Second")
+    ]
+
+    assert made[0]["connection"]["id"] != made[1]["connection"]["id"]
+    assert (
+        made[0]["connection"]["configuration"]["public_key"]
+        != made[1]["connection"]["configuration"]["public_key"]
+    )
+
+
+@pytest.mark.parametrize("body", [{}, {"name": ""}, {"name": "x" * 121}, {"name": "A", "extra": 1}])
+async def test_a_made_key_needs_a_name_and_nothing_else(compute_api, body):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+
+    response = await client.post(f"{KEYS}/ssh-key", headers=ADMIN, json=body)
+
+    assert response.status_code == 422
+    assert repo.connections == {}
+    assert repo.audit_rows == []
+
+
+@pytest.mark.parametrize("kind", ["openssh-ed25519", "pem-rsa"])
+async def test_a_pasted_key_shows_the_public_half_it_derives_not_one_sent_in(compute_api, kind):
+    client, _repo, app = compute_api
+    _with_ssh_keys(app)
+    if kind == "openssh-ed25519":
+        key = ed25519.Ed25519PrivateKey.generate()
+        encoding = serialization.PrivateFormat.OpenSSH
+    else:
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        encoding = serialization.PrivateFormat.TraditionalOpenSSL
+    private = key.private_bytes(
+        serialization.Encoding.PEM, encoding, serialization.NoEncryption()
+    ).decode()
+
+    response = await client.post(
+        KEYS,
+        headers=ADMIN,
+        json={
+            "name": "Pasted",
+            "provider_id": "existing_ssh",
+            "secret": private,
+            "configuration": {"public_key": "ssh-ed25519 AAAAsentin"},
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["connection"]["configuration"] == {
+        "known_hosts": "",
+        "public_key": _public_half(key),
+    }
+
+
+async def test_an_edit_keeps_the_derived_public_half_and_check_fills_in_a_missing_one(
+    compute_api,
+):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+    key = ed25519.Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.OpenSSH,
+        serialization.NoEncryption(),
+    ).decode()
+    saved = (
+        await client.post(
+            KEYS,
+            headers=ADMIN,
+            json={"name": "Pasted", "provider_id": "existing_ssh", "secret": private},
+        )
+    ).json()["connection"]
+
+    # An edit that keeps the private key cannot plant another public half.
+    edited = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={
+            "expected_revision": saved["revision"],
+            "configuration": {"known_hosts": "", "public_key": "ssh-ed25519 AAAAsentin"},
+        },
+    )
+
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["connection"]["configuration"]["public_key"] == _public_half(key)
+
+    # A key saved before keys kept their public half gains it on Check.
+    del repo.connections[saved["id"]]["configuration"]["public_key"]
+    checked = await client.post(f"{KEYS}/{saved['id']}/validate", headers=ADMIN)
+
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["connection"]["configuration"]["public_key"] == _public_half(key)
+    assert repo.connections[saved["id"]]["configuration"]["public_key"] == _public_half(key)
+
+
+async def test_a_pasted_private_key_ssh_cannot_use_is_refused(compute_api):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+    # It loads as a private key, but has no OpenSSH public form.
+    private = (
+        x25519.X25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+
+    response = await client.post(
+        KEYS,
+        headers=ADMIN,
+        json={"name": "Not SSH", "provider_id": "existing_ssh", "secret": private},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "invalid_ssh_key"
+    assert repo.connections == {}

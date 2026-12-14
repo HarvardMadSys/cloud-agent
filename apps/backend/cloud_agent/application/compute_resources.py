@@ -15,6 +15,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import SecretStr
+
 from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
@@ -43,6 +47,7 @@ from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import (
+    AddComputeConnection,
     ChameleonDefaults,
     CloudLabAutoscalingPolicy,
     CloudLabDefaults,
@@ -62,7 +67,6 @@ if TYPE_CHECKING:
     )
     from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
     from cloud_agent.schemas.compute import (
-        AddComputeConnection,
         AddDeploymentProfile,
         AddServerRequest,
         AutomaticDeploymentSetup,
@@ -558,6 +562,27 @@ class ComputeCommands:
         )
         return public_connection(row)
 
+    async def generate_ssh_key(self, name: str) -> dict[str, Any]:
+        """Save a new Ed25519 SSH key made here, for the nodes it will reach.
+
+        Its private half goes only to the encrypted store, as a pasted key's
+        does, and is never returned; the saved key carries its public half.
+        """
+        private_key = (
+            Ed25519PrivateKey.generate()
+            .private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.OpenSSH,
+                serialization.NoEncryption(),
+            )
+            .decode()
+        )
+        return await self.create_connection(
+            AddComputeConnection(
+                name=name, provider_id="existing_ssh", secret=SecretStr(private_key)
+            )
+        )
+
     async def update_connection(
         self, connection_id: str, request: UpdateComputeConnection
     ) -> dict[str, Any]:
@@ -610,15 +635,19 @@ class ComputeCommands:
         return public_connection(row)
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
-        """Check credential material; cloud adapters may additionally verify access."""
+        """Check credential material; cloud adapters may additionally verify access.
+
+        Check keeps the configuration the credential validates to, as a save
+        does, so an SSH key saved without its public half gains it.
+        """
         row = await self._connection(connection_id)
         entry = self.registry.get(row["provider_id"])
         secret = self.secrets.decrypt(connection_id, entry.id, row["secret_ciphertext"])
-        entry.validate_secret(row["configuration"], secret)
+        configuration = entry.validate_secret(row["configuration"], secret)
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
         try:
-            await entry.validate_connection(connection_id, row["configuration"])
+            await entry.validate_connection(connection_id, configuration)
         except ProviderError as exc:
             if exc.code == "credential_invalid":
                 await self._keep_refusal(connection_id, row["revision"])
@@ -627,7 +656,7 @@ class ComputeCommands:
             connection_id=connection_id,
             name=row["name"],
             provider_id=entry.id,
-            configuration=row["configuration"],
+            configuration=configuration,
             secret_ciphertext=row["secret_ciphertext"],
             masked_summary=row["masked_summary"],
             status="verified",

@@ -264,6 +264,12 @@ class AddComputeConnection(ComputeRequest):
     secret: SecretStr = Field(min_length=1, max_length=65536)
 
 
+class GenerateSshKey(ComputeRequest):
+    """Name an SSH key the control plane makes; only its public half is shown."""
+
+    name: str = Field(min_length=1, max_length=120)
+
+
 class UpdateComputeConnection(ComputeRequest):
     """Replace a credential only against the revision the editor observed."""
 

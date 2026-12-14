@@ -306,6 +306,15 @@ class AutomaticComputeSetup:
                 "Validate the selected SSH connections before preparing servers.",
                 status=422,
             )
+        # Check verifies a key without host keys, as nodes that register their
+        # own need none; setup reaches its machine only with verified ones.
+        if not str((row.get("configuration") or {}).get("known_hosts") or "").strip():
+            raise ComputeRefusal(
+                "ssh_configuration",
+                "This SSH key has no verified host keys. Add the machine's host keys to it "
+                "in Accounts & SSH keys, or choose another key.",
+                status=422,
+            )
         connection = SshConnection(
             address=machine.address,
             port=machine.port,

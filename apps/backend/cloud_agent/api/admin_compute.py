@@ -31,6 +31,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     CloudLabDefaults,
     ComputeOperationAction,
     ExtendComputeRequest,
+    GenerateSshKey,
     ImportComputeRequest,
     RemoveComputeRequest,
     ResolveComputeOperation,
@@ -236,6 +237,19 @@ async def create_connection(
 ) -> dict[str, Any]:
     """Save a write-only credential in the configured encrypted store."""
     connection = await commands.create_connection(payload)
+    await _audit(request, actor, "connection.create", connection_id=connection["id"])
+    return {"connection": connection}
+
+
+@router.post("/compute-connections/ssh-key", status_code=201)
+async def generate_ssh_key(
+    request: Request,
+    payload: GenerateSshKey,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Make and save a new SSH key; its private half never leaves the encrypted store."""
+    connection = await commands.generate_ssh_key(payload.name)
     await _audit(request, actor, "connection.create", connection_id=connection["id"])
     return {"connection": connection}
 

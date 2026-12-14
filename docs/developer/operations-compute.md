@@ -617,7 +617,14 @@ CloudLab account.
    ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
    connect an existing experiment, or to choose **Verified keys saved on the
    SSH key** in the advanced options, save the node's verified host keys on
-   the SSH key.
+   the SSH key. **Generate SSH key** makes a key in the control plane, so no
+   private key is pasted, and shows only its public key: Chameleon installs
+   it on each new node, and for CloudLab add it to the CloudLab account's SSH
+   keys or to **CloudLab defaults**
+   (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited as
+   `agent.compute.connection.create`). **Check** on an SSH key loads its
+   private key; host keys are optional there, because each use that connects
+   with them refuses a key without them.
 2. In **Admin → Servers**, choose **Add server**, then existing SSH or
    CloudLab, and select the saved account and SSH key. Add server only chooses
    among saved ones; its **Add an account in Settings** link opens the form.

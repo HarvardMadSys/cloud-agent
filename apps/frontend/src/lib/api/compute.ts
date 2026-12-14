@@ -391,6 +391,12 @@ export const actOnComputeOperation = (id: string, action: 'retry' | 'cancel') =>
     {},
   );
 
+/**
+ * Save a new SSH key the control plane makes. Only its public half comes back,
+ * as `configuration.public_key`; the private half stays in the encrypted store.
+ */
+export const generateComputeSshKey = (name: string) =>
+  write<{ connection: ComputeConnection }>('/compute-connections/ssh-key', { name });
 export const validateComputeConnection = (id: string) =>
   write<{ connection: ComputeConnection }>(
     `/compute-connections/${encodeURIComponent(id)}/validate`,
