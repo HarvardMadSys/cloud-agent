@@ -20,6 +20,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import math
 import os
 import posixpath
 import shutil
@@ -45,10 +46,12 @@ from cloud_agent_host.container.guest_root_exec import (
     RELAY_BLOCK_END,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.manager_api import settings as settings_routes
 from cloud_agent_host.network.guest_network_resync import (
     HOSTS_PATH,
     MAX_GUEST_FILE_BYTES,
     RESOLV_CONF_PATH,
+    GuestNetworkResync,
     guest_file,
     settled_hosts_mark,
     settled_resolver_mark,
@@ -412,10 +415,12 @@ def test_a_new_interval_starts_every_proof_over(monkeypatch, tmp_path):
 
 
 def test_files_kata_copies_in_never_prove_sharing(monkeypatch, tmp_path):
-    group = _group(monkeypatch, tmp_path, shared=False)
+    group = _group(monkeypatch, tmp_path, resync_s=30, shared=False)
+    now = [1000.0]
+    group.manager.network.guest_resync.clock = lambda: now[0]
 
     assert [_activate(group) for _ in range(2)] == [1, 1]
-    assert _block(group.files).startswith("# sync ")
+    assert _marked(group.files.scripts[0])
     assert RELAY_BLOCK_BEGIN not in group.files.text(HOSTS_PATH, guest=False)
 
     # Even host copies that happen to read current prove nothing without the
@@ -427,7 +432,14 @@ def test_files_kata_copies_in_never_prove_sharing(monkeypatch, tmp_path):
         + RELAY_BLOCK_END
     )
     group.files.host[RESOLV_CONF_PATH].write_text("nameserver 1.1.1.1\n")
-    assert [_activate(group) for _ in range(2)] == [1, 1]
+    for _ in range(3):
+        now[0] += 30
+        assert _activate(group) == 1
+        assert _marked(group.files.scripts[-1]), "a marked rewrite, once an interval"
+        assert _block(group.files).startswith(f"# sync {group.files.scripts[-1][6]}\n")
+        assert "# sync" not in group.files.text(HOSTS_PATH, guest=False)
+        assert _activate(group) == 1
+        assert not _marked(group.files.scripts[-1])
 
 
 # ── every change to what the rewrite writes is rewritten ───────────────
@@ -653,11 +665,15 @@ def test_an_older_writer_is_read_like_any_other(monkeypatch, tmp_path):
 
 
 def test_a_failed_rewrite_withdraws_the_proof_of_one_begun_before_it(monkeypatch, tmp_path):
-    group = _group(monkeypatch, tmp_path)
+    group = _group(monkeypatch, tmp_path, resync_s=30)
+    now = [1000.0]
+    resync = group.manager.network.guest_resync
+    resync.clock = lambda: now[0]
     assert _activate(group) == 1
     _append_host(group.files)
 
     def a_rewrite_that_fails_meanwhile() -> None:
+        now[0] += 1
         group.files.guest[RESOLV_CONF_PATH].chmod(0o666)
         with pytest.raises(SandboxError, match="root-owned and protected"):
             group.manager.require_network(group.spec)
@@ -665,8 +681,73 @@ def test_a_failed_rewrite_withdraws_the_proof_of_one_begun_before_it(monkeypatch
 
     group.files.before_script.append(a_rewrite_that_fails_meanwhile)
     assert _activate(group) == 2
-    assert _activate(group) == 1, "read back after the failure, but begun before it"
+    assert group.spec.container_name not in resync._shared, (
+        "read back after the failure, but begun before it"
+    )
+    assert _activate(group) == 1
+    assert not _marked(group.files.scripts[-1]), "rewritten as at 0 for an interval"
+    now[0] += 30
+    assert _activate(group) == 1
+    assert _marked(group.files.scripts[-1])
     assert _activate(group) == 0
+
+
+@pytest.mark.parametrize("operation", ["require_network", "start"])
+def test_a_guest_whose_rewrite_proved_nothing_rewrites_as_at_0_for_an_interval(
+    monkeypatch, tmp_path, operation
+):
+    """Where Kata copies the files in, a marked rewrite and its reads come once an interval."""
+    group = _group(monkeypatch, tmp_path, resync_s=30, shared=False)
+    now = [1000.0]
+    group.manager.network.guest_resync.clock = lambda: now[0]
+    assert _activate(group, operation) == 1
+    assert _marked(group.files.scripts[-1])
+    assert len(group.archive.reads) == 2
+
+    now[0] += 29.9
+    assert [_activate(group, operation) for _ in range(3)] == [1, 1, 1]
+    original = [
+        "python3",
+        "-I",
+        "-c",
+        _GUEST_NETWORK_SCRIPT,
+        json.dumps(_addresses(group)),
+        "1.1.1.1",
+    ]
+    assert group.files.scripts[1:] == [original] * 3, "the argv the setting at 0 runs"
+    assert len(group.archive.reads) == 2, "and no reads"
+
+    now[0] += 0.1
+    assert _activate(group, operation) == 1
+    assert _marked(group.files.scripts[-1])
+    assert len(group.archive.reads) == 4, "a marked rewrite, read back again"
+
+
+def test_withdrawals_stay_bounded_where_no_rewrite_is_ever_read_back():
+    """A sandbox manager activating guest after guest where no read-back succeeds."""
+    containers = SimpleNamespace(
+        backend=SimpleNamespace(engine=SimpleNamespace(archive=lambda *_args, **_kwargs: None)),
+        sync_guest_network=lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, "", ""),
+    )
+    resync = GuestNetworkResync(containers)  # type: ignore[arg-type]
+    resync.configure(30)
+    now = [1000.0]
+    resync.clock = lambda: now[0]
+
+    for index in range(200):
+        now[0] += 10
+        spec = SimpleNamespace(container_name=f"chat-{index}")
+        current = SimpleNamespace(
+            container_id=f"id-{index}",
+            started_at=_STARTED,
+            networks=("net",),
+            network_ids=(("net", "net-id"),),
+        )
+        assert resync.tries(spec.container_name)
+        resync.resync(spec, current, {}, "1.1.1.1")  # type: ignore[arg-type]
+        assert not resync.tries(spec.container_name)
+        assert len(resync._withdrawn) <= 3, "only the last interval's withdrawals are kept"
+    assert resync._shared == {}
 
 
 # ── the files' protection ──────────────────────────────────────────────
@@ -834,10 +915,11 @@ def test_whatever_either_script_writes_reads_back_current(tmp_path):
 # ── the setting ────────────────────────────────────────────────────────
 
 
-@pytest.mark.asyncio
-async def test_the_sandbox_manager_applies_the_interval_and_an_older_runner_leaves_it_off(
-    monkeypatch,
-):
+_MANAGER_HEADERS = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
+
+
+def _sandbox_manager(monkeypatch, supervisor: SharedSupervisor):
+    """The sandbox manager's app, and the resync of the one chat manager it builds."""
     built: list[ChatSandboxManager] = []
 
     class Recorded(ChatSandboxManager):
@@ -847,15 +929,22 @@ async def test_the_sandbox_manager_applies_the_interval_and_an_older_runner_leav
 
     monkeypatch.setattr(sandbox_manager, "ChatSandboxManager", Recorded)
     monkeypatch.setattr(sandbox_manager, "_archive_parts", lambda *_args, **_kwargs: (None, None))
-    monkeypatch.setenv("AGENT_KATA_GUEST_NETWORK_RESYNC_S", "45")
     app = sandbox_manager.create_app(
         backend=ContainerBackend(image="img", runtime=KATA_RUNTIME),
         token="sandbox-manager-secret",
-        shared_session_supervisor=SharedSupervisor(),  # type: ignore[arg-type]
+        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
     )
-    resync = built[0].network.guest_resync
+    return app, built[0].network.guest_resync
+
+
+@pytest.mark.asyncio
+async def test_the_sandbox_manager_applies_the_interval_and_an_older_runner_leaves_it_off(
+    monkeypatch,
+):
+    monkeypatch.setenv("AGENT_KATA_GUEST_NETWORK_RESYNC_S", "45")
+    app, resync = _sandbox_manager(monkeypatch, SharedSupervisor())
     assert resync.max_age_s == 45, "the environment's value applies until the first push"
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
+    headers = _MANAGER_HEADERS
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -879,3 +968,35 @@ async def test_the_sandbox_manager_applies_the_interval_and_an_older_runner_leav
     assert older_runner.json()["applied"]["kata_guest_network_resync_s"] == 0
     assert refused.json()["applied"]["kata_guest_network_resync_s"] == 0
     assert resync.max_age_s == 0
+
+
+@pytest.mark.asyncio
+async def test_a_push_with_an_interval_it_cannot_apply_changes_nothing(monkeypatch):
+    """The interval is checked before the push changes anything else."""
+    supervisor = SharedSupervisor()
+    app, resync = _sandbox_manager(monkeypatch, supervisor)
+    terminals = app.state.terminal_manager
+    before = (supervisor.idle_timeout_s, terminals.max_sessions_per_workspace, resync.max_age_s)
+    resolve = settings_routes.resolve
+    monkeypatch.setattr(
+        settings_routes,
+        "resolve",
+        lambda admin, local: {**resolve(admin, local), "kata_guest_network_resync_s": math.nan},
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://sandbox_manager",
+    ) as client:
+        pushed = await client.post(
+            "/host-settings",
+            headers=_MANAGER_HEADERS,
+            json={
+                "settings": {"chat_idle_timeout_s": 600, "terminal_max_sessions_per_workspace": 2}
+            },
+        )
+
+    assert pushed.status_code == 500
+    assert (supervisor.idle_timeout_s, terminals.max_sessions_per_workspace, resync.max_age_s) == (
+        before
+    )
+    assert before[:2] != (600, 2)

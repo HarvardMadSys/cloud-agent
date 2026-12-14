@@ -58,7 +58,7 @@ def _handler(state: SimpleNamespace) -> type[http.server.BaseHTTPRequestHandler]
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-tar")
                 self.end_headers()
-                self.wfile.write(state.archives[rest])
+                self._send(state.archives[rest])
             elif kind == "containers" and ref in state.containers:
                 self._answer(200, state.containers[ref])
             elif kind == "containers":
@@ -67,6 +67,18 @@ def _handler(state: SimpleNamespace) -> type[http.server.BaseHTTPRequestHandler]
                 self._answer(200, state.networks[ref])
             else:
                 self._answer(404, {"message": f"network {ref} not found"})
+
+        def _send(self, data: bytes) -> None:
+            """The body at once, or one byte every ``state.trickle`` seconds."""
+            if not state.trickle:
+                self.wfile.write(data)
+                return
+            for index in range(len(data)):
+                try:
+                    self.wfile.write(data[index : index + 1])
+                except OSError:
+                    return
+                time.sleep(state.trickle)
 
         def _answer(self, status: int, body: object) -> None:
             data = state.raw if state.raw is not None else json.dumps(body).encode()
@@ -88,7 +100,14 @@ def daemon():
     directory = tempfile.mkdtemp(prefix="engine")
     path = str(Path(directory, "docker.sock"))
     state = SimpleNamespace(
-        containers={}, networks={}, archives={}, requests=[], delay=0.0, status=None, raw=None
+        containers={},
+        networks={},
+        archives={},
+        requests=[],
+        delay=0.0,
+        trickle=0.0,
+        status=None,
+        raw=None,
     )
     server = _Daemon(path, _handler(state))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -273,6 +292,18 @@ def test_an_archive_that_cannot_be_read_whole_is_no_answer(daemon, trouble):
         daemon.state.delay, timeout = 2.0, 0.2
 
     assert engine.archive("abc123", "/etc/hosts", max_bytes=max_bytes, timeout=timeout) is None
+
+
+def test_an_archive_trickling_past_its_timeout_is_no_answer(daemon):
+    """The timeout bounds the whole read, not each wait for the next bytes."""
+    daemon.state.archives[_HOSTS_ARCHIVE] = b"x" * 100
+    daemon.state.trickle = 0.05
+
+    started = time.monotonic()
+    found = daemon.engine.archive("abc123", "/etc/hosts", max_bytes=200, timeout=0.5)
+
+    assert found is None
+    assert time.monotonic() - started < 3.0, "100 bytes 50 ms apart take 5 s"
 
 
 def _env(tmp_path, **values: str) -> dict[str, str]:

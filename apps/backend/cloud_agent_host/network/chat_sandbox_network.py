@@ -426,10 +426,12 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
 
         :meth:`_sync_kata_guest_network`, unchanged, unless this sandbox
         manager was given ``kata_guest_network_resync_s`` and reads Docker's
-        Engine API: then :class:`GuestNetworkResync` skips it while both files
-        read back current. A guest without a start time is always rewritten.
+        Engine API, and no rewrite of this guest in the last interval failed
+        to prove sharing: then :class:`GuestNetworkResync` skips it while
+        both files read back current. A guest without a start time is always
+        rewritten.
         """
-        if not self.guest_resync.enabled or not current.started_at:
+        if not current.started_at or not self.guest_resync.tries(spec.container_name):
             self._sync_kata_guest_network(spec, current, addresses)
             return
         if self.backend.runtime != KATA_RUNTIME or not current.running:

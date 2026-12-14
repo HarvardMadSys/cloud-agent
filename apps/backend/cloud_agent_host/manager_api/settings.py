@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from cloud_agent_host import sandbox_manager_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveConfigError
 from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.network.guest_network_resync import resync_interval
 from cloud_agent_host.terminal_session import _TerminalLimits
 from cloud_agent_shared.host_settings import (
     SANDBOX_MANAGER_SETTING_KEYS,
@@ -67,6 +68,8 @@ class SettingsRoutes:
             **admin_values(body.get("settings"), SANDBOX_MANAGER_SETTING_KEYS),
         }
         applied = resolve(admin, settings.local)
+        # Checked before anything changes, so that a push applies whole or not at all.
+        resync_s = resync_interval(applied["kata_guest_network_resync_s"])
         self._context.terminals.configure(
             idle_ttl_s=float(applied["terminal_idle_ttl_s"]),
             hard_ttl_s=float(applied["terminal_hard_ttl_s"]),
@@ -76,9 +79,7 @@ class SettingsRoutes:
         )
         self._context.supervisor.set_idle_timeout_s(float(applied["chat_idle_timeout_s"]))
         if self._context.retained_manager is not None:
-            self._context.retained_manager.network.guest_resync.configure(
-                float(applied["kata_guest_network_resync_s"])
-            )
+            self._context.retained_manager.network.guest_resync.configure(resync_s)
         settings.applied = applied
         return {"applied": applied, "local": settings.local}
 

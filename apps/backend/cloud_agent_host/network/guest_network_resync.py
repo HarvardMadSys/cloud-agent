@@ -23,6 +23,12 @@ both of these hold:
 
 Otherwise it rewrites both files, with a new mark, and reads them back.
 
+A rewrite that fails, or is not read back with its mark, proves nothing. For
+one interval after it, that guest's activations rewrite exactly as at 0: the
+original script, and no reads. Then a marked rewrite tries again. A host that
+copies the files in so pays for one marked rewrite and its reads once an
+interval, not at every activation.
+
 No content is remembered between activations: each one reads both files
 again. A block that a turn's own process or an older sandbox manager wrote
 from stale relay addresses, a file Docker rewrote in place (a network connect
@@ -173,6 +179,18 @@ def _boot(current: ChatSandboxInspection) -> _Boot:
     return (current.container_id, current.started_at, current.networks, current.network_ids)
 
 
+def resync_interval(value: float) -> float:
+    """``kata_guest_network_resync_s`` as applied; ``ValueError`` unless finite and not negative.
+
+    A settings push checks it before it changes anything, so that the push
+    applies whole or not at all.
+    """
+    interval = float(value)
+    if not math.isfinite(interval) or interval < 0:
+        raise ValueError("the guest network resync interval must be finite and not negative")
+    return interval
+
+
 class GuestNetworkResync:
     """One sandbox manager's skips of the reuse path's guest network rewrite."""
 
@@ -186,24 +204,37 @@ class GuestNetworkResync:
         #: Each name's boot whose files a marked rewrite was read back from,
         #: and when that rewrite began (monotonic).
         self._shared: dict[str, tuple[_Boot, float]] = {}
-        #: When a rewrite of each name last failed or was not read back. No
-        #: rewrite begun earlier proves sharing, even one read back after it.
+        #: When a rewrite of each name last failed or was not read back. For
+        #: one interval after it the name rewrites as at 0 (:meth:`tries`),
+        #: and no rewrite begun earlier proves sharing, even one read back
+        #: after it.
         self._withdrawn: dict[str, float] = {}
 
     def configure(self, max_age_s: float) -> None:
         """Apply ``kata_guest_network_resync_s``; a new value starts every proof over."""
-        if not math.isfinite(max_age_s) or max_age_s < 0:
-            raise ValueError("the guest network resync interval must be finite and not negative")
+        interval = resync_interval(max_age_s)
         with self._lock:
-            if float(max_age_s) != self.max_age_s:
+            if interval != self.max_age_s:
                 self._shared.clear()
                 self._withdrawn.clear()
-            self.max_age_s = float(max_age_s)
+            self.max_age_s = interval
 
     @property
     def enabled(self) -> bool:
         """Whether a rewrite may be skipped: a positive interval, and an API to read with."""
         return self.max_age_s > 0 and self._containers.backend.engine is not None
+
+    def tries(self, name: str) -> bool:
+        """Whether ``name``'s activation goes through :meth:`resync`, not the rewrite at 0.
+
+        Not while :attr:`enabled` is false, and not for one interval after a
+        rewrite of ``name`` failed or was not read back with its mark.
+        """
+        with self._lock:
+            withdrawn = self._withdrawn.get(name)
+            return self.enabled and (
+                withdrawn is None or self.clock() - withdrawn >= self.max_age_s
+            )
 
     def resync(
         self,
@@ -216,9 +247,10 @@ class GuestNetworkResync:
     ) -> None:
         """Rewrite the guest's relay hosts and resolver unless both read back current.
 
-        ``current`` is this activation's fresh inspection of a running Kata
-        guest on exactly its bridge, with a start time; ``addresses`` are the
-        relay addresses its reconciliation verified.
+        Only for a name that :meth:`tries`. ``current`` is this activation's
+        fresh inspection of a running Kata guest on exactly its bridge, with
+        a start time; ``addresses`` are the relay addresses its
+        reconciliation verified.
         """
         name, boot = spec.container_name, _boot(current)
         if (
@@ -283,16 +315,25 @@ class GuestNetworkResync:
         with self._lock:
             if not self.max_age_s or began <= self._withdrawn.get(name, -math.inf):
                 return
-            # Nothing older than one interval can stand, so nothing older is kept.
-            horizon = self.clock() - self.max_age_s
-            self._shared = {key: proof for key, proof in self._shared.items() if proof[1] > horizon}
-            self._withdrawn = {key: at for key, at in self._withdrawn.items() if at > horizon}
+            self._prune()
             self._shared[name] = (boot, began)
 
     def _forget(self, name: str) -> None:
         with self._lock:
+            self._prune()
             self._shared.pop(name, None)
             self._withdrawn[name] = self.clock()
+
+    def _prune(self) -> None:
+        """Drop proofs and withdrawals older than one interval. Under :attr:`_lock`.
+
+        Neither can matter any more: such a proof has lapsed, and such a
+        withdrawal holds back no name and refuses only rewrites begun before
+        it, whose proofs would have lapsed too.
+        """
+        horizon = self.clock() - self.max_age_s
+        self._shared = {key: proof for key, proof in self._shared.items() if proof[1] > horizon}
+        self._withdrawn = {key: at for key, at in self._withdrawn.items() if at > horizon}
 
 
 __all__ = [
@@ -302,6 +343,7 @@ __all__ = [
     "GuestFile",
     "GuestNetworkResync",
     "guest_file",
+    "resync_interval",
     "settled_hosts_mark",
     "settled_resolver_mark",
 ]

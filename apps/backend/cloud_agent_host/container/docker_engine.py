@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import os
 import socket
 import subprocess
@@ -49,6 +50,8 @@ from cloud_agent_shared.errors import SandboxError
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from _typeshed import WriteableBuffer
+
 #: The Engine API version every read names: the oldest a supported daemon
 #: serves (``sandbox.DOCKER_MIN_API``), so a newer daemon still answers in the
 #: shape the readers were written against.
@@ -61,6 +64,24 @@ DEFAULT_SOCKET = "/var/run/docker.sock"
 _INSPECT_PATHS = {"container": "/containers/{}/json", "network": "/networks/{}"}
 
 
+class _DeadlineSocket(socket.socket):
+    """A socket each of whose receives waits only until one deadline (monotonic).
+
+    A socket timeout bounds each wait for the next bytes; this bounds a whole
+    answer, however slowly its bytes arrive.
+    """
+
+    deadline = math.inf
+
+    def recv_into(self, buffer: WriteableBuffer, nbytes: int = 0, flags: int = 0) -> int:
+        """Receive as the socket would, waiting no later than :attr:`deadline`."""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("the Engine API did not answer in time")
+        self.settimeout(remaining)
+        return super().recv_into(buffer, nbytes, flags)
+
+
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """One HTTP/1.1 connection to the daemon over its unix socket."""
 
@@ -68,9 +89,12 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         super().__init__("localhost", timeout=timeout)
         self._socket_path = socket_path
 
+    def _new_socket(self) -> socket.socket:
+        return socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
     def connect(self) -> None:
         """Connect to the socket instead of a TCP host."""
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock = self._new_socket()
         try:
             sock.settimeout(self.timeout)
             sock.connect(self._socket_path)
@@ -78,6 +102,19 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
             sock.close()
             raise
         self.sock = sock
+
+
+class _DeadlineConnection(_UnixHTTPConnection):
+    """A connection whose every receive, the answer's body included, ends by ``deadline``."""
+
+    def __init__(self, socket_path: str, *, deadline: float) -> None:
+        super().__init__(socket_path, timeout=max(0.0, deadline - time.monotonic()))
+        self._deadline = deadline
+
+    def _new_socket(self) -> socket.socket:
+        sock = _DeadlineSocket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.deadline = self._deadline
+        return sock
 
 
 class DockerEngine:
@@ -127,11 +164,12 @@ class DockerEngine:
         """The tar stream ``docker cp`` reads for ``path`` in a container; ``None`` if unread.
 
         A stream longer than ``max_bytes`` is unread too: its caller then has
-        no evidence, rather than part of some. Nothing here raises, a timeout
-        included, because the one caller has a way that needs no read.
+        no evidence, rather than part of some. ``timeout`` bounds the whole
+        read, however slowly the daemon sends it. Nothing here raises, a
+        timeout included, because the one caller has a way that needs no read.
         """
         query = urlencode({"path": path})
-        connection = _UnixHTTPConnection(self.socket_path, timeout=timeout)
+        connection = _DeadlineConnection(self.socket_path, deadline=time.monotonic() + timeout)
         try:
             connection.request(
                 "GET",
