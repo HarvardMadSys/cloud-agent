@@ -12,7 +12,8 @@ owner has (#815). What only Postgres can settle about it is here:
   heartbeat or an owner's pin, rename or archive moves nothing;
 - the column moving alone leaves the conversation's revision, so the owner's
   open tabs hear of exactly what they heard of before;
-- a Fork's copies, however many, write their new conversation's row once;
+- a Fork's copies write their new conversation's row once a statement, and
+  are one statement unless they are longer than one carries;
 - the upgrade fills it with what the list worked out before;
 - the list pages exactly as it did when it worked activity out on every read:
   the same conversations, in the same order, on the same pages;
@@ -25,6 +26,7 @@ deadlock, is in ``test_lock_order``.
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
@@ -42,9 +44,11 @@ from tests.support.session_forks import forked, materialized
 
 from cloud_agent.storage._sql.jobs import QUALIFIED_JOB_SUMMARY_COLUMNS
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
+from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from datetime import datetime
 
     from cloud_agent.storage.assembly import Storage
@@ -267,18 +271,37 @@ _STOP_COUNTING = """
 """
 
 
-async def test_a_fork_writes_its_conversation_once_however_many_turns_it_copies(
-    job_pool, job_store: Storage, monkeypatch
+@pytest.mark.parametrize(
+    ("batch_chars", "statements"),
+    [
+        pytest.param(None, range(1, 2), id="in-one-statement"),
+        # Copies longer than one statement carries: several, in order.
+        pytest.param(2_000, range(2, _FORKED_TURNS), id="in-several"),
+    ],
+)
+async def test_a_fork_writes_its_conversation_once_a_statement_of_copies(
+    job_pool, job_store: Storage, monkeypatch, batch_chars: int | None, statements: range
 ):
-    """A Fork's copies move its new conversation's activity, which is written once.
+    """A Fork's copies move its new conversation's activity, written once a statement.
 
     Finalization copies the source's turns into the new conversation, each
     stamped after the one before, so each moves its activity. A statement a
     copy rewrote the conversation's row once a copy, in one transaction: a Fork
     of 2,000 turns took 3.2 s, and takes 0.4 s. The copies are one statement,
-    and their triggers run once it is done: only the first finds anything to
-    move.
+    or as few as their length allows, and a statement's triggers run once it is
+    done: only its first finds anything to move.
     """
+    if batch_chars is not None:
+        monkeypatch.setattr(session_fork_module, "_COPY_BATCH_CHARS", batch_chars)
+    made: list[str] = []
+    batches = session_fork_module._copy_batches
+
+    def counted(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
+        for batch in batches(copies, limit):
+            made.append(batch)
+            yield batch
+
+    monkeypatch.setattr(session_fork_module, "_copy_batches", counted)
     operation, job = await forked(job_store, monkeypatch, target_sorts_first=False)
     await materialized(job_store, operation)
     target = operation["target_thread_id"]
@@ -310,7 +333,8 @@ async def test_a_fork_writes_its_conversation_once_however_many_turns_it_copies(
         async with job_pool.acquire() as conn:
             await conn.execute(_STOP_COUNTING)
     assert anchor is not None and anchor["thread_id"] == target
-    assert writes == 1
+    assert len(made) in statements
+    assert writes == len(made)
     async with job_pool.acquire() as conn:
         copies = await conn.fetch(
             "SELECT id, parent_job_id, fork_source_job_id, created_at, updated_at "
@@ -323,9 +347,12 @@ async def test_a_fork_writes_its_conversation_once_however_many_turns_it_copies(
     assert [copy["parent_job_id"] for copy in copies] == [None] + [
         copy["id"] for copy in copies[:-1]
     ]
-    # In their turns' order, as when each copy was a statement of its own.
+    # In their turns' order, as when each copy was a statement of its own: a
+    # microsecond apart from one time, across the statements too.
     stamps = [copy["created_at"] for copy in copies]
-    assert stamps == sorted(set(stamps))
+    assert [stamp - stamps[0] for stamp in stamps] == [
+        timedelta(microseconds=turn) for turn in range(_FORKED_TURNS)
+    ]
     assert [copy["updated_at"] for copy in copies] == stamps
     assert await _activity(job_pool, target) == stamps[-1]
 

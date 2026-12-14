@@ -6,7 +6,11 @@ import json
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
+from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.session_fork import PostgresSessionForkRepository
+
+#: The time the fake's first copy statement says it made its copies.
+_MADE_AT = "made-at"
 
 #: The last copy's plain fields, checked as one; its JSON fields are checked decoded.
 _COPIED_FIELDS = (
@@ -46,6 +50,7 @@ class _Connection:
         self.fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.execute_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.fetchval_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.executemany_calls: list[tuple[str, list[tuple[Any, ...]]]] = []
 
     def transaction(self) -> _Transaction:
@@ -83,6 +88,10 @@ class _Connection:
         self.execute_calls.append((sql, args))
         return "OK"
 
+    async def fetchval(self, sql: str, *args: Any) -> Any:
+        self.fetchval_calls.append((sql, args))
+        return _MADE_AT
+
     async def executemany(self, sql: str, args: Any) -> None:
         self.executemany_calls.append((sql, list(args)))
 
@@ -106,7 +115,8 @@ class _Pool:
         return _Acquire(self.connection)
 
 
-async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_lineage() -> None:
+def _history() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """A Fork of a 1,000-turn conversation: its operation, turns and messages."""
     operation = {
         "id": "fork-1",
         "state": "materialized",
@@ -153,6 +163,11 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         }
         for turn in turns
     ]
+    return operation, turns, messages
+
+
+async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_lineage() -> None:
+    operation, turns, messages = _history()
     connection = _Connection(operation=operation, turns=turns, messages=messages)
     repository = PostgresSessionForkRepository(cast("Any", _Pool(connection)))
     copied_anchor = {"id": "copied-anchor"}
@@ -161,19 +176,21 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
     with patch("cloud_agent.storage.repositories.session_fork.read_job", read_job):
         assert await repository.finalize_session_fork(operation_id=operation["id"]) == copied_anchor
 
-    # Four locked reads, two history reads, two driver batches, two locks
-    # (the target conversation, then both members in thread order), one
-    # statement for every copied turn, five fixed finalization statements and
-    # one driver batch of messages: the connection-await count does not grow
-    # with the 1,000-turn history.
+    # Four locked reads, two history reads, two locks (the target
+    # conversation, then both members in thread order), one statement for
+    # every copied turn, five fixed finalization statements and one driver
+    # batch of messages: the connection-await count does not grow with the
+    # 1,000-turn history.
     assert len(connection.fetchrow_calls) == 4
     assert len(connection.fetch_calls) == 2
-    assert len(connection.execute_calls) == 8
+    assert len(connection.execute_calls) == 7
+    assert len(connection.fetchval_calls) == 1
     assert len(connection.executemany_calls) == 1
     assert (
         len(connection.fetchrow_calls)
         + len(connection.fetch_calls)
         + len(connection.execute_calls)
+        + len(connection.fetchval_calls)
         + len(connection.executemany_calls)
         == 15
     )
@@ -183,11 +200,10 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
     ]
 
     # Every copy in one statement, so the new conversation's activity is
-    # written once, not once a copy.
-    turn_sql, turn_args = connection.execute_calls[2]
+    # written once, not once a copy; the statement stamps them from its own time.
+    turn_sql, turn_args = connection.fetchval_calls[0]
     assert "INSERT INTO agent_jobs" in turn_sql
-    assert [sql for sql, _args in connection.execute_calls].count(turn_sql) == 1
-    assert turn_args[1:] == (operation["target_thread_id"], operation["user_id"])
+    assert turn_args[1:] == (operation["target_thread_id"], operation["user_id"], None)
     copied_turns = json.loads(turn_args[0])
     assert len(copied_turns) == 1000
     assert [row["ordinal"] for row in copied_turns] == list(range(1, 1001))
@@ -235,3 +251,51 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         False,
     )
     read_job.assert_awaited_once_with(connection, copied_turns[-1]["id"])
+
+
+async def test_finalize_session_fork_copies_a_longer_history_in_batches_from_one_time() -> None:
+    """Copies longer than one statement carries go in several, in order, from one time."""
+    operation, turns, messages = _history()
+    connection = _Connection(operation=operation, turns=turns, messages=messages)
+    repository = PostgresSessionForkRepository(cast("Any", _Pool(connection)))
+    read_job = AsyncMock(return_value={"id": "copied-anchor"})
+
+    with (
+        patch.object(session_fork_module, "_COPY_BATCH_CHARS", 20_000),
+        patch.object(session_fork_module, "read_job", read_job),
+    ):
+        await repository.finalize_session_fork(operation_id=operation["id"])
+
+    batches = [args for _sql, args in connection.fetchval_calls]
+    assert len(batches) > 1
+    assert all(len(args[0]) <= 20_000 for args in batches)
+    # The first batch is stamped from the time it is made, and the rest from
+    # the time it returned, so every copy is stamped after the one before.
+    assert [args[3] for args in batches] == [None] + [_MADE_AT] * (len(batches) - 1)
+    copied_turns = [row for args in batches for row in json.loads(args[0])]
+    assert [row["ordinal"] for row in copied_turns] == list(range(1, 1001))
+    assert copied_turns[0]["parent_job_id"] is None
+    assert [row["parent_job_id"] for row in copied_turns[1:]] == [
+        row["id"] for row in copied_turns[:-1]
+    ]
+    assert [row["fork_source_job_id"] for row in copied_turns] == [turn["id"] for turn in turns]
+    read_job.assert_awaited_once_with(connection, copied_turns[-1]["id"])
+
+
+def test_a_batch_of_copies_is_at_most_the_limit_unless_one_copy_is_longer() -> None:
+    """Batches keep the copies' order; a copy longer than the limit goes alone."""
+    copies: list[dict[str, Any]] = [
+        {"ordinal": ordinal, "task_prompt": "p" * 20} for ordinal in range(1, 6)
+    ]
+    copies[2]["task_prompt"] = "p" * 500
+    # The opening bracket, two copies, the comma between them and the closing one.
+    limit = 2 * len(json.dumps(copies[0])) + 3
+
+    batches = list(session_fork_module._copy_batches(copies, limit))
+
+    assert [[row["ordinal"] for row in json.loads(batch)] for batch in batches] == [
+        [1, 2],
+        [3],
+        [4, 5],
+    ]
+    assert [len(batch) <= limit for batch in batches] == [True, False, True]
