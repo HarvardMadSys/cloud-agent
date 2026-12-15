@@ -15,6 +15,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import due_stop, heartbeat_one
 from tests.support.follow_ups import append_follow_up
+from tests.support.session_forks import run_turn as _run_turn
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -275,6 +276,45 @@ async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == other["id"]
     assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is None
+
+
+@pytest.mark.parametrize("has_group", [False, True])
+async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
+    job_pool, job_store: Storage, has_group: bool
+):
+    """A success settles inside its group, so one without a group has no context to continue.
+
+    The follow-up is refused before anything is written, rather than given a
+    fabricated continuity; the same finished turn in its group takes it.
+    """
+    if has_group:
+        parent, claim, sandbox = await _reserve_shared_chat(job_store)
+        await _run_turn(job_store, parent, claim, sandbox)
+    else:
+        parent = await _create_job(job_store)
+        claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+        assert claim is not None and claim["id"] == parent["id"]
+        await _settled(job_pool, job_store, parent["id"])
+        assert await job_store.attempt_commands.transition(
+            job_id=parent["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            from_states=("running",),
+            to_state="succeeded",
+        )
+
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
+    )
+
+    latest = await job_store.conversation_queries.latest_turn(thread_id=parent["thread_id"])
+    assert latest is not None
+    if has_group:
+        assert follow_up is not None and follow_up.get("id") == latest["id"], follow_up
+        assert (latest["parent_job_id"], latest["state"]) == (parent["id"], "queued")
+    else:
+        assert follow_up == {"error": "sandbox_context_lost"}
+        assert (latest["id"], latest["state"]) == (parent["id"], "succeeded")
 
 
 @pytest.mark.parametrize("lost_field", ["context_status", "native_state"])
