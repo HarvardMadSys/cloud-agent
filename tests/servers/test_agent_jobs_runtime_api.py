@@ -43,6 +43,7 @@ from tests.support.owners import on_connection
 from cloud_agent.application.follow_ups import PreparedFollowUp
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
+from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
 
 pytestmark = pytest.mark.asyncio
 
@@ -281,6 +282,29 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
         assert row["cpu_usec_exclusive"] is None
         assert row["cpu_usec_shared"] is None
         assert row["mem_peak_exclusive_bytes"] is None
+
+
+async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_side(
+    client: AsyncClient, store: FakeStorage
+):
+    """The runner caps and flags; the server must not quietly cap a second time."""
+    job_id = await _create_job(client)
+    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
+    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
+
+    async def post(count: int) -> int:
+        calls = [
+            {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(count)
+        ]
+        response = await client.post(
+            f"/v1/agent/worker/jobs/{job_id}/resources",
+            json={"sampler_version": "shared-member-v1", "tool_calls": calls},
+            headers=auth,
+        )
+        return response.status_code
+
+    assert await post(MAX_TOOL_CALLS + 1) == 422
+    assert await post(MAX_TOOL_CALLS) == 200
 
 
 async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(

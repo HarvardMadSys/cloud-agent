@@ -75,6 +75,11 @@ def test_an_admin_change_accepts_whole_numbers_in_bounds_and_none_to_clear():
         ({"source_import_max_mib": 1.5}, "whole number"),
         ({"source_import_max_mib": True}, "whole number"),
         ({"source_import_max_mib": "4096"}, "whole number"),
+        ({"sandbox_cpu_millicores": 99}, "from 100 through 256000 millicores"),
+        ({"sandbox_cpu_millicores": 256001}, "from 100 through 256000 millicores"),
+        ({"sandbox_cpu_millicores": 1250.5}, "whole number"),
+        ({"sandbox_memory_mib": 127}, "from 128 through 1048576 MiB"),
+        ({"sandbox_memory_mib": 1048577}, "from 128 through 1048576 MiB"),
         ({"sandbox_disk_mib": -1}, "from 0 through 16777216 MiB"),
     ],
 )
