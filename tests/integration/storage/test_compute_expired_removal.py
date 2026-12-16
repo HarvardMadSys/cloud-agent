@@ -1,4 +1,4 @@
-"""The reconciler removes a server whose lease ran out, over the real store."""
+"""The reconciler removes a server that has ended, over the real store."""
 
 from __future__ import annotations
 
@@ -88,12 +88,13 @@ async def test_an_autoscaled_server_whose_lease_ran_out_leaves_the_pool_then_its
     assert await hosts.get_host(host="expired") is None
 
 
-async def test_a_server_released_before_its_lease_end_stays_for_an_administrator(
-    host_pool_store, hosts
+async def test_a_server_released_before_its_lease_end_goes_an_hour_after_its_release(
+    host_pool_db, host_pool_store, hosts
 ):
-    """An acknowledged release reports no lease end, so nothing shows it expired."""
+    """A release reports no lease end, so its commit is what the hour counts from."""
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="released")
     repo = host_pool_store.compute_resources
+    # What an acknowledged release records: gone, with no lease end.
     await repo.observe_allocation(
         allocation_id=allocation_id,
         observation={
@@ -103,7 +104,25 @@ async def test_a_server_released_before_its_lease_end_stays_for_an_administrator
         },
     )
 
-    await _reconciler(host_pool_store, hosts).schedule()
+    async def released_minutes_ago(minutes: int) -> None:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                """UPDATE agent_compute_allocations
+                   SET desired_state='absent',
+                       release_committed_at=NOW()-make_interval(mins => $2)
+                   WHERE id=$1""",
+                allocation_id,
+                minutes,
+            )
 
+    reconciler = _reconciler(host_pool_store, hosts)
+    await released_minutes_ago(50)
+    await reconciler.schedule()
     server = await repo.get_allocation(allocation_id)
     assert server is not None and server["expires_at"] is None
+
+    await released_minutes_ago(61)
+    await reconciler.schedule()
+
+    assert await repo.get_allocation(allocation_id) is None
+    assert await hosts.get_host(host="released") is None

@@ -1448,12 +1448,27 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["terminated", "absent"])
-async def test_a_server_whose_lease_ran_out_is_removed_once_its_provider_confirms_it_gone(
-    monkeypatch, state
+@pytest.mark.parametrize(
+    ("state", "expires", "released"),
+    [
+        ("terminated", NOW - timedelta(minutes=1), None),
+        ("absent", NOW - timedelta(minutes=1), None),
+        # A release reports no lease end, so the release itself is timed.
+        ("terminated", None, NOW - timedelta(minutes=61)),
+        ("terminated", NOW + timedelta(hours=4), NOW - timedelta(minutes=61)),
+    ],
+    ids=[
+        "lease-ran-out-terminated",
+        "lease-ran-out-absent",
+        "released-over-an-hour-ago",
+        "released-with-its-lease-end-ahead",
+    ],
+)
+async def test_a_server_is_removed_once_its_lease_ran_out_or_its_release_is_an_hour_old(
+    monkeypatch, state, expires, released
 ):
     h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(observed_state=state, expires_at=NOW - timedelta(minutes=1))
+    h.allocation.update(observed_state=state, expires_at=expires, release_committed_at=released)
 
     await h.reconciler.schedule()
 
@@ -1462,28 +1477,35 @@ async def test_a_server_whose_lease_ran_out_is_removed_once_its_provider_confirm
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("state", "expires", "known"),
+    ("state", "expires", "known", "released"),
     [
-        ("terminated", NOW + timedelta(hours=4), True),
-        ("terminated", NOW - timedelta(minutes=1), False),
-        # What a release leaves: its acknowledged DELETE reports no lease end.
-        ("terminated", None, True),
-        ("terminated", None, False),
-        ("ready", NOW - timedelta(minutes=1), True),
+        ("terminated", NOW + timedelta(hours=4), True, None),
+        ("terminated", NOW - timedelta(minutes=1), False, None),
+        ("terminated", None, True, NOW - timedelta(minutes=59)),
+        # A lease gone from the provider without a release: nothing says when it ended.
+        ("terminated", None, True, None),
+        ("terminated", None, False, None),
+        ("ready", NOW - timedelta(minutes=1), True, NOW - timedelta(hours=2)),
     ],
     ids=[
-        "ended-before-its-lease-end",
+        "ended-before-its-lease-end-without-a-release",
         "lease-end-not-known",
-        "released",
+        "released-within-the-hour",
+        "lease-gone-without-a-release",
         "no-lease",
         "not-confirmed-gone",
     ],
 )
-async def test_a_server_stays_until_its_lease_has_run_out_and_it_is_gone(
-    monkeypatch, state, expires, known
+async def test_a_server_stays_until_its_end_is_behind_it_and_it_is_gone(
+    monkeypatch, state, expires, known, released
 ):
     h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(observed_state=state, expires_at=expires, expiration_known=known)
+    h.allocation.update(
+        observed_state=state,
+        expires_at=expires,
+        expiration_known=known,
+        release_committed_at=released,
+    )
 
     await h.reconciler.schedule()
 
@@ -1540,7 +1562,7 @@ async def test_a_server_kept_for_the_same_reason_is_tried_less_often_and_reporte
             await pass_at(minutes)
         assert tries[7:] == [310, 320]
 
-    kept = [r.reason for r in caplog.records if r.getMessage() == "compute_expired_server_kept"]
+    kept = [r.reason for r in caplog.records if r.getMessage() == "compute_ended_server_kept"]
     assert kept == ["placement_pinned", "retained_groups_present"]
 
 
@@ -1550,13 +1572,13 @@ async def test_the_wait_of_a_kept_server_removed_meanwhile_is_dropped(monkeypatc
     h.allocation.update(observed_state="terminated", expires_at=NOW - timedelta(minutes=1))
     h.commands.remove_server.side_effect = StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
     await h.reconciler.schedule()
-    assert set(h.reconciler._expired_kept) == {"allocation-a"}
+    assert set(h.reconciler._ended_kept) == {"allocation-a"}
 
     # An administrator removes it before the next try.
     h.repository.list_allocations.return_value = []
     await h.reconciler.schedule()
 
-    assert h.reconciler._expired_kept == {}
+    assert h.reconciler._ended_kept == {}
 
 
 @pytest.mark.asyncio
