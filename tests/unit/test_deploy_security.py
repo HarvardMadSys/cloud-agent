@@ -310,3 +310,28 @@ def test_the_host_credential_is_held_by_the_runner_and_read_by_the_archive_relay
 def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:
     """A defaulted image name is how a host silently runs something else."""
     assert ":?" in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_IMAGE"]
+
+
+def test_no_control_plane_listener_believes_a_forwarded_address() -> None:
+    """Every uvicorn of the control plane runs with `--no-proxy-headers`.
+
+    uvicorn's default believes `X-Forwarded-For` from a loopback peer and
+    rewrites the client address before `get_client_ip` sees it, so the
+    deployment's own `AGENT_TRUST_PROXY_HEADERS` would no longer decide which
+    address the sign-in and mail limits count and the audit trail records.
+    """
+    control = REPO / "deploy/control-plane"
+    services = yaml.safe_load((control / "docker-compose.yml").read_text())["services"]
+    commands = [
+        service["command"]
+        for service in services.values()
+        if isinstance(service.get("command"), list) and service["command"][:1] == ["uvicorn"]
+    ]
+    dockerfile = (control / "Dockerfile").read_text()
+    cmd = re.search(r"^CMD (\[.*?\])\s*$", dockerfile, re.MULTILINE | re.DOTALL)
+    assert cmd is not None
+    commands.append(json.loads(cmd.group(1).replace("\\\n", "")))
+    assert len(commands) == 4, commands
+    for command in commands:
+        assert "--no-proxy-headers" in command, command
+        assert not any(arg.startswith("--forwarded-allow-ips") for arg in command), command

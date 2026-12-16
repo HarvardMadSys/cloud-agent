@@ -26,32 +26,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pools:
-    name: Pick runner pools
-    runs-on: [ubuntu-24.04]
-    permissions:
-      contents: read
-    outputs:
-      general: ${{ steps.pools.outputs.general }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pick runner pools
-        id: pools
-        uses: ./.github/actions/runner-pools
-        with:
-          token: ${{ secrets.RUNNER_POOLS_TOKEN }}
-
   sync:
     name: Fast-forward main to dev
-    needs: pools
-    # The `chameleon` pool when one of its runners is online, a hosted VM
-    # otherwise (.github/actions/runner-pools). Self-hosted was the only choice
-    # while the repository was private: hosted jobs are refused when Actions
-    # billing lapses, and the gateway lost 29 commits that way. Public, the
-    # standard hosted runners are free, so they are the fallback.
-    runs-on: ${{ fromJSON(needs.pools.outputs.general) }}
+    # A hosted VM, never the shared `chameleon` pool. This job holds a
+    # `contents: write` token, and those machines also run two other
+    # repositories' jobs under accounts in the docker group (root there), and
+    # reuse their workspaces: any of those jobs could read the token from the
+    # push's environment or plant a git hook in this workspace. The job needs
+    # nothing but git, and the standard hosted runners are free for a public
+    # repository.
+    runs-on: [ubuntu-24.04]
     steps:
       # The push is the one command that needs the token, so only the push is
       # given it. Persisted, it would sit in a credentials file that every git
@@ -66,10 +50,8 @@ jobs:
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # -B rather than a plain checkout: these runners reuse their
-          # workspace, so a local `main` left behind by an earlier run would be
-          # checked out at that run's commit instead of the freshly fetched
-          # remote tip.
+          # -B rather than a plain checkout: a local `main` must start at the
+          # freshly fetched remote tip, never at a branch something else left.
           git checkout -B main origin/main
           before="$(git rev-parse HEAD)"
           git merge --ff-only origin/dev

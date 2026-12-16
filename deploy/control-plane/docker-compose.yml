@@ -369,6 +369,8 @@ services:
       - uvicorn
       - cloud_agent.app:create_mcp_app
       - --factory
+      # As the Dockerfile's command: see there.
+      - --no-proxy-headers
       - --host
       - "0.0.0.0"
       - --port
@@ -425,6 +427,8 @@ services:
       - uvicorn
       - cloud_agent.app:create_github_relay_app
       - --factory
+      # As the Dockerfile's command: see there.
+      - --no-proxy-headers
       - --host
       - "0.0.0.0"
       - --port
@@ -494,6 +498,8 @@ services:
       - uvicorn
       - cloud_agent.app:create_model_relay_app
       - --factory
+      # As the Dockerfile's command: see there.
+      - --no-proxy-headers
       - --host
       - "0.0.0.0"
       - --port
