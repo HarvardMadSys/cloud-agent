@@ -334,7 +334,12 @@ and fails instead. Provision every machine before it takes jobs, and again when
 a job needs something new. `sudo deploy/ci-runner/provision.sh` installs the
 job tools, Chromium's runtime libraries, Docker with buildx and compose, the
 vhost modules and Kata at its pinned version, puts the runner accounts in the
-`docker` group, and installs the job-started hook described below. It never
+`docker` group, and installs the job-started hook described below. The group
+makes an account root, so only the accounts you vouch for get it: each one you
+name with `--runner-user`, and the account of each runner service. A runner
+directory found under `/home` is no such evidence, since any account can make
+one; the report names its owner if that account lacks the group, for you to
+name if it does run a runner. It never
 restarts Docker or a runner, so it is safe on a busy machine; a runner picks up
 its new group and hook when it next starts, so restart each one once it is
 idle. `deploy/ci-runner/provision.sh --check` changes nothing: it reports what

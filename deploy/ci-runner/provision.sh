@@ -30,15 +30,23 @@
 #     Docker's own packages where Docker CE is already installed;
 #   * the vhost modules a Kata VM needs, and Kata itself through
 #     deploy/host/setup_kata_runtime.sh, at the version that script pins;
-#   * membership of the `docker` group for every runner account it finds or
-#     is given (a runner picks the group up when it next restarts);
+#   * membership of the `docker` group, which makes an account root here, for
+#     the runner accounts the operator vouched for and no other: every
+#     --runner-user, and the User= of every runner service `svc.sh install`
+#     created (a runner picks the group up when it next restarts). A runner
+#     directory found under /home is no such evidence, since any account can
+#     make one: the report names its owner if that account lacks the group, to
+#     be passed with --runner-user if it really runs a runner;
 #   * the job-started hook deploy/ci-runner/job-started.sh, root's alone at
 #     /usr/local/libexec/ci-runner/job-started.sh, named as
 #     ACTIONS_RUNNER_HOOK_JOB_STARTED in the .env of every runner it finds
-#     (a runner reads its .env when it next restarts). The hook refuses every
-#     job for a pull request from another repository: the docker group makes
-#     a job root here, and until the organization's runner groups keep fork
-#     pull requests off this fleet (issue #464), nothing else does.
+#     (a runner reads its .env when it next restarts). Root never writes
+#     through a path another account can change: in a runner directory that
+#     account controls, the .env is rewritten as that account (setpriv). The
+#     hook refuses every job for a pull request from another repository: the
+#     docker group makes a job root here, and until the organization's runner
+#     groups keep fork pull requests off this fleet (issue #464), nothing else
+#     does.
 #
 # Deliberately left alone: Node, Python versions and uv come from the setup
 # actions into each runner's own tool cache, and one of the other repositories
@@ -198,10 +206,11 @@ docker_source() {
   fi
 }
 
-# Runner accounts: the services `svc.sh install` created, any runner directory
-# under /home, and every --runner-user. Root reaches Docker without the group.
+# Runner accounts the operator vouched for, the only ones granted the docker
+# group: every --runner-user, and the account of every service `svc.sh install`
+# created, which took root to create. Root reaches Docker without the group.
 runner_users() {
-  local unit user marker
+  local unit user
   {
     printf '%s\n' "${RUNNER_USERS[@]}"
     if command -v systemctl >/dev/null; then
@@ -210,12 +219,22 @@ runner_users() {
         printf '%s\n' "${user:-root}"
       done < <(systemctl list-units --type=service --all --plain --no-legend 'actions.runner.*' 2>/dev/null || true)
     fi
-    for marker in "${ROOT}"/home/*/actions-runner*/.runner "${ROOT}"/home/*/*/actions-runner*/.runner; do
-      if [[ -e "$marker" ]]; then
-        stat -c %U "$(dirname "$marker")"
-      fi
-    done
   } | awk 'NF && $0 != "root" && !seen[$0]++'
+}
+
+# The owners of the runner directories under /home that no account above
+# accounts for. Any account can make such a directory, so the report names
+# these and the install never grants them anything.
+found_runner_owners() {
+  local marker
+  for marker in "${ROOT}"/home/*/actions-runner*/.runner "${ROOT}"/home/*/*/actions-runner*/.runner; do
+    if [[ -e "$marker" ]]; then
+      stat -c %U "$(dirname "$marker")" || true
+    fi
+  done | NAMED="$(runner_users)" awk '
+    BEGIN { n = split(ENVIRON["NAMED"], list, "\n"); for (i = 1; i <= n; i++) seen[list[i]] = 1 }
+    NF && $0 != "root" && !seen[$0]++
+  '
 }
 
 in_docker_group() {
@@ -270,6 +289,36 @@ hook_setting() {
 root_only() {
   [[ "$(stat -c %U "$1" 2>/dev/null)" == root ]] &&
     [[ -z "$(find "$1" -maxdepth 0 -perm /022 2>/dev/null)" ]]
+}
+
+# The one account that controls what the path to directory $1 leads to, the
+# account a write into it must run as: root when every directory on the path,
+# from / down, is root's alone; otherwise the one other account that owns
+# directories on it, the rest being root's alone. Fails, printing nothing, on
+# a symlink, a `.` or `..`, a directory others may write to that root owns, or
+# directories of two accounts: no single account could write there safely.
+path_account() {
+  local rest="${1#"$ROOT"}" dirs=("${ROOT:-/}") path="$ROOT" part parts owner account=root
+  [[ "$rest" == /* ]] || return 1
+  IFS=/ read -r -a parts <<<"$rest"
+  for part in "${parts[@]}"; do
+    [[ -n "$part" ]] || continue
+    [[ "$part" != . && "$part" != .. ]] || return 1
+    path+="/${part}"
+    dirs+=("$path")
+  done
+  for path in "${dirs[@]}"; do
+    [[ ! -L "$path" && -d "$path" ]] || return 1
+    owner="$(stat -c %U "$path" 2>/dev/null)" || return 1
+    if [[ "$owner" == root ]]; then
+      [[ -z "$(find "$path" -maxdepth 0 -perm /022 2>/dev/null)" ]] || return 1
+    elif [[ "$account" == root ]]; then
+      account="$owner"
+    elif [[ "$owner" != "$account" ]]; then
+      return 1
+    fi
+  done
+  printf '%s' "$account"
 }
 
 # ── Install ──────────────────────────────────────────────────────────────
@@ -329,16 +378,73 @@ grant_docker() {
 }
 
 # A runner's .env with the hook named on its last line and every other line
-# kept as it was.
+# kept as it was. Fails if the .env cannot be read.
 env_with_hook() {
   if [[ -f "$1" ]]; then
-    awk -v name="$HOOK_SETTING" 'substr($0, 1, index($0, "=") - 1) != name' "$1"
+    awk -v name="$HOOK_SETTING" 'substr($0, 1, index($0, "=") - 1) != name' "$1" || return 1
   fi
   printf '%s=%s\n' "$HOOK_SETTING" "$HOOK_PATH"
 }
 
+# Names the hook in the .env of runner directory $1, as whichever account runs
+# it, and says what it did: `irregular` (the .env is a symlink or not a regular
+# file, so it was left alone), `unchanged`, or `named` and the hook the .env
+# named before. Renamed into place, so the runner never reads half a file. With
+# `chown` as $2, which only root in a directory root alone controls passes, the
+# new .env keeps its account; otherwise the account writing it is its owner.
+name_hook_in_env() {
+  local runner="$1" env="$1/.env" new previous
+  if [[ -L "$env" || (-e "$env" && ! -f "$env") ]]; then
+    printf 'irregular\n'
+    return 0
+  fi
+  if [[ -f "$env" ]] && env_with_hook "$env" | cmp -s - "$env"; then
+    printf 'unchanged\n'
+    return 0
+  fi
+  previous="$(hook_setting "$env")" || return 1
+  new="$(mktemp "${runner}/.env.XXXXXX")" || return 1
+  if ! {
+    env_with_hook "$env" >"$new" &&
+      if [[ -f "$env" ]]; then chmod --reference="$env" "$new"; else chmod 0644 "$new"; fi &&
+      if [[ "${2:-}" == chown ]]; then
+        if [[ -f "$env" ]]; then chown --reference="$env" "$new"; else chown --reference="$runner" "$new"; fi
+      fi &&
+      mv -fT "$new" "$env"
+  }; then
+    rm -f "$new"
+    return 1
+  fi
+  printf 'named %s\n' "$previous"
+}
+
+# name_hook_in_env for runner directory $2 as account $1, the one
+# path_account names. Root writes only where no other account can change what
+# a path leads to: elsewhere a symlink swapped in between two of its steps
+# would have root write into, and chown to that account, any file on the
+# machine. So in a directory a runner account controls, that account rewrites
+# its own .env, through setpriv, running nothing of root's but the code above.
+name_hook_as() {
+  local account="$1" runner="$2" gid
+  if [[ "$account" == root ]]; then
+    name_hook_in_env "$runner" chown
+    return
+  fi
+  gid="$(getent passwd "$account" | cut -d: -f4)" || return 1
+  [[ "$gid" =~ ^[0-9]+$ ]] || return 1
+  # The child shell expands its own "$1": the runner directory.
+  # shellcheck disable=SC2016
+  (
+    cd / &&
+      setpriv --reuid="$account" --regid="$gid" --init-groups -- \
+        env -u BASH_ENV -u ENV bash -c \
+        "$(declare -p HOOK_SETTING HOOK_PATH; declare -f env_with_hook hook_setting name_hook_in_env)"'
+        name_hook_in_env "$1"' name-hook-in-env "$runner"
+  )
+}
+
 install_hook() {
-  local dir="${HOOK_FILE%/*}" new runner env previous named=()
+  local dir="${HOOK_FILE%/*}" new runner env account outcome named=()
   [[ -r "$HOOK_SOURCE" ]] || die "${HOOK_SOURCE} is missing: run this from a checkout of the repository"
   mkdir -p "$dir"
   chown root:root "$dir"
@@ -358,29 +464,26 @@ install_hook() {
   while read -r runner; do
     [[ -n "$runner" ]] || continue
     env="${runner}/.env"
-    if [[ -L "$env" || (-e "$env" && ! -f "$env") ]]; then
-      warn "${env} is not a regular file, so it was left alone: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
+    if ! account="$(path_account "$runner")"; then
+      warn "no single account controls the path to ${runner} (a symlink, a root directory others may write to, or directories of two accounts are on it), so its .env was left alone: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
       continue
     fi
-    if [[ -f "$env" ]] && env_with_hook "$env" | cmp -s - "$env"; then
+    if ! outcome="$(name_hook_as "$account" "$runner")"; then
+      warn "could not rewrite ${env} as ${account}, who controls ${runner}: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
       continue
     fi
-    previous="$(hook_setting "$env")"
-    new="$(mktemp "${runner}/.env.XXXXXX")"
-    env_with_hook "$env" >"$new"
-    # The runner account keeps its .env: the runner's own env.sh edits it.
-    if [[ -f "$env" ]]; then
-      chmod --reference="$env" "$new"
-      chown --reference="$env" "$new"
-    else
-      chmod 0644 "$new"
-      chown --reference="$runner" "$new"
-    fi
-    mv -fT "$new" "$env"
-    named+=("$runner")
-    if [[ -n "$previous" && "$previous" != "$HOOK_PATH" ]]; then
-      warn "${env} named another job-started hook, ${previous}; it now names ${HOOK_PATH}"
-    fi
+    case "$outcome" in
+      irregular)
+        warn "${env} is not a regular file, so it was left alone: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
+        ;;
+      "named "*)
+        named+=("$runner")
+        outcome="${outcome#named }"
+        if [[ -n "$outcome" && "$outcome" != "$HOOK_PATH" ]]; then
+          warn "${env} named another job-started hook, ${outcome}; it now names ${HOOK_PATH}"
+        fi
+        ;;
+    esac
   done < <(runner_dirs)
   if ((${#named[@]})); then
     warn "named the job-started hook in the .env of ${named[*]}; a runner reads its .env only when it starts, so restart them (./svc.sh stop && ./svc.sh start) once idle"
@@ -496,6 +599,16 @@ check_runner_users() {
       problem "runner account ${user} is not in the docker group"
     fi
   done < <(runner_users)
+  # Never granted by the install: no one vouched for these accounts.
+  while read -r user; do
+    [[ -n "$user" ]] || continue
+    found=1
+    if in_docker_group "$user"; then
+      log "runner account ${user} is in the docker group"
+    else
+      problem "runner account ${user} is not in the docker group, and was not named: it owns a runner directory under /home, which any account can make. If it does run a runner, re-run the install with --runner-user ${user}"
+    fi
+  done < <(found_runner_owners)
   ((found)) || warn "found no runner account; name it with --runner-user to check its docker group"
 }
 
@@ -542,7 +655,7 @@ check_disk() {
   done
   while read -r path; do
     [[ -n "$path" && -d "${ROOT}${path}" ]] && paths+=("${ROOT}${path}")
-  done < <(runner_users | while read -r user; do getent passwd "$user" | cut -d: -f6; done)
+  done < <({ runner_users && found_runner_owners; } | while read -r user; do getent passwd "$user" | cut -d: -f6; done)
   ((${#paths[@]})) || paths+=("${ROOT}/")
   for path in "${paths[@]}"; do
     line="$(df -P -B1G "$path" 2>/dev/null | awk 'NR == 2 { print $2, $4, $6 }')"
@@ -586,8 +699,8 @@ cmd_check() {
 
 # ── Arguments ────────────────────────────────────────────────────────────
 
-# Lines 2-52 are the header above `set -Eeuo pipefail`.
-usage() { sed -n '2,52p' "$0"; }
+# Lines 2-60 are the header above `set -Eeuo pipefail`.
+usage() { sed -n '2,60p' "$0"; }
 
 MODE=install
 while (($#)); do
