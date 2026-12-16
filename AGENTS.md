@@ -513,7 +513,9 @@ sixteen) to every admitted owner alike, with no setup on their part
   calls, matched whole, with only the query parameters those CLIs send. A
   request whose body names a model, a token count included, goes on only for
   a model the connection lists and an agent can use there, and names no
-  other. The relay refuses any credential but its own placeholder, so no
+  other. A body goes on only as JSON, typed `application/json` whatever the
+  CLI said; one sent as another type is refused, so no gateway reads it as a
+  form naming another model. The relay refuses any credential but its own placeholder, so no
   sandbox presents a provider key here, and sends the key the way the
   connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
   bearer token otherwise), however the CLI carried its placeholder; on the one

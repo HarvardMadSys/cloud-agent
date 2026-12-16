@@ -3694,7 +3694,11 @@ otherwise answered `403 model_not_allowed`. Of a request's query it forwards
 only what the CLIs send there (`beta=true`, and a listing's `limit`,
 `after_id` and `before_id`), written out again from the values it checked, and
 answers any other parameter with `400 query_not_allowed`: a gateway may read a
-`model` there over the body's. The key goes as the connection's check sent it,
+`model` there over the body's. A request body goes on only as JSON: sent as
+`application/json`, with any parameters, or with no type, it reaches the
+provider typed `application/json` whatever the CLI said, and sent as any other
+type it is answered `415 unsupported_media_type`, since a gateway may read a
+form's `model` where the relay read the JSON's. The key goes as the connection's check sent it,
 `x-api-key` to Anthropic's API and a bearer token to everything else,
 whichever header the CLI used. The one exception is the model listing when the
 Base URL ends in `/v1`, where both APIs list at the same path: there the key
