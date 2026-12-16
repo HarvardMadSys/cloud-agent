@@ -614,8 +614,10 @@ a deployment may turn it on
   memory, never from a chat without a repository
   ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). The claim
   tells the host whether to read the notes, and the import checks the switch
-  again. A note holding a claim secret is not sent, and text with a credential
-  pattern is not imported.
+  again. The notes are the whole sandbox group's: a note holding a secret
+  given to any live member of the group is not sent, and text with a
+  credential pattern, a credential this deployment mints or a value assigned
+  to a `*TOKEN`, `*KEY`, `*SECRET` or `*PASSWORD` name is not imported.
 - Accepted unless the owner turns it off: anything that runs as the member can
   write a note, and it becomes a memory that the owner's later tasks in that
   repository receive, as data without system authority. The repository's own

@@ -13,11 +13,20 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent import settings
+from cloud_agent.accounts.tokens import new_browser_token, new_session_token
 from cloud_agent.api import native_memories as native_memories_api
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.agent_memory import NativeMemory
 from cloud_agent.memory.native_memory import native_memories, native_memory_digest, note_memory
-from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
+from cloud_agent.tokens import (
+    ENV_SIGNING_SECRET,
+    MINTED_CREDENTIAL_PREFIXES,
+    mint_host_token,
+    mint_residency_github_token,
+    mint_residency_mcp_token,
+    mint_residency_model_token,
+    mint_worker_token,
+)
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_MAX_NOTE_BYTES,
     NATIVE_MEMORY_MAX_NOTES,
@@ -82,6 +91,65 @@ def test_a_long_paragraph_gives_its_first_sentence_then_the_description() -> Non
 def test_a_note_with_a_credential_anywhere_makes_no_memory(secret: str) -> None:
     assert note_memory(f"Use pnpm.\n\n**Why:** {secret}\n") is None
     assert note_memory(f"---\ndescription: {secret}\n---\nUse pnpm.\n") is None
+
+
+_MINTERS = {
+    "ajt": lambda: mint_worker_token(job_id="ajob_9", attempt_id=1, lease_generation=1),
+    "aht": lambda: mint_host_token(host="host-1"),
+    "amr": lambda: mint_residency_mcp_token(thread_id="athr_9", residency_generation=2),
+    "agh": lambda: mint_residency_github_token(thread_id="athr_9", residency_generation=2),
+    "amd": lambda: mint_residency_model_token(thread_id="athr_9", residency_generation=2),
+    "cals1": new_session_token,
+    "browser": new_browser_token,
+}
+
+
+def test_every_minted_credential_kind_has_a_case_here() -> None:
+    assert set(MINTED_CREDENTIAL_PREFIXES) <= set(_MINTERS)
+
+
+@pytest.mark.parametrize("kind", sorted(_MINTERS))
+def test_a_note_holding_a_credential_this_deployment_mints_makes_no_memory(
+    kind: str, monkeypatch
+) -> None:
+    # A sibling member's credential, which the settling turn's host does not
+    # hold and so cannot withhold: the import refuses it by its format.
+    monkeypatch.setattr(settings, "_values", None)
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "native-memory-test-minted-credential-secret")
+    credential = _MINTERS[kind]()
+    assert note_memory(f"Use pnpm.\n\n**Why:** the relay takes {credential} here.\n") is None
+    assert note_memory(f"Call the relay with {credential}.\n") is None
+    assert note_memory(f"---\ndescription: {credential}\n---\nFix this PR.\n") is None
+    # Emphasis split across the credential is no way around the check.
+    prefix, rest = credential.split(".", 1)
+    assert note_memory(f"Call the relay with {prefix}.**{rest}**.\n") is None
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "MCP_TOKEN=abcdef0123",
+        "export GITHUB_TOKEN=abcdef0123",
+        "OPENAI_API_KEY = abcdef0123",
+        "DB_PASSWORD='hunter22'",
+        '"CLIENT_SECRET": "abcdef0123"',
+        "SIGNING_KEY: abcdef0123",
+        "relay_token: abcdef0123",
+    ],
+)
+def test_a_note_assigning_a_secret_named_value_makes_no_memory(assignment: str) -> None:
+    assert note_memory(f"Start the relay with `{assignment}`.\n") is None
+    assert note_memory(f"Use pnpm.\n\n**How to apply:** {assignment}\n") is None
+
+
+def test_ordinary_notes_about_keys_and_tokens_still_make_memories() -> None:
+    for text in (
+        "Key: the primary id is a UUID.",
+        "Rotate the deploy key yearly.",
+        "Tokens are counted by the model relay.",
+        "Build for amd64 and arm64.",
+    ):
+        assert note_memory(text) == text
 
 
 def test_only_claude_code_notes_make_memories_one_per_note_in_order() -> None:
