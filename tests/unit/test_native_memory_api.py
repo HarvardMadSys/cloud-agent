@@ -173,8 +173,14 @@ def test_ordinary_notes_about_keys_and_tokens_still_make_memories() -> None:
         "Rotate the deploy key yearly.",
         "Tokens are counted by the model relay.",
         "Build for amd64 and arm64.",
+        "PRIMARY KEY: id",
     ):
         assert note_memory(text) == text
+    # A capitalised word before a bare ``KEY:`` is prose, not a variable's
+    # name. This note is still refused, by the pattern the memory tools apply
+    # to every memory (``api key:`` followed by anything), not by this one.
+    assert ASSIGNED_SECRET.search("API KEY: in the team vault") is None
+    assert ASSIGNED_SECRET.search("PRIMARY KEY: id") is None
 
 
 def test_only_claude_code_notes_make_memories_one_per_note_in_order() -> None:

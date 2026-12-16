@@ -112,7 +112,8 @@ the memory tools refuse, a credential this deployment mints (a worker, host,
 residency or session credential, by the prefixes their minters use:
 `MINTED_CREDENTIAL_PREFIXES` and `cals1.`), or a value assigned to a name
 ending in `TOKEN`, `KEY`, `SECRET` or `PASSWORD`: any value for a name in
-capitals (`MCP_TOKEN=...`), and for a name with an underscore after `=` only
+capitals that is one word with something before the suffix (`MCP_TOKEN=...`,
+not the bare `KEY:` of `PRIMARY KEY: id`), and for a name with an underscore after `=` only
 a value that looks like a secret (16 or more token characters with a digit),
 so code such as `key=len` or `primary_key=True` is still imported. This holds
 for a member whose own launch the sandbox manager no longer knows, such as one
