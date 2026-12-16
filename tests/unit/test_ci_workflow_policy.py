@@ -495,6 +495,18 @@ exit 0
 """
 
 
+def test_sync_main_pushes_from_a_hosted_runner_alone() -> None:
+    """The one job with a `contents: write` token never runs on the shared fleet.
+
+    The `chameleon` machines also run other repositories' jobs, as accounts in
+    the docker group, in reused workspaces: any of them could read the push's
+    environment or leave a git hook for it.
+    """
+    jobs = yaml.safe_load(WORKFLOW.with_name("sync-main.yml").read_text())["jobs"]
+    assert jobs["sync"]["runs-on"] == ["ubuntu-24.04"]
+    assert all(job.get("runs-on") == ["ubuntu-24.04"] for job in jobs.values())
+
+
 def test_sync_main_hands_its_token_to_the_push_alone(tmp_path: Path) -> None:
     """The fast-forward pushes with the header checkout would have persisted.
 
