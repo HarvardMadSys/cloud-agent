@@ -80,6 +80,8 @@ from cloud_agent_host.terminal_session import (
 )
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
+pytestmark = pytest.mark.usefixtures("no_docker_daemon")
+
 
 def test_generation_zero_is_limited_to_fenced_group_stop_requests():
     with pytest.raises(ValueError, match="generation zero requires"):
@@ -517,11 +519,10 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
 
 
 @pytest.mark.asyncio
-async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
+async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monkeypatch):
     supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
     roots: list[object] = []
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
         backend, "preflight", lambda *, workdir_root=None: roots.append(workdir_root)
     )
@@ -530,12 +531,9 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
     )
-    try:
-        async with app.router.lifespan_context(app):
-            assert roots == [None]
-            assert supervisor.started is True
-    finally:
-        monkeypatch.undo()
+    async with app.router.lifespan_context(app):
+        assert roots == [None]
+        assert supervisor.started is True
     assert supervisor.closed is True
     assert supervisor.shutdown_stopped is False
 

@@ -15,6 +15,7 @@ from cloud_agent.schemas import (
     WorkerToolCallResources,
 )
 from cloud_agent_host.observe.tool_windows import (
+    MAX_TOOL_CALLS,
     TOOL_MARK_FILE,
     TOOL_MARK_HELPER,
     TOOL_MARK_SANDBOX_PATH,
@@ -108,6 +109,15 @@ def test_a_process_that_has_not_exited_cannot_carry_exit_counters():
     with pytest.raises(ValueError):
         WorkerProcessObservation(**values)
     assert WorkerProcessObservation(**{**values, "observed_exit": True}).cpu_usec == 15_000
+
+
+def test_the_worker_schema_takes_a_process_that_touched_every_call_the_runner_keeps():
+    """The runner keeps at most MAX_TOOL_CALLS calls, and one process may touch them all."""
+    seqs = list(range(1, MAX_TOOL_CALLS + 1))
+    process = WorkerProcessObservation(
+        process_seq=1, uid=0, pid=2, tgid=2, comm="sh", started_offset_ms=0, tool_call_seqs=seqs
+    )
+    assert process.tool_call_seqs == seqs
 
 
 @pytest.mark.parametrize(
