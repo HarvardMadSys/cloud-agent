@@ -26,6 +26,15 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Known fake assignments the sandbox-memory secret filter must refuse (tests/unit/test_native_memory_api.py)."
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = [
+  '''^sk-live-0123456789abcdef$''',
+  '''^amr0123456789abcdefgh$''',
+]
+
+[[allowlists]]
 description = "Known fake MCP signing secret in the end-to-end chain test."
 regexTarget = "line"
 regexes = [
