@@ -291,11 +291,11 @@ GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main` and authorized manual
 dispatches prefer the self-hosted pools: the first job of each workflow asks
-the API whether a `chameleon` or `image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
-when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
-(Administration: read); without it the general jobs use `chameleon` without
-asking and the ARM64 jobs run hosted. CI's runner and
-tunnel image cells and Real-Kata qualification use `chameleon` only. The
+the API whether a `chameleon` or `image-verify-arm64` runner is online, and
+jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm` when none is. Listing
+runners needs the `RUNNER_POOLS_TOKEN` secret (Administration: read); without
+it the general jobs use `chameleon` without asking and the ARM64 jobs run
+hosted. CI's runner and tunnel image cells and Real-Kata qualification use `chameleon` only. The
 sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
 every event: the sandbox build, the image loaded uncompressed and the copies
 its tests make outgrow the pool's smaller machines. CI holds no
@@ -339,9 +339,10 @@ vhost modules and Kata at its pinned version, puts the runner accounts in the
 makes an account root, so only the accounts you vouch for get it: each one you
 name with `--runner-user`, and the account of each runner service. A runner
 directory found under `/home` is no such evidence, since any account can make
-one; the report names its owner if that account lacks the group, for you to
-name if it does run a runner. It never
-restarts Docker or a runner, so it is safe on a busy machine; a runner picks up
+one; the report names its owner, for you to name if it does run a runner.
+Earlier versions granted the group to any such owner, so the report also counts
+one that already has it as a problem: name it, or remove it with
+`gpasswd -d <account> docker`. It never restarts Docker or a runner, so it is safe on a busy machine; a runner picks up
 its new group and hook when it next starts, so restart each one once it is
 idle. `deploy/ci-runner/provision.sh --check` changes nothing: it reports what
 the machine still lacks, a missing `/dev/kvm`, less than 40 GiB of free disk or

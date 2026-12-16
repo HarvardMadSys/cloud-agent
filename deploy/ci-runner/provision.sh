@@ -439,7 +439,7 @@ name_hook_as() {
       setpriv --reuid="$account" --regid="$gid" --init-groups -- \
         env -u BASH_ENV -u ENV bash -c \
         "$(declare -p HOOK_SETTING HOOK_PATH; declare -f env_with_hook hook_setting name_hook_in_env)"'
-        name_hook_in_env "$1"' name-hook-in-env "$runner"
+        name_hook_in_env "$1"' name-hook-in-env "$runner" </dev/null
   )
 }
 
@@ -467,6 +467,9 @@ install_hook() {
     if ! account="$(path_account "$runner")"; then
       warn "no single account controls the path to ${runner} (a symlink, a root directory others may write to, or directories of two accounts are on it), so its .env was left alone: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
       continue
+    fi
+    if [[ "$account" != root && -n "$(find "$runner" -maxdepth 0 -perm /022 2>/dev/null)" ]]; then
+      warn "${runner} is writable by accounts other than ${account}, which can then replace its .env: make it ${account}'s alone (chmod go-w)"
     fi
     if ! outcome="$(name_hook_as "$account" "$runner")"; then
       warn "could not rewrite ${env} as ${account}, who controls ${runner}: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
@@ -604,7 +607,7 @@ check_runner_users() {
     [[ -n "$user" ]] || continue
     found=1
     if in_docker_group "$user"; then
-      log "runner account ${user} is in the docker group"
+      problem "runner account ${user} is in the docker group but was not named: it owns a runner directory under /home, which any account can make, and an older install granted the group to any such owner. If it does run a runner, re-run the install with --runner-user ${user}; otherwise remove it with: gpasswd -d ${user} docker"
     else
       problem "runner account ${user} is not in the docker group, and was not named: it owns a runner directory under /home, which any account can make. If it does run a runner, re-run the install with --runner-user ${user}"
     fi

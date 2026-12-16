@@ -433,7 +433,7 @@ def _provisioned(
 ) -> Host:
     """A machine that already has everything, unless an argument takes it away."""
     installed = [_resolved(name) for name in CHROMIUM] + ["docker-buildx", "docker-compose-v2"]
-    return Host(
+    host = Host(
         tmp_path,
         kvm=kvm,
         vsock=vsock,
@@ -442,7 +442,11 @@ def _provisioned(
         runner_groups=runner_groups,
         kata_check=kata_check,
         hook=True,
+        # Its runner is a service of that account, which vouches for it.
+        unit_user=RUNNER,
     )
+    host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
+    return host
 
 
 def test_a_provisioned_machine_reports_ready(tmp_path: Path) -> None:
@@ -558,7 +562,7 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
 
 def test_install_takes_docker_ces_own_plugins_where_docker_ce_is_installed(tmp_path: Path) -> None:
     host = Host(tmp_path, docker="docker-ce")
-    result = host.run("--min-free-gib", "0")
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     installs = host.installs()
     assert installs[-2:] == ["docker-buildx-plugin", "docker-compose-plugin"]
@@ -587,7 +591,7 @@ def test_install_grants_docker_to_a_named_runner_account(tmp_path: Path) -> None
         groups.write("ci-runner:ci-runner\nroot:root\n")
     # A runner service started without a User= runs as root, which needs no group.
     host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
-    result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
+    result = host.run("--runner-user", "ci-runner", "--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "usermod -aG docker ci-runner" in host.calls
     assert f"usermod -aG docker {RUNNER}" not in host.calls
@@ -622,6 +626,35 @@ def test_install_grants_docker_only_to_accounts_the_operator_vouched_for(tmp_pat
     assert _as_runner(host.calls) == 1
 
 
+def test_the_report_names_an_unvouched_account_that_already_has_docker(tmp_path: Path) -> None:
+    """An older install granted the group to any runner directory's owner.
+
+    Such an account may have made the directory only to get root, so the report
+    says how to vouch for it or take the group away, rather than calling it fine.
+    """
+    host = _provisioned(tmp_path)
+    host.units.write_text("")
+    result = host.run("--check", "--min-free-gib", "0")
+    assert result.returncode == 1
+    assert (
+        f"PROBLEM: runner account {RUNNER} is in the docker group but was not named"
+        in result.stdout
+    )
+    assert f"gpasswd -d {RUNNER} docker" in result.stdout
+    assert f"--runner-user {RUNNER}" in result.stdout
+
+
+def test_install_warns_when_others_can_write_a_runner_accounts_directory(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    host.runner.chmod(0o777)
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{host.runner} is writable by accounts other than {RUNNER}" in result.stderr
+    # Still named, as the account itself.
+    assert (host.runner / ".env").read_text() == f"{HOOK_LINE}\n"
+    assert _as_runner(host.calls) == 1
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
@@ -649,7 +682,7 @@ def test_install_names_the_job_started_hook_once_and_keeps_the_rest_of_the_env(
     env = host.runner / ".env"
     env.write_text("LANG=C.UTF-8\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/cleanup.sh\nTZ=UTC\n")
     env.chmod(0o640)
-    result = host.run("--min-free-gib", "0")
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     # One line for the hook, last, where the runner reads the value that wins.
     assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
@@ -661,7 +694,7 @@ def test_install_names_the_job_started_hook_once_and_keeps_the_rest_of_the_env(
 
     # Again: the same file, and nothing for anyone to restart.
     before = env.stat()
-    again = host.run("--min-free-gib", "0")
+    again = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert again.returncode == 0, again.stdout + again.stderr
     assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
     assert env.stat().st_ino == before.st_ino
@@ -687,7 +720,7 @@ def test_install_names_the_hook_for_a_service_and_a_named_accounts_runners(
     host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
     with host.groups.open("a") as groups:
         groups.write("ci-runner:ci-runner docker\n")
-    result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
+    result = host.run("--runner-user", "ci-runner", "--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     for runner in (host.runner, service, named):
         assert (runner / ".env").read_text() == f"{HOOK_LINE}\n", runner
