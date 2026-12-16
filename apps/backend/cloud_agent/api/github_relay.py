@@ -71,8 +71,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
-from starlette.background import BackgroundTask
+from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
@@ -83,6 +82,7 @@ from cloud_agent.api._github_relay_limits import (
     RelayLimits,
     RelaySlot,
 )
+from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import text_setting
@@ -874,9 +874,10 @@ async def _forward(
             if name.lower() not in {"content-encoding", "content-length"}
         }
         return Response(body, status_code=answer.status_code, headers=headers)
-    return StreamingResponse(
+    # Given back however the answer ends, a stream GitHub breaks off included.
+    return RelayedAnswer(
         answer.aiter_raw(),
         status_code=answer.status_code,
         headers=_downstream_headers(answer),
-        background=BackgroundTask(close),
+        on_end=close,
     )

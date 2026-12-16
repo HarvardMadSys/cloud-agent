@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gc
 import gzip
 import json
 import os
@@ -1166,3 +1167,37 @@ async def test_a_request_github_could_not_be_reached_for_gives_its_place_back():
     )
     assert response.status_code == 502
     assert limits.in_flight == 0
+
+
+async def test_an_answer_github_breaks_off_gives_its_place_back_at_once():
+    """Starlette runs no background task once the body raised; the place is given back anyway."""
+    limits = RelayLimits()
+    closed = asyncio.Event()
+
+    class _Broken(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"first"
+            raise httpx.ReadError("GitHub went away")
+
+        async def aclose(self) -> None:
+            closed.set()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "application/json"}, stream=_Broken())
+
+    gc.disable()
+    try:
+        with pytest.raises(httpx.ReadError):
+            await _send(
+                _Store(),
+                _GitHub(),
+                "GET",
+                "https://api.github.com/repos/owner/repo/pulls",
+                auth=f"token {_placeholder()}",
+                upstream=github_relay.relay_client(httpx.MockTransport(handle)),
+                limits=limits,
+            )
+        assert limits.in_flight == 0
+        assert closed.is_set()
+    finally:
+        gc.enable()

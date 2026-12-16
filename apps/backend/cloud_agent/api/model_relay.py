@@ -104,7 +104,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 
 from cloud_agent.api._model_relay_charges import (
     Charge,
@@ -122,6 +122,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayBusy,
     RelayLimits,
 )
+from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
@@ -148,8 +149,6 @@ from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
-
-    from starlette.types import Receive, Scope, Send
 
     from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
@@ -664,7 +663,7 @@ async def relay(
             finally:
                 admitted.release()
         raise
-    if not isinstance(response, _Relayed):
+    if not isinstance(response, RelayedAnswer):
         # Nothing is streamed back. An answer that is gives the request's
         # place back when it ends.
         admitted.release()
@@ -921,7 +920,12 @@ async def _forward(
         reader = None
         await close()
         raise
-    return _Relayed(answer, _metered(answer, reader), on_end=close)
+    return RelayedAnswer(
+        _metered(answer, reader),
+        status_code=answer.status_code,
+        headers=_downstream_headers(answer),
+        on_end=close,
+    )
 
 
 def _usage_reader(admitted: _Admitted, answer: httpx.Response) -> UsageReader | None:
@@ -976,38 +980,6 @@ async def _unless_left(
             answer.cancel()
         await asyncio.wait({answer, left})
     return None if answer.cancelled() else answer.result()
-
-
-class _Relayed(StreamingResponse):
-    """A provider's answer streamed back, and closed however that ends.
-
-    Starlette stops pulling a body when its caller leaves, a send fails or
-    its task is cancelled, and runs a background task only when nothing was
-    raised. The provider's connection is closed and the use recorded here in
-    every case.
-    """
-
-    def __init__(
-        self,
-        answer: httpx.Response,
-        body: AsyncIterator[bytes],
-        *,
-        on_end: Callable[[], Awaitable[None]],
-    ) -> None:
-        """Stream ``body``, the bytes of ``answer`` as received; ``on_end`` runs once it is over."""
-        super().__init__(
-            body,
-            status_code=answer.status_code,
-            headers=_downstream_headers(answer),
-        )
-        self._on_end = on_end
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Send the response, then close what it held."""
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            await self._on_end()
 
 
 async def _settle(
