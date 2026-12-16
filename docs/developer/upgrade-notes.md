@@ -321,6 +321,23 @@ setups were all prepared by earlier builds has no table until a setup is
 prepared there again. After upgrading, prepare one, then check that
 `sudo nft list table ip cloud_agent_tunnels` shows the table.
 
+### Archive reads name an exact object version
+
+The control plane now signs a checkpoint restore or an environment snapshot
+read only at the object version its receipt recorded, and a checkpoint only
+under its own sandbox's key. A host reports a version for every object it
+writes, because writes are signed only while bucket versioning is on, so no
+current row lacks one. A checkpoint or snapshot row recorded without a version
+can no longer be read: a checkpoint's restore is refused until the group is
+marked lost, and a snapshot is reported unavailable. To find any, before
+upgrading:
+
+```sql
+SELECT count(*) FROM agent_sandbox_checkpoints WHERE object_version_id IS NULL;
+SELECT count(*) FROM agent_environment_snapshots
+ WHERE state = 'ready' AND object_version_id IS NULL;
+```
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
