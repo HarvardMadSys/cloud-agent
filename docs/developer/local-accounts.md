@@ -357,7 +357,19 @@ checked again in that transaction (`actor_not_admin`).
   expires, is replaced and is spent with it, and a right one verifies the
   address as following the link does. The database keeps only its HMAC, bound
   to the account. A code allows five checks, right or wrong, after which only
-  its link works.
+  its link works. An account may enter twenty wrong codes in its life, over
+  every mail it is sent, counted on the account row so that neither a resend
+  nor a new day nor the sweep of expired links resets them; after that the
+  route answers 403 `email_link_required` and only a link proves the address.
+  Without that cap, whoever signed up first with another person's address
+  could ask for a new code each day and guess on for as long as the account
+  lasted, to prove an address on an approved domain or a listed
+  administrator's.
+- A code never proves a listed administrator address
+  (`accounts.admin_emails`): proving it makes the account an administrator at
+  its next sign-in, which a six-digit code must not decide. Verification mail
+  to such an address shows no code, and the code route answers 403
+  `email_link_required`; its link, 256 random bits, still works.
 - Mail shows the code where it can: SMTP always, and Tencent SES once
   `accounts.tencent_ses_template_verification_code` names a template approved
   with `{{code}}` beside `{{link}}` and `{{site_name}}`. Otherwise verification
@@ -392,7 +404,7 @@ replica and keyed by hashes of the normalized identifier:
 | Sign-up (settings) | 5 per address in an hour and 10 in a day; one shared budget for sign-ups whose address cannot be told |
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
-| Verification codes | 5 checks per code; 10 per account in a day; 30 per address in an hour |
+| Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
 | Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
@@ -419,7 +431,7 @@ repeating a password or token.
 | `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
-| `POST /v1/auth/verify-email/code` | `{email, code, password?}`; `{ok: true}`, without signing in. The code of the latest verification mail, taken only from the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. 400 `invalid_code` for a code that is wrong, expired, used, replaced or checked five times; 404 `email_code_unavailable` where mail shows no code |
+| `POST /v1/auth/verify-email/code` | `{email, code, password?}`; `{ok: true}`, without signing in. The code of the latest verification mail, taken only from the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. 400 `invalid_code` for a code that is wrong, expired, used, replaced or checked five times; 403 `email_link_required` for a listed administrator address or an account that has entered twenty wrong codes, which only the link verifies; 404 `email_code_unavailable` where mail shows no code |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |

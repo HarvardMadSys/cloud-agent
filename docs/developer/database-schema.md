@@ -197,7 +197,7 @@ passwords as Argon2id hashes.
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_local_accounts` | One account: its status, administrator flag, locale and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
+| `agent_local_accounts` | One account: its status, administrator flag, locale, how many wrong verification codes it has entered in its life (`0155_email_code_failures`), and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
 | `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. | `baseline/accounts.py` |
 | `agent_local_password_credentials` | An account's password hash, if it has a password. | `baseline/accounts.py` |
 | `agent_local_admissions` | An account's waiting-list application and the latest decision on it. An account without one has no access. | `baseline/accounts.py` |

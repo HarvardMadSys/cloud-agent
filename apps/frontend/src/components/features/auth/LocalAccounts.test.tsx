@@ -163,6 +163,22 @@ describe('independent account forms', () => {
     );
     expect(api.verifyAccountEmail).not.toHaveBeenCalled();
   });
+  it('sends the owner to the link when no code may verify the address', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(CODE_OPTIONS);
+    vi.mocked(api.verifyAccountEmailCode).mockRejectedValueOnce(
+      new APIError('email_link_required', 'A code cannot verify this address.', 403),
+    );
+    window.history.replaceState(null, '', '/verify-email');
+    render(<MailTokenForm purpose="verify" />);
+    await screen.findByLabelText('Code from the email');
+    fill('Email', 'boss@example.edu');
+    fill('Code from the email', '123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A code cannot verify this address. Open the link in the latest verification email',
+    );
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
   it('keeps the incomplete-link notice where the mail shows no code', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...CODE_OPTIONS, email_code: false });
     window.history.replaceState(null, '', '/verify-email');

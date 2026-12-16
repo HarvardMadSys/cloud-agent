@@ -29,7 +29,7 @@ from cloud_agent.storage._sql.local_accounts import (
 from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import EmailTokenPurpose
+    from cloud_agent.ports.accounts import EmailCodeCheck, EmailTokenPurpose
 
 _CONSUME_ALL_OF_SQL = """
 UPDATE agent_local_auth_tokens SET consumed_at = NOW()
@@ -217,19 +217,33 @@ class CredentialsMixin:
             return account_id
 
     async def verify_email_code(
-        self, *, account_id: str, code_hash: bytes, max_attempts: int
-    ) -> bool:
-        """Spend one check of the code of the account's open verification link; whether it matched.
+        self, *, account_id: str, code_hash: bytes, max_attempts: int, max_failures: int
+    ) -> EmailCodeCheck:
+        """Spend one check of the code of the account's open verification link; what it came to.
 
         A match consumes the link, and so its code, and marks the email
         verified, as following the link does. Every check counts, right or
         wrong, committed with it, and a code checked ``max_attempts`` times
         matches nothing more: its link still works. Only the link mailed last
         is open, so only its code can match.
+
+        A wrong code also counts against the account, on its own row, where it
+        outlasts the link and the sweep of expired links. Once the account has
+        entered ``max_failures`` wrong codes, ``exhausted`` answers every check
+        and no code is compared: a resend and a new day give no more guesses,
+        and only a link proves the address.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             # The account row first, the order every writer of tokens takes.
-            await lock_account_row(conn, account_id)
+            # Locking it reads the count as its last writer left it.
+            failures = await conn.fetchval(
+                "SELECT email_code_failures FROM agent_local_accounts WHERE id = $1 FOR UPDATE",
+                account_id,
+            )
+            if failures is None:
+                return "unmatched"
+            if int(failures) >= max_failures:
+                return "exhausted"
             row = await conn.fetchrow(
                 "SELECT token_hash, code_hash, code_attempts FROM agent_local_auth_tokens "
                 "WHERE account_id = $1 AND purpose = 'verify_email' AND consumed_at IS NULL "
@@ -238,7 +252,7 @@ class CredentialsMixin:
                 account_id,
             )
             if row is None or int(row["code_attempts"]) >= max_attempts:
-                return False
+                return "unmatched"
             matched = hmac.compare_digest(bytes(row["code_hash"]), code_hash)
             await conn.execute(
                 "UPDATE agent_local_auth_tokens SET code_attempts = code_attempts + 1, "
@@ -247,9 +261,15 @@ class CredentialsMixin:
                 row["token_hash"],
                 matched,
             )
-            if matched:
-                await _prove_email(conn, account_id)
-            return matched
+            if not matched:
+                await conn.execute(
+                    "UPDATE agent_local_accounts SET email_code_failures = email_code_failures + 1 "
+                    "WHERE id = $1",
+                    account_id,
+                )
+                return "unmatched"
+            await _prove_email(conn, account_id)
+            return "matched"
 
     async def bind_email(self, *, token_hash: bytes) -> EmailBinding | None:
         """Make a proven address the account's email; ``None`` for an unusable link.

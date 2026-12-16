@@ -381,6 +381,35 @@ msgstr ""
 "`CHECK`，不拒绝任何情况：计算这一列所依据的轮次都会保留。"
 
 #: ../developer/upgrade-notes.md:165
+msgid "An account's wrong verification codes are counted for good"
+msgstr "账号输错的验证码永久计数"
+
+#: ../developer/upgrade-notes.md:167
+msgid ""
+"`0155_email_code_failures` adds "
+"`agent_local_accounts.email_code_failures`, how many wrong verification "
+"codes the account has entered, over every mail it was sent. Once it "
+"reaches twenty, no code verifies the account's address, and only the link "
+"in its mail does. Every existing account starts at zero. Adding the "
+"column changes only the catalog, and validating its `CHECK` reads the "
+"accounts table once while holding its lock. The revision waits at most "
+"five seconds for that lock and fails without a change when it cannot get "
+"it; apply it again. The control plane being replaced neither writes nor "
+"reads the column, so it serves on this revision until its replacement "
+"does. The downgrade drops the column and its count."
+msgstr ""
+"`0155_email_code_failures` 新增 `agent_local_accounts.email_code_failures`，记录账号在收到的所有邮件中累计输错验证码的次数。达到二十次后，任何验证码都不能再验证该账号的地址，只有邮件里的链接可以。所有现有账号都从零开始。添加这一列只改动系统目录；校验新的 `CHECK` 时，会在持有账号表锁的情况下读一遍该表。这个修订最多等待该锁五秒，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面既不写也不读这一列，因此在被替换之前，它可以继续在这个修订上提供服务。降级会删除这一列及其计数。"
+
+#: ../developer/upgrade-notes.md:179
+msgid ""
+"From this release a code also never verifies an address listed in **Admin "
+"→ Settings → Accounts** as an administrator's, since proving it makes the "
+"account an administrator; verification mail to such an address shows its "
+"link alone."
+msgstr ""
+"从这个版本起，验证码也永远不能验证在 **Admin → Settings → Accounts** 中列为管理员的地址，因为证明这个地址会让账号成为管理员；发往这类地址的验证邮件只带链接。"
+
+#: ../developer/upgrade-notes.md:165
 msgid "Saved settings are read only under their own names"
 msgstr "已保存的设置只按自己的名称读取"
 

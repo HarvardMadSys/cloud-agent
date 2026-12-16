@@ -4,7 +4,9 @@ Whoever signs up on a laptop and reads the mail on a phone can type the code
 on the laptop instead of opening the link there. The code proves the mailbox
 as the link does, and the same people may use it (AUTH-3): the browser that
 signed the account up, a browser signed in to it, or whoever gives its
-password. It lives and dies with its link, and five checks end it. Mail is
+password. It lives and dies with its link, and five checks end it. An
+account may enter twenty wrong codes in its life, across every mail and day,
+and a listed administrator address is proven by its link alone. Mail is
 captured in memory; no outside service is reached.
 """
 
@@ -102,6 +104,25 @@ def _refusal(response: Any) -> str:
 
 def _other(code: str, step: int) -> str:
     return f"{(int(code) + step) % 1_000_000:06d}"
+
+
+async def _a_day_passes(pool: Any) -> None:
+    """Move every limit window and mailed link a day and more into the past.
+
+    The daily limits reopen, and the links expire far enough back that the
+    next mail sweeps them away, with the checks counted on them.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_local_auth_rate_limits SET "
+            "window_start = window_start - INTERVAL '1 day 1 hour', "
+            "window_end = window_end - INTERVAL '1 day 1 hour'"
+        )
+        await conn.execute(
+            "UPDATE agent_local_auth_tokens SET "
+            "created_at = created_at - INTERVAL '3 days', "
+            "expires_at = expires_at - INTERVAL '3 days'"
+        )
 
 
 async def test_the_code_verifies_the_address_in_the_browser_that_signed_up(env):
@@ -234,3 +255,58 @@ async def test_a_deployment_whose_mail_shows_no_code_takes_none(env):
     refused = await _enter(http, app.state.account_mailer.code())
     assert refused.status_code == 404 and _refusal(refused) == "email_code_unavailable"
     assert (await _login(http)).status_code == 403
+
+
+async def test_twenty_wrong_codes_in_an_accounts_life_leave_only_the_link(env, pool):
+    """A resend and a new day give no more guesses once twenty have been wrong."""
+    http, app = env
+    await _sign_up(http)
+    mailer = app.state.account_mailer
+    for day in range(2):
+        if day:
+            await _a_day_passes(pool)
+        for mail in range(2):
+            if day or mail:
+                resent = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+                assert resent.status_code == 200
+            code = mailer.code()
+            for step in range(1, 6):
+                wrong = await _enter(http, _other(code, step))
+                assert wrong.status_code == 400 and _refusal(wrong) == "invalid_code"
+    await _a_day_passes(pool)
+    resent = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    assert resent.status_code == 200
+    async with pool.acquire() as conn:
+        # The links the wrong codes were checked against are gone.
+        assert await conn.fetchval("SELECT count(*) FROM agent_local_auth_tokens") == 1
+    refused = await _enter(http, mailer.code())
+    assert refused.status_code == 403 and _refusal(refused) == "email_link_required"
+    assert _refusal(await _login(http)) == "email_not_verified"
+    # The refusal spent nothing: the link of the same mail proves the address.
+    followed = await http.post("/v1/auth/verify-email", json={"token": mailer.token()})
+    assert followed.status_code == 200, followed.text
+    assert (await _login(http)).status_code == 200
+
+
+async def test_an_administrator_address_is_proven_by_its_link_alone(env, monkeypatch):
+    """Proving a listed address makes an administrator, which no guessable code may do."""
+    http, app = env
+    mailer = app.state.account_mailer
+    await _sign_up(http)
+    code = mailer.code()
+    # Listed after its mail went out: the code it showed proves nothing.
+    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", _EMAIL.lower())
+    refused = await _enter(http, code)
+    assert refused.status_code == 403 and _refusal(refused) == "email_link_required"
+    assert _refusal(await _login(http)) == "email_not_verified"
+    # Its mail from now on shows no code, only the link.
+    assert (
+        await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    ).status_code == 200
+    assert mailer._verification().code == ""
+    followed = await http.post("/v1/auth/verify-email", json={"token": mailer.token()})
+    assert followed.status_code == 200, followed.text
+    signed_in = await _login(http)
+    assert signed_in.status_code == 200, signed_in.text
+    record = await app.state.storage.local_accounts.get_account(signed_in.json()["id"])
+    assert record is not None and record.is_admin

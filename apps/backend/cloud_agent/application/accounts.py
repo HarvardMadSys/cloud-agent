@@ -32,6 +32,7 @@ from email_validator import EmailNotValidError, validate_email
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.config import (
     EMAIL_CODE_MAX_ATTEMPTS,
+    EMAIL_CODE_MAX_FAILURES,
     RESET_PASSWORD_TTL_S,
     VERIFY_EMAIL_TTL_S,
     local_session_ttl_s,
@@ -127,6 +128,14 @@ class InvalidToken(Exception):
 
 class InvalidEmailCode(Exception):
     """A verification code that is wrong, expired, used or superseded, or checked too often."""
+
+
+class EmailCodeLinkOnly(Exception):
+    """No code proves this address, only its link.
+
+    The address is a listed administrator's, or the account has entered too
+    many wrong codes in its life.
+    """
 
 
 @dataclass(frozen=True)
@@ -285,7 +294,13 @@ class LocalAccountFlows:
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
-        code = tokens.new_email_code() if purpose == "verify_email" else ""
+        # No code for a listed administrator address: only its link proves it
+        # (:meth:`redeem_email_code`), so its mail shows none.
+        code = (
+            tokens.new_email_code()
+            if purpose == "verify_email" and email.lower() not in admin_emails()
+            else ""
+        )
         await self._accounts.issue_email_token(
             account_id=account_id,
             purpose=purpose,  # type: ignore[arg-type]
@@ -547,19 +562,36 @@ class LocalAccountFlows:
         The code is its link's: it proves the mailbox as following the link
         does, and is spent, superseded and expires with it. Each check counts,
         and after :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_ATTEMPTS`
-        the code matches nothing more; its link still works.
+        the code matches nothing more; its link still works. Each wrong code
+        also counts against the account for good, and after
+        :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_FAILURES` no code
+        is checked for it again.
+
+        A listed administrator address is never proven by a code: proving it
+        makes the account an administrator (:meth:`promote_if_listed`), which
+        a six-digit code guessed by whoever signed up with the address first
+        must never do. Its link carries 256 random bits.
 
         Raises:
             InvalidEmailCode: Wrong, expired, used or superseded, or checked
                 too often.
+            EmailCodeLinkOnly: An administrator address, or an account that
+                has entered too many wrong codes; only the link proves it.
         """
         if not tokens.looks_like_email_code(code):
             raise InvalidEmailCode
-        if not await self._accounts.verify_email_code(
+        account = await self._accounts.get_account(account_id)
+        if account is not None and account.email and account.email.lower() in admin_emails():
+            raise EmailCodeLinkOnly
+        checked = await self._accounts.verify_email_code(
             account_id=account_id,
             code_hash=tokens.email_code_hash(account_id, code),
             max_attempts=EMAIL_CODE_MAX_ATTEMPTS,
-        ):
+            max_failures=EMAIL_CODE_MAX_FAILURES,
+        )
+        if checked == "exhausted":
+            raise EmailCodeLinkOnly
+        if checked != "matched":
             raise InvalidEmailCode
         await self.after_verified_identity(account_id, applied=True)
 
@@ -624,6 +656,7 @@ __all__ = [
     "AccountDeleted",
     "AccountSuspended",
     "BlockedEmailDomain",
+    "EmailCodeLinkOnly",
     "EmailLink",
     "EmailNotVerified",
     "InvalidCredentials",

@@ -196,6 +196,24 @@ aborted fails and can be repeated. The downgrade drops the column, its
 triggers and indexes and the `CHECK`, and refuses nothing: the turns it is
 worked out from stay.
 
+### An account's wrong verification codes are counted for good
+
+`0155_email_code_failures` adds `agent_local_accounts.email_code_failures`,
+how many wrong verification codes the account has entered, over every mail it
+was sent. Once it reaches twenty, no code verifies the account's address, and
+only the link in its mail does. Every existing account starts at zero. Adding
+the column changes only the catalog, and validating its `CHECK` reads the
+accounts table once while holding its lock. The revision waits at most five
+seconds for that lock and fails without a change when it cannot get it; apply
+it again. The control plane being replaced neither writes nor reads the
+column, so it serves on this revision until its replacement does. The
+downgrade drops the column and its count.
+
+From this release a code also never verifies an address listed in
+**Admin → Settings → Accounts** as an administrator's, since proving it makes
+the account an administrator; verification mail to such an address shows its
+link alone.
+
 ### Saved settings are read only under their own names
 
 An existing deployment's saved settings are no longer completed from its

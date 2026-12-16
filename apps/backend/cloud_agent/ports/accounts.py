@@ -17,6 +17,10 @@ if TYPE_CHECKING:
     from cloud_agent.domain.accounts import AccountRecord, AdmissionEdit
 
 EmailTokenPurpose = Literal["verify_email", "reset_password", "bind_email"]
+#: What one check of a verification code came to: it matched and verified the
+#: address; it did not (wrong, or no open code it could match); or the account
+#: has entered too many wrong codes in its life to check one at all.
+EmailCodeCheck = Literal["matched", "unmatched", "exhausted"]
 IdentifierKind = Literal["email", "login_name", "phone"]
 #: How a new account's email counts as verified without a link: accepted
 #: because verification is off, or set by the deployment's operator.
@@ -362,13 +366,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def verify_email_code(
-        self, *, account_id: str, code_hash: bytes, max_attempts: int
-    ) -> bool:
-        """Spend one check of the open verification link's code; whether it matched.
+        self, *, account_id: str, code_hash: bytes, max_attempts: int, max_failures: int
+    ) -> EmailCodeCheck:
+        """Spend one check of the open verification link's code; what it came to.
 
         A match consumes the link and marks the email verified, as the link
         does. Every check counts, and a code checked ``max_attempts`` times
-        matches nothing more.
+        matches nothing more. Every wrong code also counts against the
+        account for good, and once ``max_failures`` have, no code is checked.
         """
         ...
 
@@ -694,6 +699,7 @@ __all__ = [
     "BrowserFull",
     "BrowserState",
     "EmailBinding",
+    "EmailCodeCheck",
     "EmailTokenPurpose",
     "ErasureResult",
     "IdentifierKind",

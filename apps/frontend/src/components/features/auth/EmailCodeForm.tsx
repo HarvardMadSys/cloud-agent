@@ -4,7 +4,9 @@
 // up. The server takes a code from the same browsers as the link, the one that
 // signed the account up or one signed in to it, and anywhere else refuses it
 // with `verification_needs_password` until the account's password comes with
-// it; a refusal leaves the code usable.
+// it; a refusal leaves the code usable. `email_link_required` says no code
+// proves this address, only the mail's link: a listed administrator address,
+// or an account that has entered too many wrong codes.
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -58,6 +60,8 @@ export function EmailCodeForm({
         setError(t('account.emailCodeNeedsPassword'));
       } else if (kind === 'invalid_code') {
         setError(t('account.emailCodeInvalid'));
+      } else if (kind === 'email_link_required') {
+        setError(t('account.emailCodeLinkOnly'));
       } else {
         setError(getErrorMessage(cause));
       }
