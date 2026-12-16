@@ -13,7 +13,7 @@ from cloud_agent.storage._sql.hosts import (
 )
 from cloud_agent.storage._sql.sandbox_transitions import RECORD_SANDBOX_CHECKPOINT_GROUP_SQL
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
-from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, recorded_version_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -68,9 +68,12 @@ class CheckpointMixin(SandboxRepositoryBase):
         checks size and digest against this receipt. Its key is: a restore is
         signed a read of exactly the recorded key, so a receipt naming any key
         but the one this sandbox, generation and checkpoint id name (another
-        sandbox's checkpoint, say) is refused.
+        sandbox's checkpoint, say) is refused, as is one without the version
+        S3 committed, which the read is signed for.
         """
-        if not _names_its_own_key(checkpoint):
+        if not _names_its_own_key(checkpoint) or not recorded_version_id(
+            checkpoint.get("version_id")
+        ):
             return False
         captured_at = checkpoint["created_at"]
         if isinstance(captured_at, str):
@@ -122,7 +125,7 @@ class CheckpointMixin(SandboxRepositoryBase):
                 checkpoint["runtime_id"],
                 checkpoint.get("runtime_version"),
                 checkpoint["object_key"],
-                checkpoint.get("version_id"),
+                checkpoint["version_id"],
                 checkpoint["sha256"],
                 int(checkpoint["size_bytes"]),
                 int(checkpoint["new_layer_bytes"]),

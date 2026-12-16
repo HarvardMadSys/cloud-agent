@@ -22817,16 +22817,10 @@
             "title": "Start Seq"
           },
           "version_id": {
-            "anyOf": [
-              {
-                "maxLength": 1024,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version Id"
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Version Id",
+            "type": "string"
           }
         },
         "required": [
@@ -22837,6 +22831,7 @@
           "base_image",
           "runtime_id",
           "object_key",
+          "version_id",
           "sha256",
           "size_bytes",
           "new_layer_bytes",

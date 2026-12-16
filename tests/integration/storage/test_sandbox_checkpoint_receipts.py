@@ -86,6 +86,23 @@ async def test_a_receipt_naming_another_object_is_refused(ledger_db, ledger_stor
         )
 
 
+@pytest.mark.parametrize("version_id", [None, "", "null"])
+async def test_a_receipt_without_the_committed_version_is_refused(
+    ledger_db, ledger_store, version_id
+):
+    job = await seed(ledger_db, ledger_store, "asbx_receipt")
+
+    recorded = await ledger_store.sandbox.record_sandbox_checkpoint(
+        host="runner-one",
+        thread_id=job["thread_id"],
+        checkpoint=_checkpoint("asbx_receipt", version_id=version_id),
+    )
+
+    assert recorded is False
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_sandbox_checkpoints") == 0
+
+
 async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):
     job = await seed(ledger_db, ledger_store, "asbx_receipt")
     queries = PostgresAdminSandboxQueries(ledger_db)

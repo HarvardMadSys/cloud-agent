@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -837,6 +838,24 @@ def test_capture_reads_the_new_layer_from_the_content_store_without_saving(tmp_p
     assert receipt.new_layer_bytes == len(NEW)
     assert f"blobs/sha256/{_digest(NEW)}" in _names(uploads[0])
     assert docker.commands[-1][:3] == ["docker", "image", "rm"]
+
+
+def test_capture_reports_no_receipt_for_an_upload_without_a_version(tmp_path) -> None:
+    """A restore is signed a read of exactly the committed version, so it must have one."""
+    base, committed = _Image(list(BASE)), _Image([*BASE, NEW])
+    docker = _InspectingDocker(base, committed)
+    content = _content_store(tmp_path / "content", base, committed)
+    upload = _recording_upload([])
+
+    with pytest.raises(SandboxCheckpointError, match="no object version"):
+        _direct_capture(tmp_path, docker, content).capture(
+            _spec(),
+            SimpleNamespace(container_id="container-1234567890", running=False, image="i"),
+            [],
+            upload=lambda **kwargs: dataclasses.replace(upload(**kwargs), version_id=None),
+            max_bytes=10**6,
+            deadline=1e3,
+        )
 
 
 @pytest.mark.parametrize("prepare", ["no-mount", "empty-mount", "other-daemon"])

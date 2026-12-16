@@ -151,6 +151,13 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
     ):
         assert not await hosts.restoring_checkpoint(host=host, key=key, version_id=version)
 
+    # A receipt recorded without a version is read by nobody, not by a read naming none.
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandbox_checkpoints SET object_version_id = NULL")
+    assert not await hosts.restoring_checkpoint(
+        host="runner-c", key=CHECKPOINT_KEY, version_id=None
+    )
+
     reserved = await reserve(job_store, follow_up, claim, "runner-c")
     assert await job_store.sandbox.mark_thread_sandbox_running(
         **sandbox_fence(follow_up, claim, reserved),
@@ -312,6 +319,15 @@ async def test_a_ready_snapshot_is_read_by_a_live_attempt_whose_job_may_start_fr
         assert not await hosts.usable_snapshot(
             host=host, snapshot_id=snapshot_id, key=key, version_id=version
         )
+    # A row recorded without a version is read by nobody, not by a read naming none.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET object_version_id = NULL WHERE id = $1",
+            snapshot_id,
+        )
+    assert not await hosts.usable_snapshot(
+        host="runner-a", snapshot_id=snapshot_id, key=key, version_id=None
+    )
     await expire_attempt(job_pool, job_store, claim["attempt_id"])
     assert not await hosts.usable_snapshot(
         host="runner-a", snapshot_id=snapshot_id, key=key, version_id="v1"

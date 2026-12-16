@@ -246,6 +246,9 @@ class SandboxCheckpointCapture:
             durations=durations,
             keep_image=False,
         )
+        if uploaded.version_id is None:
+            # A restore is signed a read of exactly the committed version.
+            raise SandboxCheckpointError("sandbox checkpoint upload returned no object version")
         receipt = SandboxCheckpointReceipt(
             checkpoint_id=checkpoint_id,
             sandbox_id=spec.sandbox_id,

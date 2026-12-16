@@ -13,9 +13,9 @@ import re
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, recorded_version_id
 
 #: The start fence a workspace request took, sent with it to a sandbox manager
 #: route that may start the group's container. The fence labels only the run
@@ -104,7 +104,9 @@ class SandboxCheckpointReceipt(BaseModel):
         pattern=r"^cloud-agent/sandbox/v2/[0-9a-f]{64}/g[0-9]+/[0-9a-f]{32}\.oci\.tar$",
         max_length=256,
     )
-    version_id: str | None = Field(None, max_length=1024)
+    #: The version S3 committed. A restore reads exactly this version, so a
+    #: receipt without one is refused (``recorded_version_id``).
+    version_id: str = Field(..., min_length=1, max_length=1024)
     sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(..., ge=1)
     new_layer_bytes: int = Field(..., ge=0)
@@ -117,6 +119,13 @@ class SandboxCheckpointReceipt(BaseModel):
     #: checkpoint covers the group only while that fence is still current;
     #: ``None`` (the fence was unknown here) never covers it.
     start_seq: int | None = Field(None, ge=0)
+
+    @field_validator("version_id")
+    @classmethod
+    def _committed_version(cls, value: str) -> str:
+        if not recorded_version_id(value):
+            raise ValueError("checkpoint version must be the version S3 committed")
+        return value
 
     @model_validator(mode="after")
     def _key_is_this_checkpoints(self) -> Self:

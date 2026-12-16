@@ -228,6 +228,9 @@ async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_p
     assert not await record(host="another-host")
     assert not await record(base_image="cloud-agent-sandbox@sha256:" + "a" * 64)
     assert not await record(lockfiles={"README.md": "d" * 40})
+    # A use is signed a read of the recorded version; without one it reads whatever is there.
+    for version in (None, "", "null"):
+        assert not await record(version_id=version)
     assert (
         await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
         is None

@@ -39,7 +39,7 @@ SELECT EXISTS (
     JOIN agent_sandbox_checkpoints c ON c.id = g.restore_checkpoint_id AND c.sandbox_id = g.id
     JOIN agent_attempts a ON a.id = g.restore_attempt_id
     WHERE g.host = $1 AND g.state = {GroupState.RESTORING.sql}
-      AND c.object_key = $2 AND c.object_version_id IS NOT DISTINCT FROM $3
+      AND c.object_key = $2 AND c.object_version_id = $3
       AND c.object_key = '{SANDBOX_ARCHIVE_PREFIX}/v2/'
           || encode(sha256(convert_to(g.id, 'UTF8')), 'hex')
           || '/g' || c.generation || '/' || c.id || '.oci.tar'
@@ -53,7 +53,7 @@ SELECT EXISTS (
 _USABLE_SNAPSHOT_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM agent_environment_snapshots s
-    WHERE s.id = $2 AND s.object_key = $3 AND s.object_version_id IS NOT DISTINCT FROM $4
+    WHERE s.id = $2 AND s.object_key = $3 AND s.object_version_id = $4
       AND s.state IN ('ready', 'superseded')
       AND EXISTS (
           SELECT 1 FROM agent_attempts a
@@ -142,7 +142,10 @@ class ArchiveAccessMixin(HostPoolBase):
         return bool(held)
 
     async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
-        """Whether ``host`` restores a group from exactly this checkpoint object, now."""
+        """Whether ``host`` restores a group from exactly this checkpoint object, now.
+
+        No version matches nothing: a read is signed only for a recorded version.
+        """
         async with self._pool.acquire() as conn:
             restoring = await conn.fetchval(_RESTORING_CHECKPOINT_SQL, host, key, version_id)
         return bool(restoring)
@@ -164,7 +167,10 @@ class ArchiveAccessMixin(HostPoolBase):
     async def usable_snapshot(
         self, *, host: str, snapshot_id: str, key: str, version_id: str | None
     ) -> bool:
-        """Whether a live attempt on ``host`` runs a job that may start from this snapshot."""
+        """Whether a live attempt on ``host`` runs a job that may start from this snapshot.
+
+        No version matches nothing, as for :meth:`restoring_checkpoint`.
+        """
         async with self._pool.acquire() as conn:
             usable = await conn.fetchval(_USABLE_SNAPSHOT_SQL, host, snapshot_id, key, version_id)
         return bool(usable)

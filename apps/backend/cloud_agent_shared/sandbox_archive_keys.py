@@ -152,6 +152,22 @@ def checkpoint_object_key(*, sandbox_id: str, generation: int, checkpoint_id: st
     return f"{SANDBOX_ARCHIVE_PREFIX}/v2/{sandbox_hash}/g{generation}/{checkpoint_id}.oci.tar"
 
 
+def recorded_version_id(value: object) -> bool:
+    """Whether ``value`` names the one object version a checkpoint or snapshot is read at.
+
+    Archives are written only to a versioned bucket, and a host reports an
+    upload only with the version S3 committed. A missing version, or S3's
+    ``null`` (the unversioned object, replaced in place), would let a read
+    reach whatever the key holds now instead of what was recorded.
+    """
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= 1024
+        and value.strip() == value
+        and value.lower() != "null"
+    )
+
+
 def object_format(phase: ArchiveObjectPhase) -> tuple[str, str]:
     """Return the content type and format tag a phase's objects carry."""
     if phase == "checkpoint":
@@ -171,4 +187,5 @@ __all__ = [
     "checkpoint_object_key",
     "object_format",
     "parse_archive_key",
+    "recorded_version_id",
 ]

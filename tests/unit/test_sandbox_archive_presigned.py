@@ -603,9 +603,11 @@ def test_a_stale_object_version_stays_readable_only_by_its_own_id(chain: Chain) 
     )
 
     pinned = chain.client.get_object(Bucket=BUCKET, Key=CHECKPOINT, VersionId=written["VersionId"])
-    with pytest.raises(S3ArchiveError) as current:
+    # A read naming no version would reach whatever the key holds now, so the
+    # control plane signs none: it never reaches S3.
+    with pytest.raises(ArchiveSigningError) as current:
         chain.client.get_object(Bucket=BUCKET, Key=CHECKPOINT)
 
     assert pinned["Body"].read() == b"kept"
-    assert current.value.response["Error"]["Code"] == "NoSuchKey"
-    assert _is_not_found(current.value)
+    assert current.value.status == 403
+    assert "version" in str(current.value)

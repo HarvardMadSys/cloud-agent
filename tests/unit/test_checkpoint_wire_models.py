@@ -124,3 +124,14 @@ def test_a_receipt_names_only_its_own_checkpoints_key(object_key: str) -> None:
     for model in (SandboxCheckpointReceipt, SandboxCheckpointBeat):
         with pytest.raises(ValidationError, match="key"):
             model.model_validate({**_RECEIPT, "object_key": object_key})
+
+
+@pytest.mark.parametrize("version_id", [None, "", "null", " version-1"])
+def test_a_receipt_names_the_version_s3_committed(version_id: str | None) -> None:
+    """A restore reads the recorded version; without one it would read whatever the key holds."""
+    for model in (SandboxCheckpointReceipt, SandboxCheckpointBeat):
+        with pytest.raises(ValidationError, match="version"):
+            model.model_validate({**_RECEIPT, "version_id": version_id})
+    unstated = {key: value for key, value in _RECEIPT.items() if key != "version_id"}
+    with pytest.raises(ValidationError, match="version_id"):
+        SandboxCheckpointReceipt.model_validate(unstated)

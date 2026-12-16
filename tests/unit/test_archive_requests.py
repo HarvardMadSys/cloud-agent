@@ -222,7 +222,17 @@ def test_reads_name_their_version_range_and_entity_tag() -> None:
         "Range": "bytes=0-1023",
         "IfMatch": '"etag"',
     }
-    assert _plan({"action": "get_object", "key": SNAPSHOT}).entitlement == "use"
+    assert _plan({"action": "get_object", "key": SNAPSHOT, "version_id": "v1"}).entitlement == "use"
+
+
+@pytest.mark.parametrize("key", [CHECKPOINT, SNAPSHOT])
+@pytest.mark.parametrize("version", [None, "null", "NULL"])
+def test_a_read_without_its_recorded_version_is_refused(key: str, version: str | None) -> None:
+    """Without a version S3 serves whatever the key holds now, not what was recorded."""
+    read = {"action": "get_object", "key": key, "range": "bytes=0-1023"}
+    if version is not None:
+        read["version_id"] = version
+    assert "version" in _refusal(read)
 
 
 def test_only_an_environment_snapshot_is_deleted_by_a_host() -> None:
@@ -340,7 +350,8 @@ def test_sizes_a_shrunken_policy_no_longer_uses_are_still_signed() -> None:
 
 @pytest.mark.parametrize("byte_range", ["bytes=10-9", f"bytes=0-{MAX_ARCHIVE_BYTES}"])
 def test_a_range_outside_any_archive_is_refused(byte_range: str) -> None:
-    assert "range" in _refusal({"action": "get_object", "key": CHECKPOINT, "range": byte_range})
+    read = {"action": "get_object", "key": CHECKPOINT, "version_id": "v1", "range": byte_range}
+    assert "range" in _refusal(read)
 
 
 @pytest.mark.parametrize(
@@ -527,8 +538,16 @@ async def test_reads_and_deletes_ask_for_the_exact_key_and_version():
 @pytest.mark.parametrize(
     ("question", "operation", "reason"),
     [
-        ("restoring_checkpoint", {"action": "get_object", "key": CHECKPOINT}, "restoring"),
-        ("usable_snapshot", {"action": "get_object", "key": SNAPSHOT}, "live attempt"),
+        (
+            "restoring_checkpoint",
+            {"action": "get_object", "key": CHECKPOINT, "version_id": "v1"},
+            "restoring",
+        ),
+        (
+            "usable_snapshot",
+            {"action": "get_object", "key": SNAPSHOT, "version_id": "v1"},
+            "live attempt",
+        ),
         ("deleting_snapshot", {"action": "delete_object", "key": SNAPSHOT}, "deletion"),
     ],
 )
@@ -556,7 +575,10 @@ async def test_a_batch_asks_once_per_object_and_stops_at_the_first_refusal():
 
     refusing = RecordingAccess(building_snapshot=False)
     refused = await _first_refusal(
-        refusing, parts[0], _put(SNAPSHOT, "checkpoint"), {"action": "get_object", "key": SNAPSHOT}
+        refusing,
+        parts[0],
+        _put(SNAPSHOT, "checkpoint"),
+        {"action": "get_object", "key": SNAPSHOT, "version_id": "v1"},
     )
     assert refused is not None and refused[0].target.key == SNAPSHOT
     assert [name for name, _ in refusing.asked] == ["holds_sandbox", "building_snapshot"]
