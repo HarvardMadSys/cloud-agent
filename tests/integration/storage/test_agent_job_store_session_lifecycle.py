@@ -302,6 +302,13 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
             from_states=("running",),
             to_state="succeeded",
         )
+        # No membership at all: the refusal is for a missing sandbox, not a lost one.
+        async with job_pool.acquire() as conn:
+            members = await conn.fetchval(
+                "SELECT count(*) FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
+                parent["thread_id"],
+            )
+        assert members == 0
 
     follow_up = await append_follow_up(
         job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
