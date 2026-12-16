@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -483,13 +484,21 @@ async def test_the_sites_own_image_and_networks_win_over_a_projects_namesake(
     assert _booted_with(site, ref) == {"image": IMAGE, "network": NETWORK, "public": PUBLIC}
 
 
-async def test_a_projects_own_image_is_used_where_the_site_has_none(site, provider):
+async def test_a_projects_own_image_is_used_where_the_site_has_none(site, provider, caplog):
     custom = str(uuid4())
     site.extra["images"].append(Site.named(custom, "my-snapshot", visibility="private", **_NEWER))
     config = {**PROVISION, "image": "my-snapshot"}
     request = AcquireRequest(mode="provision", config=config, registration=registration())
+    caplog.set_level(logging.WARNING, logger="cloud_agent.providers.compute.chameleon")
     receipt = await provider.acquire(request, intent(request))
     assert receipt.resource is not None and receipt.resource.config["image_id"] == custom
+    # The fallback is logged by kind and name; the site's own resources are not.
+    fallbacks = [
+        (r.kind, r.resource_name)  # type: ignore[attr-defined]
+        for r in caplog.records
+        if getattr(r, "event", "") == "compute_chameleon_project_resource"
+    ]
+    assert fallbacks == [("image", "my-snapshot")]
 
 
 @pytest.mark.parametrize(

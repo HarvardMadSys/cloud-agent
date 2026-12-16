@@ -229,7 +229,8 @@ def leased_member_notes(
     The notes' directory is the whole group's, so a note may hold what a
     sibling member's process was given. The runner that settles this turn
     masks only its own claim's secrets, so a note holding any live member's
-    launch secret is left out here, where every member's launch is known.
+    launch secret is left out here, where every member's launch is known,
+    and only how many were left out is logged.
     """
     with state.lock:
         group, member = state.leased_member(thread_id, token)
@@ -256,11 +257,22 @@ def leased_member_notes(
     if not group_secrets:
         return notes
     redactor = SecretRedactor(group_secrets)
-    return [
+    kept = [
         note
         for note in notes
         if redactor.text(note.content) == note.content and redactor.text(note.name) == note.name
     ]
+    if len(kept) < len(notes):
+        # Only the count: never a note, its name or the secret it held.
+        logger.info(
+            "sandbox notes holding a member's secret were left out",
+            extra={
+                "event": "native_memories_withheld",
+                "thread_id": thread_id,
+                "withheld": len(notes) - len(kept),
+            },
+        )
+    return kept
 
 
 def give_native_memories(

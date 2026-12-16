@@ -248,7 +248,7 @@ def test_a_leased_members_notes_are_read_only_between_its_turns(monkeypatch) -> 
     assert len(reads) == 1
 
 
-def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch) -> None:
+def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog) -> None:
     # The notes' directory is the group's: a sibling's credential written there
     # is unknown to the settling turn's runner, so the sandbox manager, which
     # knows every member's launch, leaves the note out.
@@ -269,10 +269,19 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch) -> None
         athr_2=SimpleNamespace(transport=SimpleNamespace(launch=_launch(github=sibling))),
         athr_3=SimpleNamespace(transport=None),
     )
+    caplog.set_level(logging.INFO)
     assert [note.name for note in leased_member_notes(state, manager, _THREAD, "lease")] == [  # type: ignore[arg-type]
         "a.md",
         "d.md",
     ]
+    # How many were left out is logged, and nothing a note held.
+    (withheld,) = [
+        r for r in caplog.records if getattr(r, "event", "") == "native_memories_withheld"
+    ]
+    assert withheld.withheld == 2  # type: ignore[attr-defined]
+    logged = caplog.text + repr([vars(r) for r in caplog.records])
+    assert sibling not in logged and mine not in logged
+    assert "b.md" not in logged and "Push with" not in logged
 
 
 def test_the_notes_cross_from_the_sandbox_manager_under_the_lease() -> None:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -70,6 +71,8 @@ if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 
     from cloud_agent.ports.external.compute_provider import NodeRegistration, SecretResolver
+
+logger = logging.getLogger(__name__)
 
 NodeType = Annotated[str, Field(min_length=1, max_length=64, pattern=CHAMELEON_NODE_TYPE)]
 _RESOURCE_NAME = CHAMELEON_RESOURCE_NAME
@@ -338,6 +341,9 @@ class ChameleonProvider(ComputeProvider):
         match is refused rather than picked by date: an administrator renames
         one or chooses another name.
 
+        Where the site publishes none, the project's own is used, and a
+        warning names its kind and name.
+
         Glance and Neutron IDs are UUIDs, returned canonical. A Nova flavor ID
         is a string of Nova's own and is returned as Nova gave it.
         """
@@ -347,11 +353,21 @@ class ChameleonProvider(ComputeProvider):
             if item.get("name") == name
             and str(item.get("status", "active")).lower() in {"active", "available"}
         ]
+        kind = key.rstrip("s")
         if published is not None:
             field, value = published
             provider_items = [item for item in items if item.get(field) == value]
+            if items and not provider_items:
+                # Anyone in the project may have made it: say which one is used.
+                logger.warning(
+                    "Chameleon site publishes no match; using a project-owned resource",
+                    extra={
+                        "event": "compute_chameleon_project_resource",
+                        "kind": kind,
+                        "resource_name": name,
+                    },
+                )
             items = provider_items or items
-        kind = key.rstrip("s")
         if len(items) > 1:
             raise ProviderError(
                 "invalid_configuration",
