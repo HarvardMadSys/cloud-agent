@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 from datetime import timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import call
 
 # Imported pytest fixtures are intentionally named by test parameters.
@@ -44,6 +45,9 @@ from cloud_agent.application.follow_ups import PreparedFollowUp
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
+
+if TYPE_CHECKING:
+    from httpx import Response
 
 pytestmark = pytest.mark.asyncio
 
@@ -292,19 +296,23 @@ async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
 
-    async def post(count: int) -> int:
+    async def post(count: int) -> Response:
         calls = [
             {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(count)
         ]
-        response = await client.post(
+        return await client.post(
             f"/v1/agent/worker/jobs/{job_id}/resources",
             json={"sampler_version": "shared-member-v1", "tool_calls": calls},
             headers=auth,
         )
-        return response.status_code
 
-    assert await post(MAX_TOOL_CALLS + 1) == 422
-    assert await post(MAX_TOOL_CALLS) == 200
+    refused = await post(MAX_TOOL_CALLS + 1)
+    assert refused.status_code == 422
+    # Refused for the list's length, not for anything one of its calls says.
+    assert [(error["loc"], error["type"]) for error in refused.json()["detail"]] == [
+        (["body", "tool_calls"], "too_long")
+    ]
+    assert (await post(MAX_TOOL_CALLS)).status_code == 200
 
 
 async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
