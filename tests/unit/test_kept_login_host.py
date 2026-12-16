@@ -576,6 +576,61 @@ def test_a_refresh_of_a_new_sign_in_is_based_on_it_whatever_became_of_its_answer
     assert _sync(_Sandbox(), forgotten) == "forget"
 
 
+def _refused(status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://control.test/subscription-login")
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError(f"{status}", request=request, response=response)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ConnectTimeout("no connection"),
+        _refused(503),
+        _refused(422),
+        LeaseLost("gone"),
+    ],
+    ids=["connect-error", "connect-timeout", "5xx", "not-subscription", "lease-lost"],
+)
+def test_a_new_sign_in_the_control_plane_certainly_did_not_store_is_given_again(
+    login, failure
+) -> None:
+    # Never sent, or answered with a refusal: nothing was stored, so the chat
+    # is marked new again and the next turn's end gives it again. Left marked
+    # with its own digest, it would never be sent, and the next start would
+    # put an older kept login over it.
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    member = _MemberLogin()
+    control = _Order(failure, member)
+    if isinstance(failure, LeaseLost):
+        with pytest.raises(LeaseLost):
+            _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    else:
+        _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    assert member.calls[1:] == [
+        ("mark", login_digest(_OWN_FILE)),
+        ("give", None),
+        ("mark", KEPT_LOGIN_NEW),
+    ]
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    assert _read(_Sandbox()) == KeptLoginCopy(
+        data=_OWN_FILE, digest=login_digest(_OWN_FILE), base=None
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.ReadTimeout("answer lost"), httpx.RemoteProtocolError("dropped"), OSError("?")],
+    ids=["read-timeout", "dropped", "other"],
+)
+def test_a_new_sign_in_whose_answer_may_be_lost_keeps_its_mark(login, failure) -> None:
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    member = _MemberLogin()
+    _SharedLiveAttempt._give_kept_login(_turn(_Order(failure, member), _kept()), member, "lease")  # type: ignore[arg-type]
+    assert (login / KEPT_LOGIN_MARKER).read_text() == login_digest(_OWN_FILE)
+
+
 def test_a_new_sign_in_not_marked_or_not_taken_stays_new(login) -> None:
     _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
     # The mark before it is given failed: nothing is given, and the next

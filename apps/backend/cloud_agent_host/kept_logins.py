@@ -29,6 +29,9 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import httpx
+
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.kept_logins import (
@@ -248,6 +251,27 @@ def read_kept_login(
     return KeptLoginCopy(data=data, digest=digest, base=base)
 
 
+def nothing_was_kept(exc: Exception) -> bool:
+    """Whether a failed upload proves the control plane stored nothing.
+
+    True when the request never reached it (no connection was made) or when
+    it answered and refused the copy: any status it answered with, a lost
+    lease's 409 included. False for a failure after the request was sent,
+    such as a read timeout or a connection dropped mid-answer: the copy may
+    have been stored, and its answer lost.
+    """
+    return isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.HTTPStatusError,
+            LeaseLost,
+        ),
+    )
+
+
 def mark_kept_login(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
@@ -281,6 +305,7 @@ __all__ = [
     "KEPT_STEP_TIMEOUT_S",
     "KeptLoginCopy",
     "mark_kept_login",
+    "nothing_was_kept",
     "read_kept_login",
     "sync_kept_login",
 ]

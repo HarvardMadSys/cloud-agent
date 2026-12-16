@@ -31,6 +31,7 @@ from cloud_agent_host.container.sandbox import SandboxBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.github_relay_env import residency_github_launch
+from cloud_agent_host.kept_logins import nothing_was_kept
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
@@ -968,8 +969,11 @@ class _SharedLiveAttempt:
         which the control plane stores even over a Forget made meanwhile.
         Marked first, that refresh names this copy as its base, which a
         tombstone refuses. A new sign-in the control plane did not take is
-        marked ``new`` again; one whose answer was lost keeps its mark, and
-        the chat's next start restores, renews or drops it as the claim says.
+        marked ``new`` again, as is one whose upload failed before it was
+        sent or that the control plane answered with an error
+        (:func:`~cloud_agent_host.kept_logins.nothing_was_kept`). One whose
+        answer may have been lost keeps its mark, and the chat's next start
+        restores, renews or drops it as the claim says.
         """
         job = self.job
         if job.kept_login is None or not job.kept_login.keeping:
@@ -981,11 +985,22 @@ class _SharedLiveAttempt:
             digest, base = str(copy["digest"]), copy.get("base")
             if base is None:
                 supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
-            kept = self.control.keep_subscription_login(
-                runtime=job.kept_login.runtime,
-                content=str(copy["content"]),
-                base_digest=base,
-            )
+            try:
+                kept = self.control.keep_subscription_login(
+                    runtime=job.kept_login.runtime,
+                    content=str(copy["content"]),
+                    base_digest=base,
+                )
+            except Exception as exc:
+                # Not stored for certain: new again, so the next turn's end
+                # gives it again. An answer that may have been lost keeps the
+                # mark (see above).
+                if base is None and nothing_was_kept(exc):
+                    with contextlib.suppress(Exception):
+                        supervisor.mark_kept_login(
+                            job.thread_id, token=token, digest=KEPT_LOGIN_NEW
+                        )
+                raise
             if kept and base is not None:
                 supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
             elif not kept and base is None:
