@@ -568,6 +568,14 @@ floating IP, and one instance booted on that reservation. The design record is
    network `sharednet1` and the floating-IP network `public` are the defaults
    under Advanced.
 
+The image and networks are found by name before anything is reserved. Anyone
+in the project can create an image or network with any name, so the site's
+own one is preferred: a public image, a shared network, and an external
+network for floating IPs. A project's own image or network is used only when
+the site has none by that name. If more than one remains, the server is
+refused before a lease is created, and is never matched by date: rename one or
+choose another name. A flavor name must also match exactly one flavor.
+
 **Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
 Chameleon servers and auto-scaling policies start from: the initial duration,
 the preferred node types, the image, flavor, network and floating-IP network,

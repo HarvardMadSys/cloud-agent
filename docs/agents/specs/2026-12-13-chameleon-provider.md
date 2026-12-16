@@ -48,7 +48,9 @@ the step `advancing`. A provider without the capability, CloudLab included,
 sees no change.
 
 1. **acquire** resolves the image, flavor, network and floating-IP network
-   names to IDs, then creates the lease: `min = max = 1` host with
+   names to IDs, preferring the site's own resource (a public image, a shared
+   network, an external floating-IP network) and refusing a name that still
+   matches more than one, then creates the lease: `min = max = 1` host with
    `resource_properties = ["=", "$node_type", <type>]`, plus one
    `virtual:floatingip` on the public network. It tries each node type in the
    configured order; a refusal for lack of hosts (Blazar answers HTTP 500

@@ -322,9 +322,16 @@ class ChameleonProvider(ComputeProvider):
         key: str,
         name: str,
         *,
+        published: tuple[str, object] | None = None,
         canonical_uuid: bool = True,
     ) -> str:
-        """The ID of the one active resource with this name, newest first for images.
+        """The ID of the one active resource with this name, the site's own first.
+
+        Anyone in the project can create an image or network with any name, so
+        where the site publishes one (``published``: a field and the value the
+        site's own resource carries) only those are considered. More than one
+        match is refused rather than picked by date: an administrator renames
+        one or chooses another name.
 
         Glance and Neutron IDs are UUIDs, returned canonical. A Nova flavor ID
         is a string of Nova's own and is returned as Nova gave it.
@@ -335,8 +342,17 @@ class ChameleonProvider(ComputeProvider):
             if item.get("name") == name
             and str(item.get("status", "active")).lower() in {"active", "available"}
         ]
-        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        if published is not None:
+            field, value = published
+            provider_items = [item for item in items if item.get(field) == value]
+            items = provider_items or items
         kind = key.rstrip("s")
+        if len(items) > 1:
+            raise ProviderError(
+                "invalid_configuration",
+                f"More than one {kind} named {name} is available on this Chameleon site; "
+                "rename one or choose another name.",
+            )
         if not items or not isinstance(items[0].get("id"), str):
             raise ProviderError(
                 "invalid_configuration", f"This Chameleon site has no {kind} named {name}."
@@ -352,7 +368,12 @@ class ChameleonProvider(ComputeProvider):
         raise ProviderError("invalid_response", f"Chameleon returned an invalid {kind} ID")
 
     async def _resolve_names(self, session: Session, config: ChameleonConfig) -> dict[str, str]:
-        """Find the image, flavor and networks once, before anything is reserved."""
+        """Find the image, flavor and networks once, before anything is reserved.
+
+        The site's own image is public, its tenant network shared and its
+        floating-IP network external; a project's resource of the same name
+        is used only where the site has none.
+        """
         return {
             "image_id": await self._named_id(
                 session,
@@ -360,6 +381,7 @@ class ChameleonProvider(ComputeProvider):
                 "/v2/images?" + urlencode({"name": config.image}),
                 "images",
                 config.image,
+                published=("visibility", "public"),
             ),
             "flavor_id": await self._named_id(
                 session,
@@ -375,6 +397,7 @@ class ChameleonProvider(ComputeProvider):
                 "/v2.0/networks?" + urlencode({"name": config.network}),
                 "networks",
                 config.network,
+                published=("shared", True),
             ),
             "public_network_id": await self._named_id(
                 session,
@@ -382,6 +405,7 @@ class ChameleonProvider(ComputeProvider):
                 "/v2.0/networks?" + urlencode({"name": config.public_network}),
                 "networks",
                 config.public_network,
+                published=("router:external", True),
             ),
         }
 

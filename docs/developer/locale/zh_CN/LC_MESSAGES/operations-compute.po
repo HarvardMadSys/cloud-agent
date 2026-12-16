@@ -1411,6 +1411,18 @@ msgstr ""
 "安装这个密钥的公钥部分；额外的公钥可选。节点类型从上到下依次尝试，直到某个类型有空闲节点。Advanced 下的默认值是镜像 `CC-"
 "Ubuntu24.04`、flavor `baremetal`、网络 `sharednet1` 和浮动 IP 网络 `public`。"
 
+#: ../developer/operations-compute.md:571
+msgid ""
+"The image and networks are found by name before anything is reserved. "
+"Anyone in the project can create an image or network with any name, so "
+"the site's own one is preferred: a public image, a shared network, and an"
+" external network for floating IPs. A project's own image or network is "
+"used only when the site has none by that name. If more than one remains, "
+"the server is refused before a lease is created, and is never matched by "
+"date: rename one or choose another name. A flavor name must also match "
+"exactly one flavor."
+msgstr "镜像和网络在预留任何资源之前按名称查找。项目里的任何人都能用任意名称创建镜像或网络，所以优先使用站点自己的：公开（public）镜像、共享（shared）网络，以及用于浮动 IP 的外部（external）网络。只有站点没有这个名称的资源时，才使用项目自己的镜像或网络。如果剩下的仍不止一个，服务器会在创建租约之前被拒绝，绝不会按创建时间挑选：请重命名其中一个，或换一个名称。flavor 名称同样必须恰好匹配一个 flavor。"
+
 #: ../developer/operations-compute.md:566
 msgid ""
 "**Chameleon defaults**, in **Admin → Settings → Compute**, hold what new "
