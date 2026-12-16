@@ -76,6 +76,7 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.kept_logins import KEPT_LOGIN_NEW
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
@@ -960,6 +961,15 @@ class _SharedLiveAttempt:
         member, marked once the control plane has kept it. Anything but a
         lost lease leaves the chat's own login as it is, and the next turn's
         end gives it again; only the error's type is logged.
+
+        A new sign-in, sent with no base, is marked with its own SHA-256
+        *before* it is sent. Marked only after, a mark that failed would leave
+        it ``new``, and its CLI's next refresh would be sent with no base too,
+        which the control plane stores even over a Forget made meanwhile.
+        Marked first, that refresh names this copy as its base, which a
+        tombstone refuses. A new sign-in the control plane did not take is
+        marked ``new`` again; one whose answer was lost keeps its mark, and
+        the chat's next start restores, renews or drops it as the claim says.
         """
         job = self.job
         if job.kept_login is None or not job.kept_login.keeping:
@@ -968,13 +978,18 @@ class _SharedLiveAttempt:
             copy = supervisor.capture_kept_login(job.thread_id, token=token)
             if not copy.get("changed"):
                 return
+            digest, base = str(copy["digest"]), copy.get("base")
+            if base is None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
             kept = self.control.keep_subscription_login(
                 runtime=job.kept_login.runtime,
                 content=str(copy["content"]),
-                base_digest=copy.get("base"),
+                base_digest=base,
             )
-            if kept:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+            if kept and base is not None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
+            elif not kept and base is None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=KEPT_LOGIN_NEW)
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},

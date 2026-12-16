@@ -18,7 +18,7 @@ from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  
 from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
-from cloud_agent_shared.kept_logins import DIGEST_PATTERN
+from cloud_agent_shared.kept_logins import MARKER_PATTERN
 from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
@@ -305,10 +305,11 @@ class SharedKeptLoginRequest(SharedLeaseRequest):
     """Copy a member's changed login out, or mark the copy the control plane kept.
 
     Without ``mark``: the member's login, when it changed since its marker.
-    With it: ``mark`` becomes the member's marker.
+    With it: ``mark`` (a kept file's SHA-256, or ``new``) becomes the member's
+    marker.
     """
 
-    mark: str | None = Field(None, pattern=DIGEST_PATTERN)
+    mark: str | None = Field(None, pattern=MARKER_PATTERN)
 
 
 class SharedNativeMemoriesRequest(SharedLeaseRequest):

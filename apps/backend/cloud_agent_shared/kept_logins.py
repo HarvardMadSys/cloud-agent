@@ -27,7 +27,9 @@ agent's sign-ins, none where it does not.
 
 - **Out**, at the end of a turn. The host reads the file as the member, and
   sends it only whole: a JSON object, never one its CLI is rewriting as it
-  is read. A new sign-in is sent with no base, so the latest sign-in wins. A login that
+  is read. A new sign-in is sent with no base, so the latest sign-in wins; the
+  chat is marked with its SHA-256 before it is sent, so that a refresh of it
+  is never sent with no base too, even when the answer was lost. A login that
   descends from a kept file is sent once it differs from it (the CLI
   refreshed it), with that file as its base, and the control plane stores it
   encrypted, one per owner and agent, unless another chat changed the stored
@@ -81,6 +83,8 @@ KEPT_LOGIN_MARKER = ".kept-login"
 KEPT_LOGIN_NEW = "new"
 #: A login's SHA-256, as the host, the claim and the control plane compare it.
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
+#: What a chat's marker may be set to: a kept file's SHA-256, or a new sign-in.
+MARKER_PATTERN = rf"^(?:[0-9a-f]{{64}}|{KEPT_LOGIN_NEW})$"
 
 #: What the control plane holds for an owner and an agent: a sign-in, nothing
 #: yet, or a sign-in its owner forgot; ``off`` while the deployment does not
@@ -274,6 +278,7 @@ __all__ = [
     "KEPT_LOGIN_MAX_BYTES",
     "KEPT_LOGIN_MAX_CHARS",
     "KEPT_LOGIN_NEW",
+    "MARKER_PATTERN",
     "KeptLogin",
     "KeptLoginAction",
     "KeptLoginState",

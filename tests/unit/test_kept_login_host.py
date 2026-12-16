@@ -272,6 +272,9 @@ def test_marking_records_what_the_control_plane_kept(login) -> None:
     assert (login / KEPT_LOGIN_MARKER).read_text() == digest
     with pytest.raises(ValueError):
         mark_kept_login(_Sandbox(), SimpleNamespace(), digest="../x", **_MEMBER)  # type: ignore[arg-type]
+    # A new sign-in the control plane did not take is marked new again.
+    mark_kept_login(_Sandbox(), SimpleNamespace(), digest=KEPT_LOGIN_NEW, **_MEMBER)  # type: ignore[arg-type]
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
 
 
 def test_a_step_that_fails_is_a_sandbox_error(login) -> None:
@@ -481,14 +484,120 @@ def test_the_end_of_a_turn_gives_a_changed_login_and_marks_it_once_kept() -> Non
         {"runtime": "codex", "content": _CHANGED["content"], "base_digest": None}
     ]
     assert supervisor.calls == [("capture", "lease"), ("mark", login_digest(_OWN_FILE))]
+    # A refresh is marked once kept.
+    refreshed = {**_CHANGED, "base": login_digest(_KEPT_FILE)}
+    supervisor, control = _Supervisor(refreshed), _Control(True)
+    _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), supervisor, "lease")  # type: ignore[arg-type]
+    assert control.given[0]["base_digest"] == login_digest(_KEPT_FILE)
+    assert supervisor.calls == [("capture", "lease"), ("mark", login_digest(_OWN_FILE))]
     # Another chat's change came first: the marker stays as it was.
-    supervisor, control = _Supervisor(_CHANGED), _Control(False)
+    supervisor, control = _Supervisor(refreshed), _Control(False)
     _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), supervisor, "lease")  # type: ignore[arg-type]
     assert supervisor.calls == [("capture", "lease")]
     # Unchanged: nothing is sent.
     supervisor, control = _Supervisor({"changed": False}), _Control(True)
     _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), supervisor, "lease")  # type: ignore[arg-type]
     assert control.given == []
+
+
+class _MemberLogin:
+    """The sandbox manager's half over the real login dir; a mark can be made to fail."""
+
+    def __init__(self) -> None:
+        self.fail_marks = 0
+        #: Every mark once the control plane answered a copy fails.
+        self.fail_after_answer = False
+        self.calls: list[tuple[str, Any]] = []
+
+    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+        self.calls.append(("capture", token))
+        copy = _read(_Sandbox())
+        if copy is None:
+            return {"changed": False}
+        content = encode_login(copy.data)
+        return {"changed": True, "content": content, "digest": copy.digest, "base": copy.base}
+
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
+        answered = any(call[0] == "give" for call in self.calls)
+        self.calls.append(("mark", digest))
+        if self.fail_after_answer and answered:
+            raise SandboxError("the chat's kept sign-in could not be marked")
+        if self.fail_marks:
+            self.fail_marks -= 1
+            raise SandboxError("the chat's kept sign-in could not be marked")
+        mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, **_MEMBER)  # type: ignore[arg-type]
+
+
+class _Order(_Control):
+    def __init__(self, kept: bool | Exception, member: _MemberLogin) -> None:
+        super().__init__(kept)
+        self.member = member
+
+    def keep_subscription_login(self, **body: Any) -> bool:
+        self.member.calls.append(("give", body["base_digest"]))
+        return super().keep_subscription_login(**body)
+
+
+def test_a_new_sign_in_is_marked_before_it_is_given(login) -> None:
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    member = _MemberLogin()
+    control = _Order(True, member)
+    _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    first = login_digest(_OWN_FILE)
+    assert member.calls == [("capture", "lease"), ("mark", first), ("give", None)]
+    assert (login / KEPT_LOGIN_MARKER).read_text() == first
+
+
+@pytest.mark.parametrize(
+    "answer", [True, httpx.ReadTimeout("answer lost")], ids=["kept", "answer-lost"]
+)
+def test_a_refresh_of_a_new_sign_in_is_based_on_it_whatever_became_of_its_answer(
+    login, answer
+) -> None:
+    # The control plane took the new sign-in D1, and the chat's marker could
+    # not be written once it answered (or its answer never came). The owner
+    # then clicks Forget, and the CLI refreshes the login. The refresh must
+    # name D1 as its base, which the tombstone refuses: sent with no base, it
+    # would be stored over the Forget and reach the owner's other chats.
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    member = _MemberLogin()
+    member.fail_after_answer = True
+    first = _Order(answer, member)
+    _SharedLiveAttempt._give_kept_login(_turn(first, _kept()), member, "lease")  # type: ignore[arg-type]
+    assert [given["base_digest"] for given in first.given] == [None]
+    refreshed = b'{"tokens": {"refresh_token": "refreshed-token-0123456789abcdef"}}\n'
+    (login / "auth.json").write_bytes(refreshed)
+    member.calls.clear()
+    control = _Order(False, member)
+    forgotten = KeptLogin(runtime="codex", state="forgotten")
+    _SharedLiveAttempt._give_kept_login(_turn(control, forgotten), member, "lease")  # type: ignore[arg-type]
+    assert [given["base_digest"] for given in control.given] == [login_digest(_OWN_FILE)]
+    # Its next start drops it, as for any login a Forget left behind.
+    assert _sync(_Sandbox(), forgotten) == "forget"
+
+
+def test_a_new_sign_in_not_marked_or_not_taken_stays_new(login) -> None:
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    # The mark before it is given failed: nothing is given, and the next
+    # turn's end gives it again, still new.
+    member = _MemberLogin()
+    member.fail_marks = 1
+    control = _Order(True, member)
+    _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    assert control.given == []
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    # Not taken (keeping went off meanwhile): marked new again, as before it
+    # was given.
+    member = _MemberLogin()
+    control = _Order(False, member)
+    _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    assert member.calls[1:] == [
+        ("mark", login_digest(_OWN_FILE)),
+        ("give", None),
+        ("mark", KEPT_LOGIN_NEW),
+    ]
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    assert _read(_Sandbox()).base is None
 
 
 def test_a_deployment_that_keeps_nothing_never_reads_the_chats_login() -> None:
