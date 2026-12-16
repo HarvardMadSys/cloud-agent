@@ -55,14 +55,19 @@ PLATFORM_CREDENTIAL = re.compile(
 )
 #: A value assigned to a name ending in ``TOKEN``, ``KEY``, ``SECRET`` or
 #: ``PASSWORD`` (``MCP_TOKEN=...``, ``export API_KEY=...``, ``"GH_TOKEN": ...``).
-#: Prose such as ``Key: the id`` is not one: ``:`` assigns only to a name in
-#: capitals or with an underscore.
+#: Anything assigned to such a name in capitals, as an environment variable is
+#: named, or after ``:`` to one with an underscore. After ``=``, a name with an
+#: underscore counts only with a value that looks like a secret: 16 or more
+#: characters of a token's alphabet, a digit among them. Code such as
+#: ``key=len``, ``primary_key=True`` or ``cache_key = repo + sha``, and prose
+#: such as ``Key: the id``, is not one.
 ASSIGNED_SECRET = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
-    r"[A-Za-z0-9_]*(?i:token|key|secret|password)[\"'`]?\s*=|"
-    r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)[\"'`]?\s*:|"
-    r"[A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD)[\"'`]?\s*:"
-    r")\s*[\"'`]?[^\s\"'`]"
+    r"[A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD)[\"'`]?\s*[:=]\s*[\"'`]?[^\s\"'`]|"
+    r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)[\"'`]?\s*:\s*[\"'`]?[^\s\"'`]|"
+    r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)\s*=\s*[\"'`]?"
+    r"(?=[A-Za-z_./+=-]*[0-9])[A-Za-z0-9_./+=-]{16,}"
+    r")"
 )
 
 _FRONT_MATTER = re.compile(

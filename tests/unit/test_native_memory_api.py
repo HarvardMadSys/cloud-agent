@@ -17,7 +17,12 @@ from cloud_agent.accounts.tokens import new_browser_token, new_session_token
 from cloud_agent.api import native_memories as native_memories_api
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.agent_memory import NativeMemory
-from cloud_agent.memory.native_memory import native_memories, native_memory_digest, note_memory
+from cloud_agent.memory.native_memory import (
+    ASSIGNED_SECRET,
+    native_memories,
+    native_memory_digest,
+    note_memory,
+)
 from cloud_agent.tokens import (
     ENV_SIGNING_SECRET,
     MINTED_CREDENTIAL_PREFIXES,
@@ -135,11 +140,31 @@ def test_a_note_holding_a_credential_this_deployment_mints_makes_no_memory(
         '"CLIENT_SECRET": "abcdef0123"',
         "SIGNING_KEY: abcdef0123",
         "relay_token: abcdef0123",
+        'api_key = "sk-live-0123456789abcdef"',
+        "MCP_TOKEN=amr0123456789abcdefgh",
     ],
 )
 def test_a_note_assigning_a_secret_named_value_makes_no_memory(assignment: str) -> None:
     assert note_memory(f"Start the relay with `{assignment}`.\n") is None
     assert note_memory(f"Use pnpm.\n\n**How to apply:** {assignment}\n") is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "sorted(xs, key=len)",
+        "primary_key=True",
+        "monkey = 1",
+        "cache_key = repo+sha",
+        "token=None",
+        "cache_key = settings.cache_backend",
+    ],
+)
+def test_ordinary_code_assigning_a_key_or_token_is_no_assigned_secret(code: str) -> None:
+    assert ASSIGNED_SECRET.search(code) is None
+    # ``token=...`` is one the memory tools refuse too; the rest are memories.
+    if not code.startswith("token"):
+        assert note_memory(f"Write `{code}` in the cache layer.") is not None
 
 
 def test_ordinary_notes_about_keys_and_tokens_still_make_memories() -> None:
