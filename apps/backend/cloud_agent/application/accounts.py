@@ -133,8 +133,9 @@ class InvalidEmailCode(Exception):
 class EmailCodeLinkOnly(Exception):
     """No code proves this address, only its link.
 
-    The address is a listed administrator's, or the account has entered too
-    many wrong codes in its life.
+    The address is a listed administrator's or one whose domain the approval
+    policy approves automatically, or the account has entered too many wrong
+    codes in its life.
     """
 
 
@@ -294,11 +295,12 @@ class LocalAccountFlows:
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
-        # No code for a listed administrator address: only its link proves it
-        # (:meth:`redeem_email_code`), so its mail shows none.
+        # No code for an address only its link proves (a listed administrator
+        # address, or one whose domain approves automatically:
+        # :meth:`redeem_email_code`), so its mail shows none.
         code = (
             tokens.new_email_code()
-            if purpose == "verify_email" and email.lower() not in admin_emails()
+            if purpose == "verify_email" and not await self._proven_by_link_alone(email)
             else ""
         )
         await self._accounts.issue_email_token(
@@ -314,6 +316,20 @@ class LocalAccountFlows:
         self._send(
             AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code)
         )
+
+    async def _proven_by_link_alone(self, email: str) -> bool:
+        """Whether no code may prove ``email``, only its link.
+
+        A listed administrator address, which proving makes an administrator
+        (:meth:`promote_if_listed`), and an address the approval policy would
+        approve once proven (its domain listed, or an empty list under the
+        ``domains`` policy): proving it approves the account, and whoever signs
+        up many addresses on such a domain must not get guesses at each one's
+        code.
+        """
+        if email.lower() in admin_emails():
+            return True
+        return await approves_automatically(self._accounts, email, proven=True)
 
     async def sign_up(
         self,
@@ -570,18 +586,26 @@ class LocalAccountFlows:
         A listed administrator address is never proven by a code: proving it
         makes the account an administrator (:meth:`promote_if_listed`), which
         a six-digit code guessed by whoever signed up with the address first
-        must never do. Its link carries 256 random bits.
+        must never do. Nor is an address whose domain the approval policy
+        approves automatically: proving it approves the account, and a code
+        would give whoever signs up many addresses there guesses at each. The
+        link carries 256 random bits.
 
         Raises:
             InvalidEmailCode: Wrong, expired, used or superseded, or checked
                 too often.
-            EmailCodeLinkOnly: An administrator address, or an account that
-                has entered too many wrong codes; only the link proves it.
+            EmailCodeLinkOnly: An administrator address, one whose domain
+                approves automatically, or an account that has entered too
+                many wrong codes; only the link proves it.
         """
         if not tokens.looks_like_email_code(code):
             raise InvalidEmailCode
         account = await self._accounts.get_account(account_id)
-        if account is not None and account.email and account.email.lower() in admin_emails():
+        if (
+            account is not None
+            and account.email
+            and await self._proven_by_link_alone(account.email)
+        ):
             raise EmailCodeLinkOnly
         checked = await self._accounts.verify_email_code(
             account_id=account_id,

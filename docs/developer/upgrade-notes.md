@@ -211,8 +211,9 @@ downgrade drops the column and its count.
 
 From this release a code also never verifies an address listed in
 **Admin → Settings → Accounts** as an administrator's, since proving it makes
-the account an administrator; verification mail to such an address shows its
-link alone.
+the account an administrator, nor an address whose domain the approval policy
+approves automatically, since proving it approves the account; verification
+mail to such an address shows its link alone.
 
 ### Saved settings are read only under their own names
 

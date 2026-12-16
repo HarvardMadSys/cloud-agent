@@ -6,7 +6,8 @@ as the link does, and the same people may use it (AUTH-3): the browser that
 signed the account up, a browser signed in to it, or whoever gives its
 password. It lives and dies with its link, and five checks end it. An
 account may enter twenty wrong codes in its life, across every mail and day,
-and a listed administrator address is proven by its link alone. Mail is
+and a listed administrator address, or one whose domain the approval policy
+approves automatically, is proven by its link alone. Mail is
 captured in memory; no outside service is reached.
 """
 
@@ -310,3 +311,36 @@ async def test_an_administrator_address_is_proven_by_its_link_alone(env, monkeyp
     assert signed_in.status_code == 200, signed_in.text
     record = await app.state.storage.local_accounts.get_account(signed_in.json()["id"])
     assert record is not None and record.is_admin
+
+
+async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_link_alone(
+    env, monkeypatch
+):
+    """Proving it approves the account: many sign-ups on the domain get no guesses."""
+    http, app = env
+    mailer = app.state.account_mailer
+    accounts = app.state.storage.local_accounts
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    await accounts.add_signup_domain(
+        domain="other.edu", is_wildcard=False, actor_id="test", admin_ip="127.0.0.1"
+    )
+    # Its domain not listed, proving it approves nothing: the mail shows a code.
+    await _sign_up(http)
+    code = mailer.code()
+    # Listed after its mail went out: the code it showed proves nothing.
+    await accounts.add_signup_domain(
+        domain="example.edu", is_wildcard=False, actor_id="test", admin_ip="127.0.0.1"
+    )
+    refused = await _enter(http, code)
+    assert refused.status_code == 403 and _refusal(refused) == "email_link_required"
+    assert _refusal(await _login(http)) == "email_not_verified"
+    # Its mail from now on shows no code, only the link, which approves it.
+    assert (
+        await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    ).status_code == 200
+    assert mailer._verification().code == ""
+    followed = await http.post("/v1/auth/verify-email", json={"token": mailer.token()})
+    assert followed.status_code == 200, followed.text
+    signed_in = await _login(http)
+    assert signed_in.status_code == 200, signed_in.text
+    assert signed_in.json()["agent_access"]["allowed"] is True
