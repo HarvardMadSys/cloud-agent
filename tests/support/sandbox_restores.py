@@ -94,13 +94,15 @@ def sandbox_fence(job: dict, claim: dict, sandbox: dict) -> dict[str, Any]:
     }
 
 
-async def reserve(store: Storage, job: dict, claim: dict, host: str) -> dict:
+async def reserve(
+    store: Storage, job: dict, claim: dict, host: str, sandbox_id: str = "asbx_restore"
+) -> dict:
     sandbox = await store.sandbox.reserve_thread_sandbox(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host=host,
-        sandbox_id="asbx_restore",
+        sandbox_id=sandbox_id,
         container_name="freeinference-chat-restore",
         runtime_id="claude-code",
         runtime_version=claim.get("runtime_version"),
@@ -111,14 +113,16 @@ async def reserve(store: Storage, job: dict, claim: dict, host: str) -> dict:
     return sandbox
 
 
-async def settled_stopped_group(pool, store: Storage) -> tuple[dict, dict]:
+async def settled_stopped_group(
+    pool, store: Storage, sandbox_id: str = "asbx_restore"
+) -> tuple[dict, dict]:
     """One chat that ran a turn on ``runner-a`` and whose container stopped."""
     await enable_archives(store)
     await enrol_host(store, "runner-a", ARCHIVE_HOST)
     job = await _create_job(store)
     claim = await claim_on_host(store, "runner-a", ARCHIVE_HOST)
     assert claim is not None and claim["id"] == job["id"]
-    sandbox = await reserve(store, job, claim, "runner-a")
+    sandbox = await reserve(store, job, claim, "runner-a", sandbox_id)
     residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
@@ -156,7 +160,7 @@ async def settled_stopped_group(pool, store: Storage) -> tuple[dict, dict]:
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL WHERE id = $1",
-            "asbx_restore",
+            sandbox_id,
         )
     group = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert group is not None and group["state"] == "stopped"
@@ -200,8 +204,8 @@ def receipt(group: dict, job: dict, **changes: Any) -> dict[str, Any]:
     return values
 
 
-async def covered(pool, store: Storage) -> tuple[dict, dict]:
-    job, group = await settled_stopped_group(pool, store)
+async def covered(pool, store: Storage, sandbox_id: str = "asbx_restore") -> tuple[dict, dict]:
+    job, group = await settled_stopped_group(pool, store, sandbox_id)
     assert await store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=receipt(group, job)
     )

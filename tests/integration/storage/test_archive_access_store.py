@@ -170,6 +170,38 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
     )
 
 
+async def test_the_sql_checkpoint_key_is_the_one_the_hosts_builder_makes(
+    job_pool, job_store: Storage
+):
+    """The key the SQL rebuilds from ``g.id`` matches ``checkpoint_object_key``, non-ASCII too.
+
+    A sandbox id is any text of 1 to 256 characters (the reservation's
+    schema and a ``TEXT`` column), and both sides hash its UTF-8 bytes: a
+    mismatch would refuse every restore of such a group.
+    """
+    sandbox_id = "asbx_rëstore_沙盒_🧪"
+    job, group = await covered(job_pool, job_store, sandbox_id)
+    assert group["sandbox_id"] == sandbox_id
+    key = checkpoint_object_key(sandbox_id=sandbox_id, generation=1, checkpoint_id="c" * 32)
+    async with job_pool.acquire() as conn:
+        assert await conn.fetchval("SELECT object_key FROM agent_sandbox_checkpoints") == key
+    # The lifecycle writes hash the same id the same way.
+    assert await job_store.host_pool.holds_sandbox(
+        host="runner-a",
+        sandbox_sha256=hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest(),
+        generation=1,
+    )
+    assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
+    claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
+    assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
+
+    assert await job_store.host_pool.restoring_checkpoint(
+        host="runner-c", key=key, version_id="version-1"
+    )
+
+
 async def test_a_restore_never_reads_a_key_its_receipt_does_not_own(job_pool, job_store: Storage):
     """A receipt recorded with another sandbox's key is not read for this restore."""
     job, _group = await covered(job_pool, job_store)
