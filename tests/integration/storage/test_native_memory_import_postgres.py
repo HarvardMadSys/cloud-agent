@@ -32,7 +32,12 @@ def _note(name: str, content: str) -> NativeMemory:
 
 
 async def _job(
-    store, *, user_id: str = "alice", repo: str | None = _REPO, native_import: bool = True
+    store,
+    *,
+    user_id: str = "alice",
+    repo: str | None = _REPO,
+    native_import: bool = True,
+    runtime: str = "claude-code",
 ):
     """A job with a running attempt, and the fence its worker token carries.
 
@@ -41,13 +46,14 @@ async def _job(
     """
     if repo is not None and not native_import:
         await store.agent_memory.set_native_import(user_id, repo, False)
-    job = await create_job(store, user_id=user_id, repo=repo)
+    job = await create_job(store, user_id=user_id, repo=repo, runtime=runtime)
     claim = await claim_job(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == job["id"]
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
+        "runtime": "claude-code",
     }
     return job, fence
 
@@ -270,6 +276,23 @@ async def test_a_job_that_cannot_import_writes_nothing(job_store, job_pool):
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
     assert await memories.import_native_memories(**fence, memories=notes) == {"state": "stopped"}
+    assert await _active(job_store) == [] and await _records(job_pool) == []
+
+
+async def test_only_the_jobs_own_agents_notes_are_imported(job_store, job_pool):
+    # Notes labelled Claude Code's, sent for a Codex chat, are never imported.
+    memories = job_store.agent_memory
+    notes = [_note("pnpm.md", "Use pnpm.")]
+    _, fence = await _job(job_store, runtime="codex")
+    assert await memories.import_native_memories(**fence, memories=notes) == {
+        "state": "wrong_runtime"
+    }
+    assert await memories.import_native_memories(
+        **{**fence, "runtime": "codex"}, memories=notes
+    ) == {"state": "wrong_runtime"}
+    # A stale lease is still a lost lease first.
+    stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
+    assert await memories.import_native_memories(**stale, memories=notes) is None
     assert await _active(job_store) == [] and await _records(job_pool) == []
 
 

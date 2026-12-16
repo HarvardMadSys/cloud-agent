@@ -241,6 +241,16 @@ def test_a_job_that_cannot_import_says_why_without_losing_its_lease(worker, stat
     assert response.json()["state"] == state
 
 
+def test_notes_that_are_not_the_jobs_own_agents_are_refused(worker) -> None:
+    memories = _Memories({"state": "wrong_runtime"})
+    with _client(memories) as client:
+        response = client.post(_PATH, headers=worker, json=_body(("a.md", "Use pnpm.")))
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["type"] == "native_memory_runtime"
+    (call,) = memories.calls
+    assert call["runtime"] == "claude-code"
+
+
 def test_the_notes_are_fenced_bounded_and_never_echoed(worker) -> None:
     secret = "token=abcdef0123456789"
     memories = _Memories(None)

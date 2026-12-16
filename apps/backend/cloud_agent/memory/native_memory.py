@@ -173,7 +173,7 @@ async def import_native_memories(
 
     ``None`` when the attempt no longer holds the job's live lease. Otherwise
     what happened: ``state`` (``imported``, or why nothing was:
-    ``no_repository``, ``memory_off``, ``stopped``), the notes that made no
+    ``wrong_runtime``, ``no_repository``, ``memory_off``, ``stopped``), the notes that made no
     memory (``unusable``) and, once imported, the counts by outcome.
     """
     memories = native_memories(runtime, notes)
@@ -181,6 +181,7 @@ async def import_native_memories(
         job_id=job_id,
         attempt_id=attempt_id,
         lease_generation=lease_generation,
+        runtime=runtime,
         memories=memories,
     )
     if outcome is None:

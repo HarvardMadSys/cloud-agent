@@ -90,7 +90,9 @@ letter or digit in its path with `-`).
   note is held to, and its refusal would hold back the others. The control
   plane hears only the attempt that holds the job's live lease (409 otherwise,
   as on every worker call), and answers why nothing was imported (no
-  repository, memory off, importing off, job stopped) with 200.
+  repository, memory off, importing off, job stopped) with 200. Notes sent
+  for a job whose own agent is not the runtime they name are refused (422):
+  a chat imports only its own agent's notes.
 
 ## How a note becomes a memory
 

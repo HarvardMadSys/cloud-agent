@@ -95,12 +95,15 @@ class AgentMemoryRepository(Protocol):
         job_id: str,
         attempt_id: int,
         lease_generation: int,
+        runtime: str,
         memories: list[NativeMemory],
     ) -> dict[str, Any] | None:
         """Import memories made from a sandbox's own notes into the job's repository.
 
         Only while the attempt holds the job's live lease: ``None`` when it
-        does not. Otherwise what happened, by ``state`` and counts.
+        does not. Only notes of the job's own agent, ``runtime``: the state
+        ``wrong_runtime`` otherwise. Otherwise what happened, by ``state`` and
+        counts.
         """
         ...
 
