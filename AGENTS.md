@@ -316,7 +316,8 @@ empty or a dot segment, also with whitespace or a `;` parameter beside it, or
 a backslash; and anything but git's smart HTTP
 protocol at its Git address. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
-relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
+relay answers 429 at once. A request counts from before any of its body is
+read, and a body the relay holds to check must arrive within a minute. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply

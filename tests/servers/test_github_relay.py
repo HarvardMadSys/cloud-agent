@@ -812,6 +812,35 @@ async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline
     assert github.requests == []
 
 
+async def test_a_json_body_that_stops_arriving_is_refused_at_its_deadline(monkeypatch):
+    """What came of a checked body is held until it is whole; a body that stops is ended."""
+    monkeypatch.setattr(github_relay, "_JSON_BODY_DEADLINE_S", 0.05)
+    limits = RelayLimits()
+    github = _GitHub()
+    never = asyncio.Event()
+
+    async def stalled():
+        yield b'{"title": "Fix", "head": "fix", '
+        await never.wait()
+        yield b'"base": "dev"}'
+
+    async with asyncio.timeout(10):
+        response = await _send(
+            _Store(),
+            github,
+            "POST",
+            "https://api.github.com/repos/owner/repo/pulls",
+            auth=f"token {_placeholder()}",
+            content=stalled(),
+            headers={"Content-Type": "application/json"},
+            limits=limits,
+        )
+    assert response.status_code == 408
+    assert response.json() == {"message": "The request body did not arrive in time."}
+    assert github.requests == []
+    assert limits.in_flight == 0
+
+
 async def test_a_json_body_past_its_bound_is_refused_while_it_arrives():
     github = _GitHub()
     body = b'{"ref": "refs/heads/x", "pad": "' + b"a" * (2 << 20) + b'"}'
@@ -981,6 +1010,75 @@ async def test_a_chat_with_its_requests_at_github_already_is_told_at_once_to_ret
         _Store(), github, "GET", url, auth=f"token {_placeholder()}", limits=limits
     )
     assert allowed.status_code == 200
+    assert limits.in_flight == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "content_type", "head"),
+    [
+        (
+            "https://api.github.com/repos/owner/repo/pulls",
+            "application/json",
+            b'{"title": "Fix", "head": "fix", ',
+        ),
+        (
+            "https://github.com/owner/repo.git/git-receive-pack",
+            "application/x-git-receive-pack-request",
+            _pkt(f"{_ZERO} {_OID} refs/heads/fix\0report-status\n")[:20],
+        ),
+    ],
+    ids=["json", "push"],
+)
+async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, content_type, head):
+    """A body the relay holds to check counts toward the chat's share while it arrives.
+
+    Otherwise a chat could have the relay hold any number of bodies at once,
+    each up to a megabyte or two, and be told 429 for none of them.
+    """
+    limits = RelayLimits(per_caller=2)
+    github = _GitHub()
+    go = asyncio.Event()
+    started = [asyncio.Event(), asyncio.Event()]
+    auth = f"token {_placeholder()}" if "api." in url else _basic(_placeholder())
+
+    async def stalled(index: int):
+        yield head
+        started[index].set()
+        await go.wait()
+        raise OSError("the client gave up")
+
+    async def held(index: int) -> httpx.Response | BaseException:
+        try:
+            return await _send(
+                _Store(),
+                github,
+                "POST",
+                url,
+                auth=auth,
+                content=stalled(index),
+                headers={"Content-Type": content_type},
+                limits=limits,
+            )
+        except Exception as exc:  # the body's own failure, raised through the transport
+            return exc
+
+    async with asyncio.timeout(10):
+        stalls = [asyncio.ensure_future(held(index)) for index in range(2)]
+        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 5)
+        refused = await _send(
+            _Store(),
+            github,
+            "GET",
+            "https://api.github.com/repos/owner/repo/pulls",
+            auth=f"token {_placeholder()}",
+            limits=limits,
+        )
+        assert refused.status_code == 429
+        assert refused.headers["retry-after"] == "5"
+        assert limits.held(_CALLER) == 2
+        go.set()
+        await asyncio.gather(*stalls)
+    assert github.requests == []
     assert limits.in_flight == 0
 
 

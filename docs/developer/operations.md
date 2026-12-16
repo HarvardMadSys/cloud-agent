@@ -1380,8 +1380,10 @@ A pull request it sees created is recorded for the conversation when GitHub
 answers with that pull request's page in the conversation's repository. The
 control plane renews the owner's token, so a long turn does not outlive it.
 
-The relay keeps 1,000 connections to GitHub, and a request holds one until its
-answer has been relayed. Each chat may have 32 requests at GitHub at once, and
+The relay keeps 1,000 connections to GitHub, and a request holds one from before
+any of its body is read until its answer has been relayed, so a body the relay
+holds to check counts while it arrives. A JSON body it checks must arrive
+within a minute, or the request is answered `408`. Each chat may have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
 since nothing tells their sandboxes apart. A request past either, or past the
