@@ -297,7 +297,7 @@ function DefaultsFields({
             <input
               aria-label="Chameleon SSH user"
               className={inputClass}
-              maxLength={128}
+              maxLength={64}
               pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"
               required
               autoComplete="off"

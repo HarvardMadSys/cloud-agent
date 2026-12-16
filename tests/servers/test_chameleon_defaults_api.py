@@ -89,6 +89,9 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
         {"node_types": ["compute_zen3", "compute_zen3"]},
         {"image": "x; rm -rf /"},
         {"ssh_username": "1root"},
+        # Longer than an SSH connection's user may be: every lease would be
+        # created and billed, then the node refused.
+        {"ssh_username": "u" * 65},
         {"ssh_public_key": "ssh-ed25519 not-a-real-key"},
     ],
 )

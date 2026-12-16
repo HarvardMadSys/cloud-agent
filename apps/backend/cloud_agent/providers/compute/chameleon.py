@@ -26,7 +26,7 @@ from uuid import UUID
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from cloud_agent.domain.chameleon import (
     CHAMELEON_NODE_TYPE,
@@ -77,6 +77,9 @@ _RESOURCE_NAME = CHAMELEON_RESOURCE_NAME
 #: only a UUID: CHI@TACC's bare-metal flavor ID is ``baremetal``. It is sent
 #: only in a request body, never in a path.
 _FLAVOR_ID = r"^[A-Za-z0-9._-](?:[A-Za-z0-9. _-]{0,253}[A-Za-z0-9._-])?$"
+#: The floating IP checked against the rules an SSH address keeps, on its own,
+#: so only a bad address is reported as Chameleon's.
+_SSH_ADDRESS: TypeAdapter[str] = TypeAdapter(Annotated[str, SshConnection.model_fields["address"]])
 #: Blazar's lease date format; it keeps whole minutes, in UTC.
 _BLAZAR_DATE = "%Y-%m-%d %H:%M"
 #: Where the node's metadata records the lease it was booted for.
@@ -112,7 +115,9 @@ class ChameleonConfig(ComputeValue):
     #: The project the lease belongs to. A 404 answered with a token of that
     #: project proves the lease is gone; any other project's answer does not.
     project_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    ssh_username: str | None = Field(default=None, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
+    ssh_username: str | None = Field(
+        default=None, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
+    )
     #: Installed for the SSH user on new nodes through cloud-init.
     ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
@@ -815,18 +820,19 @@ class ChameleonProvider(ComputeProvider):
             and (config.ssh_known_hosts_ref or config.host_key_source == "registration")
         ):
             try:
-                connection = SshConnection(
-                    address=address,
-                    username=config.ssh_username,
-                    credential_ref=config.ssh_credential_ref,
-                    known_hosts_ref=config.ssh_known_hosts_ref
-                    if config.host_key_source == "known_hosts"
-                    else None,
-                )
+                address = _SSH_ADDRESS.validate_python(address)
             except ValidationError:
                 raise ProviderError(
                     "invalid_response", "Chameleon returned an invalid floating IP"
                 ) from None
+            connection = SshConnection(
+                address=address,
+                username=config.ssh_username,
+                credential_ref=config.ssh_credential_ref,
+                known_hosts_ref=config.ssh_known_hosts_ref
+                if config.host_key_source == "known_hosts"
+                else None,
+            )
         return NodeObservation(
             provider_node_id=server_id,
             instance_identity=f"{external_id}:{server_id}",

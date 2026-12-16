@@ -115,7 +115,7 @@ class ChameleonDefaults(ComputeRequest):
         default=DEFAULT_CHAMELEON_PUBLIC_NETWORK, pattern=CHAMELEON_RESOURCE_NAME
     )
     ssh_username: str = Field(
-        default=DEFAULT_CHAMELEON_SSH_USER, max_length=128, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
+        default=DEFAULT_CHAMELEON_SSH_USER, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
     )
     ssh_public_key: str = Field(default="", max_length=8192)
 

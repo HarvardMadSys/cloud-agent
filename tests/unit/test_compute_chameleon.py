@@ -567,6 +567,24 @@ async def test_the_node_boots_on_the_reservation_then_gets_its_floating_ip(site,
     assert len(minted) == 1
 
 
+def test_the_ssh_user_is_held_to_an_ssh_connections_limit():
+    ChameleonConfig.model_validate({"credential_ref": "account", "ssh_username": "u" * 64})
+    with pytest.raises(ValueError, match="at most 64 characters"):
+        ChameleonConfig.model_validate({"credential_ref": "account", "ssh_username": "u" * 65})
+
+
+async def test_only_a_bad_floating_ip_is_reported_as_one(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    next(iter(site.servers.values()))["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    site.floating["floating_ip_address"] = "129.114.1.5; reboot"
+    with pytest.raises(ProviderError, match="invalid floating IP") as refused:
+        await provider.inspect(ref)
+    assert refused.value.code == "invalid_response"
+
+
 async def test_a_failed_instance_fails_the_resource(site, provider):
     ref = await acquired(provider)
     site.leases[ref.external_id]["status"] = "ACTIVE"
