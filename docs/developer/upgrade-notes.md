@@ -339,6 +339,10 @@ SELECT count(*) FROM agent_environment_snapshots
  WHERE state = 'ready' AND object_version_id IS NULL;
 ```
 
+Archive storage requires bucket versioning: as before this release, the control
+plane signs no archive write to a bucket without it, and a host now also
+refuses a checkpoint upload that returns no version.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

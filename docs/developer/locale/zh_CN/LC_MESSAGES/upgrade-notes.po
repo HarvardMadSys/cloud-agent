@@ -582,6 +582,13 @@ msgstr ""
 "控制平面现在只按收据记录的对象版本为检查点恢复或环境快照读取签名，并且只在检查点所属沙箱自己的键下为它签名。主机写入的每个对象都会报告版本，因为只有在存储桶开启版本控制时写入才会被签名，所以现有记录都带有版本。没有记录版本的检查点或快照记录将无法再被读取：检查点的恢复会被拒绝，直到该组被标记为丢失；快照会被报告为不可用。升级前可以这样查找这类记录："
 
 #: ../developer/upgrade-notes.md:341
+msgid ""
+"Archive storage requires bucket versioning: as before this release, the "
+"control plane signs no archive write to a bucket without it, and a host "
+"now also refuses a checkpoint upload that returns no version."
+msgstr "归档存储要求存储桶开启版本控制：与此前版本一样，控制平面不会为未开启版本控制的存储桶签名任何归档写入；现在主机也会拒绝没有返回版本的检查点上传。"
+
+#: ../developer/upgrade-notes.md:345
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
