@@ -1,10 +1,13 @@
 """A checkpoint receipt as a host reports it, for the checkpoint receipt tests.
 
-:func:`checkpoint` is a receipt for one sandbox, captured at :data:`CAPTURED`.
+:func:`checkpoint` is a receipt for one sandbox, captured at :data:`CAPTURED`,
+at the key its sandbox, generation and id name unless a change names another.
 """
 
 from datetime import UTC, datetime
 from typing import Any
+
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 CAPTURED = datetime(2026, 10, 13, 12, tzinfo=UTC)
 
@@ -18,7 +21,6 @@ def checkpoint(sandbox: str, **changes: Any) -> dict[str, Any]:
         "base_image": "sha256:" + "b" * 64,
         "runtime_id": "claude-code",
         "runtime_version": "2.1.220",
-        "object_key": "cloud-agent/sandbox/v2/" + "d" * 64 + "/g1/" + "c" * 32 + ".oci.tar",
         "version_id": "version-1",
         "sha256": "e" * 64,
         "size_bytes": 4096,
@@ -30,4 +32,12 @@ def checkpoint(sandbox: str, **changes: Any) -> dict[str, Any]:
         "format_version": 1,
     }
     values.update(changes)
+    values.setdefault(
+        "object_key",
+        checkpoint_object_key(
+            sandbox_id=values["sandbox_id"],
+            generation=values["generation"],
+            checkpoint_id=values["checkpoint_id"],
+        ),
+    )
     return values

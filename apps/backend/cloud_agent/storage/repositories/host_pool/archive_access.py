@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.repositories.environment_snapshots import DELETION_LEASE_S
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.environment_snapshots import owner_hash
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 
 #: A live attempt of ``host`` ($1), binding the attempt as ``a``: running, and
 #: its lease not yet run out where the statement reads the clock.
@@ -29,6 +30,9 @@ SELECT EXISTS (
 )
 """
 
+# The recorded key must also be the one the group's own checkpoint is written
+# to (``checkpoint_object_key``), so a receipt recorded with any other key,
+# such as another sandbox's checkpoint, is never read for this restore.
 _RESTORING_CHECKPOINT_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM agent_sandboxes g
@@ -36,6 +40,9 @@ SELECT EXISTS (
     JOIN agent_attempts a ON a.id = g.restore_attempt_id
     WHERE g.host = $1 AND g.state = {GroupState.RESTORING.sql}
       AND c.object_key = $2 AND c.object_version_id IS NOT DISTINCT FROM $3
+      AND c.object_key = '{SANDBOX_ARCHIVE_PREFIX}/v2/'
+          || encode(sha256(convert_to(g.id, 'UTF8')), 'hex')
+          || '/g' || c.generation || '/' || c.id || '.oci.tar'
       AND {_LIVE_ATTEMPT_ON_HOST}
 )
 """

@@ -13,7 +13,9 @@ import re
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 #: The start fence a workspace request took, sent with it to a sandbox manager
 #: route that may start the group's container. The fence labels only the run
@@ -115,6 +117,23 @@ class SandboxCheckpointReceipt(BaseModel):
     #: checkpoint covers the group only while that fence is still current;
     #: ``None`` (the fence was unknown here) never covers it.
     start_seq: int | None = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def _key_is_this_checkpoints(self) -> Self:
+        """The key must be the one this sandbox's checkpoint is written to.
+
+        A restore of the group is signed a read of the recorded key, so a
+        receipt naming any other object, such as another sandbox's checkpoint,
+        would hand that object to whichever host restores this group.
+        """
+        expected = checkpoint_object_key(
+            sandbox_id=self.sandbox_id,
+            generation=self.generation,
+            checkpoint_id=self.checkpoint_id,
+        )
+        if self.object_key != expected:
+            raise ValueError("checkpoint key does not belong to its sandbox, generation and id")
+        return self
 
     @classmethod
     def from_dict(cls, value: Any) -> Self:

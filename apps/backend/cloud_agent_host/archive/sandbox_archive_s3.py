@@ -43,6 +43,7 @@ from cloud_agent_host.archive.sandbox_archive_ranges import (
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 from cloud_agent_shared.sandbox_archive_keys import (
     IMMUTABLE_PHASES,
+    checkpoint_object_key,
     object_format,
     parse_archive_key,
 )
@@ -67,7 +68,6 @@ ArchivePhase = Literal["initial", "final", "checkpoint"]
 _ARCHIVE_PHASES: Final = frozenset(("initial", "final"))
 # Phases written exactly once: a retry may only find byte-identical content.
 _IMMUTABLE_PHASES: Final = IMMUTABLE_PHASES
-_CHECKPOINT_ID_RE: Final = re.compile(r"[0-9a-f]{32}")
 _DOWNLOAD_CHUNK_BYTES: Final = 1024 * 1024
 # Parts of one multipart upload in flight at once. Each stays in memory until
 # S3 answers it, so an upload holds at most eight parts: 64 MiB at the default
@@ -320,11 +320,14 @@ class SandboxArchiveS3Uploader:
         self._check_deadline(deadline)
         _validate_upload_size(size, maximum=self.config.max_archive_bytes)
         digest = _validate_sha256(sha256)
-        key = checkpoint_object_key(
-            sandbox_id=sandbox_id,
-            generation=generation,
-            checkpoint_id=checkpoint_id,
-        )
+        try:
+            key = checkpoint_object_key(
+                sandbox_id=sandbox_id,
+                generation=generation,
+                checkpoint_id=checkpoint_id,
+            )
+        except ValueError as exc:
+            raise SandboxArchiveUploadError(str(exc)) from exc
         return self._put_once(
             key=key,
             body=body,
@@ -1237,19 +1240,6 @@ def lifecycle_object_key(
         f"{SANDBOX_ARCHIVE_PREFIX}/v1/{namespace_sha256}/{sandbox_sha256}/"
         f"g{generation}/{phase}.tar.gz"
     )
-
-
-def checkpoint_object_key(*, sandbox_id: str, generation: int, checkpoint_id: str) -> str:
-    """Return the per-sandbox checkpoint key; any host may later restore it.
-
-    Unlike lifecycle archives, the key omits the host namespace: a checkpoint
-    belongs to the sandbox, not to the machine that captured it.
-    """
-    sandbox_hash = _identity_hash("sandbox id", sandbox_id)
-    _validate_generation(generation)
-    if not isinstance(checkpoint_id, str) or _CHECKPOINT_ID_RE.fullmatch(checkpoint_id) is None:
-        raise SandboxArchiveUploadError("sandbox checkpoint id must be 32 lowercase hex digits")
-    return f"{SANDBOX_ARCHIVE_PREFIX}/v2/{sandbox_hash}/g{generation}/{checkpoint_id}.oci.tar"
 
 
 def _is_precondition_failure(exc: Exception) -> bool:

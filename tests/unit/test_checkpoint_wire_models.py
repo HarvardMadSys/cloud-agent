@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 
 import pytest
+from pydantic import ValidationError
 
 from cloud_agent.schemas.hosts import SandboxCheckpointBeat
 from cloud_agent.schemas.workers import WorkerSandboxRestore
 from cloud_agent_host.manager_api.models import SharedSandboxRestoreRequest
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_restore import (
     CheckpointRestore,
     SandboxCheckpointReceipt,
@@ -22,7 +24,9 @@ _RECEIPT = {
     "base_image": "sha256:" + "b" * 64,
     "runtime_id": "claude-code",
     "runtime_version": "2.1.0",
-    "object_key": "cloud-agent/sandbox/v2/" + "d" * 64 + "/g3/" + "c" * 32 + ".oci.tar",
+    "object_key": checkpoint_object_key(
+        sandbox_id="asbx_one", generation=3, checkpoint_id="c" * 32
+    ),
     "version_id": "version-1",
     "sha256": "e" * 64,
     "size_bytes": 4096,
@@ -104,3 +108,19 @@ def test_heartbeat_schema_still_allows_only_the_current_format() -> None:
         "title": "Format Version",
         "type": "integer",
     }
+
+
+@pytest.mark.parametrize(
+    "object_key",
+    [
+        # Another sandbox's checkpoint, which a restore of this group must never read.
+        checkpoint_object_key(sandbox_id="asbx_other", generation=3, checkpoint_id="c" * 32),
+        # This sandbox's, at another generation or under another checkpoint's id.
+        checkpoint_object_key(sandbox_id="asbx_one", generation=2, checkpoint_id="c" * 32),
+        checkpoint_object_key(sandbox_id="asbx_one", generation=3, checkpoint_id="f" * 32),
+    ],
+)
+def test_a_receipt_names_only_its_own_checkpoints_key(object_key: str) -> None:
+    for model in (SandboxCheckpointReceipt, SandboxCheckpointBeat):
+        with pytest.raises(ValidationError, match="key"):
+            model.model_validate({**_RECEIPT, "object_key": object_key})

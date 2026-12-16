@@ -7,6 +7,7 @@ from tests.support.admin_sandboxes import seed
 from tests.support.sandbox_checkpoints import CAPTURED as _CAPTURED, checkpoint as _checkpoint
 
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -52,6 +53,37 @@ async def test_a_stale_or_foreign_receipt_is_ignored(ledger_db, ledger_store, ho
     assert recorded is False
     async with ledger_db.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_sandbox_checkpoints") == 0
+
+
+@pytest.mark.parametrize(
+    "object_key",
+    [
+        # Another sandbox's checkpoint: a restore of this group would be signed a read of it.
+        checkpoint_object_key(sandbox_id="asbx_victim", generation=1, checkpoint_id="c" * 32),
+        # This sandbox's, but another generation's or another checkpoint's.
+        checkpoint_object_key(sandbox_id="asbx_receipt", generation=2, checkpoint_id="c" * 32),
+        checkpoint_object_key(sandbox_id="asbx_receipt", generation=1, checkpoint_id="f" * 32),
+        "not-an-archive-key",
+    ],
+)
+async def test_a_receipt_naming_another_object_is_refused(ledger_db, ledger_store, object_key):
+    job = await seed(ledger_db, ledger_store, "asbx_receipt")
+
+    recorded = await ledger_store.sandbox.record_sandbox_checkpoint(
+        host="runner-one",
+        thread_id=job["thread_id"],
+        checkpoint=_checkpoint("asbx_receipt", object_key=object_key),
+    )
+
+    assert recorded is False
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SELECT COUNT(*) FROM agent_sandbox_checkpoints") == 0
+        assert (
+            await conn.fetchval(
+                "SELECT restore_checkpoint_id FROM agent_sandboxes WHERE id = 'asbx_receipt'"
+            )
+            is None
+        )
 
 
 async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):

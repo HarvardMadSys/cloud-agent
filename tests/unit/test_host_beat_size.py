@@ -28,6 +28,7 @@ from tests.unit.test_host_pool_api import ADMIN, FakeHostPoolStore, _build_app
 
 from cloud_agent.api import admin_hosts
 from cloud_agent_host.service import enrollment, host_service, incident_relay
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 from cloud_agent_shared.sandbox_manager_wire import HEARTBEAT_MEMBER_FIELDS, MEMBER_FIELDS
 from cloud_agent_shared.shared_protocol import (
@@ -80,7 +81,11 @@ def _receipt(group: dict[str, Any]) -> dict[str, Any]:
         "base_image": "ghcr.io/example-org/sandbox@sha256:" + "a" * 64,
         "runtime_id": "claude-code",
         "runtime_version": "2.1.220",
-        "object_key": f"cloud-agent/sandbox/v2/{'b' * 64}/g1/{checkpoint_id}.oci.tar",
+        "object_key": checkpoint_object_key(
+            sandbox_id=group["sandbox_id"],
+            generation=group["generation"],
+            checkpoint_id=checkpoint_id,
+        ),
         "version_id": secrets.token_hex(16),
         "sha256": "c" * 64,
         "size_bytes": 734_003_200,

@@ -20,6 +20,7 @@ from tests.support.agent_jobs import (
     shared_claim_attestation as _shared_claim_attestation,
 )
 
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
@@ -170,7 +171,6 @@ def receipt(group: dict, job: dict, **changes: Any) -> dict[str, Any]:
         "container_id": "container-aa",
         "base_image": BASE,
         "runtime_id": "claude-code",
-        "object_key": "cloud-agent/sandbox/v2/" + "d" * 64 + "/g1/" + "c" * 32 + ".oci.tar",
         "version_id": "version-1",
         "sha256": "e" * 64,
         "size_bytes": 4096,
@@ -189,6 +189,14 @@ def receipt(group: dict, job: dict, **changes: Any) -> dict[str, Any]:
         "start_seq": group["start_seq"],
     }
     values.update(changes)
+    values.setdefault(
+        "object_key",
+        checkpoint_object_key(
+            sandbox_id=values["sandbox_id"],
+            generation=values["generation"],
+            checkpoint_id=values["checkpoint_id"],
+        ),
+    )
     return values
 
 

@@ -28,10 +28,10 @@ from cloud_agent.schemas.archive_requests import (
     ArchiveRequestsRequest,
 )
 from cloud_agent_host.archive.sandbox_archive_s3 import (
-    checkpoint_object_key,
     lifecycle_object_key,
 )
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import MAX_ARCHIVE_BYTES, SandboxArchivePolicy
 
 MIB = 1024 * 1024

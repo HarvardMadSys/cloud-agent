@@ -45,13 +45,12 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     _is_not_found,
     _is_precondition_failure,
-    checkpoint_object_key,
     is_sandbox_archive_conditional_conflict,
     lifecycle_object_key,
 )
 from cloud_agent_host.logging_utils import configure_process_logging
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
-from cloud_agent_shared.sandbox_archive_keys import object_format
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, object_format
 
 BUCKET = POLICY.bucket
 SANDBOX = "asbx_one"
