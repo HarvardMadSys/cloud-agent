@@ -289,10 +289,9 @@ and cannot fail it, but CI's sandbox builds import its layers on every event,
 Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
-registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches and synchronization prefer the self-hosted pools: the first job of
-each workflow asks the API whether a `chameleon` or `image-verify-arm64`
-runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
+registry pulls and no secrets. Pushes to `dev` and `main` and authorized manual
+dispatches prefer the self-hosted pools: the first job of each workflow asks
+the API whether a `chameleon` or `image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
 when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
 (Administration: read); without it the general jobs use `chameleon` without
 asking and the ARM64 jobs run hosted. CI's runner and
@@ -303,7 +302,9 @@ its tests make outgrow the pool's smaller machines. CI holds no
 publishing credential: its token is read-only, and its one secret on those
 runners is the Docker Hub login it pulls with.
 
-Publication never uses the self-hosted pools. Every job of the
+Publication never uses the self-hosted pools, and neither does the
+[fast-forward to `main`](../../.github/workflows/sync-main.yml), whose push
+token can write the repository. Every job of the
 [publish workflow](../../.github/workflows/publish.yml) runs on a
 GitHub-hosted VM, `ubuntu-24.04` or, for the ARM64 images and the acceptance
 that starts them, `ubuntu-24.04-arm`, however many self-hosted runners are
@@ -356,8 +357,9 @@ remaining administrator work:
 1. Move the persistent pools from the repository into an organization runner
    group.
 2. Allow that group only the trusted workflow references on `refs/heads/dev`
-   and `refs/heads/main` for CI and manual synchronization. Publication needs
-   no self-hosted runner, so leave it out. Deny pull-request merge and head
+   and `refs/heads/main` for CI. Publication and the
+   [fast-forward to `main`](../../.github/workflows/sync-main.yml) need no
+   self-hosted runner, so leave them out. Deny pull-request merge and head
    refs and every other workflow file.
 3. Until then, require approval for fork workflows from every external
    contributor, not only first-time ones.
