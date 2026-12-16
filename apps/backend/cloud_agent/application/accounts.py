@@ -528,10 +528,6 @@ class LocalAccountFlows:
             email=binding.email,
         )
 
-    async def verify_email(self, token: str) -> None:
-        """Redeem a verification link. Raises :class:`InvalidToken`."""
-        await self.redeem_email_link(token)
-
     async def code_account(self, email: str) -> str | None:
         """The account a verification code typed with ``email`` would be for, or ``None``.
 

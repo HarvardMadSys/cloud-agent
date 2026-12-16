@@ -405,7 +405,7 @@ async def test_signing_up_with_an_unproven_address_ends_the_links_that_would_pro
 
     assert [mail.kind for mail in recorder.mail] == ["verify_email", "account_exists"]
     with pytest.raises(InvalidToken):
-        await flows.verify_email(_link_token(first_link))
+        await flows.redeem_email_link(_link_token(first_link))
     login = await storage.local_accounts.password_login("wanted@lab.edu")
     assert login is not None and not login.account.email_verified
     # The reset link the second sign-up was sent still opens the account.
