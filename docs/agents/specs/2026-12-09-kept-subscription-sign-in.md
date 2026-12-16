@@ -61,7 +61,7 @@ The row remembers the SHA-256s of the last 32 copies it held. One of them given 
 ## What Cloud Agent does
 
 - **Settings.** `subscription.<agent>.keep_sign_in` for Codex, Grok Build and Muse Code, beside the agent's other subscription settings, off by default. Saving settings forgets every owner's sign-in to an agent whose switch is off.
-- **Storage.** `agent_subscription_logins` (migration 0145) holds the owner, the agent, the encrypted file and its SHA-256 (both, or neither for a tombstone), the SHA-256s of the last 32 copies it held, and when the row changed. An upload is fenced by the attempt's live lease, as every host write is, and taken only for a job on that agent's subscription.
+- **Storage.** `agent_subscription_logins` (migration 0145) holds the owner, the agent, the encrypted file and its SHA-256 (both, or neither for a tombstone), the SHA-256s of the last 32 copies it held, and when the row changed. An upload is fenced by the attempt's live lease, as every host write is, and taken only for a job on that agent's subscription, and only while the stored settings keep the agent's sign-ins. The upload reads the switch from the settings row, share-locked, in its own transaction, not from its process's settings snapshot, which may lag another replica's save: a save that turns keeping off waits for an upload in flight, and an upload after it is refused (`kept: false`), so the purge that follows the save leaves no copy behind.
 - **Claim.** A claim of a turn on a kept agent's subscription carries `kept_login`, which no repr shows. The host's redactor masks the file whole, line by line, and each of its long string values.
 - **Routes.**
   - For the host: `POST /v1/agent/worker/jobs/{id}/subscription-login`.

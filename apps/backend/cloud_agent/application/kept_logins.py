@@ -126,6 +126,8 @@ async def keep_chat_login(
     data = decode_login(content)
     if not is_login_document(data):
         raise ValueError("a kept sign-in is a whole login file: one JSON object")
+    # This process's settings snapshot; the store checks the stored settings
+    # again, which another replica may have changed since.
     if not keeps_sign_in(runtime):
         return None
     try:
