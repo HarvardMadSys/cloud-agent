@@ -7,8 +7,10 @@ until it restarts), and that its report names everything a machine still lacks.
 Each case runs the real script against a temporary root, with the commands that
 would change the host (apt, dpkg, docker, systemd, usermod, modprobe) and the
 Kata installer faked on PATH and logging what they were asked to do. The
-accounts are faked too (id, getent, chown, and stat for who owns a runner
-directory or the hook), so a case means the same whoever runs it, root included.
+accounts are faked too (id, getent, chown, stat for who owns a runner
+directory, the directories above it or the hook, and setpriv, which logs the
+account it would run its command as and then runs it as the tester), so a case
+means the same whoever runs it, root included.
 
 The script also installs the runners' job-started hook, which keeps a fork's
 pull request from running code on these machines. Its cases run the real hook
@@ -68,6 +70,7 @@ FAKED = (
     "getent",
     "stat",
     "chown",
+    "setpriv",
 )
 #: Ubuntu 24.04's t64 renames among Chromium's libraries.
 T64 = (
@@ -199,6 +202,20 @@ echo "modprobe $*" >> "$CALL_LOG"
 FAKE_CHOWN = """#!/bin/sh
 echo "chown $*" >> "$CALL_LOG"
 """
+# Logs the account and groups it was asked for, and the command it runs, but
+# runs that command as whoever runs the tests: only root could switch.
+FAKE_SETPRIV = """#!/bin/sh
+options=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    -*) options="$options $1"; shift ;;
+    *) break ;;
+  esac
+done
+echo "setpriv${options} -- $1" >> "$CALL_LOG"
+exec "$@"
+"""
 FAKE_UNAME = """#!/bin/sh
 case "$1" in
   -m) echo "${FAKE_MACHINE:-x86_64}" ;;
@@ -251,6 +268,8 @@ class Host:
     hook: bool = False
     #: The working directory of the runner service in ``units``, if any.
     unit_dir: str = ""
+    #: The account the runner service in ``units`` runs as; root if empty.
+    unit_user: str = ""
     #: Where the accounts' homes are.
     home_base: str = "/home"
 
@@ -270,9 +289,12 @@ class Host:
         (self.runner / ".runner").write_text("{}")
         self.hook_file = self.root / HOOK_PATH.lstrip("/")
         self.owners = tmp / "owners"
-        self.owners.write_text(
-            f"{self.runner}\t{RUNNER}\n{self.hook_file.parent}\troot\n{self.hook_file}\troot\n"
-        )
+        self.owners.write_text(f"{self.hook_file.parent}\troot\n{self.hook_file}\troot\n")
+        # The runner account's home and runner, under root's alone above them.
+        self.own(self.root, "root")
+        self.own(self.root / "home", "root")
+        self.own(self.runner.parent, RUNNER)
+        self.own(self.runner, RUNNER)
         if self.hook:
             self.hook_file.parent.mkdir(parents=True)
             self.hook_file.parent.chmod(0o755)
@@ -304,6 +326,7 @@ class Host:
             ("modprobe", FAKE_MODPROBE),
             ("uname", FAKE_UNAME),
             ("chown", FAKE_CHOWN),
+            ("setpriv", FAKE_SETPRIV),
         ):
             _write_executable(self.bin / name, body)
         for name in JOB_COMMANDS:
@@ -343,6 +366,7 @@ class Host:
             "FAKE_OWNERS": str(self.owners),
             "FAKE_UNITS": str(self.units),
             "FAKE_UNIT_DIR": self.unit_dir,
+            "FAKE_UNIT_USER": self.unit_user,
             "FAKE_HOME_BASE": self.home_base,
             "FAKE_UID": str(self.uid),
             "FAKE_MACHINE": self.machine,
@@ -356,6 +380,17 @@ class Host:
             timeout=60,
             check=False,
         )
+
+    def own(self, path: Path, owner: str) -> None:
+        """Give ``path`` to ``owner`` for the fake stat; root's are root's alone."""
+        if owner == "root":
+            path.chmod(0o755)
+        others = [
+            line
+            for line in self.owners.read_text().splitlines()
+            if line.split("\t")[0] != str(path)
+        ]
+        self.owners.write_text("".join(f"{line}\n" for line in [*others, f"{path}\t{owner}"]))
 
     @property
     def calls(self) -> list[str]:
@@ -377,6 +412,16 @@ def _resolved(name: str) -> str:
     return f"{name}t64" if f"{name}t64" in T64 else name
 
 
+def _as_runner(calls: list[str]) -> int:
+    """How many times the install ran a command as the runner account."""
+    return calls.count(f"setpriv --reuid={RUNNER} --regid=1001 --init-groups -- env")
+
+
+def _root_chowned_inside(calls: list[str], directory: Path) -> list[str]:
+    """Every chown root ran on a path inside ``directory``."""
+    return [call for call in calls if call.startswith("chown") and f"{directory}/" in call]
+
+
 def _provisioned(
     tmp_path: Path,
     *,
@@ -388,7 +433,7 @@ def _provisioned(
 ) -> Host:
     """A machine that already has everything, unless an argument takes it away."""
     installed = [_resolved(name) for name in CHROMIUM] + ["docker-buildx", "docker-compose-v2"]
-    return Host(
+    host = Host(
         tmp_path,
         kvm=kvm,
         vsock=vsock,
@@ -397,7 +442,11 @@ def _provisioned(
         runner_groups=runner_groups,
         kata_check=kata_check,
         hook=True,
+        # Its runner is a service of that account, which vouches for it.
+        unit_user=RUNNER,
     )
+    host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
+    return host
 
 
 def test_a_provisioned_machine_reports_ready(tmp_path: Path) -> None:
@@ -469,7 +518,7 @@ def test_install_refuses_a_machine_the_fleet_cannot_use(
 
 def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) -> None:
     host = Host(tmp_path, docker=None, runner_groups="")
-    result = host.run("--min-free-gib", "0")
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
 
     installs = host.installs()
@@ -490,7 +539,7 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
     assert f"usermod -aG docker {RUNNER}" in calls
     assert "restart their runners" in result.stderr
     # The hook, root's alone, and a .env for the runner that names it, which
-    # stays the runner account's.
+    # the runner account writes itself, in the directory it controls.
     assert host.hook_file.read_bytes() == HOOK.read_bytes()
     assert stat.S_IMODE(host.hook_file.stat().st_mode) == 0o755
     assert stat.S_IMODE(host.hook_file.parent.stat().st_mode) == 0o755
@@ -499,7 +548,8 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
     env = host.runner / ".env"
     assert env.read_text() == f"{HOOK_LINE}\n"
     assert stat.S_IMODE(env.stat().st_mode) == 0o644
-    assert [call for call in calls if call.startswith(f"chown --reference={host.runner} ")]
+    assert _as_runner(calls) == 1
+    assert not _root_chowned_inside(calls, host.runner)
     assert "a runner reads its .env only when it starts" in result.stderr
     assert calls.index("modprobe vhost_vsock") < calls.index("kata install")
     assert "modprobe vhost_net" in calls
@@ -512,7 +562,7 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
 
 def test_install_takes_docker_ces_own_plugins_where_docker_ce_is_installed(tmp_path: Path) -> None:
     host = Host(tmp_path, docker="docker-ce")
-    result = host.run("--min-free-gib", "0")
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     installs = host.installs()
     assert installs[-2:] == ["docker-buildx-plugin", "docker-compose-plugin"]
@@ -541,12 +591,68 @@ def test_install_grants_docker_to_a_named_runner_account(tmp_path: Path) -> None
         groups.write("ci-runner:ci-runner\nroot:root\n")
     # A runner service started without a User= runs as root, which needs no group.
     host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
-    result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
+    result = host.run("--runner-user", "ci-runner", "--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "usermod -aG docker ci-runner" in host.calls
     assert f"usermod -aG docker {RUNNER}" not in host.calls
     assert "usermod -aG docker root" not in host.calls
     assert "runner account root" not in result.stdout
+
+
+def test_install_grants_docker_only_to_accounts_the_operator_vouched_for(tmp_path: Path) -> None:
+    """A runner directory under /home proves nothing: any account can make one.
+
+    The group makes an account root here, so only a --runner-user or a runner
+    service's User= gets it. The report names the directory's owner instead,
+    for the operator to name it if it really runs a runner.
+    """
+    host = Host(tmp_path, runner_groups="", unit_user="svc-runner")
+    with host.groups.open("a") as groups:
+        groups.write("svc-runner:svc-runner\n")
+    host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
+    result = host.run("--min-free-gib", "0")
+    assert result.returncode == 1
+    assert [call for call in host.calls if call.startswith("usermod")] == [
+        "usermod -aG docker svc-runner"
+    ]
+    assert (
+        f"PROBLEM: runner account {RUNNER} is not in the docker group, and was not named"
+        in result.stdout
+    )
+    assert f"re-run the install with --runner-user {RUNNER}" in result.stdout
+    assert "NOT READY: 1 problem(s) above." in result.stderr
+    # Its runner still gets the hook, written as the account itself.
+    assert (host.runner / ".env").read_text() == f"{HOOK_LINE}\n"
+    assert _as_runner(host.calls) == 1
+
+
+def test_the_report_names_an_unvouched_account_that_already_has_docker(tmp_path: Path) -> None:
+    """An older install granted the group to any runner directory's owner.
+
+    Such an account may have made the directory only to get root, so the report
+    says how to vouch for it or take the group away, rather than calling it fine.
+    """
+    host = _provisioned(tmp_path)
+    host.units.write_text("")
+    result = host.run("--check", "--min-free-gib", "0")
+    assert result.returncode == 1
+    assert (
+        f"PROBLEM: runner account {RUNNER} is in the docker group but was not named"
+        in result.stdout
+    )
+    assert f"gpasswd -d {RUNNER} docker" in result.stdout
+    assert f"--runner-user {RUNNER}" in result.stdout
+
+
+def test_install_warns_when_others_can_write_a_runner_accounts_directory(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    host.runner.chmod(0o777)
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{host.runner} is writable by accounts other than {RUNNER}" in result.stderr
+    # Still named, as the account itself.
+    assert (host.runner / ".env").read_text() == f"{HOOK_LINE}\n"
+    assert _as_runner(host.calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -576,18 +682,19 @@ def test_install_names_the_job_started_hook_once_and_keeps_the_rest_of_the_env(
     env = host.runner / ".env"
     env.write_text("LANG=C.UTF-8\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/cleanup.sh\nTZ=UTC\n")
     env.chmod(0o640)
-    result = host.run("--min-free-gib", "0")
+    result = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     # One line for the hook, last, where the runner reads the value that wins.
     assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
     assert stat.S_IMODE(env.stat().st_mode) == 0o640
-    assert f"chown --reference={env} " in "\n".join(host.calls)
+    assert _as_runner(host.calls) == 1
+    assert not _root_chowned_inside(host.calls, host.runner)
     assert "named another job-started hook, /opt/cleanup.sh" in result.stderr
     assert "restart them (./svc.sh stop && ./svc.sh start) once idle" in result.stderr
 
     # Again: the same file, and nothing for anyone to restart.
     before = env.stat()
-    again = host.run("--min-free-gib", "0")
+    again = host.run("--runner-user", RUNNER, "--min-free-gib", "0")
     assert again.returncode == 0, again.stdout + again.stderr
     assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
     assert env.stat().st_ino == before.st_ino
@@ -605,14 +712,77 @@ def test_install_names_the_hook_for_a_service_and_a_named_accounts_runners(
     for runner in (service, named):
         runner.mkdir(parents=True)
         (runner / ".runner").write_text("{}")
+    # The service's directory is root's; the named account's home is its own.
+    for path in (host.root / "opt", service, host.root / "srv"):
+        host.own(path, "root")
+    for path in (named.parents[1], named.parent, named):
+        host.own(path, "ci-runner")
     host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
     with host.groups.open("a") as groups:
         groups.write("ci-runner:ci-runner docker\n")
-    result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
+    result = host.run("--runner-user", "ci-runner", "--runner-user", RUNNER, "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
     for runner in (host.runner, service, named):
         assert (runner / ".env").read_text() == f"{HOOK_LINE}\n", runner
         assert f"runner {runner} names the job-started hook in its .env" in result.stdout
+    # Root writes only the .env of the runner root alone controls.
+    assert f"chown --reference={service} {service}/.env." in "\n".join(host.calls)
+    assert "setpriv --reuid=ci-runner --regid=1001 --init-groups -- env" in host.calls
+    for runner in (host.runner, named):
+        assert not _root_chowned_inside(host.calls, runner)
+
+
+def test_install_writes_a_runner_accounts_env_only_as_that_account(tmp_path: Path) -> None:
+    """Root never follows a path in a directory a runner account controls.
+
+    Root making a temporary file there, then opening, chmodding and chowning it
+    by name, would let the account swap in a symlink between two steps and have
+    root write into, and give it, any file on the machine.
+    """
+    host = Host(tmp_path)
+    env = host.runner / ".env"
+    env.write_text("LANG=C.UTF-8\n")
+    # A privilege drop that fails: root must not write the .env itself instead.
+    _write_executable(host.bin / "setpriv", FAKE_SETPRIV.replace('exec "$@"', "exit 1"))
+    result = host.run("--min-free-gib", "0")
+    assert result.returncode == 1
+    assert _as_runner(host.calls) == 1
+    assert env.read_text() == "LANG=C.UTF-8\n"
+    assert sorted(path.name for path in host.runner.iterdir()) == [".env", ".runner"]
+    assert not _root_chowned_inside(host.calls, host.runner)
+    assert f"could not rewrite {env} as {RUNNER}" in result.stderr
+
+
+@pytest.mark.parametrize("path", ["through a symlink", "in two accounts' directories"])
+def test_install_leaves_alone_a_runner_no_single_account_controls(
+    tmp_path: Path, path: str
+) -> None:
+    """Whoever could swap a directory on the path could redirect any write there."""
+    host = Host(tmp_path)
+    if path == "through a symlink":
+        # An account points its "runner" at a directory only root may write to.
+        target = host.root / "etc/cron.d"
+        target.mkdir(parents=True)
+        (target / ".runner").write_text("{}")
+        host.own(host.root / "etc", "root")
+        host.own(target, "root")
+        home = host.root / "home/mallory"
+        home.mkdir()
+        host.own(home, "mallory")
+        (home / "actions-runner").symlink_to(target)
+        runner, written = home / "actions-runner", target
+    else:
+        host.own(host.runner.parent, "mallory")
+        runner, written = host.runner, host.runner
+    result = host.run("--min-free-gib", "0")
+    assert result.returncode == 1
+    assert f"no single account controls the path to {runner}" in result.stderr
+    assert not (written / ".env").exists()
+    assert not _root_chowned_inside(host.calls, written)
+    # Nothing ran as the other account; only the fake machine's own runner,
+    # where it alone controls the path, was written, as itself.
+    assert not [call for call in host.calls if "mallory" in call]
+    assert _as_runner(host.calls) == (runner != host.runner)
 
 
 @pytest.mark.parametrize(
