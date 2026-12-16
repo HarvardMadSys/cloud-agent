@@ -1449,26 +1449,39 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("state", "expires", "released"),
+    ("state", "expires", "released", "found_gone"),
     [
-        ("terminated", NOW - timedelta(minutes=1), None),
-        ("absent", NOW - timedelta(minutes=1), None),
-        # A release reports no lease end, so the release itself is timed.
-        ("terminated", None, NOW - timedelta(minutes=61)),
-        ("terminated", NOW + timedelta(hours=4), NOW - timedelta(minutes=61)),
+        ("terminated", NOW - timedelta(minutes=1), None, NOW),
+        ("absent", NOW - timedelta(minutes=1), None, NOW),
+        # A release reports no lease end: the hour runs from the later of the
+        # release and the read that found the server gone.
+        ("terminated", None, NOW - timedelta(minutes=61), NOW - timedelta(minutes=61)),
+        ("terminated", None, NOW - timedelta(hours=2), NOW - timedelta(hours=1)),
+        (
+            "terminated",
+            NOW + timedelta(hours=4),
+            NOW - timedelta(hours=1),
+            NOW - timedelta(hours=2),
+        ),
     ],
     ids=[
         "lease-ran-out-terminated",
         "lease-ran-out-absent",
-        "released-over-an-hour-ago",
-        "released-with-its-lease-end-ahead",
+        "released-and-found-gone-over-an-hour-ago",
+        "found-gone-exactly-an-hour-ago",
+        "released-exactly-an-hour-ago-with-its-lease-end-ahead",
     ],
 )
-async def test_a_server_is_removed_once_its_lease_ran_out_or_its_release_is_an_hour_old(
-    monkeypatch, state, expires, released
+async def test_a_server_is_removed_once_its_lease_ran_out_or_an_hour_after_its_release(
+    monkeypatch, state, expires, released, found_gone
 ):
     h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(observed_state=state, expires_at=expires, release_committed_at=released)
+    h.allocation.update(
+        observed_state=state,
+        expires_at=expires,
+        release_committed_at=released,
+        observed_at=found_gone,
+    )
 
     await h.reconciler.schedule()
 
@@ -1477,27 +1490,32 @@ async def test_a_server_is_removed_once_its_lease_ran_out_or_its_release_is_an_h
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("state", "expires", "known", "released"),
+    ("state", "expires", "known", "released", "found_gone"),
     [
-        ("terminated", NOW + timedelta(hours=4), True, None),
-        ("terminated", NOW - timedelta(minutes=1), False, None),
-        ("terminated", None, True, NOW - timedelta(minutes=59)),
+        ("terminated", NOW + timedelta(hours=4), True, None, NOW),
+        ("terminated", NOW - timedelta(minutes=1), False, None, NOW),
+        ("terminated", None, True, NOW - timedelta(minutes=59), NOW - timedelta(minutes=59)),
+        # Its provider took long to confirm the release: the hour starts once it did.
+        ("terminated", None, True, NOW - timedelta(hours=2), NOW - timedelta(minutes=59)),
+        ("terminated", None, True, NOW - timedelta(minutes=59), NOW - timedelta(hours=2)),
         # A lease gone from the provider without a release: nothing says when it ended.
-        ("terminated", None, True, None),
-        ("terminated", None, False, None),
-        ("ready", NOW - timedelta(minutes=1), True, NOW - timedelta(hours=2)),
+        ("terminated", None, True, None, NOW - timedelta(hours=2)),
+        ("terminated", None, False, None, NOW - timedelta(hours=2)),
+        ("ready", NOW - timedelta(minutes=1), True, NOW - timedelta(hours=2), NOW),
     ],
     ids=[
         "ended-before-its-lease-end-without-a-release",
         "lease-end-not-known",
         "released-within-the-hour",
+        "found-gone-within-the-hour-of-an-old-release",
+        "released-within-the-hour-after-it-was-found-gone",
         "lease-gone-without-a-release",
         "no-lease",
         "not-confirmed-gone",
     ],
 )
 async def test_a_server_stays_until_its_end_is_behind_it_and_it_is_gone(
-    monkeypatch, state, expires, known, released
+    monkeypatch, state, expires, known, released, found_gone
 ):
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.allocation.update(
@@ -1505,6 +1523,7 @@ async def test_a_server_stays_until_its_end_is_behind_it_and_it_is_gone(
         expires_at=expires,
         expiration_known=known,
         release_committed_at=released,
+        observed_at=found_gone,
     )
 
     await h.reconciler.schedule()
@@ -1513,9 +1532,17 @@ async def test_a_server_stays_until_its_end_is_behind_it_and_it_is_gone(
 
 
 @pytest.mark.asyncio
-async def test_an_expired_server_the_store_keeps_is_tried_again_ten_minutes_later(monkeypatch):
+@pytest.mark.parametrize(
+    "ended",
+    [
+        {"expires_at": NOW - timedelta(minutes=1)},
+        {"release_committed_at": NOW - timedelta(hours=1), "observed_at": NOW - timedelta(hours=1)},
+    ],
+    ids=["lease-ran-out", "released"],
+)
+async def test_an_ended_server_the_store_keeps_is_tried_again_ten_minutes_later(monkeypatch, ended):
     h = harness(monkeypatch, kind="inspect", identified=True)
-    h.allocation.update(observed_state="terminated", expires_at=NOW - timedelta(minutes=1))
+    h.allocation.update(observed_state="terminated", **ended)
     h.commands.remove_server.side_effect = StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
 
     await h.reconciler.schedule()
@@ -1593,6 +1620,29 @@ async def test_a_removal_that_fails_does_not_stop_the_pass(monkeypatch):
     assert [call.args[0] for call in h.commands.remove_server.await_args_list] == [
         "allocation-a",
         "allocation-b",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_tries_at_most_five_ended_servers_and_leaves_the_rest_for_the_next(
+    monkeypatch,
+):
+    """Renewals and reads of the servers still running wait behind each try in a pass."""
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    ended = {**h.allocation, "observed_state": "terminated", "expires_at": NOW - timedelta(hours=1)}
+    rows = [{**ended, "id": f"allocation-{index}"} for index in range(7)]
+    removed: set[str] = set()
+    h.repository.list_allocations = AsyncMock(
+        side_effect=lambda: [row for row in rows if row["id"] not in removed]
+    )
+    h.commands.remove_server.side_effect = lambda allocation_id, **_: removed.add(allocation_id)
+
+    await h.reconciler.schedule()
+    assert removed == {f"allocation-{index}" for index in range(5)}
+    await h.reconciler.schedule()
+
+    assert [call.args[0] for call in h.commands.remove_server.await_args_list] == [
+        f"allocation-{index}" for index in range(7)
     ]
 
 

@@ -109,6 +109,10 @@ _RETRY_BACKOFF_CAP_SECONDS = 600
 # Host is the placement pin, is tried about once an hour.
 _ENDED_REMOVAL_RETRY = timedelta(minutes=10)
 _ENDED_REMOVAL_RETRY_CAP = timedelta(hours=1)
+# At most this many ended servers are tried in one pass, as the renewals and
+# reads of the servers still running wait behind each try in that pass. The
+# rest are tried on the next pass, as after a deploy that finds a backlog.
+_ENDED_REMOVALS_PER_PASS = 5
 
 
 class _Kept(NamedTuple):
@@ -129,23 +133,29 @@ def _kept_again(kept: _Kept | None, now: datetime, reason: str) -> _Kept:
     return _Kept(now, reason, refusals)
 
 
-# How long a server released before its lease end stays listed after its
-# release is committed, so an administrator sees the release through. A server
-# whose lease ran out goes as soon as its provider confirms it gone.
+# How long a server released before its lease end stays listed once its
+# provider confirms it gone, so an administrator sees the release through. A
+# server whose lease ran out goes as soon as its provider confirms it gone.
 _RELEASED_KEPT_FOR = timedelta(hours=1)
 
 
 def _end_is_behind(row: dict[str, Any], now: datetime) -> bool:
-    """Whether an ended server's lease end has passed, or its release is old enough.
+    """Whether an ended server's lease end has passed, or it was released an hour ago.
 
     A release reports no lease end, so a released server is timed from the
-    commit of its release instead.
+    later of its release and the read that found it gone: one whose provider
+    took long to confirm the release keeps the full hour too. Any later read
+    of it starts the hour again.
     """
     expires = _moment(row.get("expires_at"))
     if expires is not None and row.get("expiration_known") and expires <= now:
         return True
     released = _moment(row.get("release_committed_at"))
-    return released is not None and now - released >= _RELEASED_KEPT_FOR
+    if released is None:
+        return False
+    found_gone = _moment(row.get("observed_at"))
+    since = released if found_gone is None else max(released, found_gone)
+    return now - since >= _RELEASED_KEPT_FOR
 
 
 def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
@@ -199,13 +209,16 @@ class ComputeReconciler:
         # Ended servers whose removal the store refused. Kept in memory: a
         # restarted or second worker tries each once more, then waits again.
         self._ended_kept: dict[str, _Kept] = {}
+        # Removals tried in the current pass, at most _ENDED_REMOVALS_PER_PASS.
+        self._ended_tries = 0
 
     async def schedule(self) -> None:
         """Observe leases and submit renewals even while retirement is blocked.
 
         A released resource not yet seen gone is still read, and only read;
-        one seen gone is removed once its lease has run out, or an hour after
-        its release.
+        one seen gone is removed once its lease has run out or, if it was
+        released, an hour after it was found gone; a pass tries at most
+        ``_ENDED_REMOVALS_PER_PASS`` of them.
         """
         now = _now()
         observation_seconds = compute_config.current_observation_seconds(
@@ -218,6 +231,7 @@ class ComputeReconciler:
         release = await load_host_release_for_allocations(
             snapshot.allocations, load_control_plane_host_release
         )
+        self._ended_tries = 0
         for row in snapshot.allocations:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
@@ -370,8 +384,9 @@ class ComputeReconciler:
     async def _remove_ended(self, row: dict[str, Any], now: datetime) -> None:
         """Forget a server its provider confirms gone, once its end is behind it.
 
-        That is once its recorded lease end has passed, or ``_RELEASED_KEPT_FOR``
-        after its release was committed (``_end_is_behind``). Nothing is left to
+        That is once its recorded lease end has passed or, if it was released,
+        ``_RELEASED_KEPT_FOR`` after the later of its release and the read that
+        found it gone (``_end_is_behind``). Nothing is left to
         release, and its records would otherwise stay in Admin → Servers until
         an administrator removed them. The removal goes through the store's
         guards, as **Remove server** does: they keep the records while anything
@@ -385,13 +400,15 @@ class ComputeReconciler:
         A server that ended before its lease end without a release stays until
         that has passed, so an administrator can see why; one never released
         and without a known lease end, such as an attached server, stays for
-        an administrator to remove.
+        an administrator to remove. A pass tries at most
+        ``_ENDED_REMOVALS_PER_PASS``; the rest wait for the next.
         """
-        if not _end_is_behind(row, now):
+        if self._ended_tries >= _ENDED_REMOVALS_PER_PASS or not _end_is_behind(row, now):
             return
         kept = self._ended_kept.get(row["id"])
         if kept is not None and now - kept.at < kept.wait():
             return
+        self._ended_tries += 1
         try:
             await self.commands.remove_server(row["id"], expected_revision=row["revision"])
         except StorageConflict as exc:
