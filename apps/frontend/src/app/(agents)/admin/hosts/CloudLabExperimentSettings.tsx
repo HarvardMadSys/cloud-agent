@@ -278,7 +278,7 @@ export default function CloudLabExperimentSettings({
           <input
             className={inputClass}
             required={required}
-            maxLength={128}
+            maxLength={64}
             autoComplete="off"
             value={configuration.ssh_username ?? ''}
             onChange={(event) =>

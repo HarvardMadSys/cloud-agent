@@ -10719,7 +10719,7 @@
           },
           "ssh_username": {
             "default": "",
-            "maxLength": 128,
+            "maxLength": 64,
             "pattern": "^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$",
             "title": "Ssh Username",
             "type": "string"

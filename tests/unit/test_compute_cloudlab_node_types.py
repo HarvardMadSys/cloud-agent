@@ -29,9 +29,10 @@ from cloud_agent.schemas.compute import CloudLabDefaults, RenewalPolicy
         {"node_types": ["r6615/c6620"]},
         {"node_types": ["r" * 33]},
         {"node_type_binding": "hardware.type"},
+        {"ssh_username": "u" * 65},
     ],
 )
-def test_cloudlab_validates_the_preference_order_and_binding_identifier(updates):
+def test_cloudlab_validates_the_preference_order_binding_identifier_and_ssh_user(updates):
     with pytest.raises(ValidationError):
         provider(lambda request: httpx.Response(201)).validate_config(
             "provision", {**_provision(), **updates}

@@ -68,7 +68,9 @@ class CloudLabConfig(ComputeValue):
     node_type_binding: str = Field(
         default="phystype", min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
     )
-    ssh_username: str | None = Field(default=None, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
+    ssh_username: str | None = Field(
+        default=None, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
+    )
     # Extra public key CloudLab installs for this experiment's SSH user.
     ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None

@@ -68,9 +68,7 @@ class CloudLabDefaults(ComputeRequest):
     duration: int = Field(default=4, ge=1, le=168)
     profile_project: str = Field(default="", max_length=128)
     profile_name: str = Field(default="", max_length=128)
-    ssh_username: str = Field(
-        default="", max_length=128, pattern=r"^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$"
-    )
+    ssh_username: str = Field(default="", max_length=64, pattern=r"^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$")
     ssh_public_key: str = Field(default="", max_length=8192)
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
         default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES),
