@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import socket
 import threading
 import time
 from collections import OrderedDict, deque
@@ -385,6 +386,8 @@ class SandboxIncidents:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._threads: list[threading.Thread] = []
+        #: The socket the Docker subscription is reading, for ``close`` to end.
+        self._events_socket: socket.socket | None = None
 
     # -- lifecycle --------------------------------------------------------
 
@@ -399,9 +402,20 @@ class SandboxIncidents:
             self._threads.append(thread)
 
     def close(self) -> None:
-        """Stop both threads."""
+        """Stop both threads, ending the Docker subscription without waiting for an event.
+
+        A quiet daemon sends nothing, so the subscription's read would only see
+        the stop after the next event, and every shutdown would wait out the
+        join. Shutting its socket down wakes that read at once; closing it from
+        here would not.
+        """
         self._stop.set()
         self._wake.set()
+        with self._lock:
+            events_socket, self._events_socket = self._events_socket, None
+            if events_socket is not None:
+                with contextlib.suppress(OSError):
+                    events_socket.shutdown(socket.SHUT_RDWR)
         for thread in self._threads:
             thread.join(timeout=2.0)
         self._threads = []
@@ -517,20 +531,46 @@ class SandboxIncidents:
                         timeout=httpx.Timeout(10.0, read=None),
                     ) as response:
                         response.raise_for_status()
+                        if not self._subscribed(response):
+                            return
                         backoff = 1.0
-                        for line in response.iter_lines():
-                            if self._stop.is_set():
-                                return
-                            event = _json(line)
-                            if event is not None:
-                                since = max(since, self.handle_event(event))
+                        try:
+                            for line in response.iter_lines():
+                                if self._stop.is_set():
+                                    return
+                                event = _json(line)
+                                if event is not None:
+                                    since = max(since, self.handle_event(event))
+                        finally:
+                            with self._lock:
+                                self._events_socket = None
             except (httpx.HTTPError, OSError) as exc:
+                if self._stop.is_set():
+                    # ``close`` ended the stream; nothing was lost.
+                    return
                 logger.warning(
                     "docker event stream lost; reconnecting",
                     extra={"event": "sandbox_incidents_events_lost", "error": type(exc).__name__},
                 )
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30.0)
+
+    def _subscribed(self, response: httpx.Response) -> bool:
+        """Hold the stream's socket for ``close``; False once closing has begun.
+
+        Checked under the lock ``close`` takes, so either ``close`` finds the
+        socket and shuts it down, or the subscription sees the stop and ends.
+        The subscription lets the socket go under that lock before it closes
+        the stream; a stream that failed may have closed it first, and the
+        shutdown that then fails is ignored.
+        """
+        stream = response.extensions.get("network_stream")
+        events_socket = stream.get_extra_info("socket") if stream is not None else None
+        with self._lock:
+            if self._stop.is_set():
+                return False
+            self._events_socket = events_socket
+        return True
 
     def handle_event(self, event: Mapping[str, Any]) -> float:
         """Take one Docker event; the time it carried, for a reconnect's ``since``."""

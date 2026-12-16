@@ -8,14 +8,24 @@ user or the agent:
   changing a row already sent (the table is append-only);
 - one member's MCP failure must reach that member only, even after its slot
   is reused;
-- a row is held until the control plane confirms it, and sent again until then.
+- a row is held until the control plane confirms it, and sent again until then;
+- a shutdown must not wait for an event that may never come, nor read as a
+  lost event stream.
 """
 
 from __future__ import annotations
 
+import http.server
 import json
+import logging
+import os
+import shutil
+import socketserver
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -39,6 +49,7 @@ from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED, parse_incidents
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 CONTAINER = "c" * 64
@@ -208,6 +219,76 @@ def test_what_was_seen_is_bounded() -> None:
     assert len(outbox._seen) == MAX_SEEN
     outbox.forget(set())
     assert not outbox._seen
+
+
+# -- the subscription ends with the observer ---------------------------------------------
+
+
+class _Daemon(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+@pytest.fixture
+def quiet_daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A daemon on ``DOCKER_HOST`` that sends one event, then nothing, as an idle host's does."""
+    finished = threading.Event()
+
+    class Events(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            line = json.dumps(_event("oom", 100)).encode() + b"\n"
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
+            self.wfile.flush()
+            finished.wait(10)
+            self.close_connection = True  # then hang up, even on a client still reading
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    directory = tempfile.mkdtemp(prefix="events")
+    path = os.path.join(directory, "docker.sock")
+    server = _Daemon(path, Events)
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
+    monkeypatch.setenv("DOCKER_HOST", f"unix://{path}")
+    try:
+        yield
+    finally:
+        finished.set()
+        server.shutdown()
+        server.server_close()
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def _observer_threads() -> set[threading.Thread]:
+    return {t for t in threading.enumerate() if t.name.startswith("sandbox-incidents-")}
+
+
+@pytest.mark.usefixtures("quiet_daemon")
+def test_closing_ends_a_quiet_daemons_stream_at_once_and_reports_nothing_lost(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="cloud_agent_host.sandbox_incidents")
+    others = _observer_threads()
+    incidents = _observer()
+    incidents.start()
+    deadline = time.monotonic() + 5
+    while not incidents.pending("sb") and time.monotonic() < deadline:
+        time.sleep(0.01)
+    # The subscription is open and read; the daemon now sends nothing more.
+    assert [row["kind"] for row in incidents.pending("sb")] == ["out_of_memory"]
+
+    started = time.monotonic()
+    incidents.close()
+    assert time.monotonic() - started < 1.0  # well inside the join's two seconds
+    assert _observer_threads() <= others
+    lost = [r for r in caplog.records if getattr(r, "event", "") == "sandbox_incidents_events_lost"]
+    assert lost == []
 
 
 # -- whose MCP failure it was ------------------------------------------------------------
