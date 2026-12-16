@@ -357,6 +357,12 @@ def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _socket_of(response: httpx.Response) -> socket.socket | None:
+    """The socket a streamed response is read from; None for a transport without one."""
+    stream = response.extensions.get("network_stream")
+    return stream.get_extra_info("socket") if stream is not None else None
+
+
 class SandboxIncidents:
     """The host's incident observer for one sandbox manager."""
 
@@ -386,8 +392,8 @@ class SandboxIncidents:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._threads: list[threading.Thread] = []
-        #: The socket the Docker subscription is reading, for ``close`` to end.
-        self._events_socket: socket.socket | None = None
+        #: The sockets Docker subscriptions are reading, for ``close`` to end.
+        self._events_sockets: set[socket.socket] = set()
 
     # -- lifecycle --------------------------------------------------------
 
@@ -407,15 +413,16 @@ class SandboxIncidents:
         A quiet daemon sends nothing, so the subscription's read would only see
         the stop after the next event, and every shutdown would wait out the
         join. Shutting its socket down wakes that read at once; closing it from
-        here would not.
+        here would not. Every socket held is shut down: a thread an earlier
+        ``close`` gave up waiting for may still hold one of its own.
         """
         self._stop.set()
         self._wake.set()
         with self._lock:
-            events_socket, self._events_socket = self._events_socket, None
-            if events_socket is not None:
+            for events_socket in self._events_sockets:
                 with contextlib.suppress(OSError):
                     events_socket.shutdown(socket.SHUT_RDWR)
+            self._events_sockets.clear()
         for thread in self._threads:
             thread.join(timeout=2.0)
         self._threads = []
@@ -531,7 +538,8 @@ class SandboxIncidents:
                         timeout=httpx.Timeout(10.0, read=None),
                     ) as response:
                         response.raise_for_status()
-                        if not self._subscribed(response):
+                        events_socket = _socket_of(response)
+                        if not self._hold(events_socket):
                             return
                         backoff = 1.0
                         try:
@@ -542,8 +550,7 @@ class SandboxIncidents:
                                 if event is not None:
                                     since = max(since, self.handle_event(event))
                         finally:
-                            with self._lock:
-                                self._events_socket = None
+                            self._let_go(events_socket)
             except (httpx.HTTPError, OSError) as exc:
                 if self._stop.is_set():
                     # ``close`` ended the stream; nothing was lost.
@@ -552,25 +559,35 @@ class SandboxIncidents:
                     "docker event stream lost; reconnecting",
                     extra={"event": "sandbox_incidents_events_lost", "error": type(exc).__name__},
                 )
+            # A stream ``close`` ended without an error comes here too: the
+            # stop ends this wait at once, and the loop with it.
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30.0)
 
-    def _subscribed(self, response: httpx.Response) -> bool:
-        """Hold the stream's socket for ``close``; False once closing has begun.
+    def _hold(self, events_socket: socket.socket | None) -> bool:
+        """Hold a subscription's socket for ``close``; False once closing has begun.
 
         Checked under the lock ``close`` takes, so either ``close`` finds the
         socket and shuts it down, or the subscription sees the stop and ends.
-        The subscription lets the socket go under that lock before it closes
-        the stream; a stream that failed may have closed it first, and the
-        shutdown that then fails is ignored.
         """
-        stream = response.extensions.get("network_stream")
-        events_socket = stream.get_extra_info("socket") if stream is not None else None
         with self._lock:
             if self._stop.is_set():
                 return False
-            self._events_socket = events_socket
+            if events_socket is not None:
+                self._events_sockets.add(events_socket)
         return True
+
+    def _let_go(self, events_socket: socket.socket | None) -> None:
+        """Release this subscription's own socket, before the stream closes it.
+
+        Under the lock ``close`` shuts sockets down under: a stream that ends
+        while ``close`` runs waits for its shutdown before closing the socket.
+        A stream that failed may have closed its socket already; shutting that
+        one down fails, and ``close`` ignores it.
+        """
+        if events_socket is not None:
+            with self._lock:
+                self._events_sockets.discard(events_socket)
 
     def handle_event(self, event: Mapping[str, Any]) -> float:
         """Take one Docker event; the time it carried, for a reconnect's ``since``."""

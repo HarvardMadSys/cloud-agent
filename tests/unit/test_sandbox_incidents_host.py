@@ -28,6 +28,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from cloud_agent_host.observe.resources import Sample
@@ -49,7 +50,7 @@ from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED, parse_incidents
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 CONTAINER = "c" * 64
@@ -131,9 +132,13 @@ def _members(*admitted: tuple[str, str, int]) -> MemberCredentials:
     return members
 
 
-def _observer(read=lambda _sandbox, _request: None, members=None) -> SandboxIncidents:
+def _observer(
+    read=lambda _sandbox, _request: None, members=None, client_factory=None
+) -> SandboxIncidents:
     members = members or _members((A, "thread-a", 0), (B, "thread-b", 1))
-    incidents = SandboxIncidents(read_journals=read, clock=Clock(), members=members)
+    incidents = SandboxIncidents(
+        read_journals=read, clock=Clock(), members=members, client_factory=client_factory
+    )
     incidents.sync(
         [{"sandbox_id": "sb", "container_id": CONTAINER, "running": True}],
         {"sb": {0: "thread-a", 1: "thread-b"}},
@@ -269,6 +274,19 @@ def _observer_threads() -> set[threading.Thread]:
     return {t for t in threading.enumerate() if t.name.startswith("sandbox-incidents-")}
 
 
+def _until(condition: Callable[[], object]) -> None:
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def _closes_at_once(incidents: SandboxIncidents, others: set[threading.Thread]) -> None:
+    started = time.monotonic()
+    incidents.close()
+    assert time.monotonic() - started < 1.0  # well inside the join's two seconds
+    assert _observer_threads() <= others
+
+
 @pytest.mark.usefixtures("quiet_daemon")
 def test_closing_ends_a_quiet_daemons_stream_at_once_and_reports_nothing_lost(
     caplog: pytest.LogCaptureFixture,
@@ -277,18 +295,39 @@ def test_closing_ends_a_quiet_daemons_stream_at_once_and_reports_nothing_lost(
     others = _observer_threads()
     incidents = _observer()
     incidents.start()
-    deadline = time.monotonic() + 5
-    while not incidents.pending("sb") and time.monotonic() < deadline:
-        time.sleep(0.01)
+    _until(lambda: incidents.pending("sb"))
     # The subscription is open and read; the daemon now sends nothing more.
     assert [row["kind"] for row in incidents.pending("sb")] == ["out_of_memory"]
+    _closes_at_once(incidents, others)
 
-    started = time.monotonic()
-    incidents.close()
-    assert time.monotonic() - started < 1.0  # well inside the join's two seconds
-    assert _observer_threads() <= others
+    # Started again, it subscribes again, and closing ends that as promptly.
+    incidents.start()
+    _until(lambda: incidents._events_sockets)
+    assert incidents._events_sockets
+    _closes_at_once(incidents, others)
     lost = [r for r in caplog.records if getattr(r, "event", "") == "sandbox_incidents_events_lost"]
     assert lost == []
+
+
+def test_a_subscription_answered_after_closing_began_reads_nothing() -> None:
+    """Read on, it would wait for an event a quiet daemon may never send."""
+    read: list[bool] = []
+
+    def stream() -> Iterator[bytes]:
+        read.append(True)
+        yield json.dumps(_event("oom", 100)).encode() + b"\n"
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        incidents.close()  # as the daemon answers
+        return httpx.Response(200, content=stream())
+
+    incidents = _observer(
+        client_factory=lambda: httpx.Client(
+            transport=httpx.MockTransport(answer), base_url="http://docker"
+        )
+    )
+    incidents._watch_events()
+    assert not read
 
 
 # -- whose MCP failure it was ------------------------------------------------------------
