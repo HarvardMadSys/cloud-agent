@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 from datetime import timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import call
 
 # Imported pytest fixtures are intentionally named by test parameters.
@@ -44,6 +45,9 @@ from cloud_agent.application.follow_ups import PreparedFollowUp
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
+
+if TYPE_CHECKING:
+    from httpx import Response
 
 pytestmark = pytest.mark.asyncio
 
@@ -292,7 +296,7 @@ async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
 
-    async def post(count: int) -> Any:
+    async def post(count: int) -> Response:
         calls = [
             {"call_seq": i + 1, "tool_use_id": f"t{i}", "tool_name": "Read"} for i in range(count)
         ]
