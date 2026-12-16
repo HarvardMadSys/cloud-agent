@@ -70,7 +70,7 @@ def _compressed_reply(body: _UnconsumedBody, content_type: str = "application/js
 
 
 def test_sse_bounds_one_event_across_many_short_complete_lines(monkeypatch):
-    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 128)
+    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 100)
     decoder = sse.SseDecoder()
     for _ in range(3):
         assert decoder.feed(b"data: " + b"x" * 32 + b"\n") == []
