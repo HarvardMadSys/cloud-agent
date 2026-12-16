@@ -255,18 +255,20 @@ def nothing_was_kept(exc: Exception) -> bool:
     """Whether a failed upload proves the control plane stored nothing.
 
     True when the request never reached it (no connection was made) or when
-    it answered and refused the copy: any status it answered with, a lost
-    lease's 409 included. False for a failure after the request was sent,
-    such as a read timeout or a connection dropped mid-answer: the copy may
-    have been stored, and its answer lost.
+    it answered and refused the copy with a 4xx status, a lost lease's 409
+    included. False for a failure after the request was sent, such as a read
+    timeout or a connection dropped mid-answer, and for a 5xx: a proxy's 502
+    or 504, or a 500 raised after the keep committed, may come after the copy
+    was stored, and its answer lost.
     """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return 400 <= exc.response.status_code < 500
     return isinstance(
         exc,
         (
             httpx.ConnectError,
             httpx.ConnectTimeout,
             httpx.PoolTimeout,
-            httpx.HTTPStatusError,
             LeaseLost,
         ),
     )

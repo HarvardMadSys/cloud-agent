@@ -587,11 +587,19 @@ def _refused(status: int) -> httpx.HTTPStatusError:
     [
         httpx.ConnectError("refused"),
         httpx.ConnectTimeout("no connection"),
-        _refused(503),
+        httpx.PoolTimeout("no free connection"),
+        _refused(409),
         _refused(422),
         LeaseLost("gone"),
     ],
-    ids=["connect-error", "connect-timeout", "5xx", "not-subscription", "lease-lost"],
+    ids=[
+        "connect-error",
+        "connect-timeout",
+        "pool-timeout",
+        "conflict-409",
+        "not-subscription",
+        "lease-lost",
+    ],
 )
 def test_a_new_sign_in_the_control_plane_certainly_did_not_store_is_given_again(
     login, failure
@@ -621,10 +629,21 @@ def test_a_new_sign_in_the_control_plane_certainly_did_not_store_is_given_again(
 
 @pytest.mark.parametrize(
     "failure",
-    [httpx.ReadTimeout("answer lost"), httpx.RemoteProtocolError("dropped"), OSError("?")],
-    ids=["read-timeout", "dropped", "other"],
+    [
+        httpx.ReadTimeout("answer lost"),
+        httpx.RemoteProtocolError("dropped"),
+        _refused(500),
+        _refused(502),
+        _refused(503),
+        _refused(504),
+        OSError("?"),
+    ],
+    ids=["read-timeout", "dropped", "500", "502", "503", "504", "other"],
 )
 def test_a_new_sign_in_whose_answer_may_be_lost_keeps_its_mark(login, failure) -> None:
+    # A 5xx may come after the copy was stored (a proxy's 502 or 504, or a
+    # 500 raised after the keep committed): marked new again, the chat's next
+    # refresh would go with no base and be stored over a Forget's tombstone.
     _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
     member = _MemberLogin()
     _SharedLiveAttempt._give_kept_login(_turn(_Order(failure, member), _kept()), member, "lease")  # type: ignore[arg-type]

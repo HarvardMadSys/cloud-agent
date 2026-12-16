@@ -970,9 +970,9 @@ class _SharedLiveAttempt:
         Marked first, that refresh names this copy as its base, which a
         tombstone refuses. A new sign-in the control plane did not take is
         marked ``new`` again, as is one whose upload failed before it was
-        sent or that the control plane answered with an error
+        sent or that the control plane refused with a 4xx status
         (:func:`~cloud_agent_host.kept_logins.nothing_was_kept`). One whose
-        answer may have been lost keeps its mark, and the chat's next start
+        answer may have been lost, a 5xx included, keeps its mark, and the chat's next start
         restores, renews or drops it as the claim says.
         """
         job = self.job
