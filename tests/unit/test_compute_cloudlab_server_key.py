@@ -10,10 +10,12 @@ experiment: the server's own goes there unless CloudLab defaults name another.
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.unit.test_compute_providers import (
     EXPERIMENT,
     SSH_PRIVATE_KEY,
@@ -24,7 +26,10 @@ from tests.unit.test_compute_providers import (
     provider,
 )
 
+from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
+from cloud_agent.providers.compute.compute_registry import build_registry
 
 CONFIG = {
     "credential_ref": "account-1",
@@ -66,7 +71,7 @@ async def test_a_new_experiment_gets_the_server_ssh_keys_public_half():
     assert json.loads(body)["sshpubkey"] == public_key
     assert SSH_PRIVATE_KEY.splitlines()[1] not in body and TOKEN not in body
     # Derived again for each experiment, never saved with the server.
-    assert "ssh_public_key" not in receipt.resource.config
+    assert public_key not in json.dumps(receipt.resource.config)
 
 
 @pytest.mark.asyncio
@@ -93,3 +98,22 @@ async def test_a_server_key_that_cannot_be_read_creates_no_experiment():
     assert refused.value.code == "credential_invalid"
     assert str(refused.value) == "The server's SSH key cannot be read"
     assert sent == []
+
+
+def test_a_key_that_needs_a_passphrase_is_never_saved():
+    """So every saved SSH key loads when a new experiment is created."""
+    encrypted = (
+        Ed25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(b"passphrase"),
+        )
+        .decode()
+    )
+    registry = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock())
+
+    with pytest.raises(ComputeRefusal) as refused:
+        registry.get("existing_ssh").validate_secret({}, encrypted)
+
+    assert refused.value.code == "invalid_ssh_key"
