@@ -888,7 +888,9 @@ class CloudLabProvider(ComputeProvider):
         if "sshpubkey" not in payload and config.ssh_credential_ref:
             # As on Chameleon, the node accepts the server's SSH key without
             # the CloudLab account holding it. CloudLab takes one extra key,
-            # so a key set in CloudLab defaults goes in its place.
+            # so a key set in CloudLab defaults goes in its place. Every saved
+            # SSH key loads here: saving and Check refuse a private key this
+            # cannot read, such as one with a passphrase or an sk-* hardware key.
             payload["sshpubkey"] = server_public_key(
                 await self._resolver.resolve(config.ssh_credential_ref)
             )
