@@ -92,6 +92,8 @@ export interface ComputeConnection {
   public_key_fingerprint?: string | null;
   /** The verified host keys saved on an SSH key: the machines it may sign in to. */
   host_keys?: ComputeHostKey[];
+  /** How many host-key lines saved on an SSH key cannot be read: OpenSSH skips them. */
+  unreadable_host_keys?: number;
 }
 
 export interface RenewalPolicy {

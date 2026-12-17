@@ -573,4 +573,42 @@ describe('the SSH key automatic setup reaches the control-plane machine with', (
     });
     expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
   });
+
+  it('leaves an address or port setup refuses to setup, and says when no host key can be read', async () => {
+    const keys: ComputeConnection[] = [
+      {
+        ...sshConnection('other-key', 'Other key'),
+        host_keys: [
+          { hosts: ['198.51.100.9'], type: 'ssh-ed25519', fingerprint: 'SHA256:x', marker: null },
+        ],
+      },
+      { ...sshConnection('garbled-key', 'Garbled key'), host_keys: [], unreadable_host_keys: 2 },
+    ];
+    render(
+      <ComputeSetup
+        catalog={catalog}
+        connections={keys}
+        onConnectionSaved={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+    );
+    const address = screen.getByLabelText('Control-plane host address');
+    chooseOption(screen.getByLabelText('Control-plane SSH key'), 'Other key');
+
+    fireEvent.change(address, { target: { value: '[2001:db8::1]' } });
+    expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
+    fireEvent.change(address, { target: { value: 'control.example.org' } });
+    expect(screen.getByText(/^None of the verified host keys on Other key is for/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Control-plane SSH port'), {
+      target: { value: '' },
+    });
+    expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
+    chooseOption(screen.getByLabelText('Control-plane SSH key'), 'Garbled key');
+    expect(
+      screen.getByText(/^None of the verified host keys on Garbled key can be read\. Setup checks/),
+    ).toBeVisible();
+  });
 });

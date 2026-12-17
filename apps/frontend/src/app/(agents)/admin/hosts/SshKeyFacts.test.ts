@@ -22,6 +22,11 @@ describe('coversHost', () => {
     expect(coversHost([], '203.0.113.7', 22)).toBe('no');
   });
 
+  it('compares the name as given: setup runs OpenSSH, which does not check the IP address', () => {
+    expect(coversHost([key(['203.0.113.7'])], 'control.example.org', 22)).toBe('no');
+    expect(coversHost([key(['control.example.org'])], '203.0.113.7', 22)).toBe('no');
+  });
+
   it('cannot tell for a hashed or wildcard name or a certificate authority', () => {
     expect(coversHost([key(['|1|c2FsdA==|aGFzaA=='])], '203.0.113.7', 22)).toBe('unknown');
     expect(coversHost([key(['203.0.113.*'])], '203.0.113.7', 22)).toBe('unknown');

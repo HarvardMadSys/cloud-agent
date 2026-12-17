@@ -33,6 +33,10 @@ function hostsLabel(hosts: string[]): string {
  * looks one up: `address` on port 22, `[address]:port` on any other. Only plain
  * names are compared; a hashed or wildcard pattern, or a certificate authority,
  * may cover it, so the answer is then `unknown`.
+ *
+ * Setup runs OpenSSH with `CheckHostIP` at its default, off, so it looks the
+ * machine up only by the name it was given, lowercased: a host key saved under
+ * the machine's IP address does not cover its host name, nor the reverse.
  */
 export function coversHost(
   keys: ComputeHostKey[],
@@ -92,8 +96,21 @@ function PublicKey({ name, value }: { name: string; value: string }) {
 }
 
 /** The verified host keys saved on an SSH key, one line per known_hosts entry. */
-function HostKeys({ keys }: { keys: ComputeHostKey[] }) {
+/** Saved host-key lines OpenSSH skips, such as a pasted key with a stray character. */
+function Unreadable({ count, none }: { count: number; none: boolean }) {
+  const them = count === 1 ? 'it' : 'them';
+  return (
+    <p className="text-amber-700 dark:text-amber-300">
+      {count === 1 ? 'One saved line' : `${count} saved lines`} can&apos;t be read, so OpenSSH skips{' '}
+      {them}
+      {none ? ' and this key covers no machine yet' : ''}. Replace {them} with Edit.
+    </p>
+  );
+}
+
+function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: number }) {
   if (!keys.length) {
+    if (unreadable) return <Unreadable count={unreadable} none />;
     return (
       <p className={muted}>
         None. Only a new CloudLab or Chameleon server, which registers its own host key at first
@@ -116,6 +133,7 @@ function HostKeys({ keys }: { keys: ComputeHostKey[] }) {
           <span className={`${fingerprintClass} ${muted}`}>{key.fingerprint}</span>
         </p>
       ))}
+      {unreadable > 0 && <Unreadable count={unreadable} none={false} />}
     </div>
   );
 }
@@ -149,7 +167,10 @@ export default function SshKeyFacts({ connection }: { connection: ComputeConnect
       <div className="space-y-1">
         <dt className="font-medium">Verified host keys</dt>
         <dd>
-          <HostKeys keys={connection.host_keys ?? []} />
+          <HostKeys
+            keys={connection.host_keys ?? []}
+            unreadable={connection.unreadable_host_keys ?? 0}
+          />
         </dd>
       </div>
     </dl>

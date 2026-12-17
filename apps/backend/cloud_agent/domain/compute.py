@@ -401,9 +401,9 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
             "updated_at",
         )
     }
-    configuration = record.get("configuration")
-    if isinstance(configuration, dict) and {"public_key", "known_hosts"} & configuration.keys():
-        result.update(ssh_key_facts(configuration))
+    if record.get("provider_id") == "existing_ssh":
+        configuration = record.get("configuration")
+        result.update(ssh_key_facts(configuration if isinstance(configuration, dict) else {}))
     status = record.get("status")
     if status == CONNECTION_REJECTED:
         result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
@@ -425,22 +425,29 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
     None of it is secret: the fingerprint of the key's public half, and the
     hosts, type and fingerprint of each verified host key saved on it, as
     ``ssh-keygen -l`` prints them. A key saved before its public half was kept
-    has no fingerprint until Check derives it. A line saving would refuse, or a
-    comment, is left out.
+    has no fingerprint until Check derives it. A line OpenSSH cannot read is
+    not shown but counted: saving reads base64 leniently, so a pasted key with
+    a stray character is kept, yet OpenSSH skips that line and it covers no
+    machine.
     """
     public = configuration.get("public_key")
+    host_keys, unreadable = _host_keys(configuration.get("known_hosts"))
     return {
         "public_key_fingerprint": (
             _public_key_fingerprint(*public.split()[:2])
             if isinstance(public, str) and len(public.split()) >= 2
             else None
         ),
-        "host_keys": _host_keys(configuration.get("known_hosts")),
+        "host_keys": host_keys,
+        "unreadable_host_keys": unreadable,
     }
 
 
 def _public_key_fingerprint(key_type: str, key: str) -> str | None:
-    """The ``SHA256:`` fingerprint of a public key whose blob names its own type."""
+    """The ``SHA256:`` fingerprint of a public key whose blob names its own type.
+
+    The blob is decoded strictly, as OpenSSH decodes it.
+    """
     try:
         blob = base64.b64decode(key, validate=True)
     except (binascii.Error, ValueError):
@@ -450,20 +457,23 @@ def _public_key_fingerprint(key_type: str, key: str) -> str | None:
     return host_key_fingerprint(key)
 
 
-def _host_keys(known: object) -> list[dict[str, Any]]:
-    """Each known_hosts line's hosts, key type and fingerprint, in the saved order."""
+def _host_keys(known: object) -> tuple[list[dict[str, Any]], int]:
+    """Each readable known_hosts line's hosts, key type and fingerprint, in order.
+
+    Also how many other lines, not comments, cannot be read.
+    """
     if not isinstance(known, str):
-        return []
+        return [], 0
     keys: list[dict[str, Any]] = []
+    unreadable = 0
     for line in known.splitlines():
         parts = line.split()
         if not parts or parts[0].startswith("#"):
             continue
         marker = parts.pop(0) if parts[0].startswith("@") else None
-        if len(parts) < 3:
-            continue
-        fingerprint = _public_key_fingerprint(parts[1], parts[2])
+        fingerprint = _public_key_fingerprint(parts[1], parts[2]) if len(parts) >= 3 else None
         if fingerprint is None:
+            unreadable += 1
             continue
         keys.append(
             {
@@ -473,7 +483,7 @@ def _host_keys(known: object) -> list[dict[str, Any]]:
                 "marker": marker,
             }
         )
-    return keys
+    return keys, unreadable
 
 
 def retirement_cancellable(kind: Any, state: Any, result: dict[str, Any] | None) -> bool:

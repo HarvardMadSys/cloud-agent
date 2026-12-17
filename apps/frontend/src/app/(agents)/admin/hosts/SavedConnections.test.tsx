@@ -242,6 +242,12 @@ describe('SavedConnections', () => {
             },
           ],
         },
+        {
+          ...connection('garbled-key', 'garbled key'),
+          configuration: { known_hosts: '203.0.113.8 ssh-ed25519 AAAA.' },
+          host_keys: [],
+          unreadable_host_keys: 1,
+        },
         connection('lab-account', 'lab account', 'cloudlab'),
       ],
     });
@@ -259,6 +265,10 @@ describe('SavedConnections', () => {
     expect(within(web).queryByLabelText('Public key of web key')).not.toBeInTheDocument();
     expect(web).toHaveTextContent('203.0.113.7 · ED25519 SHA256:webEd25519');
     expect(web).toHaveTextContent('[203.0.113.7]:2222, a hashed host name · ECDSA SHA256:webEcdsa');
+    // A line OpenSSH skips is not taken for none.
+    expect(row('garbled key')).toHaveTextContent(
+      "Verified host keysOne saved line can't be read, so OpenSSH skips it and this key covers no machine yet. Replace it with Edit.",
+    );
     // An account holds neither.
     expect(row('lab account')).not.toHaveTextContent('Verified host keys');
     expect(row('lab account')).not.toHaveTextContent('Public key');

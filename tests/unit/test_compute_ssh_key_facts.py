@@ -55,6 +55,10 @@ def test_a_key_shows_its_public_fingerprint_and_each_verified_host_key() -> None
             "",
             "203.0.113.9 ssh-ed25519 not-base64",
             "203.0.113.10 ssh-rsa " + host.split()[1],
+            # Saving decodes base64 leniently and keeps a pasted key with a
+            # stray character, but OpenSSH skips the line.
+            f"203.0.113.11 ssh-ed25519 {host.split()[1][:12]}.{host.split()[1][12:]}",
+            "203.0.113.12 ssh-ed25519",
         )
     )
 
@@ -81,6 +85,8 @@ def test_a_key_shows_its_public_fingerprint_and_each_verified_host_key() -> None
             "marker": "@cert-authority",
         },
     ]
+    # Not shown, but counted, so the key does not read as holding none.
+    assert shown["unreadable_host_keys"] == 4
     assert "secret_ciphertext" not in shown
 
 
@@ -94,13 +100,27 @@ def test_a_key_saved_before_its_public_half_was_kept_has_no_fingerprint_yet() ->
     assert ssh_key_facts({"known_hosts": "", "public_key": "ssh-ed25519"}) == {
         "public_key_fingerprint": None,
         "host_keys": [],
+        "unreadable_host_keys": 0,
     }
 
 
-def test_a_cloud_account_carries_no_key_facts() -> None:
-    shown = public_connection(
-        _record({"auth_url": "https://chi.tacc.chameleoncloud.org:5000/v3"}, "chameleon")
-    )
+def test_only_an_ssh_key_carries_key_facts() -> None:
+    public, _ = _public_key()
+    facts = {"public_key_fingerprint", "host_keys", "unreadable_host_keys"}
 
-    assert "public_key_fingerprint" not in shown
-    assert "host_keys" not in shown
+    # Not even a cloud account whose configuration holds a public key.
+    account = public_connection(
+        _record(
+            {"auth_url": "https://chi.tacc.chameleoncloud.org:5000/v3", "public_key": public},
+            "chameleon",
+        )
+    )
+    # An SSH key has them with nothing saved beside it yet.
+    key = public_connection(_record({}))
+
+    assert not facts & account.keys()
+    assert {name: key[name] for name in facts} == {
+        "public_key_fingerprint": None,
+        "host_keys": [],
+        "unreadable_host_keys": 0,
+    }

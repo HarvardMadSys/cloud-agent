@@ -176,11 +176,15 @@ function keyChoice(
   return selection || (provider && saved.length === 0 ? NEW_CREDENTIAL : '');
 }
 
+/** The addresses setup accepts (`SetupMachine.address`). */
+const SETUP_ADDRESS = /^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/;
+
 /**
  * Why the saved key chosen cannot reach the control-plane machine yet. Setup
  * checks the machine against the verified host keys saved on the key, and
  * refuses a key without them, so say so before it is sent. A key whose host
- * keys may cover the machine (hashed or wildcard names) gets no warning.
+ * keys may cover the machine (hashed or wildcard names) gets no warning, nor
+ * does an address or port setup refuses before it looks for a host key.
  */
 function hostKeyWarning(
   key: ComputeConnection | undefined,
@@ -190,7 +194,14 @@ function hostKeyWarning(
   if (!key?.host_keys || !address) return null;
   const fix =
     'Setup checks the control-plane machine against them: add its host keys to the key under Accounts & SSH keys below.';
-  if (!key.host_keys.length) return `${key.name} has no verified host keys. ${fix}`;
+  if (!key.host_keys.length) {
+    return key.unreadable_host_keys
+      ? `None of the verified host keys on ${key.name} can be read. ${fix}`
+      : `${key.name} has no verified host keys. ${fix}`;
+  }
+  if (!SETUP_ADDRESS.test(address) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
   if (coversHost(key.host_keys, address, port) !== 'no') return null;
   const machine = port === 22 ? address : `${address} port ${port}`;
   return `None of the verified host keys on ${key.name} is for ${machine}. ${fix}`;
@@ -337,7 +348,7 @@ function AutomaticComputeSetup({
   const keyWarning = hostKeyWarning(
     sshConnections.find((connection) => connection.id === choice),
     control.address.trim(),
-    Number(control.port) || 22,
+    Number(control.port),
   );
   const keyOptions = sshConnections.map((connection) => ({
     value: connection.id,
