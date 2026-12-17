@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.unit.test_compute_providers import (
     EXPERIMENT,
+    REGISTERING,
     SSH_PRIVATE_KEY,
     TOKEN,
     _profile_list,
@@ -27,7 +28,11 @@ from tests.unit.test_compute_providers import (
 )
 
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError
+from cloud_agent.ports.external.compute_provider import (
+    AcquireRequest,
+    NodeRegistration,
+    ProviderError,
+)
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 
@@ -40,6 +45,12 @@ CONFIG = {
     "ssh_credential_ref": "ssh-1",
     "ssh_known_hosts_ref": "ssh-1:known_hosts",
 }
+PUBLIC_HALF = (
+    serialization.load_ssh_private_key(SSH_PRIVATE_KEY.encode(), None)
+    .public_key()
+    .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    .decode()
+)
 
 
 def _cloudlab():
@@ -61,17 +72,46 @@ async def test_a_new_experiment_gets_the_server_ssh_keys_public_half():
 
     receipt = await adapter.acquire(AcquireRequest(mode="provision", config=CONFIG), intent())
 
-    public_key = (
-        serialization.load_ssh_private_key(SSH_PRIVATE_KEY.encode(), None)
-        .public_key()
-        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
-        .decode()
-    )
     body = sent[0].content.decode()
-    assert json.loads(body)["sshpubkey"] == public_key
+    assert json.loads(body)["sshpubkey"] == PUBLIC_HALF
     assert SSH_PRIVATE_KEY.splitlines()[1] not in body and TOKEN not in body
     # Derived again for each experiment, never saved with the server.
-    assert public_key not in json.dumps(receipt.resource.config)
+    assert PUBLIC_HALF not in json.dumps(receipt.resource.config)
+
+
+@pytest.mark.asyncio
+async def test_each_capacity_fallback_request_carries_it():
+    payloads = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return _profile_list()
+        payloads.append(json.loads(request.content))
+        if len(payloads) == 1:
+            return httpx.Response(429, json={"error": "Insufficient physical nodes"})
+        return httpx.Response(201, json={"id": EXPERIMENT})
+
+    request = AcquireRequest(
+        mode="provision",
+        config={**REGISTERING, "bindings": {}, "node_types": ["r6615", "c6620"]},
+        registration=NodeRegistration(url="https://example.org/register", token="r" * 43),
+    )
+    await provider(respond).acquire(request, intent())
+
+    assert [payload["bindings"]["phystype"] for payload in payloads] == ["r6615", "c6620"]
+    assert [payload["sshpubkey"] for payload in payloads] == [PUBLIC_HALF, PUBLIC_HALF]
+
+
+@pytest.mark.asyncio
+async def test_an_experiment_without_an_ssh_key_gets_no_key():
+    adapter, sent = _cloudlab()
+    bare = {name: value for name, value in CONFIG.items() if not name.startswith("ssh_")}
+
+    await adapter.acquire(AcquireRequest(mode="provision", config=bare), intent())
+
+    assert "sshpubkey" not in json.loads(sent[0].content)
+    # Only the account's token is read: there is no SSH key to read.
+    assert {call.args for call in adapter._resolver.resolve.await_args_list} == {("account-1",)}
 
 
 @pytest.mark.asyncio
