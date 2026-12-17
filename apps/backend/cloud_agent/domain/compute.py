@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import json
 import re
+import unicodedata
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -426,12 +427,12 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
     hosts, type and fingerprint of each verified host key saved on it, as
     ``ssh-keygen -l`` prints them. A key saved before its public half was kept
     has no fingerprint until Check derives it. A line OpenSSH cannot read is
-    not shown but counted: saving reads base64 leniently, so a pasted key with
-    a stray character is kept, yet OpenSSH skips that line and it covers no
-    machine.
+    not shown but counted: saving refuses one, but a key saved before it did
+    may hold one, and OpenSSH skips it, so it covers no machine.
     """
     public = configuration.get("public_key")
-    host_keys, unreadable = _host_keys(configuration.get("known_hosts"))
+    known = configuration.get("known_hosts")
+    host_keys, skipped = read_known_hosts(known) if isinstance(known, str) else ([], [])
     return {
         "public_key_fingerprint": (
             _public_key_fingerprint(*public.split()[:2])
@@ -439,8 +440,123 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
             else None
         ),
         "host_keys": host_keys,
-        "unreadable_host_keys": unreadable,
+        "unreadable_host_keys": len(skipped),
     }
+
+
+# The only markers OpenSSH knows before a known_hosts line's hosts.
+_KNOWN_HOSTS_MARKERS = frozenset({"@cert-authority", "@revoked"})
+# The host-key types OpenSSH 10 reads that this control plane can load too,
+# each with the type its key's blob names. OpenSSH 10 reads no DSA key.
+_KNOWN_HOSTS_KEY_TYPES = {
+    "ssh-ed25519": "ssh-ed25519",
+    "ecdsa-sha2-nistp256": "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384": "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521": "ecdsa-sha2-nistp521",
+    "ssh-rsa": "ssh-rsa",
+    "rsa-sha2-256": "ssh-rsa",
+    "rsa-sha2-512": "ssh-rsa",
+    "sk-ssh-ed25519@openssh.com": "sk-ssh-ed25519@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa-sha2-nistp256@openssh.com",
+    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa-sha2-nistp256@openssh.com",
+}
+_OPENSSH_RSA_BITS = range(1024, 16384 + 1)
+# OpenSSH ends a line only at a newline and separates its fields only by spaces
+# and tabs; its base64 decoder skips the other ASCII whitespace.
+_KNOWN_HOSTS_FIELD_SEPARATOR = re.compile(r"[ \t]+")
+_BASE64_SKIPPED = str.maketrans("", "", "\r\v\f")
+
+
+def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[int]]:
+    """Read known_hosts lines as OpenSSH 10 does.
+
+    Returns each line OpenSSH reads, as its hosts, key type, fingerprint and
+    marker, in order, and the numbers, from 1, of the other lines that are
+    neither blank nor comments: OpenSSH skips those, so they cover no machine.
+    Among them are a pasted key with a stray character, a separator other than
+    a space or tab (a non-breaking space copied from a web page, say), an
+    unknown marker, a DSA key, an RSA key under 1024 bits, and a host OpenSSH
+    can match with no machine: a hashed one not in the form OpenSSH writes, or
+    one holding an invisible character, which OpenSSH reads into its name.
+    Saving refuses a list holding any of them.
+    """
+    keys: list[dict[str, Any]] = []
+    skipped: list[int] = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        fields = line.strip(" \t")
+        if not line.strip() or fields.startswith("#"):
+            continue
+        key = _known_hosts_key(_KNOWN_HOSTS_FIELD_SEPARATOR.split(fields))
+        if key is None:
+            skipped.append(number)
+        else:
+            keys.append(key)
+    return keys, skipped
+
+
+def _known_hosts_key(parts: list[str]) -> dict[str, Any] | None:
+    """The key on one known_hosts line, split into fields, or None if OpenSSH skips it."""
+    marker = parts.pop(0) if parts[0].startswith("@") else None
+    if len(parts) < 3 or (marker is not None and marker not in _KNOWN_HOSTS_MARKERS):
+        return None
+    hosts, key_type, key = parts[0], parts[1], parts[2].translate(_BASE64_SKIPPED)
+    # OpenSSH allows one marker and matches a hashed host only in the form it writes;
+    # it reads an invisible character into a host's name, which then matches no machine.
+    if (
+        hosts.startswith("@")
+        or (hosts.startswith("|") and not _openssh_hashed_host(hosts))
+        or any(char.isspace() or unicodedata.category(char) in {"Cc", "Cf"} for char in hosts)
+    ):
+        return None
+    fingerprint = _host_key_fingerprint(key_type, key)
+    if fingerprint is None:
+        return None
+    return {
+        "hosts": hosts.split(","),
+        "type": key_type,
+        "fingerprint": fingerprint,
+        "marker": marker,
+    }
+
+
+def _openssh_hashed_host(hosts: str) -> bool:
+    """Whether a hashed host is ``|1|``, a 20-byte salt, ``|`` and a 20-byte hash."""
+    parts = hosts.split("|")
+    return (
+        len(parts) == 4
+        and parts[:2] == ["", "1"]
+        and all(len(_openssh_base64(part) or b"") == 20 for part in parts[2:])
+    )
+
+
+def _openssh_base64(text: str) -> bytes | None:
+    """The bytes base64 text encodes, if it is the exact form OpenSSH writes and reads.
+
+    Python's strict decoding still accepts a set bit in the unused padding
+    bits before the ``=``, which OpenSSH refuses.
+    """
+    try:
+        decoded = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return decoded if base64.b64encode(decoded).decode() == text else None
+
+
+def _host_key_fingerprint(key_type: str, key: str) -> str | None:
+    """The fingerprint of a host key OpenSSH 10 reads, or None for one it skips."""
+    blob_type = _KNOWN_HOSTS_KEY_TYPES.get(key_type)
+    if blob_type is None or _openssh_base64(key) is None:
+        return None
+    fingerprint = _public_key_fingerprint(blob_type, key)
+    if fingerprint is None:
+        return None
+    try:
+        loaded = serialization.load_ssh_public_key(f"{blob_type} {key}".encode())
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        return None
+    if isinstance(loaded, rsa.RSAPublicKey) and loaded.key_size not in _OPENSSH_RSA_BITS:
+        return None
+    return fingerprint
 
 
 def _public_key_fingerprint(key_type: str, key: str) -> str | None:
@@ -455,35 +571,6 @@ def _public_key_fingerprint(key_type: str, key: str) -> str | None:
     if blob[4 : 4 + int.from_bytes(blob[:4], "big")] != key_type.encode():
         return None
     return host_key_fingerprint(key)
-
-
-def _host_keys(known: object) -> tuple[list[dict[str, Any]], int]:
-    """Each readable known_hosts line's hosts, key type and fingerprint, in order.
-
-    Also how many other lines, not comments, cannot be read.
-    """
-    if not isinstance(known, str):
-        return [], 0
-    keys: list[dict[str, Any]] = []
-    unreadable = 0
-    for line in known.splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        marker = parts.pop(0) if parts[0].startswith("@") else None
-        fingerprint = _public_key_fingerprint(parts[1], parts[2]) if len(parts) >= 3 else None
-        if fingerprint is None:
-            unreadable += 1
-            continue
-        keys.append(
-            {
-                "hosts": parts[0].split(","),
-                "type": parts[1],
-                "fingerprint": fingerprint,
-                "marker": marker,
-            }
-        )
-    return keys, unreadable
 
 
 def retirement_cancellable(kind: Any, state: Any, result: dict[str, Any] | None) -> bool:

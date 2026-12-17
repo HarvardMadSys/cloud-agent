@@ -20,7 +20,7 @@ from cloud_agent.domain.chameleon import (
     DEFAULT_CHAMELEON_SSH_USER,
     MAX_CHAMELEON_DURATION,
 )
-from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute import ComputeRefusal, read_known_hosts
 from cloud_agent.providers.compute.chameleon import ChameleonProvider
 from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
@@ -162,20 +162,10 @@ class ComputeProviderRegistration:
         known = configuration.get("known_hosts", "")
         if not isinstance(known, str) or len(known) > 65536:
             raise ComputeRefusal("invalid_host_keys", "SSH host-key list is invalid.", status=422)
-        try:
-            for line in known.splitlines():
-                if not line.strip() or line.lstrip().startswith("#"):
-                    continue
-                parts = line.split()
-                if parts[0].startswith("@"):
-                    parts = parts[1:]
-                if len(parts) < 3:
-                    raise ValueError("missing key")
-                serialization.load_ssh_public_key(f"{parts[1]} {parts[2]}".encode())
-        except (ValueError, TypeError, UnsupportedAlgorithm):
-            raise ComputeRefusal(
-                "invalid_host_keys", "Provide valid verified SSH host keys.", status=422
-            ) from None
+        # OpenSSH skips a line it cannot read, so that line would verify no machine.
+        _, skipped = read_known_hosts(known)
+        if skipped:
+            raise ComputeRefusal("invalid_host_keys", _skipped_host_keys(skipped), status=422)
         try:
             try:
                 private_key: PrivateKeyTypes = serialization.load_ssh_private_key(
@@ -207,6 +197,23 @@ class ComputeProviderRegistration:
         """
         if self.connection_probe is not None:
             await self.connection_probe(reference)
+
+
+def _skipped_host_keys(numbers: list[int]) -> str:
+    """Name the verified host-key lines OpenSSH would skip, so they can be fixed."""
+    shown = [str(number) for number in numbers[:5]]
+    if len(numbers) == 1:
+        lines = f"line {shown[0]}"
+    elif len(numbers) <= 5:
+        lines = f"lines {', '.join(shown[:-1])} and {shown[-1]}"
+    else:
+        lines = f"lines {', '.join(shown)} and {len(numbers) - 5} more"
+    them = "it" if len(numbers) == 1 else "them"
+    return (
+        f"OpenSSH can't read {lines} of the verified SSH host keys, so it would skip {them}. "
+        "Copy each again as one known_hosts line: its host, key type and key, separated by "
+        "plain spaces. OpenSSH reads Ed25519, ECDSA and RSA host keys, not DSA."
+    )
 
 
 def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:

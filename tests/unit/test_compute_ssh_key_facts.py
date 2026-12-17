@@ -55,8 +55,8 @@ def test_a_key_shows_its_public_fingerprint_and_each_verified_host_key() -> None
             "",
             "203.0.113.9 ssh-ed25519 not-base64",
             "203.0.113.10 ssh-rsa " + host.split()[1],
-            # Saving decodes base64 leniently and keeps a pasted key with a
-            # stray character, but OpenSSH skips the line.
+            # A pasted key with a stray character, which OpenSSH skips. Saving
+            # now refuses one, but a key saved before it did may hold one.
             f"203.0.113.11 ssh-ed25519 {host.split()[1][:12]}.{host.split()[1][12:]}",
             "203.0.113.12 ssh-ed25519",
         )
