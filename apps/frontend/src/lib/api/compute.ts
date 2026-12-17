@@ -69,6 +69,16 @@ export interface ChameleonDefaults {
   ssh_public_key: string;
 }
 
+/** One verified host key saved on an SSH key, as `ssh-keygen -l` prints it. */
+export interface ComputeHostKey {
+  /** The known_hosts line's host patterns: `203.0.113.7`, or `[203.0.113.7]:2222` off port 22. */
+  hosts: string[];
+  type: string;
+  fingerprint: string;
+  /** `@cert-authority` or `@revoked`, when the line has one. */
+  marker: string | null;
+}
+
 export interface ComputeConnection {
   id: string;
   name: string;
@@ -78,6 +88,10 @@ export interface ComputeConnection {
   masked_summary: string;
   revision: number;
   blocked_reasons: BlockedReason[];
+  /** An SSH key's public half, as `SHA256:…`; null until Check derives it for an older key. */
+  public_key_fingerprint?: string | null;
+  /** The verified host keys saved on an SSH key: the machines it may sign in to. */
+  host_keys?: ComputeHostKey[];
 }
 
 export interface RenewalPolicy {

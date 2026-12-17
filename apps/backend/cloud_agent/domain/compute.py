@@ -14,8 +14,10 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from cloud_agent_shared.ssh_access import host_key_fingerprint
+
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 #: Connection status recorded when the provider refuses the saved credential
 #: itself (``credential_invalid``). Saving a new credential, a passing check or
@@ -399,6 +401,9 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
             "updated_at",
         )
     }
+    configuration = record.get("configuration")
+    if isinstance(configuration, dict) and {"public_key", "known_hosts"} & configuration.keys():
+        result.update(ssh_key_facts(configuration))
     status = record.get("status")
     if status == CONNECTION_REJECTED:
         result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
@@ -412,6 +417,63 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
     else:
         result["blocked_reasons"] = []
     return result
+
+
+def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
+    """What an SSH key's saved configuration says, so an administrator can tell keys apart.
+
+    None of it is secret: the fingerprint of the key's public half, and the
+    hosts, type and fingerprint of each verified host key saved on it, as
+    ``ssh-keygen -l`` prints them. A key saved before its public half was kept
+    has no fingerprint until Check derives it. A line saving would refuse, or a
+    comment, is left out.
+    """
+    public = configuration.get("public_key")
+    return {
+        "public_key_fingerprint": (
+            _public_key_fingerprint(*public.split()[:2])
+            if isinstance(public, str) and len(public.split()) >= 2
+            else None
+        ),
+        "host_keys": _host_keys(configuration.get("known_hosts")),
+    }
+
+
+def _public_key_fingerprint(key_type: str, key: str) -> str | None:
+    """The ``SHA256:`` fingerprint of a public key whose blob names its own type."""
+    try:
+        blob = base64.b64decode(key, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if blob[4 : 4 + int.from_bytes(blob[:4], "big")] != key_type.encode():
+        return None
+    return host_key_fingerprint(key)
+
+
+def _host_keys(known: object) -> list[dict[str, Any]]:
+    """Each known_hosts line's hosts, key type and fingerprint, in the saved order."""
+    if not isinstance(known, str):
+        return []
+    keys: list[dict[str, Any]] = []
+    for line in known.splitlines():
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        marker = parts.pop(0) if parts[0].startswith("@") else None
+        if len(parts) < 3:
+            continue
+        fingerprint = _public_key_fingerprint(parts[1], parts[2])
+        if fingerprint is None:
+            continue
+        keys.append(
+            {
+                "hosts": parts[0].split(","),
+                "type": parts[1],
+                "fingerprint": fingerprint,
+                "marker": marker,
+            }
+        )
+    return keys
 
 
 def retirement_cancellable(kind: Any, state: Any, result: dict[str, Any] | None) -> bool:

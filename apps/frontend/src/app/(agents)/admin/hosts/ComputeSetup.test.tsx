@@ -60,10 +60,7 @@ function fillAutomaticSetup() {
   fireEvent.change(screen.getByLabelText('Control-plane SSH username'), {
     target: { value: 'operator' },
   });
-  chooseOption(
-    screen.getByLabelText('Control-plane SSH connection'),
-    'Control-plane administration',
-  );
+  chooseOption(screen.getByLabelText('Control-plane SSH key'), 'Control-plane administration');
   fireEvent.change(screen.getByLabelText('Sandbox network pool'), {
     target: { value: '172.29.0.0/16' },
   });
@@ -110,7 +107,7 @@ describe('Server setup', () => {
     );
     expect(screen.queryByLabelText('Release bundle')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Host environment')).not.toBeInTheDocument();
-    expect(optionNames(screen.getByLabelText('Control-plane SSH connection'))).not.toContain(
+    expect(optionNames(screen.getByLabelText('Control-plane SSH key'))).not.toContain(
       'CloudLab portal',
     );
     expect(screen.getByLabelText('Server setup capacity')).toHaveValue(2);
@@ -274,7 +271,7 @@ describe('Server setup', () => {
     render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
     const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
     expect(screen.getByLabelText('Control-plane host address')).toHaveValue('control.example.org');
-    expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
+    expect(screen.getByLabelText('Control-plane SSH key')).toHaveTextContent(
       'Control-plane administration',
     );
     expect(screen.getByLabelText('Sandbox network pool')).toHaveValue('172.29.0.0/16');
@@ -465,9 +462,7 @@ describe('the SSH key automatic setup reaches the control-plane machine with', (
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.queryByText(/under Connections/)).not.toBeInTheDocument();
     expect(screen.getByText('Add an SSH key for the control-plane machine below.')).toBeVisible();
-    expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
-      'Add a new SSH key…',
-    );
+    expect(screen.getByLabelText('Control-plane SSH key')).toHaveTextContent('Add a new SSH key…');
     fillMachineAndNetwork();
     fireEvent.change(screen.getByLabelText('SSH private key'), {
       target: { value: 'private-key-input' },
@@ -489,9 +484,7 @@ describe('the SSH key automatic setup reaches the control-plane machine with', (
     expect(api.validateComputeConnection).toHaveBeenCalledWith('new-key');
     expect(keySaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'verified' }));
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
-      'Control-plane key',
-    );
+    expect(screen.getByLabelText('Control-plane SSH key')).toHaveTextContent('Control-plane key');
     const request = { ...savedParameters, request_id: expect.any(String) };
     expect(api.createAutomaticComputeSetup).toHaveBeenLastCalledWith({
       ...request,
@@ -530,5 +523,54 @@ describe('the SSH key automatic setup reaches the control-plane machine with', (
       ...savedParameters,
       request_id: expect.any(String),
     });
+  });
+
+  it('says when the chosen key holds no verified host key for the control-plane machine', async () => {
+    const hostKey = (hosts: string[]) => ({
+      hosts,
+      type: 'ssh-ed25519',
+      fingerprint: 'SHA256:machine',
+      marker: null,
+    });
+    const keys: ComputeConnection[] = [
+      { ...sshConnection('bare-key', 'Bare key'), host_keys: [] },
+      { ...sshConnection('other-key', 'Other key'), host_keys: [hostKey(['198.51.100.9'])] },
+      {
+        ...sshConnection('control-key', 'Control-plane administration'),
+        host_keys: [hostKey(['[control.example.org]:2222'])],
+      },
+    ];
+    render(
+      <ComputeSetup
+        catalog={catalog}
+        connections={keys}
+        onConnectionSaved={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+    );
+    fireEvent.change(screen.getByLabelText('Control-plane host address'), {
+      target: { value: 'control.example.org' },
+    });
+    const choose = (name: string) =>
+      chooseOption(screen.getByLabelText('Control-plane SSH key'), name);
+
+    choose('Bare key');
+    expect(screen.getByText(/^Bare key has no verified host keys\. Setup checks/)).toBeVisible();
+    choose('Other key');
+    expect(
+      screen.getByText(
+        /^None of the verified host keys on Other key is for control\.example\.org\./,
+      ),
+    ).toBeVisible();
+    // On port 22 an entry for port 2222 is not this machine's; on 2222 it is.
+    choose('Control-plane administration');
+    expect(screen.getByText(/is for control\.example\.org\. Setup checks/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Control-plane SSH port'), {
+      target: { value: '2222' },
+    });
+    expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
   });
 });

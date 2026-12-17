@@ -224,7 +224,7 @@ describe('Settings → Compute', () => {
     expect(await within(setup).findByRole('alert')).toHaveTextContent('Try again.');
     // The tab lists the key it saved, so the setup can be sent again with it.
     await waitFor(() =>
-      expect(within(setup).getByLabelText('Control-plane SSH connection')).toHaveTextContent(
+      expect(within(setup).getByLabelText('Control-plane SSH key')).toHaveTextContent(
         'Control-plane key',
       ),
     );

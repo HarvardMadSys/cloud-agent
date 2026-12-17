@@ -319,7 +319,7 @@ def build_registry(
                     "key": "known_hosts",
                     "label": "Verified SSH host keys",
                     "type": "textarea",
-                    "description": "Known-hosts lines verified with the server owner. Needed to reach a machine that does not register its own host key; unknown keys are never accepted automatically.",
+                    "description": "One known_hosts line per host key, such as 203.0.113.7 ssh-ed25519 AAAA…, for each machine this key signs in to that does not register its own: the control-plane machine for Server setup, and a machine you already have. Confirm each on the machine itself (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub): ssh-keyscan alone does not prove whose key it is. Unknown keys are never accepted automatically.",
                 },
             ),
         )

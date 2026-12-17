@@ -187,23 +187,81 @@ function confirmRemoval(name: string) {
   fireEvent.click(yes);
 }
 
+function listed(name: 'Cloud accounts' | 'SSH keys'): HTMLElement[] {
+  return within(screen.getByRole('list', { name })).getAllByRole('listitem');
+}
+
 describe('SavedConnections', () => {
-  it('lists every saved account and SSH key, with Remove only for one nothing uses', async () => {
+  it('lists cloud accounts and SSH keys apart, with Remove only for one nothing uses', async () => {
     await openList();
 
-    const rows = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(
-      rows.map((item) => within(item).queryByRole('button', { name: /^Remove / }) !== null),
-    ).toEqual([true, false, true, false, false, true]);
-    for (const item of rows) {
+    const accounts = listed('Cloud accounts');
+    const keys = listed('SSH keys');
+    const removable = (rows: HTMLElement[]) =>
+      rows.map((item) => within(item).queryByRole('button', { name: /^Remove / }) !== null);
+    expect(removable(accounts)).toEqual([false]);
+    expect(removable(keys)).toEqual([true, false, true, false, true]);
+    for (const item of [...accounts, ...keys]) {
       expect(within(item).getByRole('button', { name: /^Check / })).toBeVisible();
       expect(within(item).getByRole('button', { name: /^Edit / })).toBeVisible();
     }
-    expect(rows[0]).toHaveTextContent('SSH key · Verified');
-    expect(rows[1]).toHaveTextContent('Used by web-1 and web-2.');
-    expect(rows[3]).toHaveTextContent('CloudLab account · Verified');
-    expect(rows[3]).toHaveTextContent('Used by web-2 and auto-scaling.');
-    expect(rows[4]).toHaveTextContent('Used by auto-scaling and Server setup.');
+    expect(accounts[0]).toHaveTextContent('CloudLab account · Verified');
+    expect(accounts[0]).toHaveTextContent('Used by web-2 and auto-scaling.');
+    expect(keys[0]).toHaveTextContent('SSH key · Verified');
+    expect(keys[0]).toHaveTextContent('Not used by any server, auto-scaling or Server setup.');
+    expect(keys[1]).toHaveTextContent('Used by web-1 and web-2.');
+    expect(keys[3]).toHaveTextContent('Used by auto-scaling and Server setup.');
+  });
+
+  it('shows what each SSH key holds: its public key and the machines it may sign in to', async () => {
+    const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeptBesideItsPrivateKey';
+    vi.mocked(api.getComputeConnections).mockResolvedValue({
+      connections: [
+        {
+          ...connection('spare-key', 'spare key'),
+          configuration: { known_hosts: '', public_key: publicKey },
+          public_key_fingerprint: 'SHA256:publicHalf',
+          host_keys: [],
+        },
+        {
+          ...connection('server-key', 'web key'),
+          configuration: { known_hosts: '203.0.113.7 ssh-ed25519 AAAA' },
+          public_key_fingerprint: null,
+          host_keys: [
+            {
+              hosts: ['203.0.113.7'],
+              type: 'ssh-ed25519',
+              fingerprint: 'SHA256:webEd25519',
+              marker: null,
+            },
+            {
+              hosts: ['[203.0.113.7]:2222', '|1|hashed'],
+              type: 'ecdsa-sha2-nistp256',
+              fingerprint: 'SHA256:webEcdsa',
+              marker: null,
+            },
+          ],
+        },
+        connection('lab-account', 'lab account', 'cloudlab'),
+      ],
+    });
+    await openList();
+
+    const spare = row('spare key');
+    expect(spare).toHaveTextContent('Public keySHA256:publicHalf');
+    expect(within(spare).getByLabelText('Public key of spare key')).toHaveTextContent(publicKey);
+    expect(spare).toHaveTextContent(
+      'Verified host keysNone. Only a new CloudLab or Chameleon server, which registers its own host key at first boot, can use this key.',
+    );
+    const web = row('web key');
+    // Saved before its public half was kept: Check derives it.
+    expect(web).toHaveTextContent('Public keyNot shown yet: Check reads it from the private key.');
+    expect(within(web).queryByLabelText('Public key of web key')).not.toBeInTheDocument();
+    expect(web).toHaveTextContent('203.0.113.7 · ED25519 SHA256:webEd25519');
+    expect(web).toHaveTextContent('[203.0.113.7]:2222, a hashed host name · ECDSA SHA256:webEcdsa');
+    // An account holds neither.
+    expect(row('lab account')).not.toHaveTextContent('Verified host keys');
+    expect(row('lab account')).not.toHaveTextContent('Public key');
   });
 
   it('adds an SSH key, then checks it at once', async () => {
@@ -238,7 +296,7 @@ describe('SavedConnections', () => {
     });
     expect(api.validateComputeConnection).toHaveBeenCalledWith('new-key');
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
-    const rows = within(screen.getByRole('list')).getAllByRole('listitem');
+    const rows = listed('SSH keys');
     expect(rows[0]).toHaveTextContent('deploy key');
     expect(rows[0]).toHaveTextContent('SSH key · Verified');
     expect(onChanged).toHaveBeenCalledOnce();
@@ -442,7 +500,11 @@ describe('SavedConnections', () => {
   it('adds nothing until the control plane can keep credentials', async () => {
     await openList({ using: { ...catalog, secret_store_configured: false } });
 
-    expect(screen.getByText(/Configure the control plane secret store/)).toBeVisible();
+    expect(
+      screen.getByText(
+        'Set the compute credential encryption key, under Settings → Operations → Advanced, to add accounts and SSH keys.',
+      ),
+    ).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Generate SSH key' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Check spare key' }));
