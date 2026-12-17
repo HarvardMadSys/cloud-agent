@@ -603,10 +603,12 @@ pool tries its node types in order and has no profile parameter that pins one.
 ## Day-to-day workflow
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
-initial duration, template project and name, SSH user, and the SSH public key
-installed for that user. These are non-secret defaults an administrator can
-change per allocation; leave the key blank to use the keys already on the
-CloudLab account.
+initial duration, template project and name, SSH user, and an optional extra
+SSH public key for that user. These are non-secret defaults an administrator can
+change per allocation. With the key blank, each new experiment gets the server's
+SSH key, as a Chameleon node does. CloudLab installs only one extra key, so a
+key set here replaces it, and the server's SSH key must then be on the CloudLab
+account.
 
 1. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, add and
    check what the server uses. Existing SSH needs an SSH key holding the
@@ -618,9 +620,8 @@ CloudLab account.
    connect an existing experiment, or to choose **Verified keys saved on the
    SSH key** in the advanced options, save the node's verified host keys on
    the SSH key. **Generate SSH key** makes a key in the control plane, so no
-   private key is pasted, and shows only its public key: Chameleon installs
-   it on each new node, and for CloudLab add it to the CloudLab account's SSH
-   keys or to **CloudLab defaults**
+   private key is pasted, and shows only its public key, which each new
+   CloudLab or Chameleon server gets when it is created
    (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited as
    `agent.compute.connection.create`). **Check** on an SSH key loads its
    private key; host keys are optional there, because each use that connects
@@ -630,8 +631,8 @@ CloudLab account.
    among saved ones; its **Add an account in Settings** link opens the form.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision, plus its SSH user. A public key set for that user is added to a
-   new experiment.
+   provision, plus its SSH user. A new experiment gets the SSH key's public
+   half for that user, or the public key set in its place.
 4. Submit and follow the operation until it is ready. An existing SSH server is
    checked first and added only once it passes
    ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).

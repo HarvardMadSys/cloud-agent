@@ -123,9 +123,22 @@ def _never_reserves(handler):
     return respond
 
 
+#: The private half of the SSH key "ssh-1", which the tests' servers sign in
+#: with: a new experiment gets its public half.
+SSH_PRIVATE_KEY = (
+    Ed25519PrivateKey.generate()
+    .private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.OpenSSH,
+        serialization.NoEncryption(),
+    )
+    .decode()
+)
+
+
 def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
-    resolver.resolve.return_value = TOKEN
+    resolver.resolve.side_effect = lambda ref: SSH_PRIVATE_KEY if ref == "ssh-1" else TOKEN
     return CloudLabProvider(
         api_url="https://cloudlab-api.example.org/v1",
         resolver=resolver,

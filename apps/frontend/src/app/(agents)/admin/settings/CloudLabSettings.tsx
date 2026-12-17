@@ -338,8 +338,9 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                     onChange={(event) => updateDraft({ ssh_public_key: event.target.value })}
                   />
                   <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Installed for this user on new experiments. Leave blank to use keys already on
-                    the CloudLab account.
+                    Leave blank to install the server&apos;s SSH key on each new experiment.
+                    CloudLab installs only one extra key, so a key here replaces it, and the
+                    server&apos;s SSH key must then be on the CloudLab account.
                   </span>
                 </label>
               </section>

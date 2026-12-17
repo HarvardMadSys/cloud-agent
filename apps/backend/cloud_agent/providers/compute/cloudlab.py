@@ -41,6 +41,7 @@ from cloud_agent.ports.external.compute_provider import (
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
+from cloud_agent.providers.compute.ssh import server_public_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,7 +70,8 @@ class CloudLabConfig(ComputeValue):
         default="phystype", min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
     )
     ssh_username: str | None = Field(default=None, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
-    # Extra public key CloudLab installs for this experiment's SSH user.
+    # The one extra public key CloudLab installs for this experiment's SSH
+    # user. Without it, a new experiment gets the server SSH key's public half.
     ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
@@ -883,6 +885,15 @@ class CloudLabProvider(ComputeProvider):
         # only on an unsent persisted intent; recovery must never re-POST it.
         name = config.name or "ca-" + intent.allocation_id.replace("-", "")[:13]
         bindings, payload = _acquire_payload(config, request, name=name)
+        if "sshpubkey" not in payload and config.ssh_credential_ref:
+            # As on Chameleon, the node accepts the server's SSH key without
+            # the CloudLab account holding it. CloudLab takes one extra key,
+            # so a key set in CloudLab defaults goes in its place. Every saved
+            # SSH key loads here: saving and Check refuse a private key this
+            # cannot read, such as one with a passphrase or an sk-* hardware key.
+            payload["sshpubkey"] = server_public_key(
+                await self._resolver.resolve(config.ssh_credential_ref)
+            )
         context = _diagnostic_context(
             config,
             operation_id=intent.operation_id,

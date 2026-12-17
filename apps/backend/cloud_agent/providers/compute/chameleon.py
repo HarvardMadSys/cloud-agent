@@ -24,8 +24,6 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from cloud_agent.domain.chameleon import (
@@ -62,12 +60,12 @@ from cloud_agent.providers.compute.node_registration import (
     REGISTRATION_TOKEN_PATTERN,
     REGISTRATION_URL_PATTERN,
 )
+from cloud_agent.providers.compute.ssh import server_public_key
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     import httpx
-    from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 
     from cloud_agent.ports.external.compute_provider import NodeRegistration, SecretResolver
 
@@ -166,33 +164,12 @@ def blazar_moment(value: object) -> datetime | None:
     return None
 
 
-def _private_key(data: bytes) -> PrivateKeyTypes:
-    """An OpenSSH or PEM private key; a key that is neither raises ``ValueError``."""
-    try:
-        return serialization.load_ssh_private_key(data, password=None)
-    except ValueError:
-        return serialization.load_pem_private_key(data, password=None)
-
-
-def deployment_public_key(private_key: str) -> str:
-    """The OpenSSH public half of the deployment SSH key, to install on a new node."""
-    try:
-        public = (
-            _private_key(private_key.encode())
-            .public_key()
-            .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
-        )
-    except (ValueError, TypeError, UnsupportedAlgorithm, AttributeError):
-        raise ProviderError("credential_invalid", "The deployment SSH key cannot be read") from None
-    return public.decode()
-
-
 def user_data(
     config: ChameleonConfig, registration: NodeRegistration | None, keys: tuple[str, ...] = ()
 ) -> str:
     """The cloud-init document a new node boots with, base64-encoded for Nova.
 
-    It installs the deployment SSH key's public half, and any extra key the
+    It installs the server SSH key's public half, and any extra key the
     administrator gave, for the image's login user, and, for a node that registers its
     host keys, a root-only unit that runs the registration script at every
     boot, as the CloudLab profile's boot service does. JSON is valid YAML, so
@@ -868,7 +845,7 @@ class ChameleonProvider(ComputeProvider):
         keys: tuple[str, ...] = ()
         if config.ssh_credential_ref:
             private_key = await self._resolver.resolve(config.ssh_credential_ref)
-            keys = (deployment_public_key(private_key),)
+            keys = (server_public_key(private_key),)
         # Minted last: a failure above leaves the previous token valid.
         minted = (
             await registration()

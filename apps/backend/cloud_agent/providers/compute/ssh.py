@@ -10,9 +10,14 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+
 from cloud_agent.ports.external.compute_provider import ProviderError
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
+
     from cloud_agent.ports.external.compute_provider import SecretResolver, SshConnection
 
 #: The most a remote step may print. Every script sent here answers with one
@@ -24,6 +29,31 @@ _READ_CHUNK_BYTES = 64 * 1024
 
 class _OutputTooLarge(Exception):
     """The remote printed more than :data:`MAX_SSH_OUTPUT_BYTES`."""
+
+
+def _private_key(data: bytes) -> PrivateKeyTypes:
+    """An OpenSSH or PEM private key; a key that is neither raises ``ValueError``."""
+    try:
+        return serialization.load_ssh_private_key(data, password=None)
+    except ValueError:
+        return serialization.load_pem_private_key(data, password=None)
+
+
+def server_public_key(private_key: str) -> str:
+    """The OpenSSH public half of a server's SSH key, to install on a new node.
+
+    CloudLab and Chameleon both put it in the SSH user's authorized keys, so a
+    node they create accepts the key without anyone copying it there.
+    """
+    try:
+        public = (
+            _private_key(private_key.encode())
+            .public_key()
+            .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        )
+    except (ValueError, TypeError, UnsupportedAlgorithm, AttributeError):
+        raise ProviderError("credential_invalid", "The server's SSH key cannot be read") from None
+    return public.decode()
 
 
 def known_hosts_line(address: str, port: int, host_key: str) -> str:
