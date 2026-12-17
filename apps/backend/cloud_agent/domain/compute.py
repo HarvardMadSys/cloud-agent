@@ -448,8 +448,8 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
 _KNOWN_HOSTS_MARKERS = frozenset({"@cert-authority", "@revoked"})
 _SK_ECDSA = "sk-ecdsa-sha2-nistp256@openssh.com"
 _RSA_CERTIFICATE = "ssh-rsa-cert-v01@openssh.com"
-# The host-key types OpenSSH 10 reads that this control plane can load too,
-# each with the type its key's blob names. OpenSSH 10 reads no DSA key.
+# The host-key types OpenSSH 10 reads, each with the type its key's blob names.
+# OpenSSH 10 reads no DSA key.
 _KNOWN_HOSTS_KEY_TYPES = {
     **{
         name: name
@@ -466,6 +466,8 @@ _KNOWN_HOSTS_KEY_TYPES = {
             "ecdsa-sha2-nistp384-cert-v01@openssh.com",
             "ecdsa-sha2-nistp521-cert-v01@openssh.com",
             _RSA_CERTIFICATE,
+            "sk-ssh-ed25519-cert-v01@openssh.com",
+            "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
         )
     },
     "rsa-sha2-256": "ssh-rsa",
@@ -480,6 +482,12 @@ _OPENSSH_RSA_BITS = range(1024, 16384 + 1)
 _KNOWN_HOSTS_FIELD_SEPARATOR = re.compile(r"[ \t]+")
 _BASE64_SKIPPED = str.maketrans("", "", "\r\v\f")
 _DAMAGED_KEY = "its key has a missing, extra or changed character"
+# Why saving refuses a key OpenSSH may read: this control plane can't load it.
+UNLOADABLE_HOST_KEY = "Cloud Agent can't load this kind of key, though OpenSSH may read it"
+# cryptography is stricter than OpenSSH about security keys: it loads no
+# security-key certificate, nor a certificate a security key signed, and it
+# refuses a security key whose application is not "ssh:". OpenSSH reads all three.
+_SECURITY_KEYS = (b"sk-ssh-ed25519", b"sk-ecdsa-sha2-nistp256")
 
 
 def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, str]]]:
@@ -494,14 +502,14 @@ def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, s
     key, an RSA key under 1024 bits, a certificate whose signature does not
     verify, and a host OpenSSH can match with no machine: a hashed one not in
     the form OpenSSH writes, or one holding an invisible character, which
-    OpenSSH reads into its name.
+    OpenSSH reads into its name. A line whose key cryptography can't load is
+    among them too, as ``UNLOADABLE_HOST_KEY``, though OpenSSH may read it: a
+    security key, for one.
     """
     keys: list[dict[str, Any]] = []
     skipped: list[tuple[int, str]] = []
-    for number, line in enumerate(text.split("\n"), start=1):
-        # A carriage return ends a line copied from Windows; one alone is blank.
-        fields = line.rstrip("\r").strip(" \t")
-        if not line.strip(" \t\r") or fields.startswith("#"):
+    for number, fields in _known_hosts_lines(text):
+        if fields.startswith("#"):
             continue
         key = _known_hosts_key(_KNOWN_HOSTS_FIELD_SEPARATOR.split(fields))
         if isinstance(key, str):
@@ -509,6 +517,28 @@ def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, s
         else:
             keys.append(key)
     return keys, skipped
+
+
+def same_known_hosts(text: str, other: str) -> bool:
+    """Whether two known_hosts lists hold the same lines, however their lines end.
+
+    Blank lines, and the spaces, tabs and carriage return OpenSSH trims from a
+    line, do not count, so a list sent back with its lines ending otherwise is
+    the same list, and OpenSSH reads it the same.
+    """
+    return [fields for _, fields in _known_hosts_lines(text)] == [
+        fields for _, fields in _known_hosts_lines(other)
+    ]
+
+
+def _known_hosts_lines(text: str) -> list[tuple[int, str]]:
+    """Each line that is not blank, numbered from 1 and trimmed as OpenSSH trims it."""
+    # A carriage return ends a line copied from Windows; one alone is blank.
+    return [
+        (number, line.rstrip("\r").strip(" \t"))
+        for number, line in enumerate(text.split("\n"), start=1)
+        if line.strip(" \t\r")
+    ]
 
 
 def _known_hosts_key(parts: list[str]) -> dict[str, Any] | str:
@@ -546,7 +576,7 @@ def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
     if blob_type is None:
         return (
             "OpenSSH 10 reads no DSA keys"
-            if key_type == "ssh-dss"
+            if key_type.startswith("ssh-dss")
             else "its key type is not one OpenSSH reads"
         )
     blob = _openssh_base64(key)
@@ -561,10 +591,14 @@ def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
             loaded.verify_cert_signature()
     except InvalidSignature:
         return "its certificate's signature does not verify"
-    # cryptography raises NotImplementedError for an ECDSA point that is not
-    # uncompressed, the only form OpenSSH reads.
-    except (ValueError, TypeError, UnsupportedAlgorithm, NotImplementedError):
-        return _DAMAGED_KEY
+    # Nothing cryptography raises may escape a reader of pasted text: besides
+    # ValueError, it raises NotImplementedError for an ECDSA point that is not
+    # uncompressed, the only form OpenSSH reads, for one.
+    except Exception as error:
+        unloadable = isinstance(error, UnsupportedAlgorithm) or any(
+            name in blob for name in _SECURITY_KEYS
+        )
+        return UNLOADABLE_HOST_KEY if unloadable else _DAMAGED_KEY
     public = loaded.public_key() if isinstance(loaded, serialization.SSHCertificate) else loaded
     if isinstance(public, rsa.RSAPublicKey) and public.key_size not in _OPENSSH_RSA_BITS:
         return f"its RSA key has {public.key_size} bits, and OpenSSH reads 1024 to 16384"

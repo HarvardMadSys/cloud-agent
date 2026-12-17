@@ -20,7 +20,12 @@ from cloud_agent.domain.chameleon import (
     DEFAULT_CHAMELEON_SSH_USER,
     MAX_CHAMELEON_DURATION,
 )
-from cloud_agent.domain.compute import ComputeRefusal, read_known_hosts
+from cloud_agent.domain.compute import (
+    UNLOADABLE_HOST_KEY,
+    ComputeRefusal,
+    read_known_hosts,
+    same_known_hosts,
+)
 from cloud_agent.providers.compute.chameleon import ChameleonProvider
 from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
@@ -149,11 +154,11 @@ class ComputeProviderRegistration:
         key and kept beside it, so an administrator can install it on a machine.
         One sent in is ignored.
 
-        A verified host-key list holding a line OpenSSH skips is refused, unless
-        it is the list already saved in ``saved_configuration``, the credential's
-        saved configuration: a key saved before saving refused such lines can
-        still be checked and renamed, and it shows the line as one OpenSSH can't
-        read.
+        A verified host-key list holding a line OpenSSH skips, or a key Cloud
+        Agent can't load, is refused, unless it holds the lines already saved in
+        ``saved_configuration``, the credential's saved configuration: a key
+        saved before saving refused such lines can still be checked and renamed,
+        and it shows the line as one OpenSSH can't read.
         """
         if self.credential_kind == "openstack_application_credential":
             return _openstack_application_credential(configuration, secret)
@@ -176,7 +181,8 @@ class ComputeProviderRegistration:
             raise ComputeRefusal("invalid_host_keys", "SSH host-key list is invalid.", status=422)
         # OpenSSH skips a line it cannot read, so that line would verify no machine.
         _, skipped = read_known_hosts(known)
-        if skipped and known != (saved_configuration or {}).get("known_hosts"):
+        saved = (saved_configuration or {}).get("known_hosts")
+        if skipped and not (isinstance(saved, str) and same_known_hosts(known, saved)):
             raise ComputeRefusal("invalid_host_keys", _skipped_host_keys(skipped), status=422)
         try:
             try:
@@ -212,22 +218,31 @@ class ComputeProviderRegistration:
 
 
 def _skipped_host_keys(skipped: list[tuple[int, str]]) -> str:
-    """Name the verified host-key lines OpenSSH would skip, and why, so they can be fixed."""
-    if len(skipped) == 1:
-        number, reason = skipped[0]
-        return (
-            f"OpenSSH can't read line {number} of the verified SSH host keys, "
-            f"so it would skip it: {reason}."
-        )
+    """Name the verified host-key lines saving refuses, and why, so they can be fixed.
+
+    Each is a line OpenSSH skips, except a key Cloud Agent can't load, which
+    OpenSSH may read: a message naming one does not say OpenSSH skips it.
+    """
+    count = len(skipped)
+    openssh = all(reason != UNLOADABLE_HOST_KEY for _, reason in skipped)
+    lines = f"line {skipped[0][0]}" if count == 1 else f"{count} lines"
+    head = (
+        f"OpenSSH can't read {lines} of the verified SSH host keys, "
+        f"so it would skip {'it' if count == 1 else 'them'}"
+        if openssh
+        else f"{lines[0].upper()}{lines[1:]} of the verified SSH host keys can't be saved"
+    )
+    if count == 1:
+        return f"{head}: {skipped[0][1]}."
     shown = " ".join(f"Line {number}: {reason}." for number, reason in skipped[:3])
-    more = len(skipped) - 3
+    more = count - 3
+    verb = "read" if openssh else "saved"
     rest = (
-        f" {more} more {'line' if more == 1 else 'lines'} can't be read either." if more > 0 else ""
+        f" {more} more {'line' if more == 1 else 'lines'} can't be {verb} either."
+        if more > 0
+        else ""
     )
-    return (
-        f"OpenSSH can't read {len(skipped)} lines of the verified SSH host keys, "
-        f"so it would skip them. {shown}{rest}"
-    )
+    return f"{head}. {shown}{rest}"
 
 
 def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:

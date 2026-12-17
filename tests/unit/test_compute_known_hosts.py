@@ -8,6 +8,8 @@ DSA key or an RSA key under 1024 bits was saved, yet OpenSSH, which setup and
 every server connection run, skipped the line: it verified no machine. Each
 verdict below is OpenSSH 10.0p2's, the client in the control-plane image, as
 ``ssh-keygen -l -F`` reported it for the line's host and a line of the same kind.
+A few lines OpenSSH reads are still refused, because cryptography, which loads
+the keys, refuses them: the refusal says so, rather than blaming the line.
 """
 
 from __future__ import annotations
@@ -71,16 +73,24 @@ def _openssh(public_key) -> str:
     ).decode()
 
 
+def _raw(private_key: ed25519.Ed25519PrivateKey) -> bytes:
+    return private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+
+
 ED25519 = _openssh(ed25519.Ed25519PrivateKey.generate().public_key())
 ED_TYPE, ED_BLOB = ED25519.split()
 ECDSA = _openssh(ec.generate_private_key(ec.SECP256R1()).public_key())
 EC_TYPE, EC_BLOB = ECDSA.split()
 RSA_BLOB = _rsa(2048).split()[1]
-RAW_ED25519 = (
-    ed25519.Ed25519PrivateKey.generate()
-    .public_key()
-    .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-)
+RAW_ED25519 = _raw(ed25519.Ed25519PrivateKey.generate())
+
+
+def _security_key(application: bytes) -> str:
+    return _key("sk-ssh-ed25519@openssh.com", _string(RAW_ED25519), _string(application))
+
+
 EC_POINT = (
     ec.generate_private_key(ec.SECP256R1())
     .public_key()
@@ -124,10 +134,51 @@ def _signature_broken(certificate: str) -> str:
     return f"{key_type} {base64.b64encode(bytes(raw)).decode()}"
 
 
+def _hand_signed(key_type: str, key: bytes, ca: bytes, sign) -> str:
+    """A host certificate for HOST built field by field: key's fields, signed by sign as ca."""
+    body = (
+        _string(key_type.encode())
+        + _string(bytes(32))  # nonce
+        + key
+        + struct.pack(">QI", 1, 2)  # serial, host certificate
+        + _string(b"web-1")
+        + _string(_string(HOST.encode()))
+        + struct.pack(">QQ", 0, 2**64 - 1)
+        + _string(b"") * 3  # critical options, extensions, reserved
+        + _string(ca)
+    )
+    return f"{key_type} {base64.b64encode(body + _string(sign(body))).decode()}"
+
+
+SECURITY_CA = ed25519.Ed25519PrivateKey.generate()
+
+
+def _security_key_signature(body: bytes) -> bytes:
+    """How a security key signs: its application's and the body's SHA-256, flags and a counter."""
+    flags_counter = b"\x01" + struct.pack(">I", 7)
+    signed = hashlib.sha256(b"ssh:").digest() + flags_counter + hashlib.sha256(body).digest()
+    signature = _string(SECURITY_CA.sign(signed)) + flags_counter
+    return _string(b"sk-ssh-ed25519@openssh.com") + signature
+
+
 CERTIFIED = _openssh(ed25519.Ed25519PrivateKey.generate().public_key())
 ED_CERTIFICATE = _certificate(serialization.load_ssh_public_key(CERTIFIED.encode()))
 RSA_CERTIFICATE = _certificate(rsa.RSAPublicNumbers(65537, (1 << 2047) | 1).public_key())
+SECURITY_KEY_CERTIFICATE = _hand_signed(
+    "sk-ssh-ed25519-cert-v01@openssh.com",
+    _string(RAW_ED25519) + _string(b"ssh:"),
+    _string(b"ssh-ed25519") + _string(_raw(CA)),
+    lambda body: _string(b"ssh-ed25519") + _string(CA.sign(body)),
+)
+SIGNED_BY_SECURITY_KEY = _hand_signed(
+    "ssh-ed25519-cert-v01@openssh.com",
+    _string(RAW_ED25519),
+    _string(b"sk-ssh-ed25519@openssh.com") + _string(_raw(SECURITY_CA)) + _string(b"ssh:"),
+    _security_key_signature,
+)
+PASTED = f"203.0.113.8 {ED_TYPE} {ED_BLOB[:12]}.{ED_BLOB[12:]}"
 DAMAGED = "its key has a missing, extra or changed character"
+UNLOADABLE = "Cloud Agent can't load this kind of key, though OpenSSH may read it"
 INVISIBLE = "it holds a non-breaking space or another invisible character"
 MARKER = "its marker is neither @cert-authority nor @revoked"
 HASHED = "its hashed host is not in the form ssh-keygen -H writes"
@@ -144,11 +195,7 @@ CASES = [
     ("a hashed host name", f"|1|{SALT_TEXT}|{HASH_TEXT} {ED25519}", None),
     ("a certificate authority", f"@cert-authority *.example.org {ED25519}", None),
     ("a revoked key", f"@revoked {HOST} {ED25519}", None),
-    (
-        "a security key",
-        f"{HOST} " + _key("sk-ssh-ed25519@openssh.com", _string(RAW_ED25519), _string(b"ssh:")),
-        None,
-    ),
+    ("a security key", f"{HOST} {_security_key(b'ssh:')}", None),
     (
         "an ECDSA security key",
         f"{HOST} "
@@ -232,6 +279,12 @@ CASES = [
     ("a byte-order mark before the host", f"\ufeff{HOST} {ED25519}", INVISIBLE),
     ("a zero-width space in the host", f"203.0.113\u200b.7 {ED25519}", INVISIBLE),
 ]
+# Lines OpenSSH reads, as ssh-keygen -l -F showed, that cryptography refuses.
+UNLOADABLE_CASES = [
+    ("a security key whose application is not ssh:", f"{HOST} {_security_key(b'web:')}"),
+    ("a security-key certificate", f"{HOST} {SECURITY_KEY_CERTIFICATE}"),
+    ("a certificate a security key signed", f"{HOST} {SIGNED_BY_SECURITY_KEY}"),
+]
 
 
 def _ssh_keys():
@@ -267,15 +320,25 @@ def test_saving_takes_exactly_the_lines_openssh_reads(line: str, reason: str | N
     )
 
 
-def test_the_refusal_says_why_it_skips_each_line() -> None:
-    pasted = f"203.0.113.8 {ED_TYPE} {ED_BLOB[:12]}.{ED_BLOB[12:]}"
+@pytest.mark.parametrize("line", [pytest.param(line, id=name) for name, line in UNLOADABLE_CASES])
+def test_a_key_openssh_reads_but_cloud_agent_cannot_load_is_refused_as_such(line: str) -> None:
+    with pytest.raises(ComputeRefusal) as refused:
+        _save(f"{HOST} {ED25519}\n# a comment\n{line}\n")
 
+    assert str(refused.value) == (
+        f"Line 3 of the verified SSH host keys can't be saved: {UNLOADABLE}."
+    )
+
+
+def test_the_refusal_says_why_it_skips_each_line() -> None:
     with pytest.raises(ComputeRefusal) as two:
-        _save("\n".join([f"{HOST} {ED25519}", pasted, "# kept", f"203.0.113.9 {DSA}"]))
+        _save("\n".join([f"{HOST} {ED25519}", PASTED, "# kept", f"203.0.113.9 {DSA}"]))
     with pytest.raises(ComputeRefusal) as four:
-        _save("\n".join([pasted] * 4))
+        _save("\n".join([PASTED] * 4))
     with pytest.raises(ComputeRefusal) as five:
-        _save("\n".join([pasted] * 5))
+        _save("\n".join([PASTED] * 5))
+    with pytest.raises(ComputeRefusal) as unloadable:
+        _save("\n".join([PASTED, f"{HOST} {SECURITY_KEY_CERTIFICATE}"]))
 
     assert str(two.value) == (
         "OpenSSH can't read 2 lines of the verified SSH host keys, so it would skip them. "
@@ -283,6 +346,28 @@ def test_the_refusal_says_why_it_skips_each_line() -> None:
     )
     assert str(four.value).endswith(f"Line 3: {DAMAGED}. 1 more line can't be read either.")
     assert str(five.value).endswith(f"Line 3: {DAMAGED}. 2 more lines can't be read either.")
+    # A key OpenSSH may read is not one it skips.
+    assert str(unloadable.value) == (
+        "2 lines of the verified SSH host keys can't be saved. "
+        f"Line 1: {DAMAGED}. Line 2: {UNLOADABLE}."
+    )
+
+
+def test_a_saved_list_is_kept_however_its_lines_end() -> None:
+    saved = {"known_hosts": f"{HOST} {ED25519}\n{PASTED}\n"}
+    # As a script might send it back: Windows line endings, no final newline.
+    sent_back = f"\r\n{HOST} {ED25519}\r\n  {PASTED}"
+
+    kept = _ssh_keys().validate_secret(
+        {"known_hosts": sent_back}, PRIVATE_KEY, saved_configuration=saved
+    )
+    with pytest.raises(ComputeRefusal) as changed:
+        _ssh_keys().validate_secret(
+            {"known_hosts": f"{sent_back}\n# reviewed"}, PRIVATE_KEY, saved_configuration=saved
+        )
+
+    assert kept["known_hosts"] == sent_back
+    assert "can't read line 3 of the verified SSH host keys" in str(changed.value)
 
 
 def test_each_key_shows_the_type_and_fingerprint_ssh_keygen_prints() -> None:
