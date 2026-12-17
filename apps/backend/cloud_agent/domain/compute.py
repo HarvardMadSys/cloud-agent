@@ -11,7 +11,7 @@ import unicodedata
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
@@ -446,77 +446,139 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
 
 # The only markers OpenSSH knows before a known_hosts line's hosts.
 _KNOWN_HOSTS_MARKERS = frozenset({"@cert-authority", "@revoked"})
+_SK_ECDSA = "sk-ecdsa-sha2-nistp256@openssh.com"
+_RSA_CERTIFICATE = "ssh-rsa-cert-v01@openssh.com"
 # The host-key types OpenSSH 10 reads that this control plane can load too,
 # each with the type its key's blob names. OpenSSH 10 reads no DSA key.
 _KNOWN_HOSTS_KEY_TYPES = {
-    "ssh-ed25519": "ssh-ed25519",
-    "ecdsa-sha2-nistp256": "ecdsa-sha2-nistp256",
-    "ecdsa-sha2-nistp384": "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521": "ecdsa-sha2-nistp521",
-    "ssh-rsa": "ssh-rsa",
+    **{
+        name: name
+        for name in (
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521",
+            "ssh-rsa",
+            "sk-ssh-ed25519@openssh.com",
+            _SK_ECDSA,
+            "ssh-ed25519-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp384-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp521-cert-v01@openssh.com",
+            _RSA_CERTIFICATE,
+        )
+    },
     "rsa-sha2-256": "ssh-rsa",
     "rsa-sha2-512": "ssh-rsa",
-    "sk-ssh-ed25519@openssh.com": "sk-ssh-ed25519@openssh.com",
-    "sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa-sha2-nistp256@openssh.com",
-    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa-sha2-nistp256@openssh.com",
+    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com": _SK_ECDSA,
+    "rsa-sha2-256-cert-v01@openssh.com": _RSA_CERTIFICATE,
+    "rsa-sha2-512-cert-v01@openssh.com": _RSA_CERTIFICATE,
 }
 _OPENSSH_RSA_BITS = range(1024, 16384 + 1)
 # OpenSSH ends a line only at a newline and separates its fields only by spaces
 # and tabs; its base64 decoder skips the other ASCII whitespace.
 _KNOWN_HOSTS_FIELD_SEPARATOR = re.compile(r"[ \t]+")
 _BASE64_SKIPPED = str.maketrans("", "", "\r\v\f")
+_DAMAGED_KEY = "its key has a missing, extra or changed character"
 
 
-def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[int]]:
+def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, str]]]:
     """Read known_hosts lines as OpenSSH 10 does.
 
     Returns each line OpenSSH reads, as its hosts, key type, fingerprint and
-    marker, in order, and the numbers, from 1, of the other lines that are
-    neither blank nor comments: OpenSSH skips those, so they cover no machine.
-    Among them are a pasted key with a stray character, a separator other than
-    a space or tab (a non-breaking space copied from a web page, say), an
-    unknown marker, a DSA key, an RSA key under 1024 bits, and a host OpenSSH
-    can match with no machine: a hashed one not in the form OpenSSH writes, or
-    one holding an invisible character, which OpenSSH reads into its name.
-    Saving refuses a list holding any of them.
+    marker, as ``ssh-keygen -l`` prints them, in order; and, for every other
+    line that is neither blank nor a comment, its number, from 1, and why
+    OpenSSH skips it, so that it covers no machine. Among those are a pasted
+    key with a stray character, a separator other than a space or tab (a
+    non-breaking space copied from a web page, say), an unknown marker, a DSA
+    key, an RSA key under 1024 bits, a certificate whose signature does not
+    verify, and a host OpenSSH can match with no machine: a hashed one not in
+    the form OpenSSH writes, or one holding an invisible character, which
+    OpenSSH reads into its name.
     """
     keys: list[dict[str, Any]] = []
-    skipped: list[int] = []
+    skipped: list[tuple[int, str]] = []
     for number, line in enumerate(text.split("\n"), start=1):
-        fields = line.strip(" \t")
-        if not line.strip() or fields.startswith("#"):
+        # A carriage return ends a line copied from Windows; one alone is blank.
+        fields = line.rstrip("\r").strip(" \t")
+        if not line.strip(" \t\r") or fields.startswith("#"):
             continue
         key = _known_hosts_key(_KNOWN_HOSTS_FIELD_SEPARATOR.split(fields))
-        if key is None:
-            skipped.append(number)
+        if isinstance(key, str):
+            skipped.append((number, key))
         else:
             keys.append(key)
     return keys, skipped
 
 
-def _known_hosts_key(parts: list[str]) -> dict[str, Any] | None:
-    """The key on one known_hosts line, split into fields, or None if OpenSSH skips it."""
+def _known_hosts_key(parts: list[str]) -> dict[str, Any] | str:
+    """The key on one known_hosts line, split into fields, or why OpenSSH skips the line."""
     marker = parts.pop(0) if parts[0].startswith("@") else None
-    if len(parts) < 3 or (marker is not None and marker not in _KNOWN_HOSTS_MARKERS):
-        return None
-    hosts, key_type, key = parts[0], parts[1], parts[2].translate(_BASE64_SKIPPED)
-    # OpenSSH allows one marker and matches a hashed host only in the form it writes;
-    # it reads an invisible character into a host's name, which then matches no machine.
-    if (
-        hosts.startswith("@")
-        or (hosts.startswith("|") and not _openssh_hashed_host(hosts))
-        or any(char.isspace() or unicodedata.category(char) in {"Cc", "Cf"} for char in hosts)
-    ):
-        return None
-    fingerprint = _host_key_fingerprint(key_type, key)
-    if fingerprint is None:
-        return None
-    return {
-        "hosts": hosts.split(","),
-        "type": key_type,
-        "fingerprint": fingerprint,
-        "marker": marker,
-    }
+    fields = [*parts[:2], *(part.translate(_BASE64_SKIPPED) for part in parts[2:3])]
+    # OpenSSH reads any other whitespace or invisible character into a field.
+    if any(_invisible(field) for field in [marker or "", *fields]):
+        return (
+            "it holds a non-breaking space or another invisible character, "
+            "as text copied from a web page can"
+        )
+    if len(fields) < 3:
+        return "it needs a host, a key type and a key"
+    if marker is not None and marker not in _KNOWN_HOSTS_MARKERS:
+        return "its marker is neither @cert-authority nor @revoked"
+    hosts, key_type, key = fields
+    if hosts.startswith("@"):
+        return "it has more than one marker"
+    if hosts.startswith("|") and not _openssh_hashed_host(hosts):
+        return "its hashed host is not in the form ssh-keygen -H writes"
+    read = _read_host_key(key_type, key)
+    if isinstance(read, str):
+        return read
+    return {"hosts": hosts.split(","), "type": read[0], "fingerprint": read[1], "marker": marker}
+
+
+def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
+    """The type a host key's blob names and its fingerprint, or why OpenSSH skips the key.
+
+    Both are what ``ssh-keygen -l`` prints: a certificate, for one, by the key
+    it certifies.
+    """
+    blob_type = _KNOWN_HOSTS_KEY_TYPES.get(key_type)
+    if blob_type is None:
+        return (
+            "OpenSSH 10 reads no DSA keys"
+            if key_type == "ssh-dss"
+            else "its key type is not one OpenSSH reads"
+        )
+    blob = _openssh_base64(key)
+    if blob is None:
+        return _DAMAGED_KEY
+    if blob[4 : 4 + int.from_bytes(blob[:4], "big")] != blob_type.encode():
+        return f"its key is not of the type {key_type}"
+    try:
+        loaded = serialization.load_ssh_public_identity(f"{blob_type} {key}".encode())
+        if isinstance(loaded, serialization.SSHCertificate):
+            # OpenSSH checks a certificate's signature as it reads the line.
+            loaded.verify_cert_signature()
+    except InvalidSignature:
+        return "its certificate's signature does not verify"
+    # cryptography raises NotImplementedError for an ECDSA point that is not
+    # uncompressed, the only form OpenSSH reads.
+    except (ValueError, TypeError, UnsupportedAlgorithm, NotImplementedError):
+        return _DAMAGED_KEY
+    public = loaded.public_key() if isinstance(loaded, serialization.SSHCertificate) else loaded
+    if isinstance(public, rsa.RSAPublicKey) and public.key_size not in _OPENSSH_RSA_BITS:
+        return f"its RSA key has {public.key_size} bits, and OpenSSH reads 1024 to 16384"
+    if public is not loaded:
+        openssh = public.public_bytes(
+            serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+        )
+        key = openssh.decode().split()[1]
+    return blob_type, host_key_fingerprint(key)
+
+
+def _invisible(text: str) -> bool:
+    """Whether text holds whitespace or a character that prints as nothing."""
+    return any(char.isspace() or unicodedata.category(char) in {"Cc", "Cf"} for char in text)
 
 
 def _openssh_hashed_host(hosts: str) -> bool:
@@ -540,23 +602,6 @@ def _openssh_base64(text: str) -> bytes | None:
     except (binascii.Error, ValueError):
         return None
     return decoded if base64.b64encode(decoded).decode() == text else None
-
-
-def _host_key_fingerprint(key_type: str, key: str) -> str | None:
-    """The fingerprint of a host key OpenSSH 10 reads, or None for one it skips."""
-    blob_type = _KNOWN_HOSTS_KEY_TYPES.get(key_type)
-    if blob_type is None or _openssh_base64(key) is None:
-        return None
-    fingerprint = _public_key_fingerprint(blob_type, key)
-    if fingerprint is None:
-        return None
-    try:
-        loaded = serialization.load_ssh_public_key(f"{blob_type} {key}".encode())
-    except (ValueError, TypeError, UnsupportedAlgorithm):
-        return None
-    if isinstance(loaded, rsa.RSAPublicKey) and loaded.key_size not in _OPENSSH_RSA_BITS:
-        return None
-    return fingerprint
 
 
 def _public_key_fingerprint(key_type: str, key: str) -> str | None:

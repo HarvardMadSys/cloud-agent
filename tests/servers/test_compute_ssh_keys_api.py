@@ -256,17 +256,38 @@ async def test_a_host_key_line_openssh_would_skip_is_refused_by_its_number(compu
     assert repo.connections[saved["id"]]["configuration"]["known_hosts"] == good
 
 
-async def test_check_names_a_skipped_line_saved_earlier_and_keeps_the_keys_status(compute_api):
+async def test_a_key_saved_with_a_line_openssh_skips_still_checks_and_renames(compute_api):
     client, repo, app = compute_api
     _with_ssh_keys(app)
     good, pasted = _host_key_lines()
     saved = (await _save_key(client, good)).json()["connection"]
-    # Saved before saving refused such lines.
-    repo.connections[saved["id"]]["configuration"]["known_hosts"] = f"{good}\n{pasted}"
-    repo.connections[saved["id"]]["status"] = "verified"
+    # Saved before saving refused such lines: a pasted line beside a readable one.
+    known = f"{good}\n{pasted}"
+    repo.connections[saved["id"]]["configuration"]["known_hosts"] = known
 
     checked = await client.post(f"{KEYS}/{saved['id']}/validate", headers=ADMIN)
 
-    assert checked.status_code == 422, checked.text
-    assert "can't read line 2 of the verified SSH host keys" in checked.json()["detail"]["message"]
-    assert repo.connections[saved["id"]]["status"] == "verified"
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["connection"]["unreadable_host_keys"] == 1
+
+    renamed = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={"expected_revision": checked.json()["connection"]["revision"], "name": "Old lab"},
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    assert repo.connections[saved["id"]]["configuration"]["known_hosts"] == known
+
+    # A changed list is held to the rule, the line saved earlier included.
+    edited = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={
+            "expected_revision": renamed.json()["connection"]["revision"],
+            "configuration": {"known_hosts": f"{known}\n# reviewed"},
+        },
+    )
+
+    assert edited.status_code == 422, edited.text
+    assert "can't read line 2 of the verified SSH host keys" in edited.json()["detail"]["message"]

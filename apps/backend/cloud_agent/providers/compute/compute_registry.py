@@ -28,7 +28,7 @@ from cloud_agent.providers.compute.compute_config import current_cloudlab_api_ur
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     import httpx
     from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
@@ -136,12 +136,24 @@ class ComputeProviderRegistration:
             "requires_ssh_connection": self.ssh_credential_fields is not None,
         }
 
-    def validate_secret(self, configuration: dict[str, Any], secret: str) -> dict[str, Any]:
+    def validate_secret(
+        self,
+        configuration: dict[str, Any],
+        secret: str,
+        *,
+        saved_configuration: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Validate write-only material without logging or returning its contents.
 
         An SSH key's public half is not secret: it is derived from the private
         key and kept beside it, so an administrator can install it on a machine.
         One sent in is ignored.
+
+        A verified host-key list holding a line OpenSSH skips is refused, unless
+        it is the list already saved in ``saved_configuration``, the credential's
+        saved configuration: a key saved before saving refused such lines can
+        still be checked and renamed, and it shows the line as one OpenSSH can't
+        read.
         """
         if self.credential_kind == "openstack_application_credential":
             return _openstack_application_credential(configuration, secret)
@@ -164,7 +176,7 @@ class ComputeProviderRegistration:
             raise ComputeRefusal("invalid_host_keys", "SSH host-key list is invalid.", status=422)
         # OpenSSH skips a line it cannot read, so that line would verify no machine.
         _, skipped = read_known_hosts(known)
-        if skipped:
+        if skipped and known != (saved_configuration or {}).get("known_hosts"):
             raise ComputeRefusal("invalid_host_keys", _skipped_host_keys(skipped), status=422)
         try:
             try:
@@ -199,20 +211,22 @@ class ComputeProviderRegistration:
             await self.connection_probe(reference)
 
 
-def _skipped_host_keys(numbers: list[int]) -> str:
-    """Name the verified host-key lines OpenSSH would skip, so they can be fixed."""
-    shown = [str(number) for number in numbers[:5]]
-    if len(numbers) == 1:
-        lines = f"line {shown[0]}"
-    elif len(numbers) <= 5:
-        lines = f"lines {', '.join(shown[:-1])} and {shown[-1]}"
-    else:
-        lines = f"lines {', '.join(shown)} and {len(numbers) - 5} more"
-    them = "it" if len(numbers) == 1 else "them"
+def _skipped_host_keys(skipped: list[tuple[int, str]]) -> str:
+    """Name the verified host-key lines OpenSSH would skip, and why, so they can be fixed."""
+    if len(skipped) == 1:
+        number, reason = skipped[0]
+        return (
+            f"OpenSSH can't read line {number} of the verified SSH host keys, "
+            f"so it would skip it: {reason}."
+        )
+    shown = " ".join(f"Line {number}: {reason}." for number, reason in skipped[:3])
+    more = len(skipped) - 3
+    rest = (
+        f" {more} more {'line' if more == 1 else 'lines'} can't be read either." if more > 0 else ""
+    )
     return (
-        f"OpenSSH can't read {lines} of the verified SSH host keys, so it would skip {them}. "
-        "Copy each again as one known_hosts line: its host, key type and key, separated by "
-        "plain spaces. OpenSSH reads Ed25519, ECDSA and RSA host keys, not DSA."
+        f"OpenSSH can't read {len(skipped)} lines of the verified SSH host keys, "
+        f"so it would skip them. {shown}{rest}"
     )
 
 
