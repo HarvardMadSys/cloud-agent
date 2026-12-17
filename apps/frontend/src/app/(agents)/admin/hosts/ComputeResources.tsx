@@ -346,7 +346,8 @@ export default function ComputeResources({
       )}
       {catalog && !catalog.secret_store_configured && (
         <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">
-          Configure the control plane secret store to add servers.
+          Set the compute credential encryption key, under Settings → Operations → Advanced, to add
+          servers.
         </p>
       )}
       {error && (

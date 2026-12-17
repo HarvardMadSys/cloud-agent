@@ -1310,7 +1310,9 @@ class ComputeCommands:
             )
         if entry.ssh_credential_fields is not None and deploy and not ssh_connection_id:
             raise ComputeRefusal(
-                "ssh_connection_required", "Select a deployment SSH connection.", status=422
+                "ssh_connection_required",
+                "Select the SSH key the server signs in with.",
+                status=422,
             )
         if ssh_connection_id:
             await self._connection(ssh_connection_id, "existing_ssh")

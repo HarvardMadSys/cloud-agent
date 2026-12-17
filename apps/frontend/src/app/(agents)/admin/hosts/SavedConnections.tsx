@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import {
@@ -33,6 +33,7 @@ import {
   primaryClass,
   Reasons,
 } from './compute-ui';
+import SshKeyFacts from './SshKeyFacts';
 
 // The `data-focus` of the list's heading, and of each Remove.
 const HEADING = 'heading';
@@ -43,6 +44,9 @@ const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const SSH = 'existing_ssh';
 // What `adding` holds while Generate SSH key's form is open.
 const GENERATE = 'generate-ssh-key';
+// The two groups' headings, which also name their lists.
+const ACCOUNTS_HEADING = 'compute-accounts-heading';
+const KEYS_HEADING = 'compute-ssh-keys-heading';
 
 interface Saved {
   connections: ComputeConnection[];
@@ -105,7 +109,9 @@ function addable(catalog: ComputeCatalog): { clouds: ComputeProvider[]; ssh?: Co
 /**
  * Every cloud account and SSH key, in one place: add one, check it, edit it,
  * and remove one nothing uses. Add server, auto-scaling and Server setup only
- * choose from these.
+ * choose from these. Accounts and keys are listed apart, each kind with what
+ * it is for, because they do different jobs: an account asks a provider for
+ * servers, a key signs in to a machine.
  */
 export default function SavedConnections({
   catalog,
@@ -139,40 +145,22 @@ export default function SavedConnections({
         Accounts & SSH keys
       </h2>
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        Add each cloud account and SSH key once, and check it. Add server, auto-scaling and Server
-        setup then choose from these. One can be removed once no server, auto-scaling or Server
-        setup uses it; a server uses its accounts until it is removed from the inventory, even after
-        it has ended.
+        Add each once and check it: Add server, auto-scaling and Server setup only choose from
+        these. One can be removed once nothing uses it; a server uses its account and SSH key until
+        it is removed from the inventory, even after it has ended.
       </p>
       {!catalog.secret_store_configured && (
         <p className="text-sm text-amber-800 dark:text-amber-300">
-          Configure the control plane secret store to add accounts and SSH keys.
+          Set the compute credential encryption key, under Settings → Operations → Advanced, to add
+          accounts and SSH keys.
         </p>
-      )}
-      {adding === null && (clouds.length > 0 || ssh) && (
-        <div className="flex flex-wrap gap-2">
-          {clouds.length > 0 && (
-            <button className={buttonClass} type="button" onClick={() => setAdding(clouds[0].id)}>
-              Add account
-            </button>
-          )}
-          {ssh && (
-            <button className={buttonClass} type="button" onClick={() => setAdding(ssh.id)}>
-              Add SSH key
-            </button>
-          )}
-          {ssh && (
-            <button className={buttonClass} type="button" onClick={() => setAdding(GENERATE)}>
-              Generate SSH key
-            </button>
-          )}
-        </div>
       )}
       <ConnectionList
         catalog={catalog}
         heading={heading}
         adding={adding}
         clouds={clouds}
+        ssh={ssh}
         revision={revision}
         onAdding={setAdding}
         onChanged={onChanged}
@@ -181,11 +169,56 @@ export default function SavedConnections({
   );
 }
 
+/** A group's heading and what its kind of credential is for. */
+function GroupHeading({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <h3 id={id} className="text-sm font-semibold text-gray-900 dark:text-gray-50">
+        {title}
+      </h3>
+      <div className="space-y-2 text-sm leading-6 text-gray-500 dark:text-gray-400">{children}</div>
+    </div>
+  );
+}
+
+function SshKeysIntro() {
+  return (
+    <>
+      <p>
+        The private keys Cloud Agent signs in to machines with: the control-plane machine for Server
+        setup, and each server it sets up. Generate SSH key makes a new one here, so no private key
+        is pasted; Add SSH key saves one you already have.
+      </p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>
+          <strong className="font-medium text-gray-700 dark:text-gray-200">Public key</strong>: a
+          machine accepts the key once this is in the SSH user&apos;s ~/.ssh/authorized_keys. A new
+          CloudLab or Chameleon server gets it when it is created (on CloudLab, unless CloudLab
+          defaults name another key); on a machine you already have, add it yourself.
+        </li>
+        <li>
+          <strong className="font-medium text-gray-700 dark:text-gray-200">
+            Verified host keys
+          </strong>
+          : how Cloud Agent knows a machine is the one you mean. A new CloudLab or Chameleon server
+          registers its own at first boot; for Server setup and a machine you already have, save
+          that machine&apos;s host keys on the key with Edit.
+        </li>
+        <li>
+          <strong className="font-medium text-gray-700 dark:text-gray-200">Check</strong> only makes
+          sure the private key loads; it signs in nowhere.
+        </li>
+      </ul>
+    </>
+  );
+}
+
 function ConnectionList({
   catalog,
   heading,
   adding,
   clouds,
+  ssh,
   revision,
   onAdding,
   onChanged,
@@ -194,6 +227,7 @@ function ConnectionList({
   heading: RefObject<HTMLHeadingElement | null>;
   adding: string | null;
   clouds: ComputeProvider[];
+  ssh?: ComputeProvider;
   revision: number;
   onAdding: (providerId: string | null) => void;
   onChanged?: () => void;
@@ -244,7 +278,10 @@ function ConnectionList({
       <p className="text-sm text-gray-500 dark:text-gray-400">Loading accounts and SSH keys…</p>
     );
   }
-  const removable = saved.connections.filter((item) => !saved.users.has(item.id));
+  // Accounts, then keys, each in the order the control plane lists them.
+  const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
+  const keys = saved.connections.filter((item) => item.provider_id === SSH);
+  const removable = [...accounts, ...keys].filter((item) => !saved.users.has(item.id));
   const replace = (connection: ComputeConnection) =>
     setSaved(
       (current) =>
@@ -318,68 +355,95 @@ function ConnectionList({
     }
   };
 
+  const added = (connection: ComputeConnection) => {
+    onAdding(null);
+    replace(connection);
+    void check(connection, true);
+  };
+  const addForm = (providerId: string) => (
+    <AddConnectionForm
+      key={providerId}
+      catalog={catalog}
+      providerId={providerId}
+      clouds={clouds}
+      onProvider={onAdding}
+      onCancel={() => onAdding(null)}
+      onAdded={added}
+    />
+  );
+  const rows = (items: ComputeConnection[], labelledBy: string, empty: string) =>
+    items.length ? (
+      <ul
+        aria-labelledby={labelledBy}
+        className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10"
+      >
+        {items.map((connection) => (
+          <ConnectionRow
+            key={connection.id}
+            catalog={catalog}
+            connection={connection}
+            users={saved.users.get(connection.id)}
+            confirming={confirming === connection.id}
+            editing={editing === connection.id}
+            busy={busy}
+            error={confirming === connection.id ? error : null}
+            refusal={notice?.refused === connection.id ? notice.text : null}
+            onToggle={() => toggle(confirming === connection.id ? null : connection.id)}
+            onConfirm={() => void remove(connection)}
+            onCancel={() => toggle(null)}
+            onCheck={() => void check(connection)}
+            onEdit={(open) => {
+              setEditing(open ? connection.id : null);
+              setNotice(null);
+            }}
+            onSaved={(changed) => {
+              setEditing(null);
+              replace(changed);
+              void check(changed, true);
+            }}
+          />
+        ))}
+      </ul>
+    ) : (
+      <p className="text-sm text-gray-500 dark:text-gray-400">{empty}</p>
+    );
+
   return (
-    <div ref={list} className="space-y-4">
+    <div ref={list} className="space-y-6">
       <ErrorNotice error={loadError} />
-      {adding === GENERATE && (
-        <GenerateKeyForm
-          onCancel={() => onAdding(null)}
-          onAdded={(connection) => {
-            onAdding(null);
-            replace(connection);
-            void check(connection, true);
-          }}
-        />
-      )}
-      {adding !== null && adding !== GENERATE && (
-        <AddConnectionForm
-          key={adding}
-          catalog={catalog}
-          providerId={adding}
-          clouds={clouds}
-          onProvider={onAdding}
-          onCancel={() => onAdding(null)}
-          onAdded={(connection) => {
-            onAdding(null);
-            replace(connection);
-            void check(connection, true);
-          }}
-        />
-      )}
-      {saved.connections.length ? (
-        <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10">
-          {saved.connections.map((connection) => (
-            <ConnectionRow
-              key={connection.id}
-              catalog={catalog}
-              connection={connection}
-              users={saved.users.get(connection.id)}
-              confirming={confirming === connection.id}
-              editing={editing === connection.id}
-              busy={busy}
-              error={confirming === connection.id ? error : null}
-              refusal={notice?.refused === connection.id ? notice.text : null}
-              onToggle={() => toggle(confirming === connection.id ? null : connection.id)}
-              onConfirm={() => void remove(connection)}
-              onCancel={() => toggle(null)}
-              onCheck={() => void check(connection)}
-              onEdit={(open) => {
-                setEditing(open ? connection.id : null);
-                setNotice(null);
-              }}
-              onSaved={(changed) => {
-                setEditing(null);
-                replace(changed);
-                void check(changed, true);
-              }}
-            />
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          No accounts or SSH keys are saved.
-        </p>
-      )}
+      <div className="space-y-3">
+        <GroupHeading id={ACCOUNTS_HEADING} title="Cloud accounts">
+          <p>
+            Let Cloud Agent create, renew and release servers with a cloud provider. Check asks the
+            provider whether it accepts the account.
+          </p>
+        </GroupHeading>
+        {adding === null && clouds.length > 0 && (
+          <button className={buttonClass} type="button" onClick={() => onAdding(clouds[0].id)}>
+            Add account
+          </button>
+        )}
+        {adding !== null && adding !== GENERATE && adding !== ssh?.id && addForm(adding)}
+        {rows(accounts, ACCOUNTS_HEADING, 'No cloud accounts are saved.')}
+      </div>
+      <div className="space-y-3">
+        <GroupHeading id={KEYS_HEADING} title="SSH keys">
+          <SshKeysIntro />
+        </GroupHeading>
+        {adding === null && ssh && (
+          <div className="flex flex-wrap gap-2">
+            <button className={buttonClass} type="button" onClick={() => onAdding(GENERATE)}>
+              Generate SSH key
+            </button>
+            <button className={buttonClass} type="button" onClick={() => onAdding(ssh.id)}>
+              Add SSH key
+            </button>
+          </div>
+        )}
+        {adding === GENERATE && <GenerateKeyForm onCancel={() => onAdding(null)} onAdded={added} />}
+        {ssh && adding === ssh.id && addForm(ssh.id)}
+        {rows(keys, KEYS_HEADING, 'No SSH keys are saved.')}
+      </div>
       {notice && !notice.refused && (
         <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
           {notice.text}
@@ -507,9 +571,7 @@ function GenerateKeyForm({
       <h3 className="text-sm font-semibold">Generate SSH key</h3>
       <p className="text-sm leading-6 text-gray-500 dark:text-gray-400">
         The control plane makes a new Ed25519 key pair and keeps its private key encrypted; only the
-        public key is ever shown. Chameleon installs it on each new node. For CloudLab, add it to
-        the CloudLab account&apos;s SSH keys or to CloudLab defaults. A machine of your own needs it
-        in ~/.ssh/authorized_keys, and its host keys saved on this key with Edit.
+        public key is ever shown, to put on the machines the key signs in to.
       </p>
       <fieldset disabled={busy} className="space-y-4">
         <Field label="Key name">
@@ -533,46 +595,6 @@ function GenerateKeyForm({
         </div>
       </fieldset>
     </form>
-  );
-}
-
-/** An SSH key's public half, to install where the key signs in. */
-function PublicKey({ name, value }: { name: string; value: string }) {
-  const [copied, setCopied] = useState<boolean | 'failed'>(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // No clipboard on a page served over plain HTTP, or the browser refused.
-      setCopied('failed');
-    }
-  };
-  return (
-    <div className="min-w-0">
-      <div className="flex min-w-0 items-start gap-2">
-        <code
-          aria-label={`Public key of ${name}`}
-          className="min-w-0 flex-1 select-all break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs dark:bg-white/5"
-        >
-          {value}
-        </code>
-        <button
-          type="button"
-          className={buttonClass}
-          aria-label={`Copy the public key of ${name}`}
-          onClick={() => void copy()}
-        >
-          {copied === true ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      {copied === 'failed' && (
-        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-          Could not copy. Select the key and copy it.
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -657,14 +679,12 @@ function ConnectionRow({
           )}
         </div>
       </div>
-      {users && (
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Used by {new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.
-        </p>
-      )}
-      {typeof connection.configuration.public_key === 'string' && (
-        <PublicKey name={connection.name} value={connection.configuration.public_key} />
-      )}
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        {users
+          ? `Used by ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.`
+          : 'Not used by any server, auto-scaling or Server setup.'}
+      </p>
+      {connection.provider_id === SSH && <SshKeyFacts connection={connection} />}
       <Reasons
         reasons={connection.blocked_reasons.filter(
           (reason) => reason.code !== 'connection_unverified',

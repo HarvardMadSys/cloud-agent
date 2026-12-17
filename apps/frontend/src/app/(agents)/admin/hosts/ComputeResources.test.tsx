@@ -1672,7 +1672,7 @@ describe('resource dashboard', () => {
       secret_store_configured: false,
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    await screen.findByText(/Configure the control plane secret store/);
+    await screen.findByText(/Set the compute credential encryption key/);
     expect(screen.getByRole('button', { name: 'Add server' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Manage CloudLab experiment' })).toBeEnabled();
   });

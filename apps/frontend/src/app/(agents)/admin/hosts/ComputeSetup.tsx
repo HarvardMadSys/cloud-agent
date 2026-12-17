@@ -31,6 +31,7 @@ import {
   NEW_CREDENTIAL,
   saveNewCredential,
 } from './ComputeCredentials';
+import { coversHost } from './SshKeyFacts';
 
 const CREDENTIALS = [
   ['mcp.key', 'MCP tunnel private key'],
@@ -175,6 +176,37 @@ function keyChoice(
   return selection || (provider && saved.length === 0 ? NEW_CREDENTIAL : '');
 }
 
+/** The addresses setup accepts (`SetupMachine.address`). */
+const SETUP_ADDRESS = /^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/;
+
+/**
+ * Why the saved key chosen cannot reach the control-plane machine yet. Setup
+ * checks the machine against the verified host keys saved on the key, and
+ * refuses a key without them, so say so before it is sent. A key whose host
+ * keys may cover the machine (hashed or wildcard names) gets no warning, nor
+ * does an address or port setup refuses before it looks for a host key.
+ */
+function hostKeyWarning(
+  key: ComputeConnection | undefined,
+  address: string,
+  port: number,
+): string | null {
+  if (!key?.host_keys || !address) return null;
+  const fix =
+    'Setup checks the control-plane machine against them: add its host keys to the key under Accounts & SSH keys below.';
+  if (!key.host_keys.length) {
+    return key.unreadable_host_keys
+      ? `None of the verified host keys on ${key.name} can be read. ${fix}`
+      : `${key.name} has no verified host keys. ${fix}`;
+  }
+  if (!SETUP_ADDRESS.test(address) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  if (coversHost(key.host_keys, address, port) !== 'no') return null;
+  const machine = port === 22 ? address : `${address} port ${port}`;
+  return `None of the verified host keys on ${key.name} is for ${machine}. ${fix}`;
+}
+
 /** Whether the key chosen is to be saved or verified first: setup refuses one
  * that is not verified, and a key starts unverified. */
 function keyNeedsSetup(choice: string, saved: ComputeConnection[]): boolean {
@@ -313,6 +345,11 @@ function AutomaticComputeSetup({
   }, []);
 
   const choice = keyChoice(control.connection_id, sshConnections, sshProvider);
+  const keyWarning = hostKeyWarning(
+    sshConnections.find((connection) => connection.id === choice),
+    control.address.trim(),
+    Number(control.port),
+  );
   const keyOptions = sshConnections.map((connection) => ({
     value: connection.id,
     label: connection.name,
@@ -427,14 +464,14 @@ function AutomaticComputeSetup({
                 />
               </label>
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">{name} SSH connection</span>
+                <span className="mb-1 block font-medium">{name} SSH key</span>
                 <Select
                   className={inputClass}
                   required
                   value={choice}
                   onValueChange={(next) => update({ ...value, connection_id: next })}
                   options={[
-                    { value: '', label: 'Select an administrative SSH key' },
+                    { value: '', label: 'Select the SSH key that signs in to this machine' },
                     ...keyOptions,
                   ]}
                 />
@@ -446,6 +483,9 @@ function AutomaticComputeSetup({
                   onChange={setNewKey}
                   suggestedName={NEW_KEY_NAME}
                 />
+              )}
+              {keyWarning && (
+                <p className="text-sm text-amber-700 dark:text-amber-300">{keyWarning}</p>
               )}
               <details>
                 <summary className="cursor-pointer text-sm">Custom SSH port</summary>
