@@ -434,8 +434,10 @@ def build_registry(
                         "section": "access",
                         "type": "textarea",
                         "description": (
-                            "Installed for the CloudLab SSH user on new experiments. "
-                            "Leave blank to use keys already on the CloudLab account."
+                            "Leave blank to install the server's SSH key for the "
+                            "CloudLab SSH user on each new experiment. CloudLab installs "
+                            "only one extra key, so a key here replaces it, and the "
+                            "server's SSH key must then be on the CloudLab account."
                         ),
                         "deployment_only": True,
                         "modes": ["provision"],
@@ -594,8 +596,8 @@ def _chameleon_registration(
                 "label": "SSH public key",
                 "section": "access",
                 "type": "textarea",
-                "description": "An extra key for the SSH user on new nodes. The deployment SSH "
-                "key's public half is always installed.",
+                "description": "An extra key for the SSH user on new nodes, for example "
+                "your own. The server's SSH key is always installed.",
                 "deployment_only": True,
                 "modes": ["provision"],
                 "max_length": 8192,

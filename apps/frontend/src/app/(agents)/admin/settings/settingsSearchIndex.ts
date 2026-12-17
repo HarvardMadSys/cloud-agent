@@ -115,7 +115,7 @@ const CLOUDLAB_FIELDS: StaticSearchField[] = [
     key: 'ssh_public_key',
     label: 'CloudLab SSH public key',
     description:
-      'Installed for this user on new experiments. Leave blank to use keys already on the CloudLab account.',
+      "Leave blank to install the server's SSH key on each new experiment. CloudLab installs only one extra key, so a key here replaces it, and the server's SSH key must then be on the CloudLab account.",
   },
 ];
 
