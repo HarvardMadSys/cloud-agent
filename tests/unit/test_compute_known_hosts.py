@@ -322,12 +322,17 @@ def test_saving_takes_exactly_the_lines_openssh_reads(line: str, reason: str | N
 
 @pytest.mark.parametrize("line", [pytest.param(line, id=name) for name, line in UNLOADABLE_CASES])
 def test_a_key_openssh_reads_but_cloud_agent_cannot_load_is_refused_as_such(line: str) -> None:
+    known = f"{HOST} {ED25519}\n# a comment\n{line}\n"
+
     with pytest.raises(ComputeRefusal) as refused:
-        _save(f"{HOST} {ED25519}\n# a comment\n{line}\n")
+        _save(known)
 
     assert str(refused.value) == (
         f"Line 3 of the verified SSH host keys can't be saved: {UNLOADABLE}."
     )
+    # Nor is it counted among the lines OpenSSH skips: OpenSSH may read it.
+    facts = ssh_key_facts({"known_hosts": known})
+    assert (len(facts["host_keys"]), facts["unreadable_host_keys"]) == (1, 0)
 
 
 def test_the_refusal_says_why_it_skips_each_line() -> None:

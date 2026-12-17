@@ -428,7 +428,9 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
     ``ssh-keygen -l`` prints them. A key saved before its public half was kept
     has no fingerprint until Check derives it. A line OpenSSH cannot read is
     not shown but counted: saving refuses one, but a key saved before it did
-    may hold one, and OpenSSH skips it, so it covers no machine.
+    may hold one, and OpenSSH skips it, so it covers no machine. A key Cloud
+    Agent can't load is neither, as OpenSSH may read it; saving has always
+    refused one.
     """
     public = configuration.get("public_key")
     known = configuration.get("known_hosts")
@@ -440,7 +442,7 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
             else None
         ),
         "host_keys": host_keys,
-        "unreadable_host_keys": len(skipped),
+        "unreadable_host_keys": sum(reason != UNLOADABLE_HOST_KEY for _, reason in skipped),
     }
 
 
@@ -591,10 +593,10 @@ def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
             loaded.verify_cert_signature()
     except InvalidSignature:
         return "its certificate's signature does not verify"
-    # Nothing cryptography raises may escape a reader of pasted text: besides
-    # ValueError, it raises NotImplementedError for an ECDSA point that is not
-    # uncompressed, the only form OpenSSH reads, for one.
-    except Exception as error:
+    # What cryptography raises for a key it can't load, NotImplementedError
+    # among them, for an ECDSA point that is not uncompressed, the only form
+    # OpenSSH reads. Anything else would be a bug, so it is left to surface.
+    except (ValueError, TypeError, UnsupportedAlgorithm, NotImplementedError) as error:
         unloadable = isinstance(error, UnsupportedAlgorithm) or any(
             name in blob for name in _SECURITY_KEYS
         )
