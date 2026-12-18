@@ -47,7 +47,9 @@ from cloud_agent.accounts.passwords import (
 from cloud_agent.accounts.policy import (
     POLICY_ACTOR,
     admin_emails,
+    approval_policy,
     approves_automatically,
+    email_domain,
     is_email_domain_blocked,
     require_email_verification,
 )
@@ -321,15 +323,18 @@ class LocalAccountFlows:
         """Whether no code may prove ``email``, only its link.
 
         A listed administrator address, which proving makes an administrator
-        (:meth:`promote_if_listed`), and an address the approval policy would
-        approve once proven (its domain listed, or an empty list under the
-        ``domains`` policy): proving it approves the account, and whoever signs
-        up many addresses on such a domain must not get guesses at each one's
-        code.
+        (:meth:`promote_if_listed`), and an address on a domain the ``domains``
+        policy lists: proving it approves the account, and whoever signs up
+        many addresses on such a domain must not get guesses at each one's
+        code. An empty list approves every account unproven, so proving an
+        address there grants nothing and its mail keeps its code.
         """
         if email.lower() in admin_emails():
             return True
-        return await approves_automatically(self._accounts, email, proven=True)
+        if approval_policy() != "domains":
+            return False
+        empty, allowed = await self._accounts.signup_domain_policy(email_domain(email))
+        return allowed and not empty
 
     async def sign_up(
         self,

@@ -344,3 +344,14 @@ async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_l
     signed_in = await _login(http)
     assert signed_in.status_code == 200, signed_in.text
     assert signed_in.json()["agent_access"]["allowed"] is True
+
+
+async def test_an_open_domain_policy_keeps_its_code(env, monkeypatch):
+    """With no domain listed every account is approved unproven: a code proves it as before."""
+    http, _app = env
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    await _sign_up(http)
+    code = env[1].state.account_mailer.code()
+    assert code
+    entered = await _enter(http, code)
+    assert entered.status_code == 200, entered.text

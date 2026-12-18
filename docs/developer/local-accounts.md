@@ -367,9 +367,8 @@ checked again in that transaction (`actor_not_admin`).
 - A code never proves a listed administrator address
   (`accounts.admin_emails`): proving it makes the account an administrator at
   its next sign-in, which a six-digit code must not decide. Nor does it prove
-  an address the approval policy approves automatically (its domain listed,
-  or any address while the `domains` policy lists none): proving it approves
-  the account, and whoever signs up many addresses on such a domain would
+  an address on a domain the `domains` approval policy lists: proving it
+  approves the account, and whoever signs up many addresses on such a domain would
   get guesses at each one's code. Verification mail to such an address shows
   no code, and the code route answers 403 `email_link_required`; its link,
   256 random bits, still works.
@@ -434,7 +433,7 @@ repeating a password or token.
 | `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
-| `POST /v1/auth/verify-email/code` | `{email, code, password?}`; `{ok: true}`, without signing in. The code of the latest verification mail, taken only from the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. 400 `invalid_code` for a code that is wrong, expired, used, replaced or checked five times; 403 `email_link_required` for a listed administrator address, an address whose domain approves automatically, or an account that has entered twenty wrong codes, which only the link verifies; 404 `email_code_unavailable` where mail shows no code |
+| `POST /v1/auth/verify-email/code` | `{email, code, password?}`; `{ok: true}`, without signing in. The code of the latest verification mail, taken only from the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. 400 `invalid_code` for a code that is wrong, expired, used, replaced or checked five times; 403 `email_link_required` for a listed administrator address, an address on a listed sign-up domain, or an account that has entered twenty wrong codes, which only the link verifies; 404 `email_code_unavailable` where mail shows no code |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
