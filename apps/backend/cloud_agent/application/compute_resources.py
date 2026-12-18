@@ -595,7 +595,9 @@ class ComputeCommands:
             else self.secrets.decrypt(connection_id, entry.id, old["secret_ciphertext"])
         )
         configuration = entry.validate_secret(
-            old["configuration"] if request.configuration is None else request.configuration, secret
+            old["configuration"] if request.configuration is None else request.configuration,
+            secret,
+            saved_configuration=old["configuration"],
         )
         row = await self.repository.save_connection(
             connection_id=connection_id,
@@ -643,7 +645,9 @@ class ComputeCommands:
         row = await self._connection(connection_id)
         entry = self.registry.get(row["provider_id"])
         secret = self.secrets.decrypt(connection_id, entry.id, row["secret_ciphertext"])
-        configuration = entry.validate_secret(row["configuration"], secret)
+        configuration = entry.validate_secret(
+            row["configuration"], secret, saved_configuration=row["configuration"]
+        )
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
         try:

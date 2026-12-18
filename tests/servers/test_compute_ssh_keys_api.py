@@ -199,3 +199,95 @@ async def test_a_pasted_private_key_ssh_cannot_use_is_refused(compute_api):
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "invalid_ssh_key"
     assert repo.connections == {}
+
+
+def _host_key_lines() -> tuple[str, str]:
+    """A host-key line OpenSSH reads, and the same key pasted with a stray character."""
+    key_type, blob = _public_half(ed25519.Ed25519PrivateKey.generate()).split()
+    return f"203.0.113.7 {key_type} {blob}", f"203.0.113.8 {key_type} {blob[:12]}.{blob[12:]}"
+
+
+async def _save_key(client, known_hosts: str) -> dict:
+    private = (
+        ed25519.Ed25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.OpenSSH,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+    return await client.post(
+        KEYS,
+        headers=ADMIN,
+        json={
+            "name": "Lab machines",
+            "provider_id": "existing_ssh",
+            "secret": private,
+            "configuration": {"known_hosts": known_hosts},
+        },
+    )
+
+
+async def test_a_host_key_line_openssh_would_skip_is_refused_by_its_number(compute_api):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+    good, pasted = _host_key_lines()
+
+    refused = await _save_key(client, f"{good}\n{pasted}\n")
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "invalid_host_keys"
+    assert "can't read line 2 of the verified SSH host keys" in refused.json()["detail"]["message"]
+    assert repo.connections == {}
+
+    # An edit is refused the same way and changes nothing.
+    saved = (await _save_key(client, good)).json()["connection"]
+    edited = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={
+            "expected_revision": saved["revision"],
+            "configuration": {"known_hosts": f"{good}\n{pasted}"},
+        },
+    )
+
+    assert edited.status_code == 422, edited.text
+    assert repo.connections[saved["id"]]["configuration"]["known_hosts"] == good
+
+
+async def test_a_key_saved_with_a_line_openssh_skips_still_checks_and_renames(compute_api):
+    client, repo, app = compute_api
+    _with_ssh_keys(app)
+    good, pasted = _host_key_lines()
+    saved = (await _save_key(client, good)).json()["connection"]
+    # Saved before saving refused such lines: a pasted line beside a readable one.
+    known = f"{good}\n{pasted}"
+    repo.connections[saved["id"]]["configuration"]["known_hosts"] = known
+
+    checked = await client.post(f"{KEYS}/{saved['id']}/validate", headers=ADMIN)
+
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["connection"]["unreadable_host_keys"] == 1
+
+    renamed = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={"expected_revision": checked.json()["connection"]["revision"], "name": "Old lab"},
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    assert repo.connections[saved["id"]]["configuration"]["known_hosts"] == known
+
+    # A changed list is held to the rule, the line saved earlier included.
+    edited = await client.patch(
+        f"{KEYS}/{saved['id']}",
+        headers=ADMIN,
+        json={
+            "expected_revision": renamed.json()["connection"]["revision"],
+            "configuration": {"known_hosts": f"{known}\n# reviewed"},
+        },
+    )
+
+    assert edited.status_code == 422, edited.text
+    assert "can't read line 2 of the verified SSH host keys" in edited.json()["detail"]["message"]
