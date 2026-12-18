@@ -302,6 +302,14 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
             from_states=("running",),
             to_state="succeeded",
         )
+    # In its group the turn holds one membership. Without a group it holds none
+    # at all, so its refusal is for a missing sandbox, not a lost one.
+    async with job_pool.acquire() as conn:
+        members = await conn.fetchval(
+            "SELECT count(*) FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
+            parent["thread_id"],
+        )
+    assert members == (1 if has_group else 0)
 
     follow_up = await append_follow_up(
         job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"

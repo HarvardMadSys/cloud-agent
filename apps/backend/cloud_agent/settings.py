@@ -610,7 +610,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_COMPUTE_SECRET_KEY",
         secret=True,
         minimum_bytes=32,
-        description="A random key of at least 32 bytes. Once configured, rotation requires a separate re-encryption procedure.",
+        description="A random key of at least 32 bytes. Protects the cloud accounts and SSH keys saved under Settings → Compute. Once configured, rotation requires a separate re-encryption procedure.",
     ),
     Setting(
         "sandbox_manager_token",

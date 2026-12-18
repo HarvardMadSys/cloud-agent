@@ -101,32 +101,61 @@ _CAPACITY_RECHECK_SECONDS = 300
 # readiness check and a provider inspection; at the cap that is six an hour.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
-# How long an expired server whose records the store keeps waits for the next
+# How long an ended server whose records the store keeps waits for the next
 # try: 10 minutes, then twice as long after each further refusal for the same
 # reason, up to an hour. Each try holds the runner-policy and compute-topology
 # locks exclusively, as Remove server does, so every claim, heartbeat and Fork
 # waits for it; a server kept until an administrator acts, such as one whose
 # Host is the placement pin, is tried about once an hour.
-_EXPIRED_REMOVAL_RETRY = timedelta(minutes=10)
-_EXPIRED_REMOVAL_RETRY_CAP = timedelta(hours=1)
+_ENDED_REMOVAL_RETRY = timedelta(minutes=10)
+_ENDED_REMOVAL_RETRY_CAP = timedelta(hours=1)
+# At most this many ended servers are tried in one pass, as the renewals and
+# reads of the servers still running wait behind each try in that pass. The
+# rest are tried on the next pass, as after a deploy that finds a backlog.
+_ENDED_REMOVALS_PER_PASS = 5
 
 
 class _Kept(NamedTuple):
-    """An expired server's last refused removal: when, why, and how many in a row."""
+    """An ended server's last refused removal: when, why, and how many in a row."""
 
     at: datetime
     reason: str
     refusals: int
 
     def wait(self) -> timedelta:
-        doubled = _EXPIRED_REMOVAL_RETRY * 2 ** min(self.refusals - 1, 3)
-        return min(doubled, _EXPIRED_REMOVAL_RETRY_CAP)
+        doubled = _ENDED_REMOVAL_RETRY * 2 ** min(self.refusals - 1, 3)
+        return min(doubled, _ENDED_REMOVAL_RETRY_CAP)
 
 
 def _kept_again(kept: _Kept | None, now: datetime, reason: str) -> _Kept:
     """Count one more refusal; a different reason starts the wait over."""
     refusals = kept.refusals + 1 if kept is not None and kept.reason == reason else 1
     return _Kept(now, reason, refusals)
+
+
+# How long a server released before its lease end stays listed once its
+# provider confirms it gone, so an administrator sees the release through. A
+# server whose lease ran out goes as soon as its provider confirms it gone.
+_RELEASED_KEPT_FOR = timedelta(hours=1)
+
+
+def _end_is_behind(row: dict[str, Any], now: datetime) -> bool:
+    """Whether an ended server's lease end has passed, or it was released an hour ago.
+
+    A release reports no lease end, so a released server is timed from the
+    later of its release and the read that found it gone: one whose provider
+    took long to confirm the release keeps the full hour too. Any later read
+    of it starts the hour again.
+    """
+    expires = _moment(row.get("expires_at"))
+    if expires is not None and row.get("expiration_known") and expires <= now:
+        return True
+    released = _moment(row.get("release_committed_at"))
+    if released is None:
+        return False
+    found_gone = _moment(row.get("observed_at"))
+    since = released if found_gone is None else max(released, found_gone)
+    return now - since >= _RELEASED_KEPT_FOR
 
 
 def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
@@ -177,15 +206,19 @@ class ComputeReconciler:
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
         self._release_fence_reported: set[str] = set()
-        # Expired servers whose removal the store refused. Kept in memory: a
+        # Ended servers whose removal the store refused. Kept in memory: a
         # restarted or second worker tries each once more, then waits again.
-        self._expired_kept: dict[str, _Kept] = {}
+        self._ended_kept: dict[str, _Kept] = {}
+        # Removals tried in the current pass, at most _ENDED_REMOVALS_PER_PASS.
+        self._ended_tries = 0
 
     async def schedule(self) -> None:
         """Observe leases and submit renewals even while retirement is blocked.
 
         A released resource not yet seen gone is still read, and only read;
-        one seen gone is removed once its lease end has passed.
+        one seen gone is removed once its lease has run out or, if it was
+        released, an hour after it was found gone; a pass tries at most
+        ``_ENDED_REMOVALS_PER_PASS`` of them.
         """
         now = _now()
         observation_seconds = compute_config.current_observation_seconds(
@@ -194,17 +227,16 @@ class ComputeReconciler:
         snapshot = await self.repository.scheduling_inventory()
         # A kept server removed meanwhile, by an administrator or another worker.
         present = {row["id"] for row in snapshot.allocations}
-        self._expired_kept = {
-            key: kept for key, kept in self._expired_kept.items() if key in present
-        }
+        self._ended_kept = {key: kept for key, kept in self._ended_kept.items() if key in present}
         release = await load_host_release_for_allocations(
             snapshot.allocations, load_control_plane_host_release
         )
+        self._ended_tries = 0
         for row in snapshot.allocations:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
             if row.get("observed_state") in {"terminated", "absent"}:
-                await self._remove_expired(row, now)
+                await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
             # A rejected credential is most likely refused again, so its
@@ -349,29 +381,34 @@ class ComputeReconciler:
             reason=f"{len(lost)} groups lost",
         )
 
-    async def _remove_expired(self, row: dict[str, Any], now: datetime) -> None:
-        """Forget a server whose lease has run out, once its provider confirms it gone.
+    async def _remove_ended(self, row: dict[str, Any], now: datetime) -> None:
+        """Forget a server its provider confirms gone, once its end is behind it.
 
-        Nothing is left to release, and its records would otherwise stay in
-        Admin → Servers until an administrator removed them. The removal goes
-        through the store's guards, as **Remove server** does: they keep the
-        records while anything still needs them, such as groups the machine
-        took with it that are not yet marked lost, and a later pass tries
-        again (see ``_EXPIRED_REMOVAL_RETRY``). The autoscaler counts no
-        released server, and the read that found an autoscaled server gone
-        already released it and returned its slot to the pool, unless an
-        operation of its was still queued; the removal then does both.
+        That is once its recorded lease end has passed or, if it was released,
+        ``_RELEASED_KEPT_FOR`` after the later of its release and the read that
+        found it gone (``_end_is_behind``). Nothing is left to
+        release, and its records would otherwise stay in Admin → Servers until
+        an administrator removed them. The removal goes through the store's
+        guards, as **Remove server** does: they keep the records while anything
+        still needs them, such as groups the machine took with it that are not
+        yet marked lost, and a later pass tries again (see
+        ``_ENDED_REMOVAL_RETRY``). The autoscaler counts no released server,
+        and the read that found an autoscaled server gone already released it
+        and returned its slot to the pool, unless an operation of its was still
+        queued; the removal then does both.
 
-        A server that ended before its lease end stays until that has passed,
-        so an administrator can see why; one whose lease end is not known
-        stays for an administrator to remove.
+        A server that ended before its lease end without a release stays until
+        that has passed, so an administrator can see why; one never released
+        and without a known lease end, such as an attached server, stays for
+        an administrator to remove. A pass tries at most
+        ``_ENDED_REMOVALS_PER_PASS``; the rest wait for the next.
         """
-        expires = _moment(row.get("expires_at"))
-        if expires is None or not row.get("expiration_known") or expires > now:
+        if self._ended_tries >= _ENDED_REMOVALS_PER_PASS or not _end_is_behind(row, now):
             return
-        kept = self._expired_kept.get(row["id"])
+        kept = self._ended_kept.get(row["id"])
         if kept is not None and now - kept.at < kept.wait():
             return
+        self._ended_tries += 1
         try:
             await self.commands.remove_server(row["id"], expected_revision=row["revision"])
         except StorageConflict as exc:
@@ -381,22 +418,22 @@ class ComputeReconciler:
             again = _kept_again(kept, now, exc.code.value)
             if again.refusals == 1:
                 logger.info(
-                    "compute_expired_server_kept",
+                    "compute_ended_server_kept",
                     extra={"allocation_id": row["id"], "reason": exc.code.value},
                 )
-            self._expired_kept[row["id"]] = again
+            self._ended_kept[row["id"]] = again
             return
         except Exception as exc:
             # Best effort: a failed removal must not hold up renewals and reads
             # of the servers still running.
             logger.warning(
-                "compute_expired_server_removal_failed",
+                "compute_ended_server_removal_failed",
                 extra={"allocation_id": row["id"], "error_type": type(exc).__name__},
             )
-            self._expired_kept[row["id"]] = _kept_again(kept, now, type(exc).__name__)
+            self._ended_kept[row["id"]] = _kept_again(kept, now, type(exc).__name__)
             return
-        self._expired_kept.pop(row["id"], None)
-        logger.info("compute_expired_server_removed", extra={"allocation_id": row["id"]})
+        self._ended_kept.pop(row["id"], None)
+        logger.info("compute_ended_server_removed", extra={"allocation_id": row["id"]})
 
     async def _remind_unfinished_move_out(
         self, row: dict[str, Any], policy: RenewalPolicy, now: datetime, expires: datetime

@@ -321,8 +321,8 @@ function DefaultsFields({
               onChange={(event) => onChange({ ssh_public_key: event.target.value })}
             />
             <span className={hintClass}>
-              An extra key for this user on new nodes, for example your own. The deployment SSH
-              key&apos;s public half is always installed.
+              An extra key for this user on new nodes, for example your own. The server&apos;s SSH
+              key is always installed.
             </span>
           </label>
         </section>

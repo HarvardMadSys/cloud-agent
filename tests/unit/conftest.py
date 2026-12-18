@@ -86,9 +86,9 @@ def no_docker_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
     """Point the test's Docker clients at a daemon socket that does not exist.
 
     The sandbox manager's lifespan subscribes its incident observer to the
-    daemon's ``/events``. A real daemon's stream never ends, so every shutdown
-    would wait out the observer's two-second join; without a socket the
-    subscription fails at once. A module asks for it with ``pytestmark`` only
-    when none of its tests needs a real daemon.
+    daemon's ``/events`` and its resource collector reads through the same
+    daemon, so without this a test would reach whatever daemon the machine
+    running it has. A module asks for it with ``pytestmark`` only when none of
+    its tests needs a real daemon.
     """
     monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent/docker.sock")

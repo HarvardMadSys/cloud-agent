@@ -20,7 +20,12 @@ from cloud_agent.domain.chameleon import (
     DEFAULT_CHAMELEON_SSH_USER,
     MAX_CHAMELEON_DURATION,
 )
-from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute import (
+    UNLOADABLE_HOST_KEY,
+    ComputeRefusal,
+    read_known_hosts,
+    same_known_hosts,
+)
 from cloud_agent.providers.compute.chameleon import ChameleonProvider
 from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
@@ -28,7 +33,7 @@ from cloud_agent.providers.compute.compute_config import current_cloudlab_api_ur
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     import httpx
     from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
@@ -136,12 +141,24 @@ class ComputeProviderRegistration:
             "requires_ssh_connection": self.ssh_credential_fields is not None,
         }
 
-    def validate_secret(self, configuration: dict[str, Any], secret: str) -> dict[str, Any]:
+    def validate_secret(
+        self,
+        configuration: dict[str, Any],
+        secret: str,
+        *,
+        saved_configuration: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Validate write-only material without logging or returning its contents.
 
         An SSH key's public half is not secret: it is derived from the private
         key and kept beside it, so an administrator can install it on a machine.
         One sent in is ignored.
+
+        A verified host-key list holding a line OpenSSH skips, or a key Cloud
+        Agent can't load, is refused, unless it holds the lines already saved in
+        ``saved_configuration``, the credential's saved configuration: a key
+        saved before saving refused such lines can still be checked and renamed,
+        and it shows the line as one OpenSSH can't read.
         """
         if self.credential_kind == "openstack_application_credential":
             return _openstack_application_credential(configuration, secret)
@@ -162,20 +179,11 @@ class ComputeProviderRegistration:
         known = configuration.get("known_hosts", "")
         if not isinstance(known, str) or len(known) > 65536:
             raise ComputeRefusal("invalid_host_keys", "SSH host-key list is invalid.", status=422)
-        try:
-            for line in known.splitlines():
-                if not line.strip() or line.lstrip().startswith("#"):
-                    continue
-                parts = line.split()
-                if parts[0].startswith("@"):
-                    parts = parts[1:]
-                if len(parts) < 3:
-                    raise ValueError("missing key")
-                serialization.load_ssh_public_key(f"{parts[1]} {parts[2]}".encode())
-        except (ValueError, TypeError, UnsupportedAlgorithm):
-            raise ComputeRefusal(
-                "invalid_host_keys", "Provide valid verified SSH host keys.", status=422
-            ) from None
+        # OpenSSH skips a line it cannot read, so that line would verify no machine.
+        _, skipped = read_known_hosts(known)
+        saved = (saved_configuration or {}).get("known_hosts")
+        if skipped and not (isinstance(saved, str) and same_known_hosts(known, saved)):
+            raise ComputeRefusal("invalid_host_keys", _skipped_host_keys(skipped), status=422)
         try:
             try:
                 private_key: PrivateKeyTypes = serialization.load_ssh_private_key(
@@ -207,6 +215,34 @@ class ComputeProviderRegistration:
         """
         if self.connection_probe is not None:
             await self.connection_probe(reference)
+
+
+def _skipped_host_keys(skipped: list[tuple[int, str]]) -> str:
+    """Name the verified host-key lines saving refuses, and why, so they can be fixed.
+
+    Each is a line OpenSSH skips, except a key Cloud Agent can't load, which
+    OpenSSH may read: a message naming one does not say OpenSSH skips it.
+    """
+    count = len(skipped)
+    openssh = all(reason != UNLOADABLE_HOST_KEY for _, reason in skipped)
+    lines = f"line {skipped[0][0]}" if count == 1 else f"{count} lines"
+    head = (
+        f"OpenSSH can't read {lines} of the verified SSH host keys, "
+        f"so it would skip {'it' if count == 1 else 'them'}"
+        if openssh
+        else f"{lines[0].upper()}{lines[1:]} of the verified SSH host keys can't be saved"
+    )
+    if count == 1:
+        return f"{head}: {skipped[0][1]}."
+    shown = " ".join(f"Line {number}: {reason}." for number, reason in skipped[:3])
+    more = count - 3
+    verb = "read" if openssh else "saved"
+    rest = (
+        f" {more} more {'line' if more == 1 else 'lines'} can't be {verb} either."
+        if more > 0
+        else ""
+    )
+    return f"{head}. {shown}{rest}"
 
 
 def _openstack_application_credential(configuration: dict[str, Any], secret: str) -> dict[str, Any]:
@@ -319,7 +355,7 @@ def build_registry(
                     "key": "known_hosts",
                     "label": "Verified SSH host keys",
                     "type": "textarea",
-                    "description": "Known-hosts lines verified with the server owner. Needed to reach a machine that does not register its own host key; unknown keys are never accepted automatically.",
+                    "description": "One known_hosts line per host key, such as 203.0.113.7 ssh-ed25519 AAAA…, for each machine this key signs in to that does not register its own: the control-plane machine for Server setup, and a machine you already have. Confirm each on the machine itself (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub): ssh-keyscan alone does not prove whose key it is. Unknown keys are never accepted automatically.",
                 },
             ),
         )
@@ -434,8 +470,10 @@ def build_registry(
                         "section": "access",
                         "type": "textarea",
                         "description": (
-                            "Installed for the CloudLab SSH user on new experiments. "
-                            "Leave blank to use keys already on the CloudLab account."
+                            "Leave blank to install the server's SSH key for the "
+                            "CloudLab SSH user on each new experiment. CloudLab installs "
+                            "only one extra key, so a key here replaces it, and the "
+                            "server's SSH key must then be on the CloudLab account."
                         ),
                         "deployment_only": True,
                         "modes": ["provision"],
@@ -594,8 +632,8 @@ def _chameleon_registration(
                 "label": "SSH public key",
                 "section": "access",
                 "type": "textarea",
-                "description": "An extra key for the SSH user on new nodes. The deployment SSH "
-                "key's public half is always installed.",
+                "description": "An extra key for the SSH user on new nodes, for example "
+                "your own. The server's SSH key is always installed.",
                 "deployment_only": True,
                 "modes": ["provision"],
                 "max_length": 8192,

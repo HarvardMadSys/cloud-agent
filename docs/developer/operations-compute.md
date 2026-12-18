@@ -611,10 +611,12 @@ pool tries its node types in order and has no profile parameter that pins one.
 ## Day-to-day workflow
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
-initial duration, template project and name, SSH user, and the SSH public key
-installed for that user. These are non-secret defaults an administrator can
-change per allocation; leave the key blank to use the keys already on the
-CloudLab account.
+initial duration, template project and name, SSH user, and an optional extra
+SSH public key for that user. These are non-secret defaults an administrator can
+change per allocation. With the key blank, each new experiment gets the server's
+SSH key, as a Chameleon node does. CloudLab installs only one extra key, so a
+key set here replaces it, and the server's SSH key must then be on the CloudLab
+account.
 
 1. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, add and
    check what the server uses. Existing SSH needs an SSH key holding the
@@ -626,9 +628,8 @@ CloudLab account.
    connect an existing experiment, or to choose **Verified keys saved on the
    SSH key** in the advanced options, save the node's verified host keys on
    the SSH key. **Generate SSH key** makes a key in the control plane, so no
-   private key is pasted, and shows only its public key: Chameleon installs
-   it on each new node, and for CloudLab add it to the CloudLab account's SSH
-   keys or to **CloudLab defaults**
+   private key is pasted, and shows only its public key, which each new
+   CloudLab or Chameleon server gets when it is created
    (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited as
    `agent.compute.connection.create`). **Check** on an SSH key loads its
    private key; host keys are optional there, because each use that connects
@@ -638,8 +639,8 @@ CloudLab account.
    among saved ones; its **Add an account in Settings** link opens the form.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision, plus its SSH user. A public key set for that user is added to a
-   new experiment.
+   provision, plus its SSH user. A new experiment gets the SSH key's public
+   half for that user, or the public key set in its place.
 4. Submit and follow the operation until it is ready. An existing SSH server is
    checked first and added only once it passes
    ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
@@ -700,7 +701,7 @@ stops.
 | `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; unmoved sandboxes stay on it. |
 | `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it. |
 | `Retire/release` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
-| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone. |
+| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
 
 A Host held by a deployment drain shows `updating`; one drained through the
 `/drain` API shows `paused` and offers `Resume new work`. There is no separate
@@ -766,7 +767,7 @@ confirms it gone, its records are removed too.
 | --- | --- |
 | `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
 | `compute_move_out_unfinished` | Once, if groups are still unmoved five minutes before the lease ends, or the claim-stop lead if longer. |
-| `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays for **Remove from pool**, or until the server is removed, which happens on its own once its lease end has passed. |
+| `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays for **Remove from pool**, or until the server is removed, which happens on its own once its lease end has passed or, if it was released, an hour after it was found gone. |
 
 ## Automatic CloudLab node replacement
 

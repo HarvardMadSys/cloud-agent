@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from uuid import uuid4
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
 
 from cloud_agent.ports.external.compute_provider import (
@@ -44,9 +47,16 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
     ssh_id = "race-ssh"
     old_token = "verified-token-v1"
     new_token = "unverified-token-v2"
+    # A new experiment gets the public half of the server's SSH key.
+    ssh_key = Ed25519PrivateKey.generate()
+    private_key = ssh_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.OpenSSH,
+        serialization.NoEncryption(),
+    ).decode()
     for connection_id, provider_id, secret in (
         (cloudlab_id, "cloudlab", old_token),
-        (ssh_id, "existing_ssh", "ssh-private-key"),
+        (ssh_id, "existing_ssh", private_key),
     ):
         await repo.save_connection(
             connection_id=connection_id,
@@ -177,3 +187,8 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
     assert [request.method for request in requests] == ["GET", "POST"]
     assert all(request.headers["X-Api-Token"] == old_token for request in requests)
     assert new_token not in str(requests[-1].headers)
+    assert json.loads(requests[-1].content)["sshpubkey"] == (
+        ssh_key.public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
