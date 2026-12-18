@@ -24,6 +24,7 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
+from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
     RecordingTerminalProcess,
     RunningTerminalProcess,
@@ -2874,21 +2875,8 @@ async def test_inventory_rows_carry_each_groups_latest_checkpoint(tmp_path):
     supervisor.list_for_thread = lambda _thread_id: [session_descriptor("athr_source")]
     app = manager_app(supervisor)
     store = SandboxCheckpointStore(tmp_path)
-    receipt = SandboxCheckpointReceipt(
-        checkpoint_id="c" * 32,
-        sandbox_id=session_descriptor("athr_source").sandbox_id,
-        generation=1,
-        container_id="container-shared",
-        base_image="sha256:" + "b" * 64,
-        runtime_id="claude-code",
-        runtime_version=None,
-        object_key="cloud-agent/sandbox/v2/" + "d" * 64 + "/g1/" + "c" * 32 + ".oci.tar",
-        version_id="v1",
-        sha256="e" * 64,
-        size_bytes=10,
-        new_layer_bytes=5,
-        layer_count=2,
-        created_at="2026-10-13T12:00:00+00:00",
+    receipt = SandboxCheckpointReceipt.model_validate(
+        checkpoint(session_descriptor("athr_source").sandbox_id, container_id="container-shared")
     )
     store.save(receipt)
     app.state.sandbox_checkpoint_store = store

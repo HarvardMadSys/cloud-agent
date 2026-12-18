@@ -618,12 +618,12 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One account: its status, administrator flag, locale and the `version` its"
-" edits bump. Deletion marks it `deleted`, and erasure scrubs it to a "
-"tombstone."
+"One account: its status, administrator flag, locale, how many wrong "
+"verification codes it has entered in its life "
+"(`0155_email_code_failures`), and the `version` its edits bump. Deletion "
+"marks it `deleted`, and erasure scrubs it to a tombstone."
 msgstr ""
-"一个账号：状态、管理员标志、语言区域，以及每次编辑都会递增的 `version`。删除会把它标为 "
-"`deleted`，彻底清除则把它抹成一条墓碑记录。"
+"一个账号：状态、管理员标志、语言区域、它一生中输错验证码的次数（`0155_email_code_failures`），以及每次编辑都会递增的 `version`。删除会把它标为 `deleted`，彻底清除则把它抹成一条墓碑记录。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/accounts.py`"

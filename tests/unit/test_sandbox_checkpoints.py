@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -31,6 +32,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     prepare_restore_archive,
     read_base_layers,
 )
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 _MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 _INDEX = "application/vnd.oci.image.index.v1+json"
@@ -312,7 +314,9 @@ def _receipt(sandbox_id: str = "asbx_one") -> SandboxCheckpointReceipt:
         base_image="sha256:" + "b" * 64,
         runtime_id="claude-code",
         runtime_version="2.1.0",
-        object_key="cloud-agent/sandbox/v2/" + "d" * 64 + "/g3/" + "c" * 32 + ".oci.tar",
+        object_key=checkpoint_object_key(
+            sandbox_id=sandbox_id, generation=3, checkpoint_id="c" * 32
+        ),
         version_id="v1",
         sha256="e" * 64,
         size_bytes=4096,
@@ -418,7 +422,11 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
         return SandboxArchiveReceipt(
             phase="checkpoint",
             bucket="freeinference",
-            key=(f"cloud-agent/sandbox/v2/{'d' * 64}/g3/{kwargs['checkpoint_id']}.oci.tar"),
+            key=checkpoint_object_key(
+                sandbox_id=kwargs["sandbox_id"],
+                generation=kwargs["generation"],
+                checkpoint_id=kwargs["checkpoint_id"],
+            ),
             size=kwargs["size"],
             sha256=kwargs["sha256"],
             etag='"etag"',
@@ -794,7 +802,11 @@ def _recording_upload(uploads: list[bytes]) -> Any:
         return SandboxArchiveReceipt(
             phase="checkpoint",
             bucket="freeinference",
-            key=f"cloud-agent/sandbox/v2/{'d' * 64}/g3/{kwargs['checkpoint_id']}.oci.tar",
+            key=checkpoint_object_key(
+                sandbox_id=kwargs["sandbox_id"],
+                generation=kwargs["generation"],
+                checkpoint_id=kwargs["checkpoint_id"],
+            ),
             size=kwargs["size"],
             sha256=kwargs["sha256"],
             etag="e",
@@ -826,6 +838,24 @@ def test_capture_reads_the_new_layer_from_the_content_store_without_saving(tmp_p
     assert receipt.new_layer_bytes == len(NEW)
     assert f"blobs/sha256/{_digest(NEW)}" in _names(uploads[0])
     assert docker.commands[-1][:3] == ["docker", "image", "rm"]
+
+
+def test_capture_reports_no_receipt_for_an_upload_without_a_version(tmp_path) -> None:
+    """A restore is signed a read of exactly the committed version, so it must have one."""
+    base, committed = _Image(list(BASE)), _Image([*BASE, NEW])
+    docker = _InspectingDocker(base, committed)
+    content = _content_store(tmp_path / "content", base, committed)
+    upload = _recording_upload([])
+
+    with pytest.raises(SandboxCheckpointError, match="no object version"):
+        _direct_capture(tmp_path, docker, content).capture(
+            _spec(),
+            SimpleNamespace(container_id="container-1234567890", running=False, image="i"),
+            [],
+            upload=lambda **kwargs: dataclasses.replace(upload(**kwargs), version_id=None),
+            max_bytes=10**6,
+            deadline=1e3,
+        )
 
 
 @pytest.mark.parametrize("prepare", ["no-mount", "empty-mount", "other-daemon"])

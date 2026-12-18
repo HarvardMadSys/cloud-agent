@@ -79,6 +79,10 @@ letter or digit in its path with `-`).
   digits, `.`, `_` and `-`), except the index `MEMORY.md`. At most 64, the most
   recently modified, of at most 16 KiB each and 256 KiB together, sent oldest
   first. A note that is not UTF-8 is skipped.
+- **Whose secrets.** Every member of the group writes to this one directory,
+  so a note may hold a sibling member's credentials. The sandbox manager, which
+  knows every live member's launch, leaves out a note holding any of their
+  launch secrets (`leased_member_notes`), whichever member's turn settles.
 - **Where it goes.** The runner posts the notes to
   `POST /v1/agent/worker/jobs/{job_id}/native-memories`, through the redactor
   that masks the claim's secrets in everything else it sends. A note holding
@@ -86,7 +90,9 @@ letter or digit in its path with `-`).
   note is held to, and its refusal would hold back the others. The control
   plane hears only the attempt that holds the job's live lease (409 otherwise,
   as on every worker call), and answers why nothing was imported (no
-  repository, memory off, importing off, job stopped) with 200.
+  repository, memory off, importing off, job stopped) with 200. Notes sent
+  for a job whose own agent is not the runtime they name are refused (422):
+  a chat imports only its own agent's notes.
 
 ## How a note becomes a memory
 
@@ -101,7 +107,17 @@ characters, without credentials or wording limited to the current task):
 2. that paragraph's first sentence;
 3. the front matter's `description`.
 
-A note in which a credential pattern appears anywhere is skipped whole.
+A note in which a credential pattern appears anywhere is skipped whole: one
+the memory tools refuse, a credential this deployment mints (a worker, host,
+residency or session credential, by the prefixes their minters use:
+`MINTED_CREDENTIAL_PREFIXES` and `cals1.`), or a value assigned to a name
+ending in `TOKEN`, `KEY`, `SECRET` or `PASSWORD`: any value for a name in
+capitals that is one word with something before the suffix (`MCP_TOKEN=...`,
+not the bare `KEY:` of `PRIMARY KEY: id`), and for a name with an underscore after `=` only
+a value that looks like a secret (16 or more token characters with a digit),
+so code such as `key=len` or `primary_key=True` is still imported. This holds
+for a member whose own launch the sandbox manager no longer knows, such as one
+whose process stopped.
 
 The import runs in one transaction under the owner's memory lock, after the
 attempt's lease is checked again with the attempt and the job share-locked.

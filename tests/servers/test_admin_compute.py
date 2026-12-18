@@ -961,9 +961,12 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     [
         {"node_types": ["r6615", "r6615"]},
         {"node_type_binding": "invalid.parameter"},
+        # Longer than an SSH connection's user may be: the experiment would be
+        # created, then its node refused.
+        {"ssh_username": "u" * 65},
     ],
 )
-async def test_cloudlab_defaults_reject_invalid_preference_lists(compute_api, invalid):
+async def test_cloudlab_defaults_reject_invalid_preferences_and_ssh_user(compute_api, invalid):
     client, repo, _ = compute_api
     response = await client.put(
         "/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=invalid

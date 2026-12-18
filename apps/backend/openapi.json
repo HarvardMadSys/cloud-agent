@@ -10363,7 +10363,7 @@
           },
           "ssh_username": {
             "default": "cc",
-            "maxLength": 128,
+            "maxLength": 64,
             "pattern": "^[a-zA-Z_][a-zA-Z0-9_.-]*$",
             "title": "Ssh Username",
             "type": "string"
@@ -10719,7 +10719,7 @@
           },
           "ssh_username": {
             "default": "",
-            "maxLength": 128,
+            "maxLength": 64,
             "pattern": "^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$",
             "title": "Ssh Username",
             "type": "string"
@@ -22817,16 +22817,10 @@
             "title": "Start Seq"
           },
           "version_id": {
-            "anyOf": [
-              {
-                "maxLength": 1024,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version Id"
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Version Id",
+            "type": "string"
           }
         },
         "required": [
@@ -22837,6 +22831,7 @@
           "base_image",
           "runtime_id",
           "object_key",
+          "version_id",
           "sha256",
           "size_bytes",
           "new_layer_bytes",
@@ -53328,7 +53323,7 @@
     },
     "/v1/auth/verify-email/code": {
       "post": {
-        "description": "Verify an address with the six-digit code its verification mail showed. Does not sign in.\n\nThe code is its link's, proves the mailbox as the link does, and only the\nsame people may use it: the browser that signed the account up, a browser\nsigned in to it, or whoever gives its ``password``. Anyone else is refused\nwith ``verification_needs_password`` (403), and the code stays usable. An\naddress with no account is answered as one whose password was not given\nor is wrong. ``invalid_code`` (400) answers a wrong, expired, used or\nsuperseded code; each code allows five checks, an account ten a day, and\nthe link keeps working. ``email_code_unavailable`` (404): this\ndeployment's mail does not show codes (``email_code`` in\n``/v1/auth/options``).",
+        "description": "Verify an address with the six-digit code its verification mail showed. Does not sign in.\n\nThe code is its link's, proves the mailbox as the link does, and only the\nsame people may use it: the browser that signed the account up, a browser\nsigned in to it, or whoever gives its ``password``. Anyone else is refused\nwith ``verification_needs_password`` (403), and the code stays usable. An\naddress with no account is answered as one whose password was not given\nor is wrong. ``invalid_code`` (400) answers a wrong, expired, used or\nsuperseded code; each code allows five checks, an account ten a day, and\nthe link keeps working. ``email_link_required`` (403): no code proves\nthis address, only the link, because it is a listed administrator's or\nthe account has entered twenty wrong codes in its life.\n``email_code_unavailable`` (404): this deployment's mail does not show\ncodes (``email_code`` in ``/v1/auth/options``).",
         "operationId": "verify_email_code_v1_auth_verify_email_code_post",
         "requestBody": {
           "content": {

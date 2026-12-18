@@ -19,6 +19,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
 )
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 _RANGE = 1024
@@ -86,7 +87,7 @@ def _uploader(client: _RangedS3) -> SandboxArchiveS3Uploader:
 def _download(client: _RangedS3, output: Any, **overrides: Any) -> None:
     arguments: dict[str, Any] = {
         "sandbox_id": "asbx_shared",
-        "key": sandbox_archive_s3.checkpoint_object_key(
+        "key": checkpoint_object_key(
             sandbox_id="asbx_shared", generation=1, checkpoint_id="a" * 32
         ),
         "version_id": "version-1",

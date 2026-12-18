@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -27,6 +28,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.sandbox_checkpoints import checkpoint as host_receipt
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts, hosts
@@ -2306,31 +2308,17 @@ def _retained_with_checkpoint(checkpoint: Any) -> dict[str, Any]:
     }
 
 
-_CHECKPOINT = {
-    "checkpoint_id": "c" * 32,
-    "sandbox_id": "asbx_source",
-    "generation": 2,
-    "container_id": "container-source",
-    "base_image": "sha256:" + "b" * 64,
-    "runtime_id": "claude-code",
-    "runtime_version": "2.1.0",
-    "object_key": "cloud-agent/sandbox/v2/" + "d" * 64 + "/g2/" + "c" * 32 + ".oci.tar",
-    "version_id": "version-1",
-    "sha256": "e" * 64,
-    "size_bytes": 4096,
-    "new_layer_bytes": 2048,
-    "layer_count": 3,
-    "created_at": "2026-10-13T12:00:00+00:00",
-    "members": [{"thread_id": "athr_source", "last_settled_job_id": "ajob_1"}],
-    "durations_ms": {"commit": 10},
-    "format_version": 1,
-}
+# A receipt as the host reports it, for the sandbox ``_retained_with_checkpoint`` names.
+_receipt = partial(host_receipt, "asbx_source", generation=2, container_id="container-source")
+_CHECKPOINT = _receipt()
 
 
 @pytest.mark.parametrize(
     "checkpoint",
     [
         {**_CHECKPOINT, "object_key": "../elsewhere"},
+        # Another sandbox's checkpoint, which a restore of this group must never read.
+        {**_CHECKPOINT, "object_key": _receipt(sandbox_id="asbx_other")["object_key"]},
         "not-a-receipt",
     ],
 )
@@ -2353,7 +2341,7 @@ async def test_a_recorded_checkpoint_receipt_is_not_offered_again(client):
     """Hosts repeat their latest receipt on every beat; only a new one is recorded."""
     async_client, store = client
     credential = await _enroll(async_client, store)
-    later = {**_CHECKPOINT, "checkpoint_id": "f" * 32}
+    later = _receipt(checkpoint_id="f" * 32)
 
     for checkpoint in (_CHECKPOINT, _CHECKPOINT, later, later):
         response = await async_client.post(

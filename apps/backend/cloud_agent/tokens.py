@@ -57,6 +57,18 @@ _RESIDENCY_GITHUB_PREFIX = RESIDENCY_GITHUB_CREDENTIAL_PREFIX.rstrip(".")
 # ``mint_residency_model_token``. A third prefix, for the same reason.
 _RESIDENCY_MODEL_PREFIX = RESIDENCY_MODEL_CREDENTIAL_PREFIX.rstrip(".")
 
+#: The prefix of every credential minted here, each followed by ``.``: text
+#: holding one is refused where a credential must never be kept, such as a
+#: memory imported from a sandbox's notes. A new kind of credential adds its
+#: prefix here.
+MINTED_CREDENTIAL_PREFIXES: tuple[str, ...] = (
+    _TOKEN_PREFIX,
+    _HOST_TOKEN_PREFIX,
+    _RESIDENCY_MCP_PREFIX,
+    _RESIDENCY_GITHUB_PREFIX,
+    _RESIDENCY_MODEL_PREFIX,
+)
+
 
 class InvalidAgentToken(Exception):
     """Raised when a worker token is malformed, mis-signed, or truncated."""

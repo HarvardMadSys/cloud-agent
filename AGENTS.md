@@ -316,7 +316,8 @@ empty or a dot segment, also with whitespace or a `;` parameter beside it, or
 a backslash; and anything but git's smart HTTP
 protocol at its Git address. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
-relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
+relay answers 429 at once. A request counts from before any of its body is
+read, and a body the relay holds to check must arrive within a minute. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
@@ -513,7 +514,9 @@ sixteen) to every admitted owner alike, with no setup on their part
   calls, matched whole, with only the query parameters those CLIs send. A
   request whose body names a model, a token count included, goes on only for
   a model the connection lists and an agent can use there, and names no
-  other. The relay refuses any credential but its own placeholder, so no
+  other. A body goes on only as JSON, typed `application/json` whatever the
+  CLI said; one sent as another type is refused, so no gateway reads it as a
+  form naming another model. The relay refuses any credential but its own placeholder, so no
   sandbox presents a provider key here, and sends the key the way the
   connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
   bearer token otherwise), however the CLI carried its placeholder; on the one
@@ -611,8 +614,10 @@ a deployment may turn it on
   memory, never from a chat without a repository
   ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). The claim
   tells the host whether to read the notes, and the import checks the switch
-  again. A note holding a claim secret is not sent, and text with a credential
-  pattern is not imported.
+  again. The notes are the whole sandbox group's: a note holding a secret
+  given to any live member of the group is not sent, and text with a
+  credential pattern, a credential this deployment mints or a value assigned
+  to a `*TOKEN`, `*KEY`, `*SECRET` or `*PASSWORD` name is not imported.
 - Accepted unless the owner turns it off: anything that runs as the member can
   write a note, and it becomes a memory that the owner's later tasks in that
   repository receive, as data without system authority. The repository's own

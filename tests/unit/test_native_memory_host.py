@@ -199,18 +199,27 @@ def test_a_printed_note_past_the_total_bound_is_skipped_as_the_step_skips_it() -
 
 
 class _State:
-    def __init__(self, member: SimpleNamespace) -> None:
+    def __init__(self, member: SimpleNamespace, **siblings: SimpleNamespace) -> None:
         self.lock = nullcontext()
         self.member = member
+        self.members = {_THREAD: member, **siblings}
         self.tokens: list[str] = []
 
     def leased_member(self, thread_id: str, token: str):
         self.tokens.append(token)
-        return SimpleNamespace(spec="the group's spec"), self.member
+        return SimpleNamespace(spec="the group's spec", members=self.members), self.member
 
 
-def _launch(runtime: str = "claude-code") -> SimpleNamespace:
-    return SimpleNamespace(runtime_id=runtime, slot_id=2)
+class _Facet:
+    def __init__(self, **secrets: str) -> None:
+        self._secrets = secrets
+
+    def secrets(self) -> dict[str, str]:
+        return dict(self._secrets)
+
+
+def _launch(runtime: str = "claude-code", **secrets: str) -> SimpleNamespace:
+    return SimpleNamespace(runtime_id=runtime, slot_id=2, facets=(_Facet(**secrets),))
 
 
 def test_a_leased_members_notes_are_read_only_between_its_turns(monkeypatch) -> None:
@@ -237,6 +246,42 @@ def test_a_leased_members_notes_are_read_only_between_its_turns(monkeypatch) -> 
     with pytest.raises(SandboxError):
         leased_member_notes(_State(stopped), manager, _THREAD, "lease")  # type: ignore[arg-type]
     assert len(reads) == 1
+
+
+def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog) -> None:
+    # The notes' directory is the group's: a sibling's credential written there
+    # is unknown to the settling turn's runner, so the sandbox manager, which
+    # knows every member's launch, leaves the note out.
+    mine = "amr.settling-members-own-credential"
+    sibling = "agh.sibling-members-github-placeholder"
+    unknown = "nothing-any-member-was-given"
+    read = [
+        NativeMemoryNote(name="a.md", content="Use pnpm."),
+        NativeMemoryNote(name="b.md", content=f"Push with {sibling} as the token."),
+        NativeMemoryNote(name="c.md", content=f"Call tools with {mine}."),
+        NativeMemoryNote(name="d.md", content=f"Ask the model with {unknown}."),
+    ]
+    monkeypatch.setattr(host_native, "read_native_memories", lambda *_a, **_k: list(read))
+    manager = SimpleNamespace(backend=SimpleNamespace(gid=10001))
+    member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch(mcp=mine)))
+    state = _State(
+        member,
+        athr_2=SimpleNamespace(transport=SimpleNamespace(launch=_launch(github=sibling))),
+        athr_3=SimpleNamespace(transport=None),
+    )
+    caplog.set_level(logging.INFO)
+    assert [note.name for note in leased_member_notes(state, manager, _THREAD, "lease")] == [  # type: ignore[arg-type]
+        "a.md",
+        "d.md",
+    ]
+    # How many were left out is logged, and nothing a note held.
+    (withheld,) = [
+        r for r in caplog.records if getattr(r, "event", "") == "native_memories_withheld"
+    ]
+    assert withheld.withheld == 2  # type: ignore[attr-defined]
+    logged = caplog.text + repr([vars(r) for r in caplog.records])
+    assert sibling not in logged and mine not in logged
+    assert "b.md" not in logged and "Push with" not in logged
 
 
 def test_the_notes_cross_from_the_sandbox_manager_under_the_lease() -> None:

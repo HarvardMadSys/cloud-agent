@@ -126,6 +126,10 @@ async def worker_import_native_memories(
     )
     if outcome is None:
         raise _lease_lost()
+    if outcome["state"] == "wrong_runtime":
+        # Only a chat's own agent's notes: Claude Code's notes are never
+        # imported from another agent's chat.
+        raise typed_error(422, "native_memory_runtime", "This job's agent keeps no such notes.")
     return WorkerNativeMemoriesResponse(**outcome)
 
 

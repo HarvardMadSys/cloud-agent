@@ -3,8 +3,9 @@
 One row per owner and agent in ``agent_subscription_logins``: the login file
 encrypted by the caller, its SHA-256, or neither for a sign-in its owner
 forgot, and the SHA-256s of the copies it held before. A host's copy is
-heard only from the attempt holding its job's live lease, and replaces the
-kept one only from the base it names
+heard only from the attempt holding its job's live lease, while the stored
+settings keep the agent's sign-ins, and replaces the kept one only from the
+base it names
 (:meth:`PostgresSubscriptionLoginRepository.keep_login`).
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.subscriptions import keep_key
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
@@ -23,6 +25,16 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports.subscription_logins import KeepOutcome
+
+# Whether the stored settings keep ``runtime``'s sign-ins, share-locked: a
+# settings save takes the row FOR UPDATE, so it waits for a keep in flight,
+# and a keep waits for a save in flight and then reads what it saved. The
+# purge that follows a save that turned keeping off therefore sees every copy
+# kept before it, and no copy is kept after it.
+_KEEPING = (
+    "SELECT COALESCE((\"values\" -> $1) = 'true'::jsonb, FALSE) "
+    "FROM agent_settings WHERE id = TRUE FOR SHARE"
+)
 
 _LOCKED_ROW = (
     "SELECT login_digest, previous_digests FROM agent_subscription_logins "
@@ -140,6 +152,12 @@ class PostgresSubscriptionLoginRepository:
                 return "lease_lost"
             if job["model_connection_id"] != subscription_source_id(runtime):
                 return "not_subscription"
+            # The caller read the switch from its own settings snapshot, which
+            # another replica's save may have turned off since: the stored
+            # settings decide, or a keep racing that save would write a copy
+            # over the tombstone its purge just left.
+            if not await conn.fetchval(_KEEPING, keep_key(runtime)):
+                return "off"
             # A chat with no base holds no kept sign-in, so what it sends is
             # its own new one; any other replaces only the one it is based on.
             # A forgotten row's digest is NULL, which no base equals.

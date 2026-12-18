@@ -54,6 +54,11 @@ RESET_PASSWORD_TTL_S = 60 * 60
 #: Checks a verification mail's code allows, right or wrong, before it matches
 #: nothing more. Its link still works.
 EMAIL_CODE_MAX_ATTEMPTS = 5
+#: Wrong codes an account may enter over its whole life, across every mail.
+#: Past this, no code verifies the account's address: only its link does.
+#: A resend supersedes the code and the daily limit reopens, so without it a
+#: wrong code could be retried ten a day for as long as the account lasts.
+EMAIL_CODE_MAX_FAILURES = 20
 
 
 class LocalAuthNotConfigured(RuntimeError):
@@ -136,6 +141,7 @@ def mail_web_base_url(*, allow_http: bool) -> str:
 
 __all__ = [
     "EMAIL_CODE_MAX_ATTEMPTS",
+    "EMAIL_CODE_MAX_FAILURES",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
     "ENV_WEB_BASE_URL",

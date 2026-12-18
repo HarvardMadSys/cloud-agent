@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -88,6 +89,8 @@ class Site:
         self.port = str(uuid4())
         self.refuse_types: set[str] = set()
         self.image_id, self.flavor_id = IMAGE, FLAVOR
+        #: Further images, flavors and networks beside the site's own, as listed.
+        self.extra: dict[str, list[dict[str, Any]]] = {"images": [], "flavors": [], "networks": []}
         self.catalog_host = SITE
         self.tokens_issued = 0
         self.delete_status = 200
@@ -120,16 +123,22 @@ class Site:
             return httpx.Response(401, json={"error": {"message": "token revoked"}})
         assert request.headers["x-auth-token"] == self.token()
         if path == "/v2/images":
-            return httpx.Response(
-                200, json={"images": [self.named(self.image_id, query["name"][0])]}
-            )
+            name = query["name"][0]
+            image = self.named(self.image_id, name, visibility="public")
+            own = image if name == "CC-Ubuntu24.04" else None
+            return httpx.Response(200, json={"images": self.listed("images", own, name)})
         if path == "/v2.1/flavors/detail":
             flavor = {"id": self.flavor_id, "name": "baremetal"}
-            return httpx.Response(200, json={"flavors": [flavor]})
+            return httpx.Response(200, json={"flavors": [flavor, *self.extra["flavors"]]})
         if path == "/v2.0/networks":
-            ids = {"sharednet1": NETWORK, "public": PUBLIC}
             name = query["name"][0]
-            return httpx.Response(200, json={"networks": [self.named(ids[name], name)]})
+            own = {
+                "sharednet1": self.named(NETWORK, name, shared=True, **{"router:external": False}),
+                "public": self.named(PUBLIC, name, shared=False, **{"router:external": True}),
+            }
+            return httpx.Response(
+                200, json={"networks": self.listed("networks", own.get(name), name)}
+            )
         if path.startswith("/v1/leases") and request.method in {"POST", "PUT"} and self.enforcement:
             status, message = self.enforcement
             return httpx.Response(
@@ -211,8 +220,13 @@ class Site:
         }
 
     @staticmethod
-    def named(resource_id: str, name: str) -> dict[str, Any]:
-        return {"id": resource_id, "name": name, "status": "active"}
+    def named(resource_id: str, name: str, **fields: Any) -> dict[str, Any]:
+        return {"id": resource_id, "name": name, "status": "active", **fields}
+
+    def listed(self, key: str, own: dict[str, Any] | None, name: str) -> list[dict[str, Any]]:
+        """The site's own resource, then the others the name filter matches."""
+        others = [item for item in self.extra[key] if item["name"] == name]
+        return ([own] if own else []) + others
 
     def create_lease(self, body: dict[str, Any]) -> httpx.Response:
         host = body["reservations"][0]
@@ -436,6 +450,77 @@ async def test_a_malformed_resource_id_reserves_nothing(site, provider, field, v
     assert site.leases == {}
 
 
+#: Newer than the site's own resources, so a pick by date would take it.
+_NEWER = {"created_at": "2099-01-01T00:00:00Z"}
+
+
+def _booted_with(site: Site, ref: ResourceRef) -> dict[str, str]:
+    """The image, tenant network and floating-IP network the lease and boot use."""
+    floating = site.leases[ref.external_id]["body"]["reservations"][1]
+    return {
+        "image": ref.config["image_id"],
+        "network": ref.config["network_id"],
+        "public": floating["network_id"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("which", "key", "imposter"),
+    [
+        # A project member's snapshot named like the site's image.
+        ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "private"}),
+        ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "shared"}),
+        # A project network named like the site's shared tenant network.
+        ("network", "networks", {"name": "sharednet1", "shared": False}),
+        # A project network named like the site's floating-IP network.
+        ("public", "networks", {"name": "public", "shared": False, "router:external": False}),
+    ],
+)
+async def test_the_sites_own_image_and_networks_win_over_a_projects_namesake(
+    site, provider, which, key, imposter
+):
+    site.extra[key].append({"id": str(uuid4()), "status": "active", **_NEWER, **imposter})
+    ref = await acquired(provider)
+    assert _booted_with(site, ref) == {"image": IMAGE, "network": NETWORK, "public": PUBLIC}
+
+
+async def test_a_projects_own_image_is_used_where_the_site_has_none(site, provider, caplog):
+    custom = str(uuid4())
+    site.extra["images"].append(Site.named(custom, "my-snapshot", visibility="private", **_NEWER))
+    config = {**PROVISION, "image": "my-snapshot"}
+    request = AcquireRequest(mode="provision", config=config, registration=registration())
+    caplog.set_level(logging.WARNING, logger="cloud_agent.providers.compute.chameleon")
+    receipt = await provider.acquire(request, intent(request))
+    assert receipt.resource is not None and receipt.resource.config["image_id"] == custom
+    # The fallback is logged by kind and name; the site's own resources are not.
+    fallbacks = [
+        (r.kind, r.resource_name)  # type: ignore[attr-defined]
+        for r in caplog.records
+        if getattr(r, "event", "") == "compute_chameleon_project_resource"
+    ]
+    assert fallbacks == [("image", "my-snapshot")]
+
+
+@pytest.mark.parametrize(
+    ("key", "twin"),
+    [
+        ("images", {"name": "CC-Ubuntu24.04", "visibility": "public"}),
+        ("networks", {"name": "sharednet1", "shared": True}),
+        ("networks", {"name": "public", "router:external": True}),
+        ("flavors", {"name": "baremetal"}),
+    ],
+)
+async def test_an_ambiguous_name_is_refused_and_reserves_nothing(site, provider, key, twin):
+    site.extra[key].append({"id": str(uuid4()), "status": "active", **_NEWER, **twin})
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert refused.value.code == "invalid_configuration"
+    assert f"More than one {key.rstrip('s')} named {twin['name']}" in str(refused.value)
+    assert site.leases == {}
+    assert not [r for r in site.requests if r.url.path == "/v1/leases" and r.method == "POST"]
+
+
 async def test_the_node_boots_on_the_reservation_then_gets_its_floating_ip(site, provider):
     ref = await acquired(provider)
     minted: list[NodeRegistration] = []
@@ -489,6 +574,24 @@ async def test_the_node_boots_on_the_reservation_then_gets_its_floating_ip(site,
     assert (node.connection.address, node.connection.username) == ("129.114.1.5", "cc")
     assert node.connection.known_hosts_ref is None
     assert len(minted) == 1
+
+
+def test_the_ssh_user_is_held_to_an_ssh_connections_limit():
+    ChameleonConfig.model_validate({"credential_ref": "account", "ssh_username": "u" * 64})
+    with pytest.raises(ValueError, match="at most 64 characters"):
+        ChameleonConfig.model_validate({"credential_ref": "account", "ssh_username": "u" * 65})
+
+
+async def test_only_a_bad_floating_ip_is_reported_as_one(site, provider):
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    next(iter(site.servers.values()))["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    site.floating["floating_ip_address"] = "129.114.1.5; reboot"
+    with pytest.raises(ProviderError, match="invalid floating IP") as refused:
+        await provider.inspect(ref)
+    assert refused.value.code == "invalid_response"
 
 
 async def test_a_failed_instance_fails_the_resource(site, provider):

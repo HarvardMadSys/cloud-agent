@@ -20,8 +20,8 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
     SandboxArchiveUploadError,
-    checkpoint_object_key,
 )
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_ARCHIVE_BYTES,
     MIN_MULTIPART_PART_BYTES,
@@ -1297,8 +1297,22 @@ def test_an_existing_object_found_after_the_deadline_is_not_accepted(kind: str) 
 
 @pytest.mark.parametrize("checkpoint_id", ["F" * 32, "../" + "f" * 29])
 def test_checkpoint_key_refuses_a_malformed_id(checkpoint_id: str) -> None:
-    with pytest.raises(SandboxArchiveUploadError, match="checkpoint id"):
+    # The key is built in cloud_agent_shared, which the control plane checks
+    # receipts with too; the uploader reports its refusal as an upload error.
+    with pytest.raises(ValueError, match="checkpoint id"):
         checkpoint_object_key(sandbox_id=_SANDBOX_ID, generation=1, checkpoint_id=checkpoint_id)
+    client = RecordingS3Client()
+    uploader = SandboxArchiveS3Uploader(_config(), client=client)
+    with pytest.raises(SandboxArchiveUploadError, match="checkpoint id"):
+        uploader.upload_checkpoint(
+            sandbox_id=_SANDBOX_ID,
+            generation=1,
+            checkpoint_id=checkpoint_id,
+            body=io.BytesIO(b"x"),
+            size=1,
+            sha256=hashlib.sha256(b"x").hexdigest(),
+        )
+    assert client.calls == []
 
 
 _SNAPSHOT_OWNER = "a" * 64

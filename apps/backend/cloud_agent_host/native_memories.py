@@ -32,6 +32,7 @@ from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_shared.native_memories import (
@@ -44,6 +45,7 @@ from cloud_agent_shared.native_memories import (
     is_note_name,
     keeps_native_memory,
 )
+from cloud_agent_shared.secret_redaction import SecretRedactor, merged_secrets
 
 if TYPE_CHECKING:
     from typing import Any
@@ -223,6 +225,12 @@ def leased_member_notes(
     Only while the turn that ended holds the member's lease. The notes are
     read outside the lock: the lease keeps every other turn off the member
     meanwhile.
+
+    The notes' directory is the whole group's, so a note may hold what a
+    sibling member's process was given. The runner that settles this turn
+    masks only its own claim's secrets, so a note holding any live member's
+    launch secret is left out here, where every member's launch is known,
+    and only how many were left out is logged.
     """
     with state.lock:
         group, member = state.leased_member(thread_id, token)
@@ -232,13 +240,39 @@ def leased_member_notes(
         if transport is None:
             raise SandboxError("no process of this member is running")
         launch, spec = transport.launch, group.spec
-    return read_native_memories(
+        group_secrets = merged_secrets(
+            *(
+                launch_secrets(other.transport.launch)
+                for other in group.members.values()
+                if other.transport is not None
+            )
+        )
+    notes = read_native_memories(
         manager,
         spec,
         runtime_id=launch.runtime_id,
         user_uid=MEMBER_UID_BASE + launch.slot_id,
         user_gid=manager.backend.gid,
     )
+    if not group_secrets:
+        return notes
+    redactor = SecretRedactor(group_secrets)
+    kept = [
+        note
+        for note in notes
+        if redactor.text(note.content) == note.content and redactor.text(note.name) == note.name
+    ]
+    if len(kept) < len(notes):
+        # Only the count: never a note, its name or the secret it held.
+        logger.info(
+            "sandbox notes holding a member's secret were left out",
+            extra={
+                "event": "native_memories_withheld",
+                "thread_id": thread_id,
+                "withheld": len(notes) - len(kept),
+            },
+        )
+    return kept
 
 
 def give_native_memories(

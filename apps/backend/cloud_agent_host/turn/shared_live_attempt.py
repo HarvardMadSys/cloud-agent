@@ -31,6 +31,7 @@ from cloud_agent_host.container.sandbox import SandboxBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.github_relay_env import residency_github_launch
+from cloud_agent_host.kept_logins import nothing_was_kept
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
@@ -76,6 +77,7 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.kept_logins import KEPT_LOGIN_NEW
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
@@ -960,6 +962,18 @@ class _SharedLiveAttempt:
         member, marked once the control plane has kept it. Anything but a
         lost lease leaves the chat's own login as it is, and the next turn's
         end gives it again; only the error's type is logged.
+
+        A new sign-in, sent with no base, is marked with its own SHA-256
+        *before* it is sent. Marked only after, a mark that failed would leave
+        it ``new``, and its CLI's next refresh would be sent with no base too,
+        which the control plane stores even over a Forget made meanwhile.
+        Marked first, that refresh names this copy as its base, which a
+        tombstone refuses. A new sign-in the control plane did not take is
+        marked ``new`` again, as is one whose upload failed before it was
+        sent or that the control plane refused with a 4xx status
+        (:func:`~cloud_agent_host.kept_logins.nothing_was_kept`). One whose
+        answer may have been lost, a 5xx included, keeps its mark, and the chat's next start
+        restores, renews or drops it as the claim says.
         """
         job = self.job
         if job.kept_login is None or not job.kept_login.keeping:
@@ -968,13 +982,29 @@ class _SharedLiveAttempt:
             copy = supervisor.capture_kept_login(job.thread_id, token=token)
             if not copy.get("changed"):
                 return
-            kept = self.control.keep_subscription_login(
-                runtime=job.kept_login.runtime,
-                content=str(copy["content"]),
-                base_digest=copy.get("base"),
-            )
-            if kept:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+            digest, base = str(copy["digest"]), copy.get("base")
+            if base is None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
+            try:
+                kept = self.control.keep_subscription_login(
+                    runtime=job.kept_login.runtime,
+                    content=str(copy["content"]),
+                    base_digest=base,
+                )
+            except Exception as exc:
+                # Not stored for certain: new again, so the next turn's end
+                # gives it again. An answer that may have been lost keeps the
+                # mark (see above).
+                if base is None and nothing_was_kept(exc):
+                    with contextlib.suppress(Exception):
+                        supervisor.mark_kept_login(
+                            job.thread_id, token=token, digest=KEPT_LOGIN_NEW
+                        )
+                raise
+            if kept and base is not None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
+            elif not kept and base is None:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=KEPT_LOGIN_NEW)
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},

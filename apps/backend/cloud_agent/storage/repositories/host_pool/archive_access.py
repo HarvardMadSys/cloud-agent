@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.repositories.environment_snapshots import DELETION_LEASE_S
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.environment_snapshots import owner_hash
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 
 #: A live attempt of ``host`` ($1), binding the attempt as ``a``: running, and
 #: its lease not yet run out where the statement reads the clock.
@@ -29,13 +30,19 @@ SELECT EXISTS (
 )
 """
 
+# The recorded key must also be the one the group's own checkpoint is written
+# to (``checkpoint_object_key``), so a receipt recorded with any other key,
+# such as another sandbox's checkpoint, is never read for this restore.
 _RESTORING_CHECKPOINT_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM agent_sandboxes g
     JOIN agent_sandbox_checkpoints c ON c.id = g.restore_checkpoint_id AND c.sandbox_id = g.id
     JOIN agent_attempts a ON a.id = g.restore_attempt_id
     WHERE g.host = $1 AND g.state = {GroupState.RESTORING.sql}
-      AND c.object_key = $2 AND c.object_version_id IS NOT DISTINCT FROM $3
+      AND c.object_key = $2 AND c.object_version_id = $3
+      AND c.object_key = '{SANDBOX_ARCHIVE_PREFIX}/v2/'
+          || encode(sha256(convert_to(g.id, 'UTF8')), 'hex')
+          || '/g' || c.generation || '/' || c.id || '.oci.tar'
       AND {_LIVE_ATTEMPT_ON_HOST}
 )
 """
@@ -46,7 +53,7 @@ SELECT EXISTS (
 _USABLE_SNAPSHOT_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM agent_environment_snapshots s
-    WHERE s.id = $2 AND s.object_key = $3 AND s.object_version_id IS NOT DISTINCT FROM $4
+    WHERE s.id = $2 AND s.object_key = $3 AND s.object_version_id = $4
       AND s.state IN ('ready', 'superseded')
       AND EXISTS (
           SELECT 1 FROM agent_attempts a
@@ -135,7 +142,10 @@ class ArchiveAccessMixin(HostPoolBase):
         return bool(held)
 
     async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
-        """Whether ``host`` restores a group from exactly this checkpoint object, now."""
+        """Whether ``host`` restores a group from exactly this checkpoint object, now.
+
+        No version matches nothing: a read is signed only for a recorded version.
+        """
         async with self._pool.acquire() as conn:
             restoring = await conn.fetchval(_RESTORING_CHECKPOINT_SQL, host, key, version_id)
         return bool(restoring)
@@ -157,7 +167,10 @@ class ArchiveAccessMixin(HostPoolBase):
     async def usable_snapshot(
         self, *, host: str, snapshot_id: str, key: str, version_id: str | None
     ) -> bool:
-        """Whether a live attempt on ``host`` runs a job that may start from this snapshot."""
+        """Whether a live attempt on ``host`` runs a job that may start from this snapshot.
+
+        No version matches nothing, as for :meth:`restoring_checkpoint`.
+        """
         async with self._pool.acquire() as conn:
             usable = await conn.fetchval(_USABLE_SNAPSHOT_SQL, host, snapshot_id, key, version_id)
         return bool(usable)

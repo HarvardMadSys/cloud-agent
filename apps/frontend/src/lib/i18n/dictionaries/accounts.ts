@@ -77,6 +77,8 @@ export const accountsEn = {
     'Enter the password you chose for this account with the code, or enter the code in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
   'account.emailCodeInvalid':
     'That code is not valid. Enter the code from the latest verification email, or open its link. After five wrong tries, request a new email.',
+  'account.emailCodeLinkOnly':
+    'A code cannot verify this address. Open the link in the latest verification email, or request a new email and open its link.',
   'account.newLink': 'Request a new link',
   'account.unavailable': 'Account registration unavailable',
   'account.registrationClosed':

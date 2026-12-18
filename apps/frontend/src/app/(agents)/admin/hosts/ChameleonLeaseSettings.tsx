@@ -22,7 +22,7 @@ const TEXT_FIELDS: { key: TextKey; label: string; pattern: string; maxLength: nu
     key: 'ssh_username',
     label: 'Chameleon SSH user',
     pattern: '[a-zA-Z_][a-zA-Z0-9_.\\-]*',
-    maxLength: 128,
+    maxLength: 64,
   },
 ];
 

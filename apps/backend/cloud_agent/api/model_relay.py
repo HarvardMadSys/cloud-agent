@@ -71,7 +71,8 @@ so the event loop goes on relaying every other answer meanwhile
 the provider's own limits on the deployment's key are what bound spending.
 
 **Nothing of a request or an answer is stored or logged.** A request body is
-read once to find the model it names and forwarded unchanged; an answer is
+read once to find the model it names and forwarded unchanged, as JSON: a
+body sent as any other type is refused (``_sent_as_json``). An answer is
 streamed back as it arrives, the provider's errors included, and read only
 for its usage record. The provider is asked for no content encoding, so that
 record can be read. The client every request is forwarded with keeps no
@@ -103,7 +104,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 
 from cloud_agent.api._model_relay_charges import (
     Charge,
@@ -121,6 +122,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayBusy,
     RelayLimits,
 )
+from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
@@ -147,8 +149,6 @@ from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
-
-    from starlette.types import Receive, Scope, Send
 
     from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
@@ -192,7 +192,8 @@ _ANSWER_HEADERS = frozenset(
 #: And the rate-limit headers, Anthropic's and OpenAI's, by their prefixes.
 _ANSWER_HEADER_PREFIXES = ("anthropic-ratelimit-", "x-ratelimit-")
 #: The only headers of a client's request that go on to the provider, beside
-#: the key and the content encoding the relay writes itself. A
+#: the key, the content encoding and the body's type, which the relay writes
+#: itself. A
 #: provider reads some headers as instructions about the key: which
 #: organization or project to bill, which application a call is attributed to,
 #: where it claims to come from. A sandbox is lent the key's use, not that
@@ -201,7 +202,6 @@ _ANSWER_HEADER_PREFIXES = ("anthropic-ratelimit-", "x-ratelimit-")
 _FORWARDED_HEADERS = frozenset(
     {
         "accept",
-        "content-type",
         "user-agent",
         "anthropic-version",
         "anthropic-beta",
@@ -241,6 +241,7 @@ _ANTHROPIC_TYPES = {
     404: "not_found_error",
     408: "timeout_error",
     413: "request_too_large",
+    415: "invalid_request_error",
     429: "rate_limit_error",
     400: "invalid_request_error",
 }
@@ -662,7 +663,7 @@ async def relay(
             finally:
                 admitted.release()
         raise
-    if not isinstance(response, _Relayed):
+    if not isinstance(response, RelayedAnswer):
         # Nothing is streamed back. An answer that is gives the request's
         # place back when it ends.
         admitted.release()
@@ -728,6 +729,12 @@ async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
     """The request's body, held in the relay's limits; checked when it names a model."""
     slot = admitted.slot
     assert slot is not None
+    if request.method == "POST" and not _sent_as_json(request):
+        raise _Refused(
+            415,
+            "unsupported_media_type",
+            "The request body must be sent as JSON (Content-Type: application/json).",
+        )
     body = await _bounded_body(request, slot) if request.method == "POST" else b""
     if admitted.route is not None and admitted.route.names_model:
         try:
@@ -746,6 +753,23 @@ async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
             ) from None
         _admit_model(admitted, read)
     return _HeldBody(body, slot)
+
+
+def _sent_as_json(request: Request) -> bool:
+    """Whether a request's body is sent as ``application/json``, with any parameters, or untyped.
+
+    The relay reads a body as JSON to find the model it names, and the provider
+    must read the same document: a gateway that takes a form, say, would read a
+    ``model`` from ``{"x": "&model=other&", "model": "listed"}`` that the relay
+    never saw. So nothing else is relayed, and the provider is told the body is
+    JSON whatever the client said (``_send``). A body with no type is read and
+    sent as JSON the same way. Unlike the GitHub relay, no ``application/*+json``
+    is taken: no agent CLI sends one, and a gateway may read it another way.
+    """
+    content_type = request.headers.get("content-type")
+    if content_type is None:
+        return True
+    return content_type.split(";", 1)[0].strip().lower() == "application/json"
 
 
 class _HeldBody:
@@ -816,8 +840,10 @@ async def _send(
     headers = _upstream_headers(request, route=route, api_key=api_key, base_url=base_url)
     content = None
     if request.method == "POST":
-        # Its length written out, as the client sent it, and not chunked.
+        # Its length written out, as the client sent it, and not chunked. Its
+        # type is the one it was read as (``_sent_as_json``), never the client's.
         headers["content-length"] = str(body.size)
+        headers["content-type"] = "application/json"
         content = body.stream()
     try:
         upstream = client.build_request(
@@ -894,7 +920,12 @@ async def _forward(
         reader = None
         await close()
         raise
-    return _Relayed(answer, _metered(answer, reader), on_end=close)
+    return RelayedAnswer(
+        _metered(answer, reader),
+        status_code=answer.status_code,
+        headers=_downstream_headers(answer),
+        on_end=close,
+    )
 
 
 def _usage_reader(admitted: _Admitted, answer: httpx.Response) -> UsageReader | None:
@@ -949,38 +980,6 @@ async def _unless_left(
             answer.cancel()
         await asyncio.wait({answer, left})
     return None if answer.cancelled() else answer.result()
-
-
-class _Relayed(StreamingResponse):
-    """A provider's answer streamed back, and closed however that ends.
-
-    Starlette stops pulling a body when its caller leaves, a send fails or
-    its task is cancelled, and runs a background task only when nothing was
-    raised. The provider's connection is closed and the use recorded here in
-    every case.
-    """
-
-    def __init__(
-        self,
-        answer: httpx.Response,
-        body: AsyncIterator[bytes],
-        *,
-        on_end: Callable[[], Awaitable[None]],
-    ) -> None:
-        """Stream ``body``, the bytes of ``answer`` as received; ``on_end`` runs once it is over."""
-        super().__init__(
-            body,
-            status_code=answer.status_code,
-            headers=_downstream_headers(answer),
-        )
-        self._on_end = on_end
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Send the response, then close what it held."""
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            await self._on_end()
 
 
 async def _settle(

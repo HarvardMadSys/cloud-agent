@@ -33,6 +33,7 @@ from cloud_agent_shared.environment_snapshots import (
     snapshot_object_key,
     valid_lockfiles,
 )
+from cloud_agent_shared.sandbox_archive_keys import recorded_version_id
 from cloud_agent_shared.sandbox_restore import pullable_image
 
 if TYPE_CHECKING:
@@ -317,6 +318,9 @@ class PostgresEnvironmentSnapshotRepository:
             return False
         if not pullable_image(receipt.get("base_image")):
             return False
+        # A use is signed a read of exactly this version (archive_requests).
+        if not recorded_version_id(receipt.get("version_id")):
+            return False
         if not isinstance(receipt.get("source_sha"), str) or not re.fullmatch(
             r"(?:[0-9a-f]{40}|[0-9a-f]{64})", receipt["source_sha"]
         ):
@@ -363,7 +367,7 @@ class PostgresEnvironmentSnapshotRepository:
                 receipt["source_sha"],
                 json.dumps(lockfiles),
                 receipt["object_key"],
-                receipt.get("version_id"),
+                receipt["version_id"],
                 receipt["sha256"],
                 int(receipt["size_bytes"]),
                 int(receipt.get("new_layer_bytes") or 0),

@@ -244,14 +244,14 @@ async def _archive(conn: Any, memory_id: str, *, superseded_by: str | None) -> a
 async def _leased_job(
     conn: Any, user_id: str, job_id: str, attempt_id: int, lease_generation: int
 ) -> asyncpg.Record | None:
-    """The job's repository and whether it was stopped, while the attempt holds its live lease.
+    """The job's repository, agent and whether it was stopped, while the attempt holds its live lease.
 
     The attempt and the job share-locked, as :func:`_live_task_repo` does: a
     supersession, finish or stop waits for the import or is seen here.
     """
     return await conn.fetchrow(
         f"""
-        SELECT NULLIF(t.repo, '') AS repo,
+        SELECT NULLIF(t.repo, '') AS repo, j.runtime,
                j.cancel_requested OR t.deleted_at IS NOT NULL AS stopped
         FROM agent_attempts a
         JOIN agent_jobs j ON j.id = a.job_id
@@ -767,13 +767,16 @@ class PostgresAgentMemoryRepository:
         job_id: str,
         attempt_id: int,
         lease_generation: int,
+        runtime: str,
         memories: list[NativeMemory],
     ) -> dict[str, Any] | None:
         """Import the memories a turn's sandbox notes make into the job's repository.
 
         Unless its owner turned importing off for that repository (a turn's
         claim says whether to send notes, and the owner may switch it since).
-        ``None`` when the attempt no longer holds the job's live lease. Each
+        ``None`` when the attempt no longer holds the job's live lease, and
+        ``wrong_runtime`` when the notes are not those of the job's own agent:
+        a chat imports only notes its own agent keeps. Each
         text imported into the repository once, under any name, is recorded
         and never imported again, so what the owner does with it sticks.
         """
@@ -785,6 +788,8 @@ class PostgresAgentMemoryRepository:
             job = await _leased_job(conn, user_id, job_id, attempt_id, lease_generation)
             if job is None:
                 return None
+            if job["runtime"] != runtime or any(m.runtime != runtime for m in memories):
+                return {"state": "wrong_runtime"}
             repo = job["repo"]
             if job["stopped"]:
                 return {"state": "stopped"}

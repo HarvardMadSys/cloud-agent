@@ -544,9 +544,11 @@ async def verify_email_code(
     address with no account is answered as one whose password was not given
     or is wrong. ``invalid_code`` (400) answers a wrong, expired, used or
     superseded code; each code allows five checks, an account ten a day, and
-    the link keeps working. ``email_code_unavailable`` (404): this
-    deployment's mail does not show codes (``email_code`` in
-    ``/v1/auth/options``).
+    the link keeps working. ``email_link_required`` (403): no code proves
+    this address, only the link, because it is a listed administrator's or
+    the account has entered twenty wrong codes in its life.
+    ``email_code_unavailable`` (404): this deployment's mail does not show
+    codes (``email_code`` in ``/v1/auth/options``).
     """
     if not email_codes_available(request):
         raise typed_error(

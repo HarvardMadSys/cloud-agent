@@ -36,6 +36,7 @@ from tests.support.sandbox_restores import (
 )
 
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -43,7 +44,9 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 SANDBOX_SHA256 = hashlib.sha256(b"asbx_restore").hexdigest()
-CHECKPOINT_KEY = "cloud-agent/sandbox/v2/" + "d" * 64 + "/g1/" + "c" * 32 + ".oci.tar"
+CHECKPOINT_KEY = checkpoint_object_key(
+    sandbox_id="asbx_restore", generation=1, checkpoint_id="c" * 32
+)
 FIRST = hashlib.sha256(b"cloud-agent-host").hexdigest()
 SECOND = hashlib.sha256(b"another-project").hexdigest()
 
@@ -148,6 +151,13 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
     ):
         assert not await hosts.restoring_checkpoint(host=host, key=key, version_id=version)
 
+    # A receipt recorded without a version is read by nobody, not by a read naming none.
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandbox_checkpoints SET object_version_id = NULL")
+    assert not await hosts.restoring_checkpoint(
+        host="runner-c", key=CHECKPOINT_KEY, version_id=None
+    )
+
     reserved = await reserve(job_store, follow_up, claim, "runner-c")
     assert await job_store.sandbox.mark_thread_sandbox_running(
         **sandbox_fence(follow_up, claim, reserved),
@@ -157,6 +167,57 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
     # Restored: the checkpoint is no longer this host's to read.
     assert not await hosts.restoring_checkpoint(
         host="runner-c", key=CHECKPOINT_KEY, version_id="version-1"
+    )
+
+
+async def test_the_sql_checkpoint_key_is_the_one_the_hosts_builder_makes(
+    job_pool, job_store: Storage
+):
+    """The key the SQL rebuilds from ``g.id`` matches ``checkpoint_object_key``, non-ASCII too.
+
+    A sandbox id is any text of 1 to 256 characters (the reservation's
+    schema and a ``TEXT`` column), and both sides hash its UTF-8 bytes: a
+    mismatch would refuse every restore of such a group.
+    """
+    sandbox_id = "asbx_rëstore_沙盒_🧪"
+    job, group = await covered(job_pool, job_store, sandbox_id)
+    assert group["sandbox_id"] == sandbox_id
+    key = checkpoint_object_key(sandbox_id=sandbox_id, generation=1, checkpoint_id="c" * 32)
+    async with job_pool.acquire() as conn:
+        assert await conn.fetchval("SELECT object_key FROM agent_sandbox_checkpoints") == key
+    # The lifecycle writes hash the same id the same way.
+    assert await job_store.host_pool.holds_sandbox(
+        host="runner-a",
+        sandbox_sha256=hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest(),
+        generation=1,
+    )
+    assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
+    claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
+    assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
+
+    assert await job_store.host_pool.restoring_checkpoint(
+        host="runner-c", key=key, version_id="version-1"
+    )
+
+
+async def test_a_restore_never_reads_a_key_its_receipt_does_not_own(job_pool, job_store: Storage):
+    """A receipt recorded with another sandbox's key is not read for this restore."""
+    job, _group = await covered(job_pool, job_store)
+    foreign = checkpoint_object_key(sandbox_id="asbx_victim", generation=1, checkpoint_id="c" * 32)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandbox_checkpoints SET object_key = $1 WHERE id = $2", foreign, "c" * 32
+        )
+    assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
+    claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
+    assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
+
+    assert not await job_store.host_pool.restoring_checkpoint(
+        host="runner-c", key=foreign, version_id="version-1"
     )
 
 
@@ -290,6 +351,15 @@ async def test_a_ready_snapshot_is_read_by_a_live_attempt_whose_job_may_start_fr
         assert not await hosts.usable_snapshot(
             host=host, snapshot_id=snapshot_id, key=key, version_id=version
         )
+    # A row recorded without a version is read by nobody, not by a read naming none.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_snapshots SET object_version_id = NULL WHERE id = $1",
+            snapshot_id,
+        )
+    assert not await hosts.usable_snapshot(
+        host="runner-a", snapshot_id=snapshot_id, key=key, version_id=None
+    )
     await expire_attempt(job_pool, job_store, claim["attempt_id"])
     assert not await hosts.usable_snapshot(
         host="runner-a", snapshot_id=snapshot_id, key=key, version_id="v1"

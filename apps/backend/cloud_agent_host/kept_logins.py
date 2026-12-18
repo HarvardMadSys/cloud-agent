@@ -13,8 +13,8 @@ log:
 - :func:`read_kept_login`, at the end of a turn: copies the chat's login out
   when it is a new sign-in, or a refresh of the kept file it descends from.
   The chat's own login, with no marker, is never read.
-- :func:`mark_kept_login`, once the control plane has answered that copy:
-  records it as what the chat last gave.
+- :func:`mark_kept_login`, before a new sign-in is given and once the control
+  plane has answered a copy: records it as what the chat last gave.
 
 Only the vendor's one login file is read or written
 (``SubscriptionVendor.kept_login_file``), and only as a regular file no larger
@@ -29,6 +29,9 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import httpx
+
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.kept_logins import (
@@ -248,6 +251,29 @@ def read_kept_login(
     return KeptLoginCopy(data=data, digest=digest, base=base)
 
 
+def nothing_was_kept(exc: Exception) -> bool:
+    """Whether a failed upload proves the control plane stored nothing.
+
+    True when the request never reached it (no connection was made) or when
+    it answered and refused the copy with a 4xx status, a lost lease's 409
+    included. False for a failure after the request was sent, such as a read
+    timeout or a connection dropped mid-answer, and for a 5xx: a proxy's 502
+    or 504, or a 500 raised after the keep committed, may come after the copy
+    was stored, and its answer lost.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return 400 <= exc.response.status_code < 500
+    return isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            LeaseLost,
+        ),
+    )
+
+
 def mark_kept_login(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
@@ -258,8 +284,12 @@ def mark_kept_login(
     user_uid: int,
     user_gid: int,
 ) -> None:
-    """Record ``digest`` as the login the chat last gave the control plane."""
-    if _DIGEST.fullmatch(digest.encode("ascii")) is None:
+    """Record ``digest`` as the login the chat last gave the control plane.
+
+    Or :data:`KEPT_LOGIN_NEW` again: a new sign-in, marked before it was given,
+    that the control plane did not take.
+    """
+    if digest != KEPT_LOGIN_NEW and _DIGEST.fullmatch(digest.encode("ascii")) is None:
         raise ValueError("a kept sign-in's marker is its SHA-256")
     result = _step(
         manager,
@@ -277,6 +307,7 @@ __all__ = [
     "KEPT_STEP_TIMEOUT_S",
     "KeptLoginCopy",
     "mark_kept_login",
+    "nothing_was_kept",
     "read_kept_login",
     "sync_kept_login",
 ]

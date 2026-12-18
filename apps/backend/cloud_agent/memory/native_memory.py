@@ -13,7 +13,11 @@ A note is Markdown with optional YAML front matter (``name``, ``description``,
 memory (:func:`~cloud_agent.memory.agent_memory.normalize_memory`): the body's
 first paragraph with words in it, that paragraph's first sentence, and the
 front matter's ``description``. A note with a credential pattern anywhere in it
-gives none.
+gives none: one the memory tools refuse (``CREDENTIAL``), a credential this
+deployment mints (:data:`PLATFORM_CREDENTIAL`), or a value assigned to a name
+ending in ``TOKEN``, ``KEY``, ``SECRET`` or ``PASSWORD`` (:data:`ASSIGNED_SECRET`).
+The notes of a sandbox are shared by every member of its group, so a note may
+hold a sibling chat's credentials, which the settling turn's host cannot know.
 
 Like the memory tools, nothing here logs a note or a memory.
 """
@@ -24,9 +28,11 @@ import hashlib
 import re
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.accounts.tokens import SESSION_PREFIX
 from cloud_agent.domain.agent_memory import NativeMemory
 from cloud_agent.domain.user_text import CREDENTIAL, normalize_text
 from cloud_agent.memory.agent_memory import memory_key, normalize_memory
+from cloud_agent.tokens import MINTED_CREDENTIAL_PREFIXES
 from cloud_agent_shared.native_memories import keeps_native_memory
 
 if TYPE_CHECKING:
@@ -35,6 +41,36 @@ if TYPE_CHECKING:
 
 #: Import records kept per owner and repository: those a turn sent most recently.
 IMPORT_RECORD_LIMIT = 512
+
+#: A credential this deployment mints: a worker, host or residency credential
+#: (``ajt.``, ``aht.``, ``amr.``, ``agh.``, ``amd.``) or a session (``cals1.``),
+#: spelled from the prefixes their minters use.
+PLATFORM_CREDENTIAL = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    + "|".join(
+        re.escape(prefix.rstrip(".") + ".")
+        for prefix in (*MINTED_CREDENTIAL_PREFIXES, SESSION_PREFIX)
+    )
+    + r")[A-Za-z0-9_-]{16,}"
+)
+#: A value assigned to a name ending in ``TOKEN``, ``KEY``, ``SECRET`` or
+#: ``PASSWORD`` (``MCP_TOKEN=...``, ``export API_KEY=...``, ``"GH_TOKEN": ...``).
+#: Anything assigned to such a name in capitals, as an environment variable is
+#: named (one word, with something before the suffix: a bare ``KEY:``, as in
+#: ``PRIMARY KEY: id`` or ``API KEY: in the vault``, is prose), or after ``:``
+#: to one with an underscore. After ``=``, a name with an
+#: underscore counts only with a value that looks like a secret: 16 or more
+#: characters of a token's alphabet, a digit among them. Code such as
+#: ``key=len``, ``primary_key=True`` or ``cache_key = repo + sha``, and prose
+#: such as ``Key: the id``, is not one.
+ASSIGNED_SECRET = re.compile(
+    r"(?<![A-Za-z0-9_])(?:"
+    r"[A-Z0-9_]+(?:TOKEN|KEY|SECRET|PASSWORD)[\"'`]?\s*[:=]\s*[\"'`]?[^\s\"'`]|"
+    r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)[\"'`]?\s*:\s*[\"'`]?[^\s\"'`]|"
+    r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)\s*=\s*[\"'`]?"
+    r"(?=[A-Za-z_./+=-]*[0-9])[A-Za-z0-9_./+=-]{16,}"
+    r")"
+)
 
 _FRONT_MATTER = re.compile(
     r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE
@@ -88,9 +124,17 @@ def _first_paragraph(body: str) -> str:
     return ""
 
 
+def holds_credential(text: str) -> bool:
+    """Whether ``text`` holds a credential pattern a note may not carry."""
+    text = normalize_text(text)
+    return any(
+        pattern.search(text) for pattern in (CREDENTIAL, PLATFORM_CREDENTIAL, ASSIGNED_SECRET)
+    )
+
+
 def note_memory(content: str) -> str | None:
     """The memory a Claude Code note makes, or ``None`` when it makes none."""
-    if CREDENTIAL.search(normalize_text(content)):
+    if holds_credential(content):
         return None
     fields, body = _front_matter(content)
     paragraph = _first_paragraph(body)
@@ -103,9 +147,11 @@ def note_memory(content: str) -> str | None:
         if not candidate or not _has_words(candidate):
             continue
         try:
-            return normalize_memory(candidate)
+            memory = normalize_memory(candidate)
         except ValueError:
             continue
+        # Removing emphasis joins what it split: check the memory itself too.
+        return None if holds_credential(memory) else memory
     return None
 
 
@@ -134,7 +180,7 @@ async def import_native_memories(
 
     ``None`` when the attempt no longer holds the job's live lease. Otherwise
     what happened: ``state`` (``imported``, or why nothing was:
-    ``no_repository``, ``memory_off``, ``stopped``), the notes that made no
+    ``wrong_runtime``, ``no_repository``, ``memory_off``, ``stopped``), the notes that made no
     memory (``unusable``) and, once imported, the counts by outcome.
     """
     memories = native_memories(runtime, notes)
@@ -142,6 +188,7 @@ async def import_native_memories(
         job_id=job_id,
         attempt_id=attempt_id,
         lease_generation=lease_generation,
+        runtime=runtime,
         memories=memories,
     )
     if outcome is None:

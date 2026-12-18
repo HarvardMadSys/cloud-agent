@@ -316,7 +316,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                     id="cloudlab-setting-ssh_username"
                     aria-label="CloudLab SSH user"
                     className={inputClass}
-                    maxLength={128}
+                    maxLength={64}
                     autoComplete="off"
                     value={draft.ssh_username}
                     onChange={(event) => updateDraft({ ssh_username: event.target.value })}

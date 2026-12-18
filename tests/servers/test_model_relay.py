@@ -680,6 +680,59 @@ async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
     assert provider.requests == [] and store.charges == []
 
 
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [
+        ("/v1/chat/completions", "application/x-www-form-urlencoded"),
+        ("/v1/chat/completions", "text/plain"),
+        ("/v1/chat/completions", "multipart/form-data; boundary=x"),
+        ("/v1/chat/completions", "application/vnd.api+json"),
+        ("/v1/messages", "application/x-www-form-urlencoded"),
+        ("/v1/messages/count_tokens", "text/plain; charset=utf-8"),
+    ],
+)
+async def test_a_body_sent_as_anything_but_json_is_refused(path, content_type) -> None:
+    """The relay reads the body as JSON; a gateway reads it as the type it is sent as.
+
+    Read as a form, this body names ``model-9``, which the connection does not
+    list, beside the ``model-1`` the relay would have admitted and charged for.
+    """
+    body = b'{"x":"&model=model-9&messages=hi&","model":"model-1"}'
+    store, provider = _Store(), _Provider()
+    response = await _send(
+        store, provider, path=path, content=body, headers={"content-type": content_type}
+    )
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "unsupported_media_type"
+    assert provider.requests == [] and store.charges == []
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["application/json", "Application/JSON; charset=utf-8", None],
+    ids=["json", "json-with-charset", "untyped"],
+)
+async def test_the_provider_is_always_told_the_body_is_json(content_type) -> None:
+    body = json.dumps({"model": "model-1", "messages": []}).encode()
+    headers = {} if content_type is None else {"content-type": content_type}
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, content=body, headers=headers)
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.headers.get_list("content-type") == ["application/json"]
+    assert provider.bodies == [body]
+
+
+async def test_a_listing_is_sent_with_no_body_type_whatever_the_client_says() -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(
+        store, provider, "GET", "/v1/models", headers={"content-type": "text/plain"}
+    )
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert "content-type" not in sent.headers
+
+
 async def test_names_below_the_top_level_do_not_choose_the_model() -> None:
     """A tool's schema may well have a ``model`` or ``Model`` of its own."""
     schema = {

@@ -18,6 +18,8 @@ is :mod:`cloud_agent.sandbox_archive.archive_signer`.
   and version recorded for it.
 * An environment snapshot is read only by a host running a live attempt of a
   job that may start from it, at its recorded key and version.
+* Every read names a version: without one, S3 would serve whatever the key
+  holds now.
 * The only *delete* is of an environment snapshot whose deletion was handed to
   this host and whose lease has not run out.
 
@@ -58,7 +60,12 @@ from cloud_agent.schemas.archive_requests import (
     PutArchiveObject,
     UploadArchivePart,
 )
-from cloud_agent_shared.sandbox_archive_keys import ArchiveKey, object_format, parse_archive_key
+from cloud_agent_shared.sandbox_archive_keys import (
+    ArchiveKey,
+    object_format,
+    parse_archive_key,
+    recorded_version_id,
+)
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_ARCHIVE_BYTES,
     MAX_MULTIPART_PART_BYTES,
@@ -286,9 +293,12 @@ def _head(operation: Any, target: ArchiveKey, policy: SandboxArchivePolicy) -> S
 def _get(
     operation: GetArchiveObject, target: ArchiveKey, policy: SandboxArchivePolicy
 ) -> SigningRequest:
-    params = _object(policy, target)
-    if operation.version_id is not None:
-        params["VersionId"] = operation.version_id
+    # A read without a version reaches whatever the key holds now, not the
+    # object recorded for the restore or the snapshot; every recorded upload
+    # has one, since writes are signed only under bucket versioning.
+    if not recorded_version_id(operation.version_id):
+        raise ArchiveRequestRefused("a read must name the object version recorded for it")
+    params = {**_object(policy, target), "VersionId": operation.version_id}
     if operation.range is not None:
         start, _, end = operation.range.removeprefix("bytes=").partition("-")
         if int(start) > int(end) or int(end) >= MAX_ARCHIVE_BYTES:

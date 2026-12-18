@@ -32,6 +32,7 @@ from email_validator import EmailNotValidError, validate_email
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.config import (
     EMAIL_CODE_MAX_ATTEMPTS,
+    EMAIL_CODE_MAX_FAILURES,
     RESET_PASSWORD_TTL_S,
     VERIFY_EMAIL_TTL_S,
     local_session_ttl_s,
@@ -46,7 +47,9 @@ from cloud_agent.accounts.passwords import (
 from cloud_agent.accounts.policy import (
     POLICY_ACTOR,
     admin_emails,
+    approval_policy,
     approves_automatically,
+    email_domain,
     is_email_domain_blocked,
     require_email_verification,
 )
@@ -127,6 +130,15 @@ class InvalidToken(Exception):
 
 class InvalidEmailCode(Exception):
     """A verification code that is wrong, expired, used or superseded, or checked too often."""
+
+
+class EmailCodeLinkOnly(Exception):
+    """No code proves this address, only its link.
+
+    The address is a listed administrator's or one whose domain the approval
+    policy approves automatically, or the account has entered too many wrong
+    codes in its life.
+    """
 
 
 @dataclass(frozen=True)
@@ -285,7 +297,14 @@ class LocalAccountFlows:
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
-        code = tokens.new_email_code() if purpose == "verify_email" else ""
+        # No code for an address only its link proves (a listed administrator
+        # address, or one whose domain approves automatically:
+        # :meth:`redeem_email_code`), so its mail shows none.
+        code = (
+            tokens.new_email_code()
+            if purpose == "verify_email" and not await self._proven_by_link_alone(email)
+            else ""
+        )
         await self._accounts.issue_email_token(
             account_id=account_id,
             purpose=purpose,  # type: ignore[arg-type]
@@ -299,6 +318,23 @@ class LocalAccountFlows:
         self._send(
             AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code)
         )
+
+    async def _proven_by_link_alone(self, email: str) -> bool:
+        """Whether no code may prove ``email``, only its link.
+
+        A listed administrator address, which proving makes an administrator
+        (:meth:`promote_if_listed`), and an address on a domain the ``domains``
+        policy lists: proving it approves the account, and whoever signs up
+        many addresses on such a domain must not get guesses at each one's
+        code. An empty list approves every account unproven, so proving an
+        address there grants nothing and its mail keeps its code.
+        """
+        if email.lower() in admin_emails():
+            return True
+        if approval_policy() != "domains":
+            return False
+        empty, allowed = await self._accounts.signup_domain_policy(email_domain(email))
+        return allowed and not empty
 
     async def sign_up(
         self,
@@ -528,10 +564,6 @@ class LocalAccountFlows:
             email=binding.email,
         )
 
-    async def verify_email(self, token: str) -> None:
-        """Redeem a verification link. Raises :class:`InvalidToken`."""
-        await self.redeem_email_link(token)
-
     async def code_account(self, email: str) -> str | None:
         """The account a verification code typed with ``email`` would be for, or ``None``.
 
@@ -551,19 +583,44 @@ class LocalAccountFlows:
         The code is its link's: it proves the mailbox as following the link
         does, and is spent, superseded and expires with it. Each check counts,
         and after :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_ATTEMPTS`
-        the code matches nothing more; its link still works.
+        the code matches nothing more; its link still works. Each wrong code
+        also counts against the account for good, and after
+        :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_FAILURES` no code
+        is checked for it again.
+
+        A listed administrator address is never proven by a code: proving it
+        makes the account an administrator (:meth:`promote_if_listed`), which
+        a six-digit code guessed by whoever signed up with the address first
+        must never do. Nor is an address whose domain the approval policy
+        approves automatically: proving it approves the account, and a code
+        would give whoever signs up many addresses there guesses at each. The
+        link carries 256 random bits.
 
         Raises:
             InvalidEmailCode: Wrong, expired, used or superseded, or checked
                 too often.
+            EmailCodeLinkOnly: An administrator address, one whose domain
+                approves automatically, or an account that has entered too
+                many wrong codes; only the link proves it.
         """
         if not tokens.looks_like_email_code(code):
             raise InvalidEmailCode
-        if not await self._accounts.verify_email_code(
+        account = await self._accounts.get_account(account_id)
+        if (
+            account is not None
+            and account.email
+            and await self._proven_by_link_alone(account.email)
+        ):
+            raise EmailCodeLinkOnly
+        checked = await self._accounts.verify_email_code(
             account_id=account_id,
             code_hash=tokens.email_code_hash(account_id, code),
             max_attempts=EMAIL_CODE_MAX_ATTEMPTS,
-        ):
+            max_failures=EMAIL_CODE_MAX_FAILURES,
+        )
+        if checked == "exhausted":
+            raise EmailCodeLinkOnly
+        if checked != "matched":
             raise InvalidEmailCode
         await self.after_verified_identity(account_id, applied=True)
 
@@ -628,6 +685,7 @@ __all__ = [
     "AccountDeleted",
     "AccountSuspended",
     "BlockedEmailDomain",
+    "EmailCodeLinkOnly",
     "EmailLink",
     "EmailNotVerified",
     "InvalidCredentials",
