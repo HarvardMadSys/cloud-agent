@@ -29,7 +29,7 @@ from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.providers.compute import compute_registry
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import AutomaticDeploymentSetup, RenewalPolicy
+from cloud_agent.schemas.compute import AutomaticDeploymentSetup, CloudLabDefaults, RenewalPolicy
 
 ADMIN = {"Authorization": "Bearer test-compute-admin"}
 
@@ -953,6 +953,51 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
         json={"node_types": ["c6525-25g"]},
     )
     assert allocation["configuration"]["node_types"] == expected
+
+
+@pytest.mark.asyncio
+async def test_a_new_cloudlab_server_takes_its_account_settings_from_cloudlab_defaults(
+    compute_api,
+):
+    """Add server sends no field Settings owns; the saved CloudLab defaults fill them."""
+    client, repo, _ = compute_api
+    defaults = {
+        "project": "research",
+        "profile_project": "templates",
+        "profile_name": "worker",
+    }
+    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
+    assert saved.status_code == 200, saved.text
+
+    response = await client.post(
+        "/admin/agent/servers",
+        headers=ADMIN,
+        json={
+            "name": "Experiment",
+            "request_id": "settings-owned-fields",
+            "provider_id": "cloudlab",
+            "mode": "provision",
+            "connection_id": await connection(client),
+            "configuration": {"duration": 6},
+            "deployment_profile": "kata",
+        },
+    )
+
+    assert response.status_code == 202, response.text
+    configuration = next(iter(repo.allocations.values()))["configuration"]
+    assert {key: configuration[key] for key in defaults} == defaults
+    assert configuration["duration"] == 6
+
+
+def test_every_cloudlab_field_settings_owns_is_a_saved_cloudlab_default():
+    """Add server hides a "setting" field, so CloudLab defaults must be able to hold it."""
+    registry = compute_registry.build_registry(
+        ComputeConfiguration(cloudlab_api_url="https://cloudlab.example"),
+        resolver=AsyncMock(),
+        transport=AsyncMock(),
+    )
+    owned = {field["key"] for field in registry.get("cloudlab").fields if field.get("setting")}
+    assert owned == set(CloudLabDefaults.model_fields) - {"duration"}
 
 
 @pytest.mark.asyncio

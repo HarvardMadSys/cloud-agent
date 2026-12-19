@@ -19,6 +19,8 @@ export interface ComputeField {
   advanced?: boolean;
   section?: 'template' | 'access';
   deployment_only?: boolean;
+  /** Set once in Settings → Compute; Add server shows it and sends none. */
+  setting?: boolean;
   default?: unknown;
   description?: string;
   options?: { value: string; label: string }[];

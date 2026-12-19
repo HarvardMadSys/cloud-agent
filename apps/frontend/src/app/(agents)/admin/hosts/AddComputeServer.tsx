@@ -10,6 +10,7 @@ import {
   importComputeResource,
   type ComputeCatalog,
   type ComputeConnection,
+  type ComputeField,
   type ComputeOperation,
   type ComputeProvider,
   type ServerRequest,
@@ -36,6 +37,7 @@ import {
   ProviderFields,
 } from './compute-ui';
 import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
+import SettingsSummary, { missingSettings } from './SettingsSummary';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -110,6 +112,26 @@ function parseSandboxStoragePath(value: string): string {
     );
   }
   return normalized;
+}
+
+/**
+ * The provider's fields this server uses: those of its mode, less the ones
+ * setup needs when it only tracks the resource. Each one set in Settings goes
+ * in `saved`; the form shows it and sends none, and the control plane fills it.
+ */
+function serverFields(
+  provider: ComputeProvider | undefined,
+  mode: 'attach' | 'provision',
+  observeOnly: boolean,
+): { asked: ComputeField[]; saved: ComputeField[] } {
+  const used = (provider?.fields ?? []).filter(
+    (field) =>
+      (!field.modes || field.modes.includes(mode)) && !(observeOnly && field.deployment_only),
+  );
+  return {
+    asked: used.filter((field) => !field.setting),
+    saved: used.filter((field) => field.setting),
+  };
 }
 
 // An existing machine is checked before it is added: what to fix shows in the
@@ -193,10 +215,8 @@ export default function AddComputeServer({
   // server without checking the machine again: the first send may already hold
   // the setup a new check would need.
   const sentRequest = useRef<string | null>(null);
-  const fields = (provider?.fields ?? []).filter(
-    (field) =>
-      (!field.modes || field.modes.includes(mode)) && !(observeOnly && field.deployment_only),
-  );
+  const { asked: fields, saved: savedFields } = serverFields(provider, mode, observeOnly);
+  const settingsMissing = missingSettings(savedFields).length > 0;
   const mainFields = fields.filter((field) => !field.advanced || field.required);
   const advancedFields = fields.filter((field) => field.advanced && !field.required);
   const resourceFields = mainFields.filter((field) => !field.section);
@@ -408,6 +428,7 @@ export default function AddComputeServer({
             error={accountError}
           />
         )}
+        <SettingsSummary provider={provider} fields={savedFields} />
         {resourceFields.length > 0 && (
           <Section title={cloud ? 'Cloud resource' : 'Server address'}>
             <div
@@ -568,7 +589,7 @@ export default function AddComputeServer({
           <button
             className={primaryClass}
             type="submit"
-            disabled={!provider || (!observeOnly && !deploymentConfigured)}
+            disabled={!provider || settingsMissing || (!observeOnly && !deploymentConfigured)}
           >
             {submitLabel({ busy, checking, observeOnly, mode })}
           </button>
