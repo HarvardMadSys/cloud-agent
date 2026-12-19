@@ -2139,10 +2139,6 @@ msgid "**Reachability.** The control plane has one stable address. A server may 
 msgstr "**可达性。** 控制平面只有一个固定地址。服务器可能位于只允许出站连接的实验室防火墙或 NAT 之后；手动注册的服务器，控制平面机器甚至可能根本解析不到。由服务器发起的连接在这两种情况下都能用，控制平面的请求再通过反向转发沿这条连接回到服务器。"
 
 #: ../developer/operations-compute.md
-msgid "**Nothing published.** The main API (`8000`), the MCP-only listener (`8001`), the model relay (`8002`) and the GitHub relay (`8443`) stay on the control-plane machine's loopback, and the sandbox manager is never reachable from the server's network. Host credentials and scoped tokens never cross a shared network in the clear."
-msgstr "**不对外开放端口。** 主 API（`8000`）、MCP 专用监听器（`8001`）、模型中继（`8002`）和 GitHub 中继（`8443`）都只监听控制平面机器的回环地址，服务器所在的网络也永远访问不到 sandbox manager。主机凭据和限定范围的令牌不会以明文经过共享网络。"
-
-#: ../developer/operations-compute.md
 msgid "**Narrow keys on the server.** A server runs untrusted repository code. Each key it holds opens one forward on an account with no shell, so a compromised server gains no login to the control-plane machine."
 msgstr "**服务器上的密钥权限很窄。** 服务器会运行不受信任的仓库代码。它持有的每把密钥只能在一个没有 shell 的账号上打开一条转发，所以服务器即使被攻破，也拿不到控制平面机器的登录权限。"
 
@@ -2221,3 +2217,7 @@ msgstr "添加服务器之前，先在稳定的控制平面机器上为隧道授
 #: ../developer/operations-compute.md
 msgid "Sandboxes' calls on model connections the deployment provides, and on owners' connections to the sign-in provider while the deployment holds a secret for it ([Provided models](operations.md#provided-models))"
 msgstr "沙箱在部署提供的模型连接上发出的调用，以及部署方持有登录服务商密钥期间，所有者连向该服务商的连接上的调用（[部署提供的模型](operations.md#provided-models)）"
+
+#: ../developer/operations-compute.md
+msgid "**Nothing published.** The main API (`8000`), the MCP-only listener (`8001`), the model relay (`8002`) and the GitHub relay (`8443`) stay on the control-plane machine's loopback, and the sandbox manager is never reachable from the server's network. Host credentials and scoped tokens never cross a shared network in the clear. The public edge answers 404 for the routes only a Host calls (`/v1/agent/worker/`, `/v1/agent/host/` and `/v1/agent/hosts/` under `/api`), so their credentials are never tried from the internet."
+msgstr "**不对外开放端口。** 主 API（`8000`）、MCP 专用监听器（`8001`）、模型中继（`8002`）和 GitHub 中继（`8443`）都只监听控制平面机器的回环地址，服务器所在的网络也永远访问不到 sandbox manager。主机凭据和限定范围的令牌不会以明文经过共享网络。只有 Host 才调用的路由（`/api` 下的 `/v1/agent/worker/`、`/v1/agent/host/` 和 `/v1/agent/hosts/`），公网边缘一律返回 404，所以这些凭据不会被人从互联网上拿来尝试。"
