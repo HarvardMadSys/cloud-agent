@@ -254,8 +254,9 @@ listener ports and Docker bridge. Supply these once:
    current node and its replacement separate sandbox manager routes.
 
 The application creates restricted SSH accounts on the control-plane machine:
-the MCP credential reaches only the MCP-only listener, and the control
-credential only the main API and its assigned reverse sandbox manager route.
+the MCP credential reaches only the MCP-only listener, the model credential
+only the model relay's listener, and the control credential only the main API
+and its assigned reverse sandbox manager route.
 Setup refuses SSH policies that would not permit these accounts rather than
 broadening them.
 
@@ -356,8 +357,9 @@ built with its release revision, or use manual setup.
 ### Manual setup
 
 **Advanced manual setup** takes a reviewed source archive, its 40-character
-revision and installation directory, the Host environment, the two tunnel keys
-and verified known-hosts files. The control plane validates the archive and
+revision and installation directory, the Host environment, the control and MCP
+tunnel keys (and the model tunnel's, which only a host that serves provided
+models needs) and verified known-hosts files. The control plane validates the archive and
 encrypts every environment and credential value in Postgres; profile read APIs
 expose IDs, labels and status, never settings. Create a new profile to change tunnel credentials,
 the install directory or the Host environment.
@@ -463,7 +465,8 @@ A server and the control plane talk in both directions. The server registers,
 sends heartbeats, claims work, reports each job's progress, and carries its
 sandboxes' tool, model and GitHub calls. The control plane asks the server's
 sandbox manager for every file listing, terminal keystroke and `git status`.
-Both directions are plain HTTP requests, each with its own credential: the
+Both directions are HTTP requests (HTTPS through the GitHub relay), each with
+its own credential: the
 enrolled host's credential, a job's capability token, a residency token, or the
 pool-wide sandbox manager token. SSH is only the transport under them.
 
@@ -485,8 +488,9 @@ The server dials, rather than the control plane, for three reasons:
 
 The cost falls on the control-plane machine. Server setup signs in to it with
 the SSH key chosen in **Server setup** to create, for each setup slot, the
-tunnel accounts, their sshd policy and the firewall table described below. That
-key is why Server setup needs SSH access to the control plane's own machine.
+tunnel accounts, their sshd policy and the firewall table
+([Automatic setup](#automatic-setup)). That key is why Server setup needs SSH
+access to the control plane's own machine.
 
 Two alternatives were considered and not adopted (December 2026):
 
@@ -508,13 +512,14 @@ server; bootstrap cannot grant that access. Automatic setup does this for the
 control, MCP and model tunnels. Each tunnel uses its own key, on its own account
 with no shell, allowed only its one destination. A model call on an owner's own
 connection goes to that owner's provider over public HTTPS, not through a
-tunnel.
+tunnel, except on a connection to the sign-in provider while the deployment
+holds a secret for it, which goes through the model relay.
 
 | Tunnel | Remote destination | Used by |
 | --- | --- | --- |
 | Host control | Main API, default `127.0.0.1:8000`, plus the reverse sandbox manager route below | The runner, the sandbox manager and its archive relay; never on a sandbox network |
 | MCP | Control plane's **MCP-only** listener, default `127.0.0.1:8001` | Sandboxes' tool calls, through the MCP relay |
-| Model | Model relay, default `127.0.0.1:8002` | Sandboxes' calls on model connections the deployment provides ([Provided models](operations.md#provided-models)) |
+| Model | Model relay, default `127.0.0.1:8002` | Sandboxes' calls on model connections the deployment provides, and on owners' connections to the sign-in provider while the deployment holds a secret for it ([Provided models](operations.md#provided-models)) |
 | GitHub | GitHub relay, default `127.0.0.1:8443` | Sandboxes' GitHub traffic, on hosts started with the `github-relay` profile; configured by hand |
 
 The Host control connection also reverse-forwards from the control-plane

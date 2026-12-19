@@ -768,17 +768,6 @@ msgid ""
 " current node and its replacement separate sandbox manager routes."
 msgstr "选择设置槽位的数量并准备这些设置。两个槽位可以让当前节点和它的替换节点各自拥有独立的 sandbox manager 路由。"
 
-#: ../developer/operations-compute.md:253
-msgid ""
-"The application creates restricted SSH accounts on the control-plane "
-"machine: the MCP credential reaches only the MCP-only listener, and the "
-"control credential only the main API and its assigned reverse sandbox "
-"manager route. Setup refuses SSH policies that would not permit these "
-"accounts rather than broadening them."
-msgstr ""
-"应用会在控制平面机器上创建权限受限的 SSH 账号：MCP 凭据只能访问仅 MCP 监听进程，控制凭据只能访问主 API 及分配给它的反向 "
-"sandbox manager 路由。如果现有的 SSH 策略不允许这些账号，设置会拒绝，而不是放宽策略。"
-
 #: ../developer/operations-compute.md:259
 msgid ""
 "Each reverse route listens on the control-plane Docker bridge gateway, on"
@@ -953,20 +942,6 @@ msgstr ""
 #: ../developer/operations-compute.md:353
 msgid "Manual setup"
 msgstr "手动安装"
-
-#: ../developer/operations-compute.md:355
-msgid ""
-"**Advanced manual setup** takes a reviewed source archive, its "
-"40-character revision and installation directory, the Host environment, "
-"the two tunnel keys and verified known-hosts files. The control plane "
-"validates the archive and encrypts every environment and credential value"
-" in Postgres; profile read APIs expose IDs, labels and status, never "
-"settings. Create a new profile to change tunnel credentials, the install "
-"directory or the Host environment."
-msgstr ""
-"**Advanced manual setup** 需要一个经过审查的源码归档、它的 40 位版本号和安装目录、Host "
-"的环境变量、两把隧道密钥，以及经过验证的 known-hosts 文件。控制平面会校验归档，并把所有环境变量和凭据值加密保存在 Postgres "
-"中；读取部署配置的 API 只返回 ID、标签和状态，从不返回其中的设置。要更换隧道凭据、安装目录或 Host 环境变量，请创建新的部署配置。"
 
 #: ../developer/operations-compute.md:362
 msgid ""
@@ -2154,10 +2129,6 @@ msgid "Why the server opens the connection"
 msgstr "为什么由服务器发起连接"
 
 #: ../developer/operations-compute.md
-msgid "A server and the control plane talk in both directions. The server registers, sends heartbeats, claims work, reports each job's progress, and carries its sandboxes' tool, model and GitHub calls. The control plane asks the server's sandbox manager for every file listing, terminal keystroke and `git status`. Both directions are plain HTTP requests, each with its own credential: the enrolled host's credential, a job's capability token, a residency token, or the pool-wide sandbox manager token. SSH is only the transport under them."
-msgstr "服务器和控制平面之间的通信是双向的。服务器要注册、发送心跳、领取任务、汇报每个任务的进度，还要转发沙箱发出的工具、模型和 GitHub 调用。控制平面则要向服务器的 sandbox manager 发起每一次文件列表、终端按键和 `git status` 请求。两个方向都是普通的 HTTP 请求，各自带着自己的凭据：已注册主机的凭据、任务的能力令牌、驻留令牌，或整个池共用的 sandbox manager 令牌。SSH 只是它们底下的传输层。"
-
-#: ../developer/operations-compute.md
 msgid "The server dials, rather than the control plane, for three reasons:"
 msgstr "连接由服务器发起，而不是由控制平面发起，原因有三："
 
@@ -2174,10 +2145,6 @@ msgid "**Narrow keys on the server.** A server runs untrusted repository code. E
 msgstr "**服务器上的密钥权限很窄。** 服务器会运行不受信任的仓库代码。它持有的每把密钥只能在一个没有 shell 的账号上打开一条转发，所以服务器即使被攻破，也拿不到控制平面机器的登录权限。"
 
 #: ../developer/operations-compute.md
-msgid "The cost falls on the control-plane machine. Server setup signs in to it with the SSH key chosen in **Server setup** to create, for each setup slot, the tunnel accounts, their sshd policy and the firewall table described below. That key is why Server setup needs SSH access to the control plane's own machine."
-msgstr "代价落在控制平面机器上。Server setup 用 **Server setup** 中选定的 SSH 密钥登录这台机器，为每个设置槽位创建隧道账号、对应的 sshd 策略，以及下文所述的防火墙表。Server setup 需要 SSH 登录控制平面自己的机器，就是为了这件事。"
-
-#: ../developer/operations-compute.md
 msgid "Two alternatives were considered and not adopted (December 2026):"
 msgstr "另外两种方案考虑过，但没有采用（2026 年 12 月）："
 
@@ -2192,10 +2159,6 @@ msgstr "**用 HTTPS 代替 SSH。** 服务器的请求可以直接发往公开�
 #: ../developer/operations-compute.md
 msgid "The tunnels"
 msgstr "各条隧道"
-
-#: ../developer/operations-compute.md
-msgid "Authorize the tunnels on the stable control-plane machine before adding a server; bootstrap cannot grant that access. Automatic setup does this for the control, MCP and model tunnels. Each tunnel uses its own key, on its own account with no shell, allowed only its one destination. A model call on an owner's own connection goes to that owner's provider over public HTTPS, not through a tunnel."
-msgstr "添加服务器之前，先在稳定的控制平面机器上为隧道授权；bootstrap 无法授予这项权限。控制、MCP 和模型隧道由 Automatic setup 完成授权。每条隧道使用自己的密钥和自己的账号，账号没有 shell，只能访问这一个目标。所有者自己的模型连接上的调用，通过公网 HTTPS 直接发往该所有者的服务商，不经过隧道。"
 
 #: ../developer/operations-compute.md
 msgid "Used by"
@@ -2222,10 +2185,6 @@ msgid "Model relay, default `127.0.0.1:8002`"
 msgstr "模型中继，默认 `127.0.0.1:8002`"
 
 #: ../developer/operations-compute.md
-msgid "Sandboxes' calls on model connections the deployment provides ([Provided models](operations.md#provided-models))"
-msgstr "沙箱在部署提供的模型连接上发出的调用（[部署提供的模型](operations.md#provided-models)）"
-
-#: ../developer/operations-compute.md
 msgid "GitHub"
 msgstr "GitHub"
 
@@ -2236,3 +2195,27 @@ msgstr "GitHub 中继，默认 `127.0.0.1:8443`"
 #: ../developer/operations-compute.md
 msgid "Sandboxes' GitHub traffic, on hosts started with the `github-relay` profile; configured by hand"
 msgstr "沙箱的 GitHub 流量，仅限以 `github-relay` profile 启动的主机；需手动配置"
+
+#: ../developer/operations-compute.md
+msgid "The application creates restricted SSH accounts on the control-plane machine: the MCP credential reaches only the MCP-only listener, the model credential only the model relay's listener, and the control credential only the main API and its assigned reverse sandbox manager route. Setup refuses SSH policies that would not permit these accounts rather than broadening them."
+msgstr "应用会在控制平面机器上创建权限受限的 SSH 账号：MCP 凭据只能访问仅 MCP 监听进程，模型凭据只能访问模型中继的监听进程，控制凭据只能访问主 API 及分配给它的反向 sandbox manager 路由。如果现有的 SSH 策略不允许这些账号，设置会拒绝，而不是放宽策略。"
+
+#: ../developer/operations-compute.md
+msgid "**Advanced manual setup** takes a reviewed source archive, its 40-character revision and installation directory, the Host environment, the control and MCP tunnel keys (and the model tunnel's, which only a host that serves provided models needs) and verified known-hosts files. The control plane validates the archive and encrypts every environment and credential value in Postgres; profile read APIs expose IDs, labels and status, never settings. Create a new profile to change tunnel credentials, the install directory or the Host environment."
+msgstr "**Advanced manual setup** 需要一个经过审查的源码归档、它的 40 位版本号和安装目录、Host 的环境变量、控制隧道和 MCP 隧道的密钥（只有提供部署模型的主机才需要模型隧道的密钥），以及经过验证的 known-hosts 文件。控制平面会校验归档，并把所有环境变量和凭据值加密保存在 Postgres 中；读取部署配置的 API 只返回 ID、标签和状态，从不返回其中的设置。要更换隧道凭据、安装目录或 Host 环境变量，请创建新的部署配置。"
+
+#: ../developer/operations-compute.md
+msgid "A server and the control plane talk in both directions. The server registers, sends heartbeats, claims work, reports each job's progress, and carries its sandboxes' tool, model and GitHub calls. The control plane asks the server's sandbox manager for every file listing, terminal keystroke and `git status`. Both directions are HTTP requests (HTTPS through the GitHub relay), each with its own credential: the enrolled host's credential, a job's capability token, a residency token, or the pool-wide sandbox manager token. SSH is only the transport under them."
+msgstr "服务器和控制平面之间的通信是双向的。服务器要注册、发送心跳、领取任务、汇报每个任务的进度，还要转发沙箱发出的工具、模型和 GitHub 调用。控制平面则要向服务器的 sandbox manager 发起每一次文件列表、终端按键和 `git status` 请求。两个方向都是 HTTP 请求（经过 GitHub 中继的是 HTTPS），各自带着自己的凭据：已注册主机的凭据、任务的能力令牌、驻留令牌，或整个池共用的 sandbox manager 令牌。SSH 只是它们底下的传输层。"
+
+#: ../developer/operations-compute.md
+msgid "The cost falls on the control-plane machine. Server setup signs in to it with the SSH key chosen in **Server setup** to create, for each setup slot, the tunnel accounts, their sshd policy and the firewall table ([Automatic setup](#automatic-setup)). That key is why Server setup needs SSH access to the control plane's own machine."
+msgstr "代价落在控制平面机器上。Server setup 用 **Server setup** 中选定的 SSH 密钥登录这台机器，为每个设置槽位创建隧道账号、对应的 sshd 策略和防火墙表（见 [Automatic setup](#automatic-setup)）。Server setup 需要 SSH 登录控制平面自己的机器，就是为了这件事。"
+
+#: ../developer/operations-compute.md
+msgid "Authorize the tunnels on the stable control-plane machine before adding a server; bootstrap cannot grant that access. Automatic setup does this for the control, MCP and model tunnels. Each tunnel uses its own key, on its own account with no shell, allowed only its one destination. A model call on an owner's own connection goes to that owner's provider over public HTTPS, not through a tunnel, except on a connection to the sign-in provider while the deployment holds a secret for it, which goes through the model relay."
+msgstr "添加服务器之前，先在稳定的控制平面机器上为隧道授权；bootstrap 无法授予这项权限。控制、MCP 和模型隧道由 Automatic setup 完成授权。每条隧道使用自己的密钥和自己的账号，账号没有 shell，只能访问这一个目标。所有者自己的模型连接上的调用，通过公网 HTTPS 直接发往该所有者的服务商，不经过隧道；唯一的例外是连向登录服务商的连接：部署方持有该服务商的密钥期间，这类调用经由模型中继。"
+
+#: ../developer/operations-compute.md
+msgid "Sandboxes' calls on model connections the deployment provides, and on owners' connections to the sign-in provider while the deployment holds a secret for it ([Provided models](operations.md#provided-models))"
+msgstr "沙箱在部署提供的模型连接上发出的调用，以及部署方持有登录服务商密钥期间，所有者连向该服务商的连接上的调用（[部署提供的模型](operations.md#provided-models)）"
