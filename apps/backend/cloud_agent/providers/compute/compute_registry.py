@@ -139,6 +139,13 @@ class ComputeProviderRegistration:
             "connection_fields": self.connection_fields,
             "secret_label": self.secret_label,
             "requires_ssh_connection": self.ssh_credential_fields is not None,
+            # The SSH key every new server signs in with, from the provider's
+            # saved defaults: Add server shows it and never asks for one.
+            **(
+                {"ssh_connection_id": effective.get("ssh_connection_id") or None}
+                if self.ssh_credential_fields is not None
+                else {}
+            ),
         }
 
     def validate_secret(
@@ -474,22 +481,6 @@ def build_registry(
                         "deployment_only": True,
                     },
                     {
-                        "key": "ssh_public_key",
-                        "setting": True,
-                        "label": "SSH public key",
-                        "section": "access",
-                        "type": "textarea",
-                        "description": (
-                            "Leave blank to install the server's SSH key for the "
-                            "CloudLab SSH user on each new experiment. CloudLab installs "
-                            "only one extra key, so a key here replaces it, and the "
-                            "server's SSH key must then be on the CloudLab account."
-                        ),
-                        "deployment_only": True,
-                        "modes": ["provision"],
-                        "max_length": 8192,
-                    },
-                    {
                         "key": "host_key_source",
                         "label": "SSH host-key checking",
                         "section": "access",
@@ -644,18 +635,6 @@ def _chameleon_registration(
                 "required": True,
                 "default": DEFAULT_CHAMELEON_SSH_USER,
                 "deployment_only": True,
-            },
-            {
-                "key": "ssh_public_key",
-                "setting": True,
-                "label": "SSH public key",
-                "section": "access",
-                "type": "textarea",
-                "description": "An extra key for the SSH user on new nodes, for example "
-                "your own. The server's SSH key is always installed.",
-                "deployment_only": True,
-                "modes": ["provision"],
-                "max_length": 8192,
             },
             {
                 "key": "host_key_source",

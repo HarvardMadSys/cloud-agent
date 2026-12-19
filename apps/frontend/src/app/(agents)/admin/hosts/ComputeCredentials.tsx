@@ -271,7 +271,7 @@ function AddInSettings({ providerId, another }: { providerId: string; another: b
 }
 
 /** What the chosen account or key still needs before this server can use it. */
-function CredentialNotes({
+export function CredentialNotes({
   selected,
   requireHostKeys,
   suppressUnverified,

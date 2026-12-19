@@ -23,7 +23,6 @@ from tests.unit.test_compute_providers import (
     TOKEN,
     _profile_list,
     intent,
-    openssh_user_key,
     provider,
 )
 
@@ -112,19 +111,6 @@ async def test_an_experiment_without_an_ssh_key_gets_no_key():
     assert "sshpubkey" not in json.loads(sent[0].content)
     # Only the account's token is read: there is no SSH key to read.
     assert {call.args for call in adapter._resolver.resolve.await_args_list} == {("account-1",)}
-
-
-@pytest.mark.asyncio
-async def test_a_key_set_in_cloudlab_defaults_goes_in_its_place():
-    extra = openssh_user_key()
-    adapter, sent = _cloudlab()
-
-    await adapter.acquire(
-        AcquireRequest(mode="provision", config={**CONFIG, "ssh_public_key": extra}), intent()
-    )
-
-    assert json.loads(sent[0].content)["sshpubkey"] == extra
-    assert ("ssh-1",) not in [call.args for call in adapter._resolver.resolve.await_args_list]
 
 
 @pytest.mark.asyncio

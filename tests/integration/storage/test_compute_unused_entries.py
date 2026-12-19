@@ -194,6 +194,26 @@ async def test_server_setup_cannot_save_a_request_naming_a_removed_key(
     assert await repo.provider_defaults("automatic_setup") == {}
 
 
+@pytest.mark.parametrize("provider", ["cloudlab", "chameleon"])
+async def test_provider_defaults_keep_the_key_new_servers_sign_in_with(
+    host_pool_db, host_pool_store, provider
+):
+    repo = host_pool_store.compute_resources
+    await _account(repo, "old", provider_id="existing_ssh")
+    await _account(repo, "account", provider_id=provider)
+    # Only a saved SSH key can be named: not an unknown id, nor a cloud account.
+    for named in ("missing", "account"):
+        saved = repo.set_provider_defaults(provider, {"ssh_connection_id": named})
+        assert await _refusal(saved) is ConflictCode.RECORD_NOT_FOUND
+    await repo.set_provider_defaults(provider, {"ssh_connection_id": "old"})
+
+    assert await _refusal(_remove_account(repo, "old")) is ConflictCode.DEFAULTS_CONNECTION_IN_USE
+    # Choosing no key, or another, lets it go.
+    await repo.set_provider_defaults(provider, {"ssh_connection_id": ""})
+    await _remove_account(repo, "old")
+    assert await repo.get_connection("old") is None
+
+
 async def test_removal_waits_for_a_setup_request_naming_the_key_and_then_keeps_it(
     host_pool_db, host_pool_store
 ):

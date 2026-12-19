@@ -13,8 +13,6 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -118,6 +116,10 @@ class MemoryResources:
         return self.defaults.get(provider_id, {})
 
     async def set_provider_defaults(self, provider_id, defaults):
+        # As the store does: a sign-in key is saved only while it is a saved SSH key.
+        named = defaults.get("ssh_connection_id")
+        if named and (self.connections.get(named) or {}).get("provider_id") != "existing_ssh":
+            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
         self.defaults[provider_id] = defaults
         return defaults
 
@@ -875,7 +877,7 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
     assert saved.status_code == 200
     effective = {
         **defaults,
-        "ssh_public_key": "",
+        "ssh_connection_id": "",
         "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
         "node_type_binding": "phystype",
     }
@@ -890,34 +892,69 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_defaults_accept_one_ssh_public_key_for_the_ssh_user(compute_api):
-    client, repo, _ = compute_api
-    public_key = (
-        Ed25519PrivateKey.generate()
-        .public_key()
-        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
-        .decode()
+async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_name(compute_api):
+    client, repo, app = compute_api
+    commands = app.state.compute_commands
+    cloudlab = commands.registry.get("cloudlab")
+    commands.registry = compute_registry.ComputeProviderRegistry(
+        [
+            compute_registry.ComputeProviderRegistration(
+                id=cloudlab.id,
+                label=cloudlab.label,
+                provider=cloudlab.provider,
+                ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
+                fields=cloudlab.fields,
+            ),
+            *(entry for entry in commands.registry.entries.values() if entry.id != "cloudlab"),
+        ]
     )
+    body = {
+        "name": "Experiment",
+        "request_id": "one-sign-in-key",
+        "provider_id": "cloudlab",
+        "mode": "provision",
+        "connection_id": await connection(client),
+        "configuration": {"project": "research"},
+        "deployment_profile": "kata",
+    }
+
+    unset = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    assert unset.status_code == 422, unset.text
+    assert unset.json()["detail"]["code"] == "ssh_connection_required"
+    assert "Settings → Compute" in unset.json()["detail"]["message"]
+
+    unknown = await client.put(
+        "/admin/agent/compute-defaults/cloudlab",
+        headers=ADMIN,
+        json={"ssh_connection_id": "no-such-key"},
+    )
+    assert unknown.status_code == 404, unknown.text
+    repo.connections["node-key"] = {
+        "id": "node-key",
+        "name": "Node key",
+        "provider_id": "existing_ssh",
+        "configuration": {},
+        "secret_ciphertext": "ssh-private-canary",
+        "masked_summary": "configured",
+        "status": "verified",
+        "revision": 1,
+    }
     saved = await client.put(
         "/admin/agent/compute-defaults/cloudlab",
         headers=ADMIN,
-        json={"ssh_username": "researcher", "ssh_public_key": f"{public_key}  researcher@lab"},
+        json={"ssh_connection_id": "node-key"},
     )
-
     assert saved.status_code == 200, saved.text
-    assert saved.json()["defaults"]["ssh_public_key"] == f"{public_key} researcher@lab"
-    assert saved.json()["defaults"]["ssh_username"] == "researcher"
-    assert repo.audit_rows[-1]["details"] == {}
-    assert public_key not in str(repo.audit_rows)
+    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    (listed,) = [p for p in catalog["providers"] if p["id"] == "cloudlab"]
+    assert listed["ssh_connection_id"] == "node-key"
 
-    rejected = await client.put(
-        "/admin/agent/compute-defaults/cloudlab",
-        headers=ADMIN,
-        json={"ssh_public_key": "ssh-ed25519 not-a-real-key"},
-    )
-    assert rejected.status_code == 422
-    assert "not-a-real-key" not in rejected.text
-    assert repo.defaults["cloudlab"]["ssh_public_key"] == f"{public_key} researcher@lab"
+    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    assert response.status_code == 202, response.text
+    allocation = next(iter(repo.allocations.values()))
+    assert allocation["ssh_connection_id"] == "node-key"
+    assert allocation["configuration"]["ssh_credential_ref"] == "node-key"
+    assert "canary" not in response.text
 
 
 @pytest.mark.asyncio
@@ -1005,7 +1042,8 @@ def test_every_field_settings_owns_is_a_saved_provider_default(provider_id, defa
         transport=AsyncMock(),
     )
     owned = {field["key"] for field in registry.get(provider_id).fields if field.get("setting")}
-    assert owned == set(defaults.model_fields) - {"duration"}
+    # The sign-in SSH key is no configuration field: the catalog names it beside them.
+    assert owned == set(defaults.model_fields) - {"duration", "ssh_connection_id"}
 
 
 @pytest.mark.asyncio

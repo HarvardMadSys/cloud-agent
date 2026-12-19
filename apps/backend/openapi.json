@@ -10355,10 +10355,10 @@
             "title": "Public Network",
             "type": "string"
           },
-          "ssh_public_key": {
+          "ssh_connection_id": {
             "default": "",
-            "maxLength": 8192,
-            "title": "Ssh Public Key",
+            "maxLength": 128,
+            "title": "Ssh Connection Id",
             "type": "string"
           },
           "ssh_username": {
@@ -10711,10 +10711,10 @@
             "title": "Project",
             "type": "string"
           },
-          "ssh_public_key": {
+          "ssh_connection_id": {
             "default": "",
-            "maxLength": 8192,
-            "title": "Ssh Public Key",
+            "maxLength": 128,
+            "title": "Ssh Connection Id",
             "type": "string"
           },
           "ssh_username": {

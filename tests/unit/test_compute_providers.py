@@ -393,41 +393,8 @@ async def test_cloudlab_provision_matches_create_contract_and_keeps_request_corr
     assert requests[0].url.path == "/v1/experiments/"
 
 
-@pytest.mark.asyncio
-async def test_cloudlab_provision_installs_the_ssh_users_public_key():
-    requests = []
-
-    def respond(request):
-        if request.method == "GET" and request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        requests.append(request)
-        return httpx.Response(201, json={"id": EXPERIMENT})
-
-    public_key = openssh_user_key()
-    adapter = provider(respond)
-    config = {
-        "credential_ref": "account-1",
-        "project": "research",
-        "profile_name": "one-node",
-        "profile_project": "PortalProfiles",
-        "ssh_username": "researcher",
-        "ssh_credential_ref": "ssh-1",
-        "ssh_known_hosts_ref": "ssh-1:known_hosts",
-        "ssh_public_key": f"  {public_key}   researcher@lab  ",
-    }
-    receipt = await adapter.acquire(AcquireRequest(mode="provision", config=config), intent())
-    payload = json.loads(requests[0].content)
-    assert payload["sshpubkey"] == f"{public_key} researcher@lab"
-    assert receipt.resource.config["ssh_public_key"] == payload["sshpubkey"]
-    assert TOKEN not in requests[0].content.decode()
-
-
-def test_cloudlab_refuses_a_private_key_in_place_of_the_ssh_user_key():
-    private_key = Ed25519PrivateKey.generate().private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.OpenSSH,
-        serialization.NoEncryption(),
-    )
+def test_cloudlab_takes_no_public_key_but_the_server_keys():
+    # The node gets the server SSH key's public half; no other key is configured.
     with pytest.raises(ValidationError):
         provider(lambda request: httpx.Response(201)).validate_config(
             "provision",
@@ -436,7 +403,7 @@ def test_cloudlab_refuses_a_private_key_in_place_of_the_ssh_user_key():
                 "project": "research",
                 "profile_name": "one-node",
                 "profile_project": "PortalProfiles",
-                "ssh_public_key": private_key.decode(),
+                "ssh_public_key": openssh_user_key(),
             },
         )
 

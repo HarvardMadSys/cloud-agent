@@ -732,7 +732,7 @@ class ComputeCommands:
                 "provider_id": entry.id,
                 "mode": request.mode,
                 "connection_id": request.connection_id,
-                "ssh_connection_id": request.ssh_connection_id,
+                "ssh_connection_id": _sign_in_key(entry, config),
                 "management_mode": "manage" if request.mode == "provision" else "observe",
                 "lease_managed": entry.provider.capabilities().can_extend,
                 "release_supported": entry.provider.capabilities().can_release,
@@ -1313,11 +1313,16 @@ class ComputeCommands:
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
             )
         if entry.ssh_credential_fields is not None and deploy and not ssh_connection_id:
-            raise ComputeRefusal(
-                "ssh_connection_required",
-                "Select the SSH key the server signs in with.",
-                status=422,
-            )
+            # One key for every new server: the one its provider's defaults name.
+            saved = await self.provider_defaults(provider_id)
+            ssh_connection_id = saved.get("ssh_connection_id") or None
+            if not ssh_connection_id:
+                raise ComputeRefusal(
+                    "ssh_connection_required",
+                    f"Choose the SSH key new {entry.label} servers sign in with, under "
+                    f"{entry.label} defaults in Settings → Compute.",
+                    status=422,
+                )
         if ssh_connection_id:
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
@@ -1387,3 +1392,11 @@ class ComputeCommands:
                 "autoscaling_managed",
                 "This server's renewal policy and node replacement are managed by autoscaling.",
             )
+
+
+def _sign_in_key(entry: ComputeProviderRegistration, config: dict[str, Any]) -> str | None:
+    """The SSH key a server's configuration signs in with, as ``_configuration`` chose it."""
+    if entry.ssh_credential_fields is None:
+        return None
+    named = config.get(entry.ssh_credential_fields[0])
+    return named if isinstance(named, str) and named else None

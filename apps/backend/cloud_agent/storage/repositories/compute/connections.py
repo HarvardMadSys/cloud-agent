@@ -7,6 +7,7 @@ from typing import Any
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage.repositories.compute._common import (
+    SIGN_IN_KEY_PROVIDERS,
     ComputeRepositoryBase,
     _json,
     _optional_row,
@@ -109,8 +110,9 @@ class ConnectionsMixin(ComputeRepositoryBase):
         the one new servers and autoscaling changes take to name an account.
         Server setup's saved request names the control-plane machine's SSH key,
         which a setup that has not finished needs to resume; that keeps the
-        key too. Saving the request takes the runner policy exclusively, so it
-        waits for this check, and this check for it.
+        key too, and so do CloudLab's or Chameleon's defaults when new servers
+        sign in with it. Saving either takes the runner policy exclusively, so
+        it waits for this check, and this check for it.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
@@ -138,6 +140,16 @@ class ConnectionsMixin(ComputeRepositoryBase):
                 connection_id,
             ):
                 raise StorageConflict(ConflictCode.SETUP_CONNECTION_IN_USE)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_runner_policy WHERE id
+                   AND $1 IN (
+                       SELECT compute_defaults -> provider ->> 'ssh_connection_id'
+                       FROM unnest($2::text[]) AS provider
+                   )""",
+                connection_id,
+                list(SIGN_IN_KEY_PROVIDERS),
+            ):
+                raise StorageConflict(ConflictCode.DEFAULTS_CONNECTION_IN_USE)
             await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)
 
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:

@@ -211,8 +211,8 @@ describe('settings search', () => {
     });
     expect(catalog).toHaveLength(9);
     expect(catalog.every((item) => item.tab === 'compute')).toBe(true);
-    expect(searchSettingsItems(catalog, 'ssh_public_key')).toEqual([
-      expect.objectContaining({ targetId: 'cloudlab-setting-ssh_public_key' }),
+    expect(searchSettingsItems(catalog, 'ssh_connection_id')).toEqual([
+      expect.objectContaining({ targetId: 'cloudlab-setting-ssh_connection_id' }),
     ]);
     expect(searchSettingsItems(catalog, 'aws secret')).toEqual([]);
     expect(new Set(items().map((item) => item.id)).size).toBe(items().length);

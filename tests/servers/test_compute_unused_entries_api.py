@@ -35,6 +35,11 @@ def _removable(repo) -> None:
         setup = repo.defaults.get("automatic_setup", {}).get("request", {})
         if setup.get("control", {}).get("connection_id") == connection_id:
             raise StorageConflict(ConflictCode.SETUP_CONNECTION_IN_USE)
+        if any(
+            repo.defaults.get(provider, {}).get("ssh_connection_id") == connection_id
+            for provider in ("cloudlab", "chameleon")
+        ):
+            raise StorageConflict(ConflictCode.DEFAULTS_CONNECTION_IN_USE)
         del repo.connections[connection_id]
 
     async def remove_deployment_profile(*, profile_id: str, expected_revision: int) -> dict:
@@ -153,6 +158,27 @@ async def test_the_key_server_setup_names_is_kept_and_the_reason_given(compute_a
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "setup_connection_in_use"
     assert "Configure automatically" in response.json()["detail"]["message"]
+    assert connection_id in repo.connections
+    assert not _removals(repo)
+
+
+@pytest.mark.parametrize("provider", ["cloudlab", "chameleon"])
+async def test_the_key_new_servers_sign_in_with_is_kept_and_the_reason_given(compute_api, provider):
+    client, repo, _app = compute_api
+    _removable(repo)
+    connection_id = await connection(client)
+    repo.defaults[provider] = {"ssh_connection_id": connection_id}
+
+    response = await client.request(
+        "DELETE",
+        f"/admin/agent/compute-connections/{connection_id}",
+        headers=ADMIN,
+        json={"expected_revision": await _revision(client, connection_id)},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "defaults_connection_in_use"
+    assert "Settings → Compute" in response.json()["detail"]["message"]
     assert connection_id in repo.connections
     assert not _removals(repo)
 

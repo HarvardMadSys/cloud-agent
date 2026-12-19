@@ -70,6 +70,7 @@ const catalog: ComputeCatalog = {
       modes: ['provision', 'attach'],
       capabilities: { extend: true, import: true },
       requires_ssh_connection: true,
+      ssh_connection_id: 'ssh-account',
       fields: [
         { key: 'project', label: 'Project', type: 'text', modes: ['provision'], required: true },
         { key: 'profile', label: 'Profile', type: 'text', modes: ['provision'], required: true },
@@ -207,7 +208,7 @@ function fillSshForm() {
 }
 
 describe('server acquisition UI', () => {
-  it('requests CloudLab with catalog defaults, optional values and separate cloud and SSH connections, and only enabled providers', async () => {
+  it('requests CloudLab with catalog defaults, optional values and the chosen account, and only enabled providers', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     const cloudLabCatalog: ComputeCatalog = {
       ...catalog,
@@ -256,7 +257,6 @@ describe('server acquisition UI', () => {
           provider_id: 'cloudlab',
           mode: 'provision',
           connection_id: 'cloudlab-account',
-          ssh_connection_id: 'ssh-account',
           configuration: {
             project: 'FAST25-AE',
             profile: 'small-lan',
@@ -503,7 +503,7 @@ describe('server acquisition UI', () => {
     vi.mocked(api.importComputeResource).mockResolvedValue({
       operation: operation({ kind: 'import' }),
     });
-    renderAdd(vi.fn(), observedCatalog, [connections[1]]);
+    renderAdd(vi.fn(), observedCatalog);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'No server setup is configured. Configure it before this server can run sandboxes.',
@@ -523,7 +523,8 @@ describe('server acquisition UI', () => {
     );
     expect(screen.queryByText(/No server setup is configured/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'SSH key' })).not.toBeInTheDocument();
+    // Only tracked: no sign-in SSH key is needed, or shown.
+    expect(screen.queryByRole('region', { name: 'CloudLab settings' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
     expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Import resource' }));
@@ -548,7 +549,7 @@ describe('server acquisition UI', () => {
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('No server setup is configured.');
     expect(screen.queryByRole('button', { name: 'Import resource' })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'SSH key' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'CloudLab settings' })).toHaveTextContent('Lab key');
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mnt/unused-data');
   });
 
@@ -593,23 +594,20 @@ describe('server acquisition UI', () => {
     );
   });
 
-  it('with no account or key saved, points to Settings and sends nothing', async () => {
-    renderAdd(vi.fn(), catalog, []);
+  it('with no account saved, points to Settings and sends nothing', async () => {
+    renderAdd(vi.fn(), catalog, [connections[0]]);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     expect(
       screen.getByText(
         'No CloudLab account is saved yet. Add it under Settings → Compute, then choose it here.',
       ),
     ).toBeVisible();
-    for (const [name, provider] of [
-      ['Add an account in Settings', 'cloudlab'],
-      ['Add an SSH key in Settings', 'existing_ssh'],
-    ]) {
-      expect(screen.getByRole('link', { name })).toHaveAttribute(
-        'href',
-        `/admin/settings?tab=compute&add=${provider}#compute-setting-accounts`,
-      );
-    }
+    expect(screen.getByRole('link', { name: 'Add an account in Settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute&add=cloudlab#compute-setting-accounts',
+    );
+    // The SSH key comes from Settings: none is chosen or added here.
+    expect(screen.queryByRole('link', { name: /SSH key in Settings/ })).not.toBeInTheDocument();
     // No secret is typed here.
     expect(screen.queryByLabelText('Portal API token')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();

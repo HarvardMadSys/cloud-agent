@@ -112,10 +112,11 @@ const CLOUDLAB_FIELDS: StaticSearchField[] = [
     description: 'Customize the machine template and SSH access used for new servers.',
   },
   {
-    key: 'ssh_public_key',
-    label: 'CloudLab SSH public key',
+    key: 'ssh_connection_id',
+    label: 'CloudLab sign-in SSH key',
     description:
-      "Leave blank to install the server's SSH key on each new experiment. CloudLab installs only one extra key, so a key here replaces it, and the server's SSH key must then be on the CloudLab account.",
+      'The saved SSH key every new CloudLab server signs in with; each new experiment is given its public half.',
+    keywords: ['ssh key', 'public key'],
   },
 ];
 

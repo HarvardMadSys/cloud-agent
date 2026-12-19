@@ -7,8 +7,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
 from tests.unit.test_compute_autoscale import HostPool, Repository, autoscaler, runtime
 
@@ -35,7 +33,7 @@ EFFECTIVE = {
     "flavor": "baremetal",
     "public_network": "public",
     "ssh_username": "cc",
-    "ssh_public_key": "",
+    "ssh_connection_id": "",
 }
 
 
@@ -64,7 +62,7 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
         "network": "sharednet1",
         "public_network": "public",
         "ssh_username": "cc",
-        "ssh_public_key": "",
+        "ssh_connection_id": "",
     }
 
     saved = await client.put(DEFAULTS, headers=ADMIN, json=SAVED)
@@ -92,7 +90,7 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
         # Longer than an SSH connection's user may be: every lease would be
         # created and billed, then the node refused.
         {"ssh_username": "u" * 65},
-        {"ssh_public_key": "ssh-ed25519 not-a-real-key"},
+        {"ssh_connection_id": "k" * 129},
     ],
 )
 async def test_invalid_chameleon_defaults_are_refused_and_the_saved_ones_kept(compute_api, invalid):
@@ -103,14 +101,12 @@ async def test_invalid_chameleon_defaults_are_refused_and_the_saved_ones_kept(co
     refused = await client.put(DEFAULTS, headers=ADMIN, json={**SAVED, **invalid})
 
     assert refused.status_code == 422
-    assert "not-a-real-key" not in refused.text
     assert repo.defaults["chameleon"] == EFFECTIVE
 
 
 async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_out(compute_api):
     client, repo, app = compute_api
     _with_chameleon(app)
-    assert (await client.put(DEFAULTS, headers=ADMIN, json=SAVED)).status_code == 200
     account = await client.post(
         "/admin/agent/compute-connections",
         headers=ADMIN,
@@ -132,6 +128,8 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
         "status": "unverified",
         "revision": 1,
     }
+    saved = {**SAVED, "ssh_connection_id": "node-key"}
+    assert (await client.put(DEFAULTS, headers=ADMIN, json=saved)).status_code == 200
 
     response = await client.post(
         "/admin/agent/servers",
@@ -142,14 +140,16 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
             "provider_id": "chameleon",
             "mode": "provision",
             "connection_id": account.json()["connection"]["id"],
-            "ssh_connection_id": "node-key",
             "configuration": {"duration": 6, "image": "CC-Ubuntu24.04"},
             "deployment_profile": "kata",
         },
     )
 
     assert response.status_code == 202, response.text
-    configuration = next(iter(repo.allocations.values()))["configuration"]
+    allocation = next(iter(repo.allocations.values()))
+    # The server signs in with the one key the defaults name.
+    assert allocation["ssh_connection_id"] == "node-key"
+    configuration = allocation["configuration"]
     assert configuration["duration"] == 6
     assert configuration["image"] == "CC-Ubuntu24.04"
     assert configuration["node_types"] == SAVED["node_types"]
@@ -229,19 +229,7 @@ async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(comput
         key: SAVED[key] for key in ("node_types", "image", "network")
     }
 
-    assert "ssh_public_key" not in saved
-    extra_key = (
-        ed25519.Ed25519PrivateKey.generate()
-        .public_key()
-        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
-        .decode()
-    )
-    changed = {
-        **SAVED,
-        "node_types": ["compute_icelake_r650"],
-        "image": "CC-Ubuntu24.04",
-        "ssh_public_key": extra_key,
-    }
+    changed = {**SAVED, "node_types": ["compute_icelake_r650"], "image": "CC-Ubuntu24.04"}
     assert (await client.put(DEFAULTS, headers=ADMIN, json=changed)).status_code == 200
 
     # Defaults changed later reach neither the saved policy nor a lease it queues.
@@ -252,4 +240,3 @@ async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(comput
     (queued,) = leases.scale_ups
     for snapshot in (queued["allocation"], queued["parameters"]):
         assert {key: snapshot["configuration"][key] for key in saved} == saved
-        assert "ssh_public_key" not in snapshot["configuration"]

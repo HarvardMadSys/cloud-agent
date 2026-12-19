@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-import type { ComputeField, ComputeProvider } from '@/lib/api/compute';
+import type { ComputeConnection, ComputeField, ComputeProvider } from '@/lib/api/compute';
 
 import { CREDENTIALS_SETUP, providerSettingsSection } from './ComputeCredentials';
 import { buttonClass } from './compute-ui';
@@ -10,6 +10,32 @@ function shown(field: ComputeField): string {
   const value = field.default;
   if (Array.isArray(value)) return value.join(', ');
   return value === undefined || value === null ? '' : String(value).trim();
+}
+
+/**
+ * The one SSH key every new server of this provider signs in with, named in its
+ * defaults, as a setting Add server shows: none for a provider without one, or
+ * for a resource only tracked.
+ */
+export function signInKey(
+  provider: ComputeProvider | undefined,
+  connections: ComputeConnection[],
+  observeOnly: boolean,
+): { field: ComputeField | null; key: ComputeConnection | undefined } {
+  if (!provider?.requires_ssh_connection || observeOnly) return { field: null, key: undefined };
+  const key = connections.find(
+    (item) => item.provider_id === 'existing_ssh' && item.id === provider.ssh_connection_id,
+  );
+  return {
+    field: {
+      key: 'ssh_connection_id',
+      label: 'Sign-in SSH key',
+      type: 'text',
+      required: true,
+      default: key?.name ?? '',
+    },
+    key,
+  };
 }
 
 /** The required settings this server needs that Settings has left blank. */

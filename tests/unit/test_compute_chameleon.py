@@ -784,14 +784,12 @@ async def test_attach_observes_an_existing_lease_without_changing_it(site, provi
 
 
 def test_user_data_refuses_a_token_that_could_reach_a_shell():
-    provider = ChameleonProvider(resolver=Resolver())
-    parsed = ChameleonConfig.model_validate(provider.validate_config("provision", PROVISION))
     bad = NodeRegistration(
         url="https://agent.example.org/v1/compute/node-registrations",
         token=SecretStr("x" * 40 + "'; reboot"),
     )
     with pytest.raises(ProviderError):
-        user_data(parsed, bad)
+        user_data(bad)
 
 
 def test_blazar_dates_are_utc():

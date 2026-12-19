@@ -24,6 +24,9 @@ vi.mock('@/lib/api/compute', () => ({
 import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import type { ComputeConnection } from '@/lib/api/compute';
+
 import CloudLabSettings from './CloudLabSettings';
 
 const getDefaults = vi.mocked(getCloudLabDefaults);
@@ -35,7 +38,7 @@ const defaults = {
   profile_project: 'cloud-agent',
   profile_name: 'kata-node',
   ssh_username: 'researcher',
-  ssh_public_key: '',
+  ssh_connection_id: '',
   node_types: ['r6615', 'c6620', 'r650', 'r6525', 'c6525-100g', 'c6525-25g'],
   node_type_binding: 'phystype',
 };
@@ -79,9 +82,11 @@ describe('admin CloudLab settings', () => {
     expect(screen.getByLabelText('Template project')).toBeVisible();
     expect(screen.getByLabelText('Template name')).toBeVisible();
     expect(screen.getByLabelText('CloudLab SSH user')).toBeVisible();
-    expect(screen.getByLabelText('CloudLab SSH public key')).toBeVisible();
+    expect(screen.getByLabelText('CloudLab sign-in SSH key')).toHaveTextContent(
+      'No SSH key is saved yet',
+    );
     expect(screen.getByLabelText('Node type profile parameter')).toBeVisible();
-    expect(screen.getByLabelText('CloudLab SSH public key')).toHaveValue('');
+    expect(screen.queryByText('SSH public key')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
   });
 
@@ -141,37 +146,22 @@ describe('admin CloudLab settings', () => {
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
   });
 
-  it('saves an SSH public key for the CloudLab SSH user', async () => {
-    const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTheFormOnly researcher';
-    const updated = { ...defaults, ssh_public_key: publicKey };
+  it('saves the one saved SSH key new servers sign in with', async () => {
+    const keys = [
+      { id: 'key-a', name: 'Lab key', provider_id: 'existing_ssh' },
+      { id: 'key-b', name: 'Spare key', provider_id: 'existing_ssh' },
+    ] as ComputeConnection[];
+    const updated = { ...defaults, ssh_connection_id: 'key-b' };
     saveDefaults.mockResolvedValue({ defaults: updated });
-    render(<CloudLabSettings />);
+    render(<CloudLabSettings sshKeys={keys} />);
 
     await screen.findByLabelText('CloudLab project');
-    fireEvent.change(screen.getByLabelText('CloudLab SSH public key'), {
-      target: { value: publicKey },
-    });
+    const picker = screen.getByLabelText('CloudLab sign-in SSH key');
+    expect(optionNames(picker)).toEqual(['Select a saved SSH key', 'Lab key', 'Spare key']);
+    chooseOption(picker, 'Spare key');
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
-  });
-
-  it('keeps an invalid SSH public key visible with its error', async () => {
-    render(<CloudLabSettings />);
-
-    const project = await screen.findByLabelText('CloudLab project');
-    fireEvent.change(project, { target: { value: 'next-project' } });
-    fireEvent.change(screen.getByLabelText('CloudLab SSH public key'), {
-      target: { value: 'not-a-key' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'SSH public key must be one OpenSSH public key.',
-    );
-    expect(screen.getByLabelText('CloudLab SSH public key')).toBeVisible();
-    expect(screen.getByLabelText('CloudLab SSH public key')).toHaveValue('not-a-key');
-    expect(saveDefaults).not.toHaveBeenCalled();
   });
 
   it('saves edited defaults and uses the returned values', async () => {

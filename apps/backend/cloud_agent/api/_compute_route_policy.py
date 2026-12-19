@@ -50,6 +50,11 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         "SSH key, for a setup still being prepared and for the next run; run "
         "Configure automatically with another key first.",
     ),
+    ConflictCode.DEFAULTS_CONNECTION_IN_USE: (
+        409,
+        "New CloudLab or Chameleon servers sign in with this SSH key; choose another "
+        "key under their defaults in Settings → Compute first.",
+    ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: (
         409,
         "This resource already belongs to a managed allocation.",

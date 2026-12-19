@@ -263,7 +263,10 @@ describe('adding an existing SSH server', () => {
 
 describe('adding a CloudLab server', () => {
   const setting = { setting: true, required: true, type: 'text' } as const;
-  const cloudLab = (profileName: string): ComputeCatalog => ({
+  const cloudLab = (
+    profileName: string,
+    signInKey: string | null = 'ssh-account',
+  ): ComputeCatalog => ({
     ...catalog,
     providers: [
       ...catalog.providers,
@@ -273,6 +276,7 @@ describe('adding a CloudLab server', () => {
         modes: ['provision', 'attach'],
         capabilities: { import: true },
         requires_ssh_connection: true,
+        ssh_connection_id: signInKey,
         fields: [
           { ...setting, key: 'project', label: 'CloudLab project', default: 'research' },
           {
@@ -326,10 +330,10 @@ describe('adding a CloudLab server', () => {
     provider_id: 'cloudlab',
     configuration: {},
   };
-  function renderCloudLab(profileName = 'worker') {
+  function renderCloudLab(profileName = 'worker', signInKey: string | null = 'ssh-account') {
     render(
       <AddComputeServer
-        catalog={cloudLab(profileName)}
+        catalog={cloudLab(profileName, signInKey)}
         connections={[...connections, account]}
         onOperation={vi.fn()}
       />,
@@ -340,9 +344,12 @@ describe('adding a CloudLab server', () => {
   it('shows what Settings set up and sends none of it, so the control plane fills it', async () => {
     renderCloudLab();
     const saved = screen.getByRole('region', { name: 'CloudLab settings' });
-    for (const text of ['research', 'worker', 'r650, r6525', 'researcher']) {
+    for (const text of ['research', 'worker', 'r650, r6525', 'researcher', 'Lab key']) {
       expect(saved).toHaveTextContent(text);
     }
+    // The one key Settings names: no SSH key is chosen here.
+    expect(screen.queryByRole('region', { name: 'SSH access' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Select…')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
       'href',
       '/admin/settings?tab=compute#compute-setting-cloudlab',
@@ -357,11 +364,41 @@ describe('adding a CloudLab server', () => {
         expect.objectContaining({
           provider_id: 'cloudlab',
           connection_id: 'cloudlab-account',
-          ssh_connection_id: 'ssh-account',
           configuration: { duration: 4 },
         }),
       ),
     );
+    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty(
+      'ssh_connection_id',
+    );
+  });
+
+  it('points to Settings when no sign-in SSH key is set, and needs none to only track', () => {
+    renderCloudLab('worker', null);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Set Sign-in SSH key under CloudLab defaults in Settings → Compute before adding this server.',
+    );
+    expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Only track this resource/ }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
+  });
+
+  it('warns when new nodes check host keys the sign-in SSH key does not hold', () => {
+    render(
+      <AddComputeServer
+        catalog={cloudLab('worker')}
+        connections={[{ ...connections[0], configuration: {} }, account]}
+        onOperation={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
+    expect(
+      screen.getByText(
+        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
+      ),
+    ).toBeVisible();
   });
 
   it('points to Settings for a required value left blank, only where this server needs it', () => {
@@ -400,6 +437,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
         modes: ['provision', 'attach'],
         capabilities: {},
         requires_ssh_connection: true,
+        ssh_connection_id: 'ssh-account',
         fields: [
           {
             key: 'duration',
@@ -436,7 +474,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
   );
   fireEvent.click(screen.getByRole('radio', { name: /Chameleon/ }));
   const settings = screen.getByRole('region', { name: 'Chameleon settings' });
-  for (const text of ['CC-Ubuntu24.04', 'sharednet1', 'cc'])
+  for (const text of ['CC-Ubuntu24.04', 'sharednet1', 'cc', 'Lab key'])
     expect(settings).toHaveTextContent(text);
   expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
     'href',

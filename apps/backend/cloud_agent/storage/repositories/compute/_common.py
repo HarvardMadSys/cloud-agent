@@ -35,6 +35,10 @@ _JSON_FIELDS = {
 }
 _JSON_ARRAY_FIELDS = {"slot_status"}
 
+#: Providers whose saved defaults name the SSH key every new server signs in
+#: with, at ``ssh_connection_id``.
+SIGN_IN_KEY_PROVIDERS = ("cloudlab", "chameleon")
+
 
 def _row(row: Any) -> dict[str, Any]:
     if row is None:
