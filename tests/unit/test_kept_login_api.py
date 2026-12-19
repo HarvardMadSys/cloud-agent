@@ -198,26 +198,32 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
 class _Host:
     """A sandbox manager holding a chat's new sign-in, or none."""
 
-    def __init__(self, answer: dict[str, Any], *, mark_fails: bool = False) -> None:
+    def __init__(self, answer: dict[str, Any], *, give_back_fails: bool = False) -> None:
         self.answer = answer
-        self.mark_fails = mark_fails
+        self.give_back_fails = give_back_fails
         self.calls: list[dict[str, Any]] = []
 
     async def new_sign_in(self, thread_id: str, **values: Any) -> dict[str, Any]:
         self.calls.append({"thread_id": thread_id, **values})
-        if values.get("mark") is None:
+        if values.get("give_back") is None:
             return self.answer
-        if self.mark_fails:
+        if self.give_back_fails:
             raise SandboxManagerError(503, "unavailable")
         return {"changed": False}
 
 
+class _FailingLogins(_Logins):
+    async def keep_owner_login(self, **values: Any) -> str:
+        raise ConnectionError("the database went away mid-commit")
+
+
 _CHAT = {"user_id": "owner", "job_id": "ajob_1", "thread_id": "athr_1", "slot_id": 2}
+_TAKE = {"thread_id": "athr_1", "runtime_id": "codex", "slot_id": 2}
 _NEW = {"changed": True, "content": _CONTENT, "digest": _DIGEST}
 
 
 @pytest.mark.asyncio
-async def test_a_terminal_sign_in_is_kept_at_once_and_its_chat_marked(deployment) -> None:
+async def test_a_terminal_sign_in_is_kept_at_once_marked_as_it_is_taken(deployment) -> None:
     # Not offered: the chat is not even read.
     host, logins = _Host(_NEW), _Logins()
     assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
@@ -227,30 +233,38 @@ async def test_a_terminal_sign_in_is_kept_at_once_and_its_chat_marked(deployment
     (stored,) = logins.owner_kept
     assert (stored["user_id"], stored["job_id"], stored["digest"]) == ("owner", "ajob_1", _DIGEST)
     assert kept_login_cipher(_KEY).decrypt(stored["ciphertext"]) == _CONTENT
-    read, mark = host.calls
-    assert read == {"thread_id": "athr_1", "runtime_id": "codex", "slot_id": 2}
-    assert mark == {**read, "mark": _DIGEST}
-    # A mark that fails leaves it kept: the next turn's end marks it.
-    failing = _Host(_NEW, mark_fails=True)
-    assert await keep_terminal_sign_in(_Store(_Logins()), failing, runtime="codex", **_CHAT)
+    # The host marked the chat as it handed the sign-in over: nothing more to send.
+    assert host.calls == [_TAKE]
 
 
 @pytest.mark.asyncio
-async def test_a_terminal_sign_in_not_taken_is_left_to_the_turns_end(deployment) -> None:
+async def test_a_terminal_sign_in_certainly_not_stored_is_given_back(deployment) -> None:
     deployment(_offered())
-    # No new sign-in in the chat: nothing is stored or marked.
+    # No new sign-in in the chat: nothing is stored or given back.
     host, logins = _Host({"changed": False}), _Logins()
     assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
-    assert logins.owner_kept == [] and len(host.calls) == 1
-    # Not stored (not the owner's job, say): the chat stays marked new.
-    host, logins = _Host(_NEW), _Logins(outcome="lease_lost")
-    assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
-    assert len(host.calls) == 1
-    # Not a whole login: never stored.
-    torn = _Host({"changed": True, "content": encode_login(_FILE[:20])})
+    assert logins.owner_kept == [] and host.calls == [_TAKE]
+    # Not stored (not the owner's job, say): marked new again, for the turn's end.
+    host = _Host(_NEW)
+    assert not await keep_terminal_sign_in(
+        _Store(_Logins(outcome="lease_lost")), host, runtime="codex", **_CHAT
+    )
+    assert host.calls == [_TAKE, {**_TAKE, "give_back": _DIGEST}]
+    # Not a whole login: never stored, and given back.
+    torn = _Host({"changed": True, "content": encode_login(_FILE[:20]), "digest": "e" * 64})
     logins = _Logins()
     assert not await keep_terminal_sign_in(_Store(logins), torn, runtime="codex", **_CHAT)
-    assert logins.owner_kept == []
+    assert logins.owner_kept == [] and torn.calls[-1]["give_back"] == "e" * 64
+    # A give-back that fails is only logged.
+    failing = _Host(_NEW, give_back_fails=True)
+    assert not await keep_terminal_sign_in(
+        _Store(_Logins(outcome="lease_lost")), failing, runtime="codex", **_CHAT
+    )
+    # A store that may have committed keeps its mark: the chat's next start decides.
+    host = _Host(_NEW)
+    with pytest.raises(ConnectionError):
+        await keep_terminal_sign_in(_Store(_FailingLogins()), host, runtime="codex", **_CHAT)
+    assert host.calls == [_TAKE]
     # Never for an agent whose vendor forbids keeping it.
     deployment(_offered("claude-code"))
     host = _Host(_NEW)

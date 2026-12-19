@@ -567,19 +567,20 @@ class SandboxManagerClient:
         )
 
     async def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
     ) -> dict[str, Any]:
-        """The sign-in the owner just made in a chat's Terminal, or mark it once kept.
+        """Take the sign-in the owner just made in a chat's Terminal, or give it back.
 
-        Without ``mark``: ``changed`` and, when the chat holds a new sign-in,
-        its login file (``content``, base64) and ``digest``. The answer is the
-        owner's credential: never log it.
+        Without ``give_back``: ``changed`` and, when the chat holds a new
+        sign-in, its login file (``content``, base64) and ``digest``; the chat
+        is marked with it as it is taken. With it: the chat is marked new
+        again. The answer is the owner's credential: never log it.
         """
         return await self._shared_sandbox_request(
             "POST",
             thread_id,
             "new-sign-in",
-            json={"runtime_id": runtime_id, "slot_id": slot_id, "mark": mark},
+            json={"runtime_id": runtime_id, "slot_id": slot_id, "give_back": give_back},
             timeout=60,
         )
 

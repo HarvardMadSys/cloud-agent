@@ -503,9 +503,15 @@ export function TerminalWorkspace({
       onSignedIn?.();
       return;
     }
+    // Reported only to the chat whose sign-in it was: not after a move to
+    // another chat, nor once this tab has gone.
+    const requestWorkspace = currentWorkspaceRef.current;
+    const generation = workspaceGenerationRef.current;
     void keepAgentSignIn(jobIdRef.current)
       .catch(() => false)
-      .then(() => onSignedIn?.());
+      .then(() => {
+        if (requestIsCurrent(requestWorkspace, generation)) onSignedIn?.();
+      });
   }
 
   function exited(terminalId: string, exitCode: number) {

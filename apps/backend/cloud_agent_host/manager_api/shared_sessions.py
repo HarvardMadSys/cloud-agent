@@ -283,7 +283,7 @@ class SharedSessionRoutes:
     async def shared_new_sign_in(
         self, thread_id: str, body: SharedNewSignInRequest
     ) -> dict[str, Any]:
-        """Copy out the sign-in the owner just made in a member's Terminal, or mark it kept.
+        """Take the sign-in the owner just made in a member's Terminal, or give it back.
 
         The answer carries the owner's credential: only the control plane
         asks, once the chat's sign-in terminal succeeded, to keep it for the
@@ -296,7 +296,7 @@ class SharedSessionRoutes:
                 thread_id,
                 runtime_id=body.runtime_id,
                 slot_id=body.slot_id,
-                mark=body.mark,
+                give_back=body.give_back,
             )
         except (SandboxError, ValueError) as exc:
             raise supervisor_error(exc) from exc

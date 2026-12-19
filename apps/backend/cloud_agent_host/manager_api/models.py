@@ -313,18 +313,18 @@ class SharedKeptLoginRequest(SharedLeaseRequest):
 
 
 class SharedNewSignInRequest(BaseModel):
-    """Take the sign-in the owner just made in a chat's Terminal, or mark it once kept.
+    """Take the sign-in the owner just made in a chat's Terminal, or give it back.
 
     No lease: the control plane asks once the chat's sign-in terminal
-    succeeded. Without ``mark``: the member's login, only when it is a new
-    sign-in. With it: the copy's SHA-256 becomes the member's marker, only
-    while its login is still that sign-in.
+    succeeded. Without ``give_back``: the member's login, only when it is a
+    new sign-in, marked with its SHA-256 as it is taken. With it: the copy
+    the control plane certainly did not store, marked new again.
     """
 
     model_config = ConfigDict(extra="forbid")
     runtime_id: str = Field(..., min_length=1, max_length=64)
     slot_id: int = Field(..., ge=0, le=127)
-    mark: str | None = Field(None, pattern=DIGEST_PATTERN)
+    give_back: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
 class SharedNativeMemoriesRequest(SharedLeaseRequest):

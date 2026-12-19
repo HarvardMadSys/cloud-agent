@@ -178,7 +178,7 @@ async def keep_new_sign_in(
 
 class _NewSignInSource(Protocol):
     async def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
     ) -> dict[str, Any]: ...
 
 
@@ -196,17 +196,21 @@ async def keep_terminal_sign_in(
 
     The moment the sign-in terminal succeeds, rather than at the end of the
     chat's next turn, so the owner's other chats start with it at once. Only
-    a new sign-in is taken from the chat; once it is stored, the chat is
-    marked with it, as a turn's end would. Where that mark fails, the chat
-    still holds it as new, and the next turn's end gives it again, which
-    changes nothing. Raises the sandbox manager's error when the chat cannot
-    be read.
+    a new sign-in is taken from the chat, and the host marks the chat with it
+    as it is taken, before it is stored, as a turn's end marks a new sign-in
+    before it gives it: a refresh of it is then always sent with this copy as
+    its base, and never lands over a Forget. A copy certainly not stored (not
+    the owner's job, nothing kept, not a whole login) is given back, marked
+    new again, for the chat's next turn's end. One whose store failed
+    otherwise keeps its mark, and the chat's next start restores the kept
+    sign-in, renews it or drops it. Raises the sandbox manager's error when
+    the chat cannot be read.
     """
     if not keeps_sign_in(runtime):
         return False
     answer = await sandbox_manager.new_sign_in(thread_id, runtime_id=runtime, slot_id=slot_id)
-    content = answer.get("content")
-    if not answer.get("changed") or not isinstance(content, str):
+    content, digest = answer.get("content"), answer.get("digest")
+    if not answer.get("changed") or not isinstance(content, str) or not isinstance(digest, str):
         return False
     try:
         outcome = await keep_new_sign_in(
@@ -214,17 +218,16 @@ async def keep_terminal_sign_in(
         )
     except ValueError:
         logger.warning("agent_kept_sign_in_invalid", extra={"runtime": runtime})
-        return False
-    if outcome != "kept":
-        return False
-    digest = login_digest(decode_login(content))
+        outcome = None
+    if outcome == "kept":
+        return True
     try:
         await sandbox_manager.new_sign_in(
-            thread_id, runtime_id=runtime, slot_id=slot_id, mark=digest
+            thread_id, runtime_id=runtime, slot_id=slot_id, give_back=digest
         )
-    except SandboxManagerError:  # the next turn's end marks it; it is kept already
-        logger.warning("agent_kept_sign_in_unmarked", extra={"runtime": runtime})
-    return True
+    except SandboxManagerError:
+        logger.warning("agent_kept_sign_in_not_given_back", extra={"runtime": runtime})
+    return False
 
 
 async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, Any]]:

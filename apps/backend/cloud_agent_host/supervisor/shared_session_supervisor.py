@@ -597,16 +597,16 @@ class SharedChatSessionSupervisor:
         return self._sessions.kept_login(thread_id, token, mark=mark)
 
     def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
     ) -> KeptLoginCopy | None:
-        """The sign-in the owner just made in a member's Terminal; or mark it once kept."""
+        """Take the sign-in the owner just made in a member's Terminal; or give it back."""
         return take_new_sign_in(
             self._state,
             self._manager,
             thread_id,
             runtime_id=runtime_id,
             slot_id=slot_id,
-            mark=mark,
+            give_back=give_back,
         )
 
     def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:

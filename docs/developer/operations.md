@@ -3568,11 +3568,12 @@ it, and Meta's written permission comes first.
    chat's member, only while the chat's marker says it is a new sign-in:
    Codex's and Grok Build's `auth.json`, or Muse Code's `muse/auth.json`, in
    the chat's login directory, as a regular file of at most 64 KiB, and nothing
-   else there. The control plane keeps one copy per owner and agent, encrypted
-   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain, and then
-   marks the chat with it. A sign-in this does not reach (the page was closed,
-   or the host did not answer) is sent at the end of the chat's next turn,
-   while the turn still holds its lease.
+   else there. The host marks the chat with the file's SHA-256 as it hands it
+   over, and the control plane keeps one copy per owner and agent, encrypted
+   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A copy it
+   certainly did not store is marked new again. A sign-in this does not reach
+   (the page was closed, or the host did not answer) is sent at the end of the
+   chat's next turn, while the turn still holds its lease.
 2. A later turn of any of the owner's chats on the agent carries the copy to
    its host, which writes it into that chat's login directory, as the chat's
    member, before the status check and the CLI start. The chat starts signed

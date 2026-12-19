@@ -18,8 +18,8 @@ log:
 - :func:`take_new_sign_in`, the moment the owner's sign-in in the chat's
   Terminal succeeds, with no turn and no lease: the control plane takes the
   new sign-in, and only a new one, so the owner's other chats start with it
-  at once; once it is kept, the chat is marked with it, only while its login
-  is still that sign-in.
+  at once. The chat is marked with it as it is taken, and marked new again
+  where the control plane certainly did not store it.
 
 Only the vendor's one login file is read or written
 (``SubscriptionVendor.kept_login_file``), and only as a regular file no larger
@@ -110,20 +110,34 @@ _READ = (
     'test "$(stat -c %s -- "$file")" -le "$max" || exit 3; '
     'printf "%s\\n" "$mark"; exec cat -- "$file"'
 )
-# The marker, only while the chat still holds the new sign-in it was taken
-# from: marked new, with the login file whose SHA-256 is given. A sign-in
-# made again meanwhile, or a turn's end that gave this one first, is left
-# as it is.
-_MARK_NEW = (
-    'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; umask 077; '
-    'test -d "$login" && test ! -L "$login" || exit 0; '
-    'test -f "$marker" && test ! -L "$marker" || exit 0; '
-    'test "$(head -c 64 -- "$marker" | tr -cd 0-9a-z)" = new || exit 0; '
-    'test -f "$file" && test ! -L "$file" || exit 0; '
-    'current=$(sha256sum < "$file"); test "${current%% *}" = "$digest" || exit 0; '
+# A new sign-in taken to be kept, marked with its SHA-256 before the control
+# plane stores it: only while the chat still holds it, marked new, as a
+# regular file no larger than a login can be. Exit 5, leaving everything as
+# it is, when it is not that sign-in any more: made again, refreshed, or
+# given by a turn's end meanwhile.
+_TAKE_NEW = (
+    'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; max="$5"; '
+    "umask 077; "
+    'test -d "$login" && test ! -L "$login" || exit 5; '
+    'test -f "$marker" && test ! -L "$marker" || exit 5; '
+    'test "$(head -c 64 -- "$marker" | tr -cd 0-9a-z)" = new || exit 5; '
+    'test -f "$file" && test ! -L "$file" || exit 5; '
+    'test "$(stat -c %s -- "$file")" -le "$max" || exit 5; '
+    'current=$(sha256sum < "$file"); test "${current%% *}" = "$digest" || exit 5; '
     'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
     'printf "%s" "$digest" > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
 )
+# A taken sign-in the control plane certainly did not store: marked new
+# again, only while the chat's marker is still the SHA-256 it was taken with.
+_GIVE_BACK = (
+    'set -eu; login="$1"; marker="$login/$2"; digest="$3"; umask 077; '
+    'test -d "$login" && test ! -L "$login" || exit 0; '
+    'test -f "$marker" && test ! -L "$marker" || exit 0; '
+    'test "$(head -c 64 -- "$marker" | tr -cd 0-9a-f)" = "$digest" || exit 0; '
+    'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
+    'printf new > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
+)
+_CHANGED = 5
 _NO_LOGIN = 3
 _OWN_LOGIN = 4
 
@@ -334,17 +348,22 @@ def take_new_sign_in(
     *,
     runtime_id: str,
     slot_id: int,
-    mark: str | None = None,
+    give_back: str | None = None,
 ) -> KeptLoginCopy | None:
-    """The sign-in the owner just made in a chat's Terminal; or mark it once it is kept.
+    """Take the sign-in the owner just made in a chat's Terminal, to keep it; or give it back.
 
     No lease: like the sign-in terminal, this runs between turns or during
     one, as the chat's member, in the login dir the terminal wrote. Only a
-    new sign-in is read, never a refresh of a kept one, which only a turn's
-    end gives, nor the chat's own. ``mark`` (the copy's SHA-256) becomes the
-    chat's marker only while its login is still that new sign-in. Raises
-    :class:`SandboxError` when the chat is no member here, or no longer at
-    ``slot_id``.
+    new sign-in is taken, never a refresh of a kept one, which only a turn's
+    end gives, nor the chat's own. Taking it marks the chat with its SHA-256
+    before the control plane stores it, as a turn's end marks a new sign-in
+    before it gives it: a refresh of it is then always sent with that copy
+    as its base, so it never lands over a Forget made meanwhile. ``None``
+    when the chat holds no new sign-in, or no longer the one read.
+    ``give_back`` (the taken copy's SHA-256): the control plane certainly
+    did not store it, so the chat is marked new again, only while its marker
+    is still that SHA-256. Raises :class:`SandboxError` when the chat is no
+    member here, or no longer at ``slot_id``.
     """
     from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 
@@ -354,30 +373,52 @@ def take_new_sign_in(
             raise SandboxError("the chat's agent is no longer where its sign-in was made")
         spec = group.spec
     uid, gid = MEMBER_UID_BASE + slot_id, manager.backend.gid
-    if mark is None:
-        return read_kept_login(
+    login_dir = member_login_dir(slot_id, thread_id)
+    if give_back is not None:
+        if _DIGEST.fullmatch(give_back.encode("ascii")) is None:
+            raise ValueError("a kept sign-in's marker is its SHA-256")
+        result = _step(
             manager,
             spec,
-            runtime_id=runtime_id,
-            slot_id=slot_id,
-            thread_id=thread_id,
+            _GIVE_BACK,
+            [login_dir, KEPT_LOGIN_MARKER, give_back],
             user_uid=uid,
             user_gid=gid,
-            new_only=True,
         )
-    if _DIGEST.fullmatch(mark.encode("ascii")) is None:
-        raise ValueError("a kept sign-in's marker is its SHA-256")
+        if result.returncode != 0:
+            raise SandboxError("the chat's new sign-in could not be marked new again")
+        return None
+    copy = read_kept_login(
+        manager,
+        spec,
+        runtime_id=runtime_id,
+        slot_id=slot_id,
+        thread_id=thread_id,
+        user_uid=uid,
+        user_gid=gid,
+        new_only=True,
+    )
+    if copy is None:
+        return None
     result = _step(
         manager,
         spec,
-        _MARK_NEW,
-        [member_login_dir(slot_id, thread_id), _login_file(runtime_id), KEPT_LOGIN_MARKER, mark],
+        _TAKE_NEW,
+        [
+            login_dir,
+            _login_file(runtime_id),
+            KEPT_LOGIN_MARKER,
+            copy.digest,
+            str(KEPT_LOGIN_MAX_BYTES),
+        ],
         user_uid=uid,
         user_gid=gid,
     )
+    if result.returncode == _CHANGED:
+        return None
     if result.returncode != 0:
-        raise SandboxError("the chat's kept sign-in could not be marked")
-    return None
+        raise SandboxError("the chat's new sign-in could not be marked")
+    return copy
 
 
 __all__ = [
