@@ -249,7 +249,13 @@ def test_a_member_starts_only_once_its_own_cli_says_it_is_signed_in(vendor) -> N
     if vendor.status:
         status = ["cli", *vendor.status]
     elif vendor.login_file_env:
-        status = ["/bin/sh", "-c", 'test -s "$1" || exit 79', "sh", f"{login_dir}/auth.json"]
+        status = [
+            "/bin/sh",
+            "-c",
+            'test -f "$1" && test -s "$1" || exit 79',
+            "sh",
+            f"{login_dir}/auth.json",
+        ]
     else:
         status = ["true"]
     assert call["argv"][-len(status) :] == status
@@ -505,7 +511,14 @@ def test_grok_build_has_its_login_put_in_place_and_its_session_says_the_rest() -
     launched = require_signed_in(manager, SimpleNamespace(), **arguments)  # type: ignore[arg-type]
     (call,) = manager.calls
     login_file = f"/run/agent-members/2/logins/{_KEY}/auth.json"
-    assert call["argv"][-6:] == ["--", "/bin/sh", "-c", 'test -s "$1" || exit 79', "sh", login_file]
+    assert call["argv"][-6:] == [
+        "--",
+        "/bin/sh",
+        "-c",
+        'test -f "$1" && test -s "$1" || exit 79',
+        "sh",
+        login_file,
+    ]
     assert launched["GROK_AUTH_PATH"] == login_file
     assert "XAI_API_KEY" not in launched
     # A place that cannot be put in order is the sandbox's failure, not a sign-in.

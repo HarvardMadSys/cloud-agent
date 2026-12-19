@@ -214,3 +214,61 @@ def test_a_tree_that_cannot_be_left_does_not_change_how_the_turn_ends(monkeypatc
     assert turn.result == 2
     assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
     assert turn.supervisor.abandon_shared.called
+
+
+def test_a_turn_that_lost_its_lease_leaves_no_tree(monkeypatch):
+    """Without the lease the container may be another activation's: nothing is written."""
+    from cloud_agent_host.claimed_job import LeaseLost
+
+    def lose(_manager: Any, _supervisor: Any) -> None:
+        def probe(*_args: Any, **_kwargs: Any) -> Any:
+            raise LeaseLost("lease lost before prompt admission")
+
+        monkeypatch.setattr(shared_live_attempt, "probe_live_resident", probe)
+
+    turn = _run_turn(
+        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=lose
+    )
+
+    assert turn.result == 3
+    assert not turn.manager.write_prepared_workspace_marker.called
+
+
+def test_where_an_initial_archive_is_kept_no_marker_is_left(monkeypatch):
+    """That archive recovers the tree, and a marker beside it would never be taken."""
+    refuse = _refuse_resident(monkeypatch)
+
+    def archived(manager: Any, supervisor: Any) -> None:
+        refuse(manager, supervisor)
+        supervisor.capture_initial_archive.return_value = {"enabled": True, "stored": True}
+
+    turn = _run_turn(
+        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=archived
+    )
+
+    assert turn.result == 2
+    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
+    assert not turn.manager.write_prepared_workspace_marker.called
+
+
+def test_a_kept_tree_is_left_again_when_that_turn_also_ends_unadmitted(monkeypatch):
+    """Taken, still not signed in, so left once more for the turn after."""
+    refuse = _refuse_resident(monkeypatch)
+
+    def found_and_refused(manager: Any, supervisor: Any) -> None:
+        manager.read_prepared_workspace_marker.return_value = _payload()
+        refuse(manager, supervisor)
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_PINNED,
+        configure=found_and_refused,
+    )
+
+    assert turn.result == 2
+    assert turn.imported == []
+    (_spec, taken), _options = turn.manager.delete_prepared_workspace_marker.call_args
+    (_spec, left), _options = turn.manager.write_prepared_workspace_marker.call_args
+    assert taken == left == _payload()

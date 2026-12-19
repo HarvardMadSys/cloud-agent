@@ -408,6 +408,7 @@ class _SharedLiveAttempt:
         try:
             return self._run_stages()
         except LeaseLost:
+            self.workspace_prepared = False  # no marker without the lease
             self.failure_detail = "attempt lease lost during shared live execution"
             operation_profiling.finish(
                 self.measurement, outcome="lease_lost", failure_stage=self.stage
@@ -825,7 +826,6 @@ class _SharedLiveAttempt:
                 },
             )
         )
-        self.workspace_prepared = not self.has_context
 
     def _capture_initial_archive(self) -> None:
         # Source, setup, permissions, and uploaded files are complete, and
@@ -853,6 +853,8 @@ class _SharedLiveAttempt:
             or (archive_enabled is True and (archive_stored is True or pending))
         ):
             raise SandboxError("sandbox manager returned an invalid initial archive receipt")
+        # A stored initial archive is what recovers this tree; else the marker does.
+        self.workspace_prepared = archive_enabled is False
         self.control.append_event(
             NormalizedEvent(
                 "lifecycle",
@@ -1137,7 +1139,9 @@ class _SharedLiveAttempt:
                 process_generation=process_generation,
                 container_id=str(self.lease["container_id"]),
                 workspace_action=(
-                    "prepare"
+                    "keep_prepared"
+                    if self.kept_prepared
+                    else "prepare"
                     if not self.has_context
                     else ("base_import" if self.imported_base else "reuse")
                 ),
@@ -1406,7 +1410,7 @@ class _SharedLiveAttempt:
     def _abandon_before_finish(self, *, lost: bool, detail: str | None) -> None:
         if self.abandoned or self.settled:
             return
-        if self.workspace_prepared and not (lost or self.turn_admitted):
+        if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
             prepared_workspace.leave_from(self)  # still under the lease
         if (
             self.supervisor is not None

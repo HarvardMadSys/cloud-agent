@@ -283,7 +283,7 @@ def _status_argv(vendor: SubscriptionVendor, binary: str, login_dir: str) -> lis
     """What :func:`require_signed_in` runs once the login's place is in order.
 
     The CLI's own status command. Without one, for a CLI given its login file
-    (``login_file_env``), a test that the file is there and not empty, which
+    (``login_file_env``), a test that the file is there, a file and not empty, which
     exits :data:`_NO_LOGIN_FILE` when it is not; for any other, nothing.
     """
     if vendor.status:
@@ -292,7 +292,7 @@ def _status_argv(vendor: SubscriptionVendor, binary: str, login_dir: str) -> lis
         return [
             "/bin/sh",
             "-c",
-            f'test -s "$1" || exit {_NO_LOGIN_FILE}',
+            f'test -f "$1" && test -s "$1" || exit {_NO_LOGIN_FILE}',
             "sh",
             f"{login_dir}/{vendor.credential_files[0]}",
         ]

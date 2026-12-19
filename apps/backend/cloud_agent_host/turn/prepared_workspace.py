@@ -14,6 +14,9 @@ branch, the setup script it ran, and the installation snapshot the container
 holds. The chat's next first turn, in that same container, takes the marker
 (reads and removes it) and keeps the workspace when every one of those is what
 it would prepare itself; otherwise it prepares the workspace as before.
+Only where no initial archive is kept: where one is, the tree is that
+archive's to recover (``_resolve_initial_archive``), and no marker is left.
+And only while the turn holds its lease: a turn that lost it leaves none.
 
 Why the tree can be kept: no turn has reached the CLI. A turn whose prompt was
 admitted either settles, after which the chat's turns are follow-ups that never
