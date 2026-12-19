@@ -146,7 +146,7 @@ export default function ComputeSettings({
           <Section
             id={SETUP_SECTION}
             title="Server setup"
-            description="The control-plane machine, the sandbox network and the tunnels every server connects through. Required before any server can run sandboxes."
+            description="How servers connect to this node: its SSH account, the sandbox network and the tunnels. Required before any server can run sandboxes."
           >
             <ComputeSetup
               catalog={catalog}

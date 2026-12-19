@@ -237,14 +237,14 @@ application supplies the revision, environment and sandbox manager token,
 generates two tunnel keys per setup slot, and discovers the control-plane
 listener ports and Docker bridge. Supply these once:
 
-1. Add and validate a management SSH connection to the stable control-plane
-   machine, with its independently verified host key.
-2. Select it and confirm the machine's SSH address and user. The supported
-   control-plane deployer supplies the node's FQDN; override it with
-   `AGENT_CONTROL_PLANE_SSH_HOST` when SSH uses another address (other deployers
-   must supply it). Saved and pending setups take precedence. The machine needs
-   Python 3, passwordless `sudo`, nftables (`/usr/sbin/nft`), systemd and the
-   supported Docker Compose deployment.
+1. Add and validate an SSH key for this node, the one that serves the site and
+   runs the control plane, with its independently verified host key.
+2. Select it and enter its SSH user. Setup signs in at the deployment's address
+   for the node: the supported deployer supplies its FQDN, or
+   `AGENT_CONTROL_PLANE_SSH_HOST` (other deployers must supply it). **Different
+   SSH address or port** overrides it, open when none is known. Saved and pending
+   setups take precedence. The node needs Python 3, passwordless `sudo`, nftables
+   (`/usr/sbin/nft`), systemd and the supported Docker Compose deployment.
 3. Enter an approved private IPv4 pool for chat networks, a reachable DNS
    resolver outside it, and the protected infrastructure CIDRs. These depend on
    your network and need an administrator's decision.

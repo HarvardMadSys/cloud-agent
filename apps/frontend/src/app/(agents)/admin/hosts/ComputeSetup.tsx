@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { Select } from '@/components/ui/Select';
 import { config } from '@/config/env';
 import {
   createAutomaticComputeSetup,
@@ -25,13 +24,9 @@ import {
   revealInvalidControl,
 } from './compute-ui';
 
-import {
-  CredentialFields,
-  initialCredential,
-  NEW_CREDENTIAL,
-  saveNewCredential,
-} from './ComputeCredentials';
+import { initialCredential, NEW_CREDENTIAL, saveNewCredential } from './ComputeCredentials';
 import { coversHost } from './SshKeyFacts';
+import ThisNodeFields, { NEW_KEY_NAME } from './ThisNodeFields';
 
 const CREDENTIALS = [
   ['mcp.key', 'MCP tunnel private key'],
@@ -54,24 +49,21 @@ function AutomaticSetupIntro({
   hasConnections: boolean;
   canAddKey: boolean;
 }) {
-  const machines = 'control-plane machine';
   return (
     <>
       <p className="text-sm text-gray-600 dark:text-gray-300">
-        Select your {machines} and confirm the sandbox network. Cloud Agent uses its deployed
-        release, creates the Host environment and dedicated tunnel credentials, and configures the
-        connections automatically.
+        Servers connect to this node: the one that serves this site and runs its control plane.
+        Choose the SSH account setup signs in to it with and confirm the sandbox network. Cloud
+        Agent uses its deployed release, creates the Host environment and dedicated tunnel
+        credentials, and configures the connections automatically.
       </p>
       {!hasConnections && canAddKey && (
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          Add an SSH key for the {machines} below.
+          Add an SSH key for this node below.
         </p>
       )}
       <p className="text-sm text-gray-600 dark:text-gray-300">
-        Use SSH accounts with passwordless sudo on the stable machines.{' '}
-        {
-          'The control plane runs the main API and MCP listener. Owners provide their own inference connections.'
-        }
+        The account needs passwordless sudo. Owners provide their own inference connections.
       </p>
     </>
   );
@@ -150,9 +142,7 @@ function saveSetupIntent(saved: SavedAutomaticSetup | null) {
   }
 }
 
-const NEW_KEY_NAME = 'Control-plane key';
-
-// Automatic setup reaches the control-plane machine with a saved SSH key. Like
+// Automatic setup reaches this node with a saved SSH key. Like
 // Add server, it adds one in the form when none is saved, and asks for its
 // verified host keys too: setup refuses a key without them.
 function setupKeyProvider(catalog?: ComputeCatalog | null): ComputeProvider | undefined {
@@ -180,7 +170,7 @@ function keyChoice(
 const SETUP_ADDRESS = /^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/;
 
 /**
- * Why the saved key chosen cannot reach the control-plane machine yet. Setup
+ * Why the saved key chosen cannot reach this node yet. Setup
  * checks the machine against the verified host keys saved on the key, and
  * refuses a key without them, so say so before it is sent. A key whose host
  * keys may cover the machine (hashed or wildcard names) gets no warning, nor
@@ -193,7 +183,7 @@ function hostKeyWarning(
 ): string | null {
   if (!key?.host_keys || !address) return null;
   const fix =
-    'Setup checks the control-plane machine against them: add its host keys to the key under Accounts & SSH keys below.';
+    'Setup checks this node against them: add its host keys to the key under Accounts & SSH keys below.';
   if (!key.host_keys.length) {
     return key.unreadable_host_keys
       ? `None of the verified host keys on ${key.name} can be read. ${fix}`
@@ -303,6 +293,9 @@ function AutomaticComputeSetup({
   const [dnsServer, setDnsServer] = useState('');
   const [protectedCidrs, setProtectedCidrs] = useState('');
   const [slots, setSlots] = useState('2');
+  // Read once: the deployment named no address for this node, so the
+  // override that holds it starts open and stays as the administrator leaves it.
+  const [addressMissing, setAddressMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -322,6 +315,12 @@ function AutomaticComputeSetup({
           result.pending_request_id && result.defaults
             ? result.pending_request_id
             : saved?.request_id;
+        const address = (
+          parameters?.control.address ??
+          result.machine_defaults?.control.address ??
+          ''
+        ).trim();
+        setAddressMissing(!address);
         if (parameters) {
           setControl({ ...parameters.control, port: String(parameters.control.port) });
           setNetworkPool(parameters.chat_network_pool);
@@ -332,9 +331,8 @@ function AutomaticComputeSetup({
             intent.current = { signature: setupSignature(parameters), requestId };
             setPending(true);
           }
-        } else if (result.machine_defaults) {
-          const machines = result.machine_defaults;
-          setControl((current) => ({ ...current, address: machines.control.address }));
+        } else if (address) {
+          setControl((current) => ({ ...current, address }));
         }
         setStatus(result);
       })
@@ -441,70 +439,17 @@ function AutomaticComputeSetup({
         </div>
       )}
       <fieldset className="space-y-4" disabled={busy || !status?.available}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {([['Control-plane', control, setControl]] as const).map(([name, value, update]) => (
-            <fieldset className="space-y-3" key={name}>
-              <legend className="mb-2 text-sm font-semibold">{name} machine</legend>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{name} host address</span>
-                <input
-                  className={inputClass}
-                  required
-                  value={value.address}
-                  onChange={(event) => update({ ...value, address: event.target.value })}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{name} SSH username</span>
-                <input
-                  className={inputClass}
-                  required
-                  value={value.username}
-                  onChange={(event) => update({ ...value, username: event.target.value })}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{name} SSH key</span>
-                <Select
-                  className={inputClass}
-                  required
-                  value={choice}
-                  onValueChange={(next) => update({ ...value, connection_id: next })}
-                  options={[
-                    { value: '', label: 'Select the SSH key that signs in to this machine' },
-                    ...keyOptions,
-                  ]}
-                />
-              </label>
-              {choice === NEW_CREDENTIAL && sshProvider && (
-                <CredentialFields
-                  provider={sshProvider}
-                  value={newKey}
-                  onChange={setNewKey}
-                  suggestedName={NEW_KEY_NAME}
-                />
-              )}
-              {keyWarning && (
-                <p className="text-sm text-amber-700 dark:text-amber-300">{keyWarning}</p>
-              )}
-              <details>
-                <summary className="cursor-pointer text-sm">Custom SSH port</summary>
-                <label className="mt-3 block text-sm">
-                  <span className="mb-1 block font-medium">{name} SSH port</span>
-                  <input
-                    className={inputClass}
-                    type="number"
-                    min={1}
-                    max={65535}
-                    required
-                    value={value.port}
-                    onChange={(event) => update({ ...value, port: event.target.value })}
-                  />
-                </label>
-              </details>
-            </fieldset>
-          ))}
-        </div>
+        <ThisNodeFields
+          control={control}
+          onChange={setControl}
+          choice={choice}
+          keyOptions={keyOptions}
+          keyWarning={keyWarning}
+          sshProvider={sshProvider}
+          newKey={newKey}
+          onNewKeyChange={setNewKey}
+          addressMissing={addressMissing}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm">
             <span className="mb-1 block font-medium">Server setup capacity</span>

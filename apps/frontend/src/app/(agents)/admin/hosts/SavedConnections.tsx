@@ -185,9 +185,9 @@ function SshKeysIntro() {
   return (
     <>
       <p>
-        The private keys Cloud Agent signs in to machines with: the control-plane machine for Server
-        setup, and each server it sets up. Generate SSH key makes a new one here, so no private key
-        is pasted; Add SSH key saves one you already have.
+        The private keys Cloud Agent signs in to machines with: this node for Server setup, and each
+        server it sets up. Generate SSH key makes a new one here, so no private key is pasted; Add
+        SSH key saves one you already have.
       </p>
       <ul className="list-disc space-y-1 pl-5">
         <li>
