@@ -579,9 +579,10 @@ choose another name. A flavor name must also match exactly one flavor.
 **Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
 Chameleon servers and auto-scaling policies start from: the initial duration,
 the preferred node types, the image, flavor, network and floating-IP network,
-the SSH user, and an extra SSH public key. Add server's form starts from them,
-and so does a new auto-scaling policy: a field left blank takes the default when
-the policy is saved. A saved policy then keeps its own values, and every lease
+the SSH user, and an extra SSH public key. Every new Chameleon server uses them:
+**Add server** shows them and does not ask for them, and only the initial
+duration can change per server. A new auto-scaling policy starts from them too:
+a field left blank takes the default when the policy is saved. A saved policy then keeps its own values, and every lease
 it queues uses them; change them in the policy. They are saved with
 `PUT /admin/agent/compute-defaults/chameleon` and audited as
 `agent.compute.chameleon_defaults.set`.

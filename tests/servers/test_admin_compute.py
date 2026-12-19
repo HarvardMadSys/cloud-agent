@@ -29,7 +29,12 @@ from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.providers.compute import compute_registry
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import AutomaticDeploymentSetup, CloudLabDefaults, RenewalPolicy
+from cloud_agent.schemas.compute import (
+    AutomaticDeploymentSetup,
+    ChameleonDefaults,
+    CloudLabDefaults,
+    RenewalPolicy,
+)
 
 ADMIN = {"Authorization": "Bearer test-compute-admin"}
 
@@ -989,15 +994,18 @@ async def test_a_new_cloudlab_server_takes_its_account_settings_from_cloudlab_de
     assert configuration["duration"] == 6
 
 
-def test_every_cloudlab_field_settings_owns_is_a_saved_cloudlab_default():
-    """Add server hides a "setting" field, so CloudLab defaults must be able to hold it."""
+@pytest.mark.parametrize(
+    ("provider_id", "defaults"), [("cloudlab", CloudLabDefaults), ("chameleon", ChameleonDefaults)]
+)
+def test_every_field_settings_owns_is_a_saved_provider_default(provider_id, defaults):
+    """Add server hides a "setting" field, so the provider's defaults must be able to hold it."""
     registry = compute_registry.build_registry(
         ComputeConfiguration(cloudlab_api_url="https://cloudlab.example"),
         resolver=AsyncMock(),
         transport=AsyncMock(),
     )
-    owned = {field["key"] for field in registry.get("cloudlab").fields if field.get("setting")}
-    assert owned == set(CloudLabDefaults.model_fields) - {"duration"}
+    owned = {field["key"] for field in registry.get(provider_id).fields if field.get("setting")}
+    assert owned == set(defaults.model_fields) - {"duration"}
 
 
 @pytest.mark.asyncio

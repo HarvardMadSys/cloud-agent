@@ -553,6 +553,8 @@ def _chameleon_registration(
                 "Unrestricted checked: Blazar needs it to create leases.",
             },
         ),
+        # As CloudLab's: a "setting" field is set under Chameleon defaults in
+        # Settings → Compute, and Add server shows it and sends none.
         fields=(
             {
                 "key": "external_id",
@@ -588,6 +590,7 @@ def _chameleon_registration(
             },
             {
                 "key": "node_types",
+                "setting": True,
                 "label": "Preferred node types",
                 "type": "string_list",
                 "default": list(DEFAULT_CHAMELEON_NODE_TYPES),
@@ -597,6 +600,7 @@ def _chameleon_registration(
             },
             {
                 "key": "image",
+                "setting": True,
                 "label": "Image",
                 "type": "text",
                 "default": DEFAULT_CHAMELEON_IMAGE,
@@ -605,6 +609,7 @@ def _chameleon_registration(
             },
             {
                 "key": "flavor",
+                "setting": True,
                 "label": "Flavor",
                 "type": "text",
                 "default": DEFAULT_CHAMELEON_FLAVOR,
@@ -613,6 +618,7 @@ def _chameleon_registration(
             },
             {
                 "key": "network",
+                "setting": True,
                 "label": "Network",
                 "type": "text",
                 "default": DEFAULT_CHAMELEON_NETWORK,
@@ -621,6 +627,7 @@ def _chameleon_registration(
             },
             {
                 "key": "public_network",
+                "setting": True,
                 "label": "Public network",
                 "description": "The network the lease reserves a floating IP on.",
                 "type": "text",
@@ -630,6 +637,7 @@ def _chameleon_registration(
             },
             {
                 "key": "ssh_username",
+                "setting": True,
                 "label": "SSH user",
                 "section": "access",
                 "type": "text",
@@ -639,6 +647,7 @@ def _chameleon_registration(
             },
             {
                 "key": "ssh_public_key",
+                "setting": True,
                 "label": "SSH public key",
                 "section": "access",
                 "type": "textarea",

@@ -380,3 +380,77 @@ describe('adding a CloudLab server', () => {
     expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled();
   });
 });
+
+it('takes a new Chameleon server’s image, networks and SSH user from Settings', async () => {
+  const saved = (key: string, label: string, value: unknown) => ({
+    key,
+    label,
+    type: 'text' as const,
+    setting: true,
+    default: value,
+    modes: ['provision' as const],
+  });
+  const chameleon: ComputeCatalog = {
+    ...catalog,
+    providers: [
+      ...catalog.providers,
+      {
+        id: 'chameleon',
+        label: 'Chameleon',
+        modes: ['provision', 'attach'],
+        capabilities: {},
+        requires_ssh_connection: true,
+        fields: [
+          {
+            key: 'duration',
+            label: 'Initial duration (hours)',
+            type: 'number',
+            default: 24,
+            modes: ['provision'],
+          },
+          saved('image', 'Image', 'CC-Ubuntu24.04'),
+          saved('network', 'Network', 'sharednet1'),
+          {
+            ...saved('ssh_username', 'SSH user', 'cc'),
+            required: true,
+            deployment_only: true,
+            modes: undefined,
+          },
+        ],
+        connection_fields: [],
+      },
+    ],
+  };
+  const account = {
+    ...connections[0],
+    id: 'chi-account',
+    provider_id: 'chameleon',
+    configuration: {},
+  };
+  render(
+    <AddComputeServer
+      catalog={chameleon}
+      connections={[...connections, account]}
+      onOperation={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', { name: /Chameleon/ }));
+  const settings = screen.getByRole('region', { name: 'Chameleon settings' });
+  for (const text of ['CC-Ubuntu24.04', 'sharednet1', 'cc'])
+    expect(settings).toHaveTextContent(text);
+  expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
+    'href',
+    '/admin/settings?tab=compute#compute-setting-chameleon',
+  );
+  expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Lease' } });
+  fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+    target: { value: '/mnt/data' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
+  await waitFor(() =>
+    expect(api.createComputeServer).toHaveBeenCalledWith(
+      expect.objectContaining({ provider_id: 'chameleon', configuration: { duration: 24 } }),
+    ),
+  );
+});
