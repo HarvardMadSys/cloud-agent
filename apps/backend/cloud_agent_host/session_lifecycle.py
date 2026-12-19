@@ -77,6 +77,10 @@ CONTAINER_ACTION_HEADER = "X-Sandbox-Container-Action"
 #: The refused request did nothing to the container.
 CONTAINER_ACTION_NONE = "none"
 CONTAINER_ACTIONS = frozenset({"create", "start", "reuse", CONTAINER_ACTION_NONE})
+#: The header a failed resident start carries the models its CLI listed on its
+#: owner's sign-in in (``DriverError.listed_models``), joined by commas, which
+#: no model id holds.
+LISTED_MODELS_HEADER = "X-Sandbox-Listed-Models"
 #: Longest a sandbox manager request waits at any one conflict, unless the
 #: caller asks for less (``conflict_wait_s``).
 CONFLICT_WAIT_S = 30.0

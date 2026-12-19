@@ -38,6 +38,7 @@ from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 _HOME = "/home/agent-member-1/.grok-members/home"
@@ -159,8 +160,12 @@ def _text(text: str) -> dict:
 
 
 def _shown(events: list[HarnessEvent]) -> list[HarnessEvent]:
-    """The events the conversation shows: no unmapped lines, no previews."""
-    return [event for event in events if event.event_type not in {LINE, RAW}]
+    """The events the conversation shows: no unmapped lines, previews or listed models."""
+    return [
+        event
+        for event in events
+        if event.event_type not in {LINE, RAW} and event.payload.get("phase") != MODELS_LISTED
+    ]
 
 
 def test_a_new_chat_opens_its_session_with_the_platforms_rules(tmp_path) -> None:
@@ -206,6 +211,13 @@ def test_a_new_chat_opens_its_session_with_the_platforms_rules(tmp_path) -> None
     assert shown[2].payload == {"text": "All green.", "preview_id": "m1"}
     # Every event the session reports carries the line it came from.
     assert all(event.raw_line for event in shown[1:3])
+    # Ahead of the turn's lines, the models the owner's sign-in offers, as
+    # the session's model option lists them.
+    assert events[1].payload == {
+        "phase": MODELS_LISTED,
+        "runtime": "grok",
+        "models": ["grok-4.6"],
+    }
     previews = [event.payload for event in events if event.event_type == RAW]
     assert previews[0] == {"protocol": "reply-preview", "preview_id": "m1", "delta": "All "}
     assert "All green.".startswith("".join(piece["delta"] for piece in previews))

@@ -63,6 +63,7 @@ if TYPE_CHECKING:
         ModelConnectionRepository,
         OperatorModelRepository,
         SourceControlRepository as SourceControlPort,
+        SubscriptionModelRepository,
     )
 
 
@@ -92,6 +93,7 @@ class _ConfigStorage(Protocol):
     model_preferences: ModelPreferenceReader
     operator_models: OperatorModelRepository
     source_control: SourceControlPort
+    subscription_models: SubscriptionModelRepository
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -127,16 +129,18 @@ async def get_agent_config(
         preference,
         model_connections,
         provided,
+        listed,
     ) = await asyncio.gather(
         _repositories_and_account(store, github, user["user_id"]),
         _mcp_connections_for_user(store, user["user_id"]),
         _model_preference_for_user(store, user["user_id"]),
         _model_connections_for_user(store, user["user_id"]),
         _provided_sources(store),
+        _listed_subscription_models(store, user["user_id"]),
     )
     # Agents the owner may run on their own vendor subscription: the
-    # administrator's offer, the same for every owner.
-    subscriptions = subscription_sources()
+    # administrator's offer, with the models the owner's own CLI listed.
+    subscriptions = subscription_sources(listed)
     if not model_connections_enabled():
         # Switched off: nothing is offered, so the control stays empty.
         model_connections = []
@@ -325,6 +329,15 @@ async def _provided_sources(store: _ConfigStorage | None) -> list[dict[str, Any]
     if store is None:
         return []
     return await provided_sources(store.operator_models)
+
+
+async def _listed_subscription_models(
+    store: _ConfigStorage | None, user_id: str
+) -> dict[str, tuple[str, ...]]:
+    """The models this owner's own CLIs listed, by runtime; none without a store."""
+    if store is None:
+        return {}
+    return await store.subscription_models.listed_models(user_id=user_id)
 
 
 async def _mcp_connections_for_user(

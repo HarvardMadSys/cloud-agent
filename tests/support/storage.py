@@ -59,6 +59,19 @@ class AllCapabilities:
         """Legacy fixtures' deployment provides no model of its own."""
         return []
 
+    async def listed_models(self, *, user_id: str) -> dict[str, tuple[str, ...]]:
+        """Legacy fixtures' owners never ran an agent on their own sign-in."""
+        return dict(getattr(self, "owner_listed_models", {}).get(user_id, {}))
+
+    async def record_listed_models(
+        self, *, job_id: str, attempt_id: int, lease_generation: int, runtime: str, models: Any
+    ) -> bool:
+        """Kept in order for a test to read; the job's fence is the real store's (DB tier)."""
+        self.__dict__.setdefault("recorded_listed_models", []).append(
+            (job_id, runtime, tuple(models))
+        )
+        return True
+
     async def untold_incidents(self, **_kwargs: Any) -> dict[str, Any] | None:
         """Legacy fixtures' sandboxes have no incident to tell."""
         return None

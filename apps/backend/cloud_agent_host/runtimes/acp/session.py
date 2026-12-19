@@ -210,6 +210,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if not isinstance(session_id, str) or not session_id:
             raise DriverError(f"{self.runtime.agent} opened no session")
         self.runtime.session_id = session_id
+        self.list_models(_offered_models(result))
         self._select_thought_level(self._select_model(result))
 
     def _select_model(self, result: dict[str, Any]) -> list[Any]:
@@ -551,6 +552,26 @@ def _config_option(options: list[Any], category: str) -> dict[str, Any] | None:
         ),
         None,
     )
+
+
+def _offered_models(result: dict[str, Any]) -> list[object]:
+    """The model ids a session offers: its model option's choices, else the models it lists.
+
+    The same two places :meth:`AcpSession._select_model` sets the model in:
+    the ``model`` option, whose choices may be grouped, and ACP's ``models``
+    list where a session has no such option.
+    """
+    options = result.get("configOptions")
+    option = _config_option(options if isinstance(options, list) else [], "model")
+    if option is not None:
+        return [choice["value"] for choice in _choices(option)]
+    models = result.get("models")
+    available = models.get("availableModels") if isinstance(models, dict) else None
+    return [
+        entry.get("modelId")
+        for entry in (available if isinstance(available, list) else [])
+        if isinstance(entry, dict)
+    ]
 
 
 def _choices(option: dict[str, Any]) -> list[dict[str, Any]]:

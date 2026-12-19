@@ -75,6 +75,7 @@ from cloud_agent_host.turn.source_preparation import (
     _resident_base_ready,
     _retained_head,
 )
+from cloud_agent_host.turn.subscription_models import report_refused_start_models
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
@@ -1104,12 +1105,16 @@ class _SharedLiveAttempt:
         resident_call = operation_profiling.expect_fragment(
             self.measurement, SANDBOX_MANAGER_PRODUCER, "resident_start"
         )
-        resident_descriptor = supervisor.ensure_shared_resident(
-            job.thread_id,
-            token=token,
-            launch=launch,
-            profiling=operation_profiling.measurement_context(self.measurement, resident_call),
-        )
+        try:
+            resident_descriptor = supervisor.ensure_shared_resident(
+                job.thread_id,
+                token=token,
+                launch=launch,
+                profiling=operation_profiling.measurement_context(self.measurement, resident_call),
+            )
+        except SandboxManagerError as exc:
+            report_refused_start_models(self.control, job, exc)
+            raise
         return launch, resident_descriptor, resident_call
 
     def _record_resident(

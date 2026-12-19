@@ -204,7 +204,9 @@ class AgentConfigResponse(BaseModel):
         description=(
             "Agents this deployment lets an owner run on their own vendor subscription, "
             "signed in inside the chat's sandbox. A model chosen from one is submitted with "
-            "the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only."
+            "the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only. "
+            "Its models are those the owner's agent listed when it last started on their "
+            "sign-in, else the vendor's defaults."
         ),
     )
     model_connections_enabled: bool = Field(

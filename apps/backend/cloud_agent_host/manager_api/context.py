@@ -23,11 +23,13 @@ from cloud_agent_host.container.chat_sandbox import (
     SandboxRestoreFailed,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.operation_call import closed
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
+    LISTED_MODELS_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_kind,
@@ -101,9 +103,11 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
             status_code=422,
             detail=safe_detail if safe_detail is not None else str(exc),
         )
+    listed = exc.listed_models if isinstance(exc, DriverError) else ()
     return HTTPException(
         status_code=503,
         detail=safe_detail if safe_detail is not None else str(exc)[:300],
+        headers={LISTED_MODELS_HEADER: ",".join(listed)} if listed else None,
     )
 
 
