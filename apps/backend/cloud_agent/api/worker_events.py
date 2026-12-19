@@ -25,9 +25,11 @@ from cloud_agent.schemas import (
     WorkerEventBatchResponse,
     WorkerEventRequest,
 )
+from cloud_agent_shared.subscription_models import MODELS_LISTED, listed_models
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AttemptCommands
+    from cloud_agent.ports import AttemptCommands, SubscriptionModelRepository
     from cloud_agent.ports.environments import EnvironmentWorkspaceRepository
 
 router = APIRouter(prefix="/v1/agent", route_class=HostBodyLimitRoute)
@@ -37,6 +39,7 @@ class _EventStorage(Protocol):
     """The capabilities an event upload reaches the store for."""
 
     attempt_commands: AttemptCommands
+    subscription_models: SubscriptionModelRepository
 
     @property
     def environments(self) -> EnvironmentWorkspaceRepository:
@@ -95,6 +98,7 @@ async def worker_append_events(
     # fenced transaction, which locks the job.
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
+        await _record_listed_models(job_store, job_id, claims, event)
     return WorkerEventBatchResponse(
         event_ids=appended.event_ids, cancel_requested=appended.cancel_requested
     )
@@ -111,4 +115,32 @@ async def _record_environment_preparation(
     ):
         await job_store.environments.record_worker_environment_preparation(
             job_id, claims["attempt_id"], claims["lease_generation"], event.payload
+        )
+
+
+async def _record_listed_models(
+    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+) -> None:
+    """Keep the models a subscription CLI listed for the job's owner, once its event is stored.
+
+    Only the model ids among what was reported, at most as many as a model
+    connection lists; a report of none, or for an agent with no vendor,
+    changes nothing. The store hears it only for a job on that agent's
+    subscription.
+    """
+    payload = event.payload
+    if event.event_type != "lifecycle" or not payload or payload.get("phase") != MODELS_LISTED:
+        return
+    runtime = payload.get("runtime")
+    reported = payload.get("models")
+    if runtime not in SUBSCRIPTION_VENDORS or not isinstance(reported, list):
+        return
+    models = listed_models(reported)
+    if models:
+        await job_store.subscription_models.record_listed_models(
+            job_id=job_id,
+            attempt_id=claims["attempt_id"],
+            lease_generation=claims["lease_generation"],
+            runtime=str(runtime),
+            models=models,
         )

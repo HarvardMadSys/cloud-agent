@@ -573,6 +573,9 @@ a deployment may turn it on
   member and reads only its exit status. Grok Build has none: the host only
   checks that its login file is there and not empty, never what it holds, and
   its session refuses to open without a login.
+- No setting lists a subscription's models: each owner is offered what their
+  signed-in CLI listed when it last started, kept per owner and agent, else
+  the vendor's defaults (`cloud_agent_shared.subscription_models`).
 - Grok Build runs on nothing else, from a release the image pins by the SHA-256
   of each architecture's binary, with `GROK_DISABLE_API_KEY_AUTH=1` so it
   refuses any key. It never trusts the workspace folder, so a repository's own

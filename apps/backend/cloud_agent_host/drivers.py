@@ -46,10 +46,12 @@ from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.native_process_input import NativeProcessInput
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
+    LIFECYCLE,
     MESSAGE,
     NormalizedEvent,
     ReplyPreview,
     RuntimeMCPConfig,
+    SubscriptionBaseUrl,
 )
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
@@ -62,6 +64,7 @@ from cloud_agent_shared.shared_protocol import (
     INPUT_UNSUPPORTED,
     USER_MESSAGE_EVENT,
 )
+from cloud_agent_shared.subscription_models import MODELS_LISTED, listed_models
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -628,6 +631,11 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
         """Yield floor and dialect events as the harness produces them."""
         raise NotImplementedError
 
+    def opening_events(self) -> list[HarnessEvent]:
+        """What the session learned before this turn's first line: the models its CLI listed."""
+        listed = self._session.take_listed_models()
+        return [] if listed is None else [listed]
+
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """Every event one stdout line stands for; usually exactly one."""
         raise NotImplementedError
@@ -703,6 +711,38 @@ class HarnessSession(Generic[_RuntimeT]):
         self._context = context
         self._closed = False
         self.retire_after_turn = False
+        # The models the owner's own sign-in offers, as the CLI listed them
+        # when its process started; reported once, by the turn after.
+        self._listed_models: tuple[str, ...] = ()
+
+    @property
+    def on_subscription(self) -> bool:
+        """Whether the CLI runs on its owner's own vendor sign-in."""
+        return isinstance(self._context.model_base_url, SubscriptionBaseUrl)
+
+    def list_models(self, values: list[object]) -> None:
+        """Keep the models the CLI just listed, for the next turn to report.
+
+        Only on a subscription: on a model connection the CLI lists what the
+        platform gave it, which the control plane already knows.
+        """
+        if self.on_subscription:
+            self._listed_models = listed_models(values)
+
+    @property
+    def listed_models(self) -> tuple[str, ...]:
+        """The models listed and not yet reported, for a start that failed to carry."""
+        return self._listed_models
+
+    def take_listed_models(self) -> HarnessEvent | None:
+        """The ``lifecycle`` event reporting the listed models, once per listing."""
+        models, self._listed_models = self._listed_models, ()
+        if not models:
+            return None
+        return HarnessEvent(
+            LIFECYCLE,
+            {"phase": MODELS_LISTED, "runtime": self.runtime.name, "models": list(models)},
+        )
 
     @property
     def runtime(self) -> _RuntimeT:
@@ -924,6 +964,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
     def iter_events(self) -> Iterator[HarnessEvent]:
         """Yield the turn's events between its floor events."""
         yield HarnessEvent(TURN_STARTED)
+        yield from self.opening_events()
         try:
             for line in self.raw_lines():
                 yield from self.events_for_line(line)

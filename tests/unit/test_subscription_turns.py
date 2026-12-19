@@ -28,7 +28,6 @@ from cloud_agent.domain.subscriptions import (
     CATEGORY,
     SUBSCRIPTION_SETTINGS,
     enabled_key,
-    models_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
 from cloud_agent_shared.model_connections import ProtocolPlan
@@ -79,25 +78,20 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
     keys = {setting.key for setting in SUBSCRIPTION_SETTINGS}
     assert keys == {
         enabled_key("claude-code"),
-        models_key("claude-code"),
         enabled_key("codex"),
-        models_key("codex"),
         enabled_key("grok"),
-        models_key("grok"),
         enabled_key("muse"),
-        models_key("muse"),
         enabled_key("antigravity"),
-        models_key("antigravity"),
     }
     assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
     assert all(key in settings.SETTINGS_BY_KEY for key in keys)
     assert subscription_offers() == []
-    assert subscription_sources() == []
+    assert subscription_sources({"codex": ("gpt-6.2-sol",)}) == []
 
 
-def test_an_agent_turned_on_is_offered_with_the_models_listed(offer) -> None:
-    offer({enabled_key("claude-code"): True, models_key("claude-code"): "opus, sonnet"})
-    assert subscription_sources() == [
+def test_an_agent_turned_on_offers_the_models_the_owners_cli_listed(offer) -> None:
+    offer({enabled_key("claude-code"): True})
+    assert subscription_sources({"claude-code": ("opus", "sonnet"), "codex": ("gpt-6",)}) == [
         {
             "id": CLAUDE,
             "name": "Claude",
@@ -111,15 +105,19 @@ def test_an_agent_turned_on_is_offered_with_the_models_listed(offer) -> None:
     ]
 
 
+def test_until_the_owners_cli_lists_models_the_vendors_defaults_are_offered(offer) -> None:
+    offer({enabled_key("grok"): True})
+    (source,) = subscription_sources({})
+    assert source["models"] == ["grok-4.7", "grok-4.6", "grok-4.5"]
+    assert source["model_runtimes"] == {model: ["grok"] for model in source["models"]}
+
+
 def test_antigravity_offers_the_levels_google_documents_for_each_model(offer) -> None:
     """Its thinking level is set apart from the model id; a model Google names no level for is Auto only."""
-    offer(
-        {
-            enabled_key("antigravity"): True,
-            models_key("antigravity"): "gemini-4-neon, gemini-4-carbon, gemini-4-flash",
-        }
+    offer({enabled_key("antigravity"): True})
+    (source,) = subscription_sources(
+        {"antigravity": ("gemini-4-neon", "gemini-4-carbon", "gemini-4-flash")}
     )
-    (source,) = subscription_sources()
     assert source["models"] == ["gemini-4-neon", "gemini-4-carbon", "gemini-4-flash"]
     assert source["model_efforts"] == {
         "gemini-4-neon": {
@@ -160,12 +158,7 @@ def test_antigravity_runs_at_a_level_google_documents_for_the_model(offer) -> No
 def test_a_level_google_does_not_document_for_the_model_is_refused(
     offer, model, effort, reason, offered
 ) -> None:
-    offer(
-        {
-            enabled_key("antigravity"): True,
-            models_key("antigravity"): "gemini-4-carbon, gemini-4-flash",
-        }
-    )
+    offer({enabled_key("antigravity"): True})
     with pytest.raises(ModelConnectionUnusable) as refused:
         require_subscription(
             ANTIGRAVITY, runtime="antigravity", model=model, reasoning_effort=effort
@@ -174,9 +167,15 @@ def test_a_level_google_does_not_document_for_the_model_is_refused(
     assert refused.value.offered == offered
 
 
-def test_a_model_list_no_model_id_could_be_is_refused() -> None:
-    with pytest.raises(Exception, match=models_key("codex")):
-        settings.encode_changes({models_key("codex"): " , "})
+def test_no_setting_lists_a_subscriptions_models_any_longer() -> None:
+    with pytest.raises(ValueError, match="Unknown setting"):
+        settings.encode_changes({"subscription.codex.models": "gpt-6.2-sol"})
+
+
+def test_a_model_the_defaults_do_not_name_runs_and_its_vendor_decides(offer) -> None:
+    offer({enabled_key("codex"): True})
+    plan = require_subscription(CODEX, runtime="codex", model="gpt-6.1-sol")
+    assert plan == ProtocolPlan("responses", "responses")
 
 
 @pytest.mark.parametrize(
@@ -185,7 +184,7 @@ def test_a_model_list_no_model_id_could_be_is_refused() -> None:
         (CODEX, {}, "subscription_unavailable"),
         (CODEX, {"runtime": "claude-code"}, "subscription_agent_mismatch"),
         ("sub_opencode", {"runtime": "opencode"}, "not_found"),
-        (CODEX, {"model": "gpt-4o"}, "subscription_model_unavailable"),
+        (CODEX, {"model": "not a model"}, "subscription_model_unavailable"),
         (CODEX, {"reasoning_effort": "high"}, "subscription_effort_auto"),
     ],
 )

@@ -1977,6 +1977,22 @@ msgid "`0145_subscription_logins.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
+msgid "`agent_subscription_models`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"The models one owner's own subscription to one agent offers, as the "
+"agent's CLI listed them when a process of it last started on their "
+"sign-in, replaced by each later list. The composer offers them to that "
+"owner; an owner with no row is offered the vendor's defaults."
+msgstr "某个所有者用自己的订阅使用某个 agent 时，该 agent 的 CLI 最近一次以其登录启动进程时列出的模型，之后每次列出都会替换。输入框向该所有者提供这些模型；没有对应行的所有者会看到厂商的默认模型。"
+
+#: ../developer/database-schema.md
+msgid "`0156_subscription_models.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
 msgid "`agent_operator_model_connections`"
 msgstr ""
 

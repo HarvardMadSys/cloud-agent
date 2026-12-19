@@ -419,6 +419,8 @@ def driver(monkeypatch):
             ensure_started=lambda **_kw: context.spawn_live(["agent"], dict(context.base_env)),
             process_alive=lambda: True,
             close=lambda: None,
+            # A model connection's CLI lists no models for its owner.
+            listed_models=(),
         )
 
     monkeypatch.setattr(

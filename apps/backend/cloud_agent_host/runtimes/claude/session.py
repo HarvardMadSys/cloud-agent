@@ -59,6 +59,13 @@ if TYPE_CHECKING:
 #: and then for it to end once interrupted, before giving up on it.
 CLAUDE_UNANSWERED_START_S = 5.0
 CLAUDE_UNANSWERED_END_S = 60.0
+#: How long a process started on its owner's Claude sign-in waits for the
+#: answer that lists that sign-in's models, before its first turn goes on
+#: without it.
+CLAUDE_MODELS_S = 5.0
+#: Claude Code's alias for whichever model it would choose, listed beside
+#: that model's own entry.
+_DEFAULT_ALIAS = "default"
 
 
 def _json_object(line: str) -> dict[str, Any] | None:
@@ -251,6 +258,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     def iter_events(self) -> Iterator[HarnessEvent]:
         """Floor + dialect events for this turn only."""
         yield HarnessEvent(TURN_STARTED)
+        yield from self.opening_events()
         for line in self.raw_lines():
             yield from self.events_for_line(line)
         yield self.finish_event()
@@ -791,6 +799,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             # exits during initialization is not a resident transport.
             if self._process.poll() is not None:
                 raise DriverError("resident process exited during initialization")
+            if self.on_subscription:
+                self._list_models()
         elif model != self._model:
             raise DriverError(
                 f"this resident session runs {self._model!r}; switching to "
@@ -803,6 +813,58 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 f"{reasoning_effort!r} takes a restart "
                 "(model_switch=restart)"
             )
+
+    def _list_models(self) -> None:
+        """Ask the CLI which models the owner's Claude sign-in offers.
+
+        The answer to the control protocol's ``initialize`` lists them
+        (``models``, each by the ``value`` its ``--model`` takes), the same
+        list as Claude Code's own model picker. Every other line read
+        meanwhile goes to the first turn, as if unread. No answer within
+        :data:`CLAUDE_MODELS_S` lists nothing, and one that comes later is a
+        ``control_response`` the turn's stream ignores.
+        """
+        request_id = "list-models"
+        try:
+            self._write_line(
+                json.dumps(
+                    {
+                        "type": "control_request",
+                        "request_id": request_id,
+                        "request": {"subtype": "initialize"},
+                    },
+                    separators=(",", ":"),
+                )
+            )
+        except OSError as exc:
+            # The process died as it started: the same typed refusal as a
+            # prompt written to a dead process.
+            raise DriverError(f"resident process is gone: {exc}") from exc
+        deadline = time.monotonic() + CLAUDE_MODELS_S
+        unread: list[str] = []
+        with contextlib.suppress(queue.Empty):
+            while (remaining := deadline - time.monotonic()) > 0 and (
+                line := self.next_line(remaining)
+            ) is not None:
+                record = _json_object(line) or {}
+                response = record.get("response")
+                if (
+                    record.get("type") == "control_response"
+                    and isinstance(response, dict)
+                    and response.get("request_id") == request_id
+                ):
+                    answer = response.get("response")
+                    models = answer.get("models") if isinstance(answer, dict) else None
+                    self.list_models(
+                        [
+                            entry.get("value")
+                            for entry in (models if isinstance(models, list) else [])
+                            if isinstance(entry, dict) and entry.get("value") != _DEFAULT_ALIAS
+                        ]
+                    )
+                    break
+                unread.append(line)
+        self._pushed_back.extend(unread)
 
     def turn_finished(self) -> None:
         """Flush retry-affected native history before another user arrives."""

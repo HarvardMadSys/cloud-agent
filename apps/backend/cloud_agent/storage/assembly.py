@@ -64,6 +64,7 @@ from cloud_agent.storage.repositories import (
     PostgresSourceControlRepository,
     PostgresSshServerRepository,
     PostgresSubscriptionLoginRepository,
+    PostgresSubscriptionModelRepository,
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresUserProfileRepository,
@@ -123,6 +124,7 @@ if TYPE_CHECKING:
         SourceControlRepository,
         SshServerRepository,
         SubscriptionLoginRepository,
+        SubscriptionModelRepository,
         TeamAdminQueries,
         TeamRepository,
         UserProfileRepository,
@@ -201,9 +203,7 @@ class Storage:
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers: SshServerRepository = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
-        self.subscription_logins: SubscriptionLoginRepository = PostgresSubscriptionLoginRepository(
-            pool
-        )
+        self._subscriptions(pool)
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights: PostgresWorkInsightsRepository = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
@@ -214,6 +214,15 @@ class Storage:
         #: Accounts and the work ended with them.
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+
+    def _subscriptions(self, pool: asyncpg.Pool) -> None:
+        """What owners' own vendor sign-ins keep: their logins, and the models they offer."""
+        self.subscription_logins: SubscriptionLoginRepository = PostgresSubscriptionLoginRepository(
+            pool
+        )
+        self.subscription_models: SubscriptionModelRepository = PostgresSubscriptionModelRepository(
+            pool
+        )
 
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
         """The admin read models.

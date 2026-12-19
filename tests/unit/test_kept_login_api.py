@@ -29,7 +29,7 @@ from cloud_agent.application.kept_logins import (
 )
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.subscriptions import enabled_key, models_key
+from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
@@ -64,7 +64,6 @@ def deployment(monkeypatch):
 def _offered(runtime: str = "codex", *, key: bool = True) -> dict[str, Any]:
     changes: dict[str, Any] = {
         enabled_key(runtime): True,
-        models_key(runtime): "model-a",
     }
     if key:
         changes["source_control_encryption_key"] = _KEY

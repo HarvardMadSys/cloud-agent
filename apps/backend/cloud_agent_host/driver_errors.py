@@ -11,6 +11,11 @@ from __future__ import annotations
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
 
+    #: The models a CLI on its owner's sign-in listed before it failed to
+    #: start, which its turn never got to report: the sandbox manager sends
+    #: them with the failure (``LISTED_MODELS_HEADER``).
+    listed_models: tuple[str, ...] = ()
+
 
 class StaleActivationWrite(DriverError):
     """A write was queued by an activation that no longer owns the process."""

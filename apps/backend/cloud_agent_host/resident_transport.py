@@ -257,6 +257,7 @@ class ResidentTurn(Generic[_RuntimeT_co]):
         record is written as it is sent, before any of its answer.
         """
         prefixes = TurnPrefixes()
+        yield from self._turn.opening_events()
         try:
             for line in self._turn.raw_lines():
                 yield from prefixes.events(self._turn.request_prefixes())
@@ -492,7 +493,12 @@ class ResidentTransportFactory:
             if not session.process_alive():
                 raise DriverError(f"runtime {runtime_id!r} resident process is not alive")
             return ResidentTransport(launch=launch, session=session)
-        except Exception:
+        except Exception as exc:
+            # A CLI on a sign-in that listed its models and then refused the
+            # turn's model (one its owner's plan lacks) has no turn to report
+            # them: the failure carries them, so the owner is offered them.
+            if isinstance(exc, DriverError) and session.listed_models:
+                exc.listed_models = session.listed_models
             with contextlib.suppress(Exception):
                 session.close()
             raise

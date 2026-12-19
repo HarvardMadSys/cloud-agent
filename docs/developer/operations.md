@@ -3381,17 +3381,20 @@ plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
 account, and Antigravity on a Google account. Grok Build, Muse Code and
 Antigravity run on nothing else. Each agent is switched on by itself under
 **Admin → Settings → Models → Bring your own subscription**, off by
-default, with the model ids owners may choose. Until the administrator lists
-others, those are each vendor's newest models as of December 2026: Claude
-Code's own aliases `opus`, `fable`, `sonnet` and `haiku`; Codex's
+default. No setting lists the models. Once an owner has signed in, the agent's
+own CLI lists the models the owner's plan offers each time it starts (Claude
+Code in its `initialize` answer, Codex in `model/list`, the others in their ACP
+session's model option), and from then on the composer offers that owner
+that list. Until an owner's first turn on a sign-in has listed them, it offers
+each vendor's newest models as of December 2026: Claude Code's own aliases `opus`, `fable`, `sonnet` and `haiku`; Codex's
 `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6-luna`; `grok-4.7`,
 `grok-4.6` and `grok-4.5`; `muse-wonder-1.0`, `muse-wonder-full-1.0`,
 `muse-spark-1.3` and `muse-ember-1.0`; and Antigravity's `gemini-4-neon`,
 `gemini-4-carbon` and `gemini-4-hydrogen`, by their own ids: an owner chooses
 Antigravity's thinking level apart from the model (see below). Antigravity
-offers its Claude models only to the editors Google names, so none is listed.
-Not every plan includes every one: a model the owner's plan does not include
-fails in the turn with the vendor's answer.
+offers its Claude models only to the editors Google names, so none is among
+those. Not every plan includes every one: a model the owner's plan does not
+include fails in the turn with the vendor's answer.
 Turning one off stops new turns on it; a running turn finishes
 ([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
 
@@ -3591,9 +3594,8 @@ the host does not read it for keeping, and a kept copy never replaces it.
 **Settings → Models** lists each agent whose sign-in is kept for the owner, by
 the account it signs in to, with **Forget**, which deletes the copy. Each chat
 that still holds the copy drops it when its agent next starts, and the owner
-signs in there again. Pausing the agent's subscription, or saving its models
-empty, deletes nothing; meanwhile each chat that holds a copy drops it when its
-agent next starts. No route
+signs in there again. Pausing the agent's subscription deletes nothing;
+meanwhile each chat that holds a copy drops it when its agent next starts. No route
 returns a copy. A new encryption key leaves the stored copies unreadable, so an
 owner's new chats ask for a sign-in until a chat that still holds its copy
 gives it again at the end of a turn.
