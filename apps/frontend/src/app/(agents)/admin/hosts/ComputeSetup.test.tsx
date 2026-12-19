@@ -221,6 +221,8 @@ describe('Server setup', () => {
       machine_defaults: machineDefaults,
     });
     const known = render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    // Not yet read: nothing claims the deployment has no address.
+    expect(screen.queryByText(/does not name an SSH address/)).toBeNull();
     expect(await screen.findByText('service-node.example.org')).toBeVisible();
     const override = screen.getByText('Different SSH address or port').closest('details');
     expect(override).not.toHaveAttribute('open');
@@ -234,7 +236,7 @@ describe('Server setup', () => {
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
-      machine_defaults: { control: { address: '' } },
+      machine_defaults: { control: { address: '  ' } },
     });
     render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
     expect(await screen.findByText(/does not name an SSH address for this node/)).toBeVisible();

@@ -315,7 +315,11 @@ function AutomaticComputeSetup({
           result.pending_request_id && result.defaults
             ? result.pending_request_id
             : saved?.request_id;
-        const address = parameters?.control.address ?? result.machine_defaults?.control.address;
+        const address = (
+          parameters?.control.address ??
+          result.machine_defaults?.control.address ??
+          ''
+        ).trim();
         setAddressMissing(!address);
         if (parameters) {
           setControl({ ...parameters.control, port: String(parameters.control.port) });

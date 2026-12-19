@@ -41,20 +41,24 @@ export default function ThisNodeFields({
   return (
     <fieldset className="space-y-3">
       <legend className="mb-2 text-sm font-semibold">This node</legend>
-      <p className="text-sm text-gray-600 dark:text-gray-300">
-        {address ? (
-          <>
-            Setup signs in to{' '}
-            <span className="font-medium text-gray-900 dark:text-gray-50">
-              {address}
-              {control.port !== '22' && control.port ? ` port ${control.port}` : ''}
-            </span>{' '}
-            over SSH, and servers reach it at that address.
-          </>
-        ) : (
-          'This deployment does not name an SSH address for this node: enter it below.'
-        )}
-      </p>
+      {/* Nothing is said while the deployment's address is still being read,
+          or after the administrator clears it: the field itself asks then. */}
+      {(address || addressMissing) && (
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          {address ? (
+            <>
+              Setup signs in to{' '}
+              <span className="font-medium text-gray-900 dark:text-gray-50">
+                {address}
+                {control.port !== '22' && control.port ? ` port ${control.port}` : ''}
+              </span>{' '}
+              over SSH, and servers reach it at that address.
+            </>
+          ) : (
+            'This deployment does not name an SSH address for this node: enter it below.'
+          )}
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">SSH username</span>
