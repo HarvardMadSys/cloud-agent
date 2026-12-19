@@ -48,6 +48,10 @@ export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
 /** The Compute tab's sections, as its links and Settings search name them. */
 export const SETUP_SECTION = 'compute-setting-setup';
 export const ACCOUNTS_SECTION = 'compute-setting-accounts';
+/** A provider's saved defaults in the Compute tab, such as CloudLab's. */
+export function providerSettingsSection(providerId: string): string {
+  return `compute-setting-${providerId}`;
+}
 
 /** Settings' Compute tab, opening its form to add an account or key of this provider. */
 export function credentialSetupHref(providerId: string): string {

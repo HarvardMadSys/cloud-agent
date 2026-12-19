@@ -260,3 +260,123 @@ describe('adding an existing SSH server', () => {
     expect(screen.getByLabelText('Host address')).toHaveValue('host.example');
   });
 });
+
+describe('adding a CloudLab server', () => {
+  const setting = { setting: true, required: true, type: 'text' } as const;
+  const cloudLab = (profileName: string): ComputeCatalog => ({
+    ...catalog,
+    providers: [
+      ...catalog.providers,
+      {
+        id: 'cloudlab',
+        label: 'CloudLab',
+        modes: ['provision', 'attach'],
+        capabilities: { import: true },
+        requires_ssh_connection: true,
+        fields: [
+          { ...setting, key: 'project', label: 'CloudLab project', default: 'research' },
+          {
+            key: 'external_id',
+            label: 'Experiment UUID',
+            type: 'text',
+            required: true,
+            modes: ['attach'],
+          },
+          {
+            ...setting,
+            key: 'profile_name',
+            label: 'Template name',
+            default: profileName,
+            modes: ['provision'],
+          },
+          {
+            key: 'duration',
+            label: 'Initial duration (hours)',
+            type: 'number',
+            default: 4,
+            modes: ['provision'],
+          },
+          {
+            ...setting,
+            key: 'node_types',
+            label: 'Preferred node types',
+            type: 'string_list',
+            required: false,
+            default: ['r650', 'r6525'],
+            modes: ['provision'],
+          },
+          {
+            ...setting,
+            key: 'ssh_username',
+            label: 'CloudLab SSH user',
+            default: 'researcher',
+            deployment_only: true,
+            section: 'access',
+          },
+        ],
+        connection_fields: [],
+        secret_label: 'Portal API token',
+      },
+    ],
+  });
+  const account: ComputeConnection = {
+    ...connections[0],
+    id: 'cloudlab-account',
+    name: 'Lab account',
+    provider_id: 'cloudlab',
+    configuration: {},
+  };
+  function renderCloudLab(profileName = 'worker') {
+    render(
+      <AddComputeServer
+        catalog={cloudLab(profileName)}
+        connections={[...connections, account]}
+        onOperation={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
+  }
+
+  it('shows what Settings set up and sends none of it, so the control plane fills it', async () => {
+    renderCloudLab();
+    const saved = screen.getByRole('region', { name: 'CloudLab settings' });
+    for (const text of ['research', 'worker', 'r650, r6525', 'researcher']) {
+      expect(saved).toHaveTextContent(text);
+    }
+    expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute#compute-setting-cloudlab',
+    );
+    for (const label of ['CloudLab project', 'Template name', 'CloudLab SSH user']) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Experiment' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
+    await waitFor(() =>
+      expect(api.createComputeServer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider_id: 'cloudlab',
+          connection_id: 'cloudlab-account',
+          ssh_connection_id: 'ssh-account',
+          configuration: { duration: 4 },
+        }),
+      ),
+    );
+  });
+
+  it('points to Settings for a required value left blank, only where this server needs it', () => {
+    renderCloudLab('');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Set Template name under CloudLab defaults in Settings → Compute before adding this server.',
+    );
+    expect(screen.getByRole('link', { name: 'Open CloudLab settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute#compute-setting-cloudlab',
+    );
+    expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
+    // An existing experiment needs no template.
+    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled();
+  });
+});

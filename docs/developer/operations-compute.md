@@ -167,8 +167,8 @@ Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
 Change the list under **CloudLab defaults** in **Admin → Settings → Compute**,
-or override it for one server or autoscaling policy; each allocation saves the
-list it used. A list holds up to 40 types. Free counts are shown but do not
+or override it for one autoscaling policy; each allocation saves the list it
+used. A list holds up to 40 types. Free counts are shown but do not
 reorder it. A confirmed capacity refusal moves to the next type, an uncertain
 answer pauses acquisition for review, and when every type lacks capacity the
 operation waits and retries from the top five minutes later. A nonempty
@@ -612,8 +612,9 @@ pool tries its node types in order and has no profile parameter that pins one.
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
 initial duration, template project and name, SSH user, and an optional extra
-SSH public key for that user. These are non-secret defaults an administrator can
-change per allocation. With the key blank, each new experiment gets the server's
+SSH public key for that user. Every new CloudLab server uses them: **Add
+server** shows them and does not ask for them, and only the initial duration
+can change per server. With the key blank, each new experiment gets the server's
 SSH key, as a Chameleon node does. CloudLab installs only one extra key, so a
 key set here replaces it, and the server's SSH key must then be on the CloudLab
 account.

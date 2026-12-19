@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
 
@@ -157,11 +158,12 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
 
   return (
     <>
-      <div className="mt-6">
+      <div id={providerSettingsSection('cloudlab')} className="mt-6 scroll-mt-6">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">CloudLab defaults</h2>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Set the defaults for new CloudLab allocations. An administrator can still change any value
-          for an individual allocation.
+          Set up CloudLab once for every new CloudLab server: its project, template, node types and
+          SSH access. Add server uses these and does not ask for them again; only the initial
+          duration can change per server.
         </p>
       </div>
       {error && (

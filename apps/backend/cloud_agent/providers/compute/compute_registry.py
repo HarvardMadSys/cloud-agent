@@ -380,9 +380,13 @@ def build_registry(
                 connection_probe=cloudlab.validate_connection,
                 can_import=True,
                 ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
+                # A "setting" field is set once under CloudLab defaults in
+                # Settings → Compute: Add server shows it and sends none, and a
+                # request that leaves it out takes the saved value.
                 fields=(
                     {
                         "key": "project",
+                        "setting": True,
                         "label": "CloudLab project",
                         "type": "text",
                         "required": True,
@@ -406,6 +410,7 @@ def build_registry(
                     },
                     {
                         "key": "profile_project",
+                        "setting": True,
                         "label": "Template project",
                         "section": "template",
                         "description": "Project that publishes the CloudLab profile.",
@@ -415,6 +420,7 @@ def build_registry(
                     },
                     {
                         "key": "profile_name",
+                        "setting": True,
                         "label": "Template name",
                         "section": "template",
                         "description": "Name of the CloudLab profile to use.",
@@ -441,6 +447,7 @@ def build_registry(
                     },
                     {
                         "key": "node_types",
+                        "setting": True,
                         "label": "Preferred node types",
                         "type": "string_list",
                         "description": "Try these types from top to bottom when capacity is unavailable. An explicit node type in profile parameters takes precedence. Leave empty to use the profile's choice.",
@@ -448,6 +455,7 @@ def build_registry(
                     },
                     {
                         "key": "node_type_binding",
+                        "setting": True,
                         "label": "Node type parameter",
                         "type": "text",
                         "default": "phystype",
@@ -458,6 +466,7 @@ def build_registry(
                     {"key": "group", "label": "Project group", "type": "text", "advanced": True},
                     {
                         "key": "ssh_username",
+                        "setting": True,
                         "label": "CloudLab SSH user",
                         "section": "access",
                         "type": "text",
@@ -466,6 +475,7 @@ def build_registry(
                     },
                     {
                         "key": "ssh_public_key",
+                        "setting": True,
                         "label": "SSH public key",
                         "section": "access",
                         "type": "textarea",
