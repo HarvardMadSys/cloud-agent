@@ -6,12 +6,13 @@ import {
   getChameleonDefaults,
   saveChameleonDefaults,
   type ChameleonDefaults,
+  type ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
-import { sshPublicKeyError } from './CloudLabSettings';
+import SignInKeyField from './SignInKeyField';
 
 /** Where the section is, for links that open Settings → Compute at it. */
 export const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
@@ -45,10 +46,13 @@ export default function ChameleonSettings({
   onAccessDenied,
   onSaved,
   maxDuration,
+  sshKeys = [],
 }: {
   onAccessDenied?: (cause: unknown) => void;
   onSaved?: () => void;
   maxDuration?: number;
+  /** The saved SSH keys, one of which new servers sign in with. */
+  sshKeys?: ComputeConnection[];
 }) {
   const [saved, setSaved] = useState<ChameleonDefaults | null>(null);
   const [draft, setDraft] = useState<ChameleonDefaults | null>(null);
@@ -110,11 +114,6 @@ export default function ChameleonSettings({
           ? 'Initial duration must be a whole number of hours, at least 1.'
           : `Initial duration must be a whole number from 1 to ${maxDuration} hours.`,
       );
-      return;
-    }
-    const keyError = sshPublicKeyError(draft.ssh_public_key);
-    if (keyError) {
-      setError(keyError);
       return;
     }
     setBusy(true);
@@ -184,6 +183,7 @@ export default function ChameleonSettings({
               draft={draft}
               nodeTypes={nodeTypes}
               maxDuration={maxDuration}
+              sshKeys={sshKeys}
               onChange={(update) => setDraft((current) => current && { ...current, ...update })}
               onNodeTypes={(value) => {
                 setNodeTypes(value);
@@ -212,12 +212,14 @@ function DefaultsFields({
   draft,
   nodeTypes,
   maxDuration,
+  sshKeys,
   onChange,
   onNodeTypes,
 }: {
   draft: ChameleonDefaults;
   nodeTypes: string;
   maxDuration?: number;
+  sshKeys: ComputeConnection[];
   onChange: (update: Partial<ChameleonDefaults>) => void;
   onNodeTypes: (value: string) => void;
 }) {
@@ -290,7 +292,7 @@ function DefaultsFields({
 
       <SettingsSection
         title="Access"
-        description="The user the control plane signs in as, and an extra key for it."
+        description="The user and the one SSH key the control plane signs in with."
       >
         <section className="ui-card space-y-4 p-5">
           <label className="block max-w-xl space-y-2 text-sm">
@@ -307,25 +309,13 @@ function DefaultsFields({
             />
             <span className={hintClass}>cc on Chameleon&apos;s own images.</span>
           </label>
-          <label className="block space-y-2 text-sm">
-            <span className="font-medium">SSH public key</span>
-            <textarea
-              aria-label="Chameleon SSH public key"
-              className={`${inputClass} font-mono`}
-              rows={3}
-              maxLength={8192}
-              spellCheck={false}
-              autoComplete="off"
-              autoCorrect="off"
-              placeholder="ssh-ed25519 AAAA..."
-              value={draft.ssh_public_key}
-              onChange={(event) => onChange({ ssh_public_key: event.target.value })}
-            />
-            <span className={hintClass}>
-              An extra key for this user on new nodes, for example your own. The server&apos;s SSH
-              key is always installed.
-            </span>
-          </label>
+          <SignInKeyField
+            id="chameleon-setting-ssh_connection_id"
+            providerLabel="Chameleon"
+            keys={sshKeys}
+            value={draft.ssh_connection_id}
+            onChange={(next) => onChange({ ssh_connection_id: next })}
+          />
         </section>
       </SettingsSection>
     </>

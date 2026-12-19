@@ -218,28 +218,6 @@ def _openssh_public_key(algorithm: str, body: str) -> str:
     return f"{algorithm} {body}"
 
 
-def normalize_user_public_key(value: str) -> str:
-    """Return one OpenSSH user public key, keeping a short printable comment.
-
-    CloudLab installs this on a new experiment for the SSH user. A private key,
-    more than one line, or a line that does not parse as its type is refused.
-    """
-    if any(character in value for character in "\r\n") or len(value) > 8192:
-        raise ValueError("SSH public key must be one OpenSSH public key")
-    parts = value.split()
-    if len(parts) < 2:
-        raise ValueError("SSH public key must be one OpenSSH public key")
-    try:
-        canonical = _openssh_public_key(parts[0], parts[1])
-    except ValueError:
-        raise ValueError("SSH public key must be one OpenSSH public key") from None
-    comment = " ".join(parts[2:])
-    printable = all(32 <= ord(character) <= 126 for character in comment)
-    if comment and (len(comment) > 128 or not printable):
-        raise ValueError("SSH public key must be one OpenSSH public key")
-    return f"{canonical} {comment}" if comment else canonical
-
-
 def autoscaling_acquire_can_cancel(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:

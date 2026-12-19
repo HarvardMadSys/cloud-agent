@@ -38,7 +38,6 @@ from cloud_agent.domain.chameleon import (
     MAX_CHAMELEON_DURATION,
     MAX_CHAMELEON_NODE_TYPES,
 )
-from cloud_agent.domain.compute import normalize_user_public_key
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
     AcquisitionResolution,
@@ -119,8 +118,6 @@ class ChameleonConfig(ComputeValue):
     ssh_username: str | None = Field(
         default=None, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
     )
-    #: Installed for the SSH user on new nodes through cloud-init.
-    ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
     host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
@@ -131,14 +128,6 @@ class ChameleonConfig(ComputeValue):
         if len(self.node_types) != len(set(self.node_types)):
             raise ValueError("Chameleon preferred node types must be distinct")
         return self
-
-    @field_validator("ssh_public_key")
-    @classmethod
-    def validate_ssh_public_key(cls, value: str | None) -> str | None:
-        """Keep a blank key out of the persisted configuration."""
-        if value is None or not value.strip():
-            return None
-        return normalize_user_public_key(value.strip())
 
     @field_validator(
         "external_id",
@@ -172,23 +161,19 @@ def blazar_moment(value: object) -> datetime | None:
     return None
 
 
-def user_data(
-    config: ChameleonConfig, registration: NodeRegistration | None, keys: tuple[str, ...] = ()
-) -> str:
+def user_data(registration: NodeRegistration | None, keys: tuple[str, ...] = ()) -> str:
     """The cloud-init document a new node boots with, base64-encoded for Nova.
 
-    It installs the server SSH key's public half, and any extra key the
-    administrator gave, for the image's login user, and, for a node that registers its
-    host keys, a root-only unit that runs the registration script at every
-    boot, as the CloudLab profile's boot service does. JSON is valid YAML, so
-    the document is built without a YAML writer. The token appears only here,
-    readable by root on the node and by the project's members through Nova,
-    who administer its nodes already; the control plane keeps only its hash.
+    It installs the server SSH key's public half for the image's login user,
+    and, for a node that registers its host keys, a root-only unit that runs
+    the registration script at every boot, as the CloudLab profile's boot
+    service does. JSON is valid YAML, so the document is built without a YAML
+    writer. The token appears only here, readable by root on the node and by
+    the project's members through Nova, who administer its nodes already; the
+    control plane keeps only its hash.
     """
     document: dict[str, Any] = {}
-    authorized = list(
-        dict.fromkeys((*keys, *([config.ssh_public_key] if config.ssh_public_key else [])))
-    )
+    authorized = list(dict.fromkeys(keys))
     if authorized:
         document["ssh_authorized_keys"] = authorized
     if registration is not None:
@@ -905,7 +890,7 @@ class ChameleonProvider(ComputeProvider):
                 "flavorRef": config.flavor_id,
                 "networks": [{"uuid": config.network_id}],
                 "metadata": {_LEASE_METADATA: external_id},
-                "user_data": user_data(config, minted, keys),
+                "user_data": user_data(minted, keys),
             },
             "os:scheduler_hints": {"reservation": config.host_reservation_id},
         }

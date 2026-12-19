@@ -22,7 +22,6 @@ import httpx
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from cloud_agent.domain.cloudlab import MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.domain.compute import normalize_user_public_key
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
@@ -72,9 +71,6 @@ class CloudLabConfig(ComputeValue):
     ssh_username: str | None = Field(
         default=None, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
     )
-    # The one extra public key CloudLab installs for this experiment's SSH
-    # user. Without it, a new experiment gets the server SSH key's public half.
-    ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
     # "known_hosts" requires every node key in the administrator's verified
@@ -87,14 +83,6 @@ class CloudLabConfig(ComputeValue):
         if len(self.node_types) != len(set(self.node_types)):
             raise ValueError("CloudLab preferred node types must be distinct")
         return self
-
-    @field_validator("ssh_public_key")
-    @classmethod
-    def validate_ssh_public_key(cls, value: str | None) -> str | None:
-        """Keep a blank key out of the persisted configuration."""
-        if value is None or not value.strip():
-            return None
-        return normalize_user_public_key(value.strip())
 
     @field_validator("external_id")
     @classmethod
@@ -473,8 +461,6 @@ def _acquire_payload(
     }
     if config.group:
         payload["group"] = config.group
-    if config.ssh_public_key:
-        payload["sshpubkey"] = config.ssh_public_key
     return bindings, payload
 
 
@@ -887,12 +873,12 @@ class CloudLabProvider(ComputeProvider):
         # only on an unsent persisted intent; recovery must never re-POST it.
         name = config.name or "ca-" + intent.allocation_id.replace("-", "")[:13]
         bindings, payload = _acquire_payload(config, request, name=name)
-        if "sshpubkey" not in payload and config.ssh_credential_ref:
+        if config.ssh_credential_ref:
             # As on Chameleon, the node accepts the server's SSH key without
-            # the CloudLab account holding it. CloudLab takes one extra key,
-            # so a key set in CloudLab defaults goes in its place. Every saved
-            # SSH key loads here: saving and Check refuse a private key this
-            # cannot read, such as one with a passphrase or an sk-* hardware key.
+            # the CloudLab account holding it: CloudLab installs this one extra
+            # key for the SSH user. Every saved SSH key loads here: saving and
+            # Check refuse a private key this cannot read, such as one with a
+            # passphrase or an sk-* hardware key.
             payload["sshpubkey"] = server_public_key(
                 await self._resolver.resolve(config.ssh_credential_ref)
             )

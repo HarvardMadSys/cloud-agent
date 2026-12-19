@@ -121,6 +121,7 @@ export default function ComputeSettings({
     visited,
     onAccessDenied,
   );
+  const sshKeys = connections.filter((connection) => connection.provider_id === 'existing_ssh');
   const [setupSaved, setSetupSaved] = useState(false);
   // Server setup can add a key and then use it. The account list reads both
   // again, so it shows the key and stops offering Remove for it, which the
@@ -186,10 +187,15 @@ export default function ComputeSettings({
       {hosted}
       {visited && (
         <>
-          <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
+          <CloudLabSettings
+            onAccessDenied={onAccessDenied}
+            onSaved={() => void reload()}
+            sshKeys={sshKeys}
+          />
           <ChameleonSettings
             onAccessDenied={onAccessDenied}
             onSaved={() => void reload()}
+            sshKeys={sshKeys}
             maxDuration={
               catalog?.providers
                 .find((provider) => provider.id === 'chameleon')

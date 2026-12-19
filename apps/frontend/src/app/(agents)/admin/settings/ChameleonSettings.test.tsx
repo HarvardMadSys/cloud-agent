@@ -12,6 +12,9 @@ vi.mock('@/lib/api/compute', () => ({
 import { getChameleonDefaults, saveChameleonDefaults } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 
+import { chooseOption } from '@/components/ui/__tests__/select';
+import type { ComputeConnection } from '@/lib/api/compute';
+
 import ChameleonSettings from './ChameleonSettings';
 
 const getDefaults = vi.mocked(getChameleonDefaults);
@@ -25,7 +28,7 @@ const defaults = {
   network: 'sharednet1',
   public_network: 'public',
   ssh_username: 'cc',
-  ssh_public_key: '',
+  ssh_connection_id: '',
 };
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
@@ -71,7 +74,7 @@ describe('Chameleon defaults', () => {
     expect(onSaved).toHaveBeenCalledOnce();
   });
 
-  it("refuses a duration past the catalog's bound or a malformed key before sending anything", async () => {
+  it("refuses a duration past the catalog's bound before sending anything", async () => {
     render(<ChameleonSettings maxDuration={72} />);
     await screen.findByDisplayValue('CC-Ubuntu24.04');
     expect(field('Chameleon initial duration (hours)')).toHaveAttribute('max', '72');
@@ -79,14 +82,22 @@ describe('Chameleon defaults', () => {
     fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '73' } });
     fireEvent.submit(save().closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('from 1 to 72 hours');
-
-    fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '24' } });
-    fireEvent.change(field('Chameleon SSH public key'), {
-      target: { value: 'ssh-dss AAAAB3NzaC1kc3M' },
-    });
-    fireEvent.submit(save().closest('form')!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('one OpenSSH public key');
     expect(saveDefaults).not.toHaveBeenCalled();
+  });
+
+  it('saves the one saved SSH key new servers sign in with', async () => {
+    saveDefaults.mockImplementation(async (sent) => ({ defaults: sent }));
+    const keys = [{ id: 'node-key', name: 'Node key', provider_id: 'existing_ssh' }];
+    render(<ChameleonSettings sshKeys={keys as ComputeConnection[]} />);
+    await screen.findByDisplayValue('CC-Ubuntu24.04');
+    expect(screen.queryByText('SSH public key')).not.toBeInTheDocument();
+
+    chooseOption(screen.getByLabelText('Chameleon sign-in SSH key'), 'Node key');
+    fireEvent.click(save());
+
+    await waitFor(() =>
+      expect(saveDefaults).toHaveBeenCalledWith({ ...defaults, ssh_connection_id: 'node-key' }),
+    );
   });
 
   it('leaves the upper bound to the control plane until the catalog gives it', async () => {

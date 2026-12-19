@@ -141,7 +141,7 @@ describe('Settings → Compute', () => {
       network: 'sharednet1',
       public_network: 'public',
       ssh_username: 'cc',
-      ssh_public_key: '',
+      ssh_connection_id: '',
     };
     vi.mocked(api.getChameleonDefaults).mockResolvedValue({ defaults });
     vi.mocked(api.saveChameleonDefaults).mockImplementation(async (sent) => ({ defaults: sent }));

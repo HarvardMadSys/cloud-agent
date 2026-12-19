@@ -39,6 +39,8 @@ export interface ComputeProvider {
   connection_fields: ComputeField[];
   secret_label?: string;
   requires_ssh_connection?: boolean;
+  /** The saved SSH key every new server signs in with, named in the provider's defaults. */
+  ssh_connection_id?: string | null;
 }
 
 export interface ComputeCatalog {
@@ -53,7 +55,8 @@ export interface CloudLabDefaults {
   profile_project: string;
   profile_name: string;
   ssh_username: string;
-  ssh_public_key: string;
+  /** The saved SSH key every new server signs in with; blank for none yet. */
+  ssh_connection_id: string;
   /** Hardware attempted in order for each new allocation. */
   node_types: string[];
   node_type_binding: string;
@@ -68,7 +71,8 @@ export interface ChameleonDefaults {
   network: string;
   public_network: string;
   ssh_username: string;
-  ssh_public_key: string;
+  /** The saved SSH key every new server signs in with; blank for none yet. */
+  ssh_connection_id: string;
 }
 
 /** One verified host key saved on an SSH key, as `ssh-keygen -l` prints it. */
@@ -189,7 +193,6 @@ export interface ServerRequest {
   provider_id: string;
   mode: 'attach' | 'provision';
   connection_id: string;
-  ssh_connection_id?: string;
   configuration: Record<string, unknown>;
   deployment_profile?: string;
   sandbox_storage_path?: string;
@@ -447,7 +450,6 @@ export interface CloudLabAutoscalingConfiguration {
   duration?: number;
   bindings?: Record<string, unknown>;
   ssh_username?: string;
-  ssh_public_key?: string;
   node_types?: string[];
   node_type_binding?: string;
   /** Chameleon only: OpenStack names resolved at the lease's site. */

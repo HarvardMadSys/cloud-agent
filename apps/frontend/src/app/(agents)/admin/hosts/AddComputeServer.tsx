@@ -19,6 +19,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import {
   credentialChoice,
+  CredentialNotes,
   CredentialPicker,
   CREDENTIALS_SETUP,
   initialCredential,
@@ -37,7 +38,7 @@ import {
   ProviderFields,
 } from './compute-ui';
 import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
-import SettingsSummary, { missingSettings } from './SettingsSummary';
+import SettingsSummary, { missingSettings, signInKey } from './SettingsSummary';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -175,7 +176,8 @@ function submitLabel({
 
 /**
  * Add one server from what Settings' Compute tab has set up: a saved cloud
- * account and SSH key are chosen here, never added.
+ * account, or a machine's saved SSH key, is chosen here, never added. A cloud
+ * server signs in with the one SSH key its provider's defaults name.
  */
 export default function AddComputeServer({
   catalog,
@@ -197,15 +199,12 @@ export default function AddComputeServer({
   const sandboxStoragePath = sandboxStorageInput ?? defaultSandboxStoragePath(providerId, mode);
   const storageId = useId();
   const [account, setAccount] = useState(() => initialCredential(provider, connections));
-  const sshProvider = catalog.providers.find((item) => item.id === 'existing_ssh');
-  const [ssh, setSsh] = useState(() => initialCredential(sshProvider, connections));
   const deploymentConfigured = catalog.deployment_profiles.length > 0;
   const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [sshError, setSshError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [failedCheck, setFailedCheck] = useState<FailedServerCheck | null>(null);
   const [observeOnly, setObserveOnly] = useState(false);
@@ -215,7 +214,10 @@ export default function AddComputeServer({
   // server without checking the machine again: the first send may already hold
   // the setup a new check would need.
   const sentRequest = useRef<string | null>(null);
-  const { asked: fields, saved: savedFields } = serverFields(provider, mode, observeOnly);
+  const { asked: fields, saved: providerSettings } = serverFields(provider, mode, observeOnly);
+  // Every new server signs in with the one SSH key its provider's defaults name.
+  const signIn = signInKey(provider, connections, observeOnly);
+  const savedFields = signIn.field ? [...providerSettings, signIn.field] : providerSettings;
   const settingsMissing = missingSettings(savedFields).length > 0;
   const mainFields = fields.filter((field) => !field.advanced || field.required);
   const advancedFields = fields.filter((field) => field.advanced && !field.required);
@@ -229,13 +231,11 @@ export default function AddComputeServer({
     fields.some((field) => field.key === 'host_key_source') &&
     values.host_key_source === 'registration';
   const cloud = provider?.id !== 'existing_ssh';
-  const needsSshKey = provider?.requires_ssh_connection;
   const canObserve = mode === 'attach' && provider?.capabilities.import;
   const changed = () => {
     requestIds.current = {};
     setError(null);
     setAccountError(null);
-    setSshError(null);
     setFieldErrors({});
     setFailedCheck(null);
   };
@@ -265,13 +265,12 @@ export default function AddComputeServer({
     setBusy(true);
     setError(null);
     setAccountError(null);
-    setSshError(null);
     setFieldErrors({});
     setFailedCheck(null);
     const action = observeOnly ? 'import' : 'deploy';
     const requestId = requestIds.current[action] ?? crypto.randomUUID();
     requestIds.current[action] = requestId;
-    let stage: 'fields' | 'account' | 'ssh' | 'check' | 'server' = 'fields';
+    let stage: 'fields' | 'account' | 'check' | 'server' = 'fields';
     let submitted = false;
     try {
       if (!observeOnly && !deploymentConfigured) {
@@ -279,23 +278,14 @@ export default function AddComputeServer({
       }
       const configuration = parseFields(fields, values);
       const storagePath = observeOnly ? undefined : parseSandboxStoragePath(sandboxStoragePath);
-      if (needsSshKey && !observeOnly && !sshProvider) {
-        throw new Error('SSH access is not configured.');
-      }
       stage = 'account';
       const connectionId = chosen(account, provider);
-      let sshConnectionId: string | undefined;
-      if (needsSshKey && !observeOnly) {
-        stage = 'ssh';
-        sshConnectionId = chosen(ssh, sshProvider!);
-      }
       const body: ServerRequest = {
         request_id: requestId,
         name,
         provider_id: provider.id,
         mode,
         connection_id: connectionId,
-        ...(sshConnectionId ? { ssh_connection_id: sshConnectionId } : {}),
         configuration,
         ...(storagePath ? { sandbox_storage_path: storagePath } : {}),
       };
@@ -331,7 +321,6 @@ export default function AddComputeServer({
       if (stage === 'fields' && error instanceof ProviderFieldError) {
         setFieldErrors({ [error.field]: message });
       } else if (stage === 'account') setAccountError(message);
-      else if (stage === 'ssh') setSshError(message);
       else setError(message);
     } finally {
       setBusy(false);
@@ -367,7 +356,6 @@ export default function AddComputeServer({
                     setObserveOnly(false);
                     setValues(initialFields(item.fields));
                     setAccount(initialCredential(item, connections));
-                    setSsh(initialCredential(sshProvider, connections));
                   }}
                 />
                 <span className="block h-full rounded-xl border border-gray-200 p-4 peer-checked:border-crimson peer-checked:bg-crimson/5 peer-focus-visible:ring-2 peer-focus-visible:ring-crimson dark:border-white/15 dark:peer-checked:border-crimson-light">
@@ -429,6 +417,11 @@ export default function AddComputeServer({
           />
         )}
         <SettingsSummary provider={provider} fields={savedFields} />
+        <CredentialNotes
+          selected={signIn.key}
+          requireHostKeys={!registersHostKey}
+          suppressUnverified={registersHostKey}
+        />
         {resourceFields.length > 0 && (
           <Section title={cloud ? 'Cloud resource' : 'Server address'}>
             <div
@@ -497,7 +490,7 @@ export default function AddComputeServer({
             </div>
           </Section>
         )}
-        {!observeOnly && provider && (!cloud || needsSshKey || accessFields.length > 0) && (
+        {!observeOnly && provider && (!cloud || accessFields.length > 0) && (
           <Section title="SSH access">
             <div
               className={
@@ -514,17 +507,7 @@ export default function AddComputeServer({
                 errors={fieldErrors}
               />
             </div>
-            {needsSshKey && sshProvider ? (
-              <CredentialPicker
-                provider={sshProvider}
-                connections={connections}
-                value={ssh}
-                onChange={setSsh}
-                suppressUnverified={registersHostKey}
-                requireHostKeys={!registersHostKey}
-                error={sshError}
-              />
-            ) : !cloud ? (
+            {!cloud && (
               <>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user
@@ -540,7 +523,7 @@ export default function AddComputeServer({
                   error={accountError}
                 />
               </>
-            ) : null}
+            )}
           </Section>
         )}
         {(advancedFields.length > 0 || canObserve) && (

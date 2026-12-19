@@ -78,7 +78,6 @@ describe('compute API contracts', () => {
       provider_id: 'cloudlab',
       mode: 'attach',
       connection_id: 'account-a',
-      ssh_connection_id: 'ssh-a',
       deployment_profile: 'secure-kata',
       configuration: { experiment_id: 'experiment-a' },
     };

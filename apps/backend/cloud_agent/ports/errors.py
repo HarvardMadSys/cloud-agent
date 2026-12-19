@@ -36,6 +36,7 @@ class ConflictCode(StrEnum):
     CANDIDATE_BOUND = "candidate_bound"
     CANDIDATE_MISMATCH = "candidate_mismatch"
     CONNECTION_IN_USE = "connection_in_use"
+    DEFAULTS_CONNECTION_IN_USE = "defaults_connection_in_use"
     DEPLOYMENT_DRAIN_ACTIVE = "deployment_drain_active"
     DEPLOYMENT_PROFILE_EXISTS = "deployment_profile_exists"
     DEPLOYMENT_PROFILE_HAS_SERVER = "deployment_profile_has_server"

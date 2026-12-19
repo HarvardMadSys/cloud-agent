@@ -36,7 +36,7 @@ from cloud_agent.domain.chameleon import (
     MAX_CHAMELEON_NODE_TYPES,
 )
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, normalize_user_public_key
+from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
 
 
@@ -69,7 +69,9 @@ class CloudLabDefaults(ComputeRequest):
     profile_project: str = Field(default="", max_length=128)
     profile_name: str = Field(default="", max_length=128)
     ssh_username: str = Field(default="", max_length=64, pattern=r"^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$")
-    ssh_public_key: str = Field(default="", max_length=8192)
+    #: The saved SSH key the control plane signs in to every new server with.
+    #: Its public half is the key CloudLab installs for the SSH user.
+    ssh_connection_id: str = Field(default="", max_length=128)
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
         default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES),
         max_length=MAX_CLOUDLAB_NODE_TYPES,
@@ -83,14 +85,6 @@ class CloudLabDefaults(ComputeRequest):
         if len(set(value)) != len(value):
             raise ValueError("candidate node types must be distinct")
         return value
-
-    @field_validator("ssh_public_key")
-    @classmethod
-    def validate_ssh_public_key(cls, value: str) -> str:
-        """Accept one OpenSSH public key, or blank when the account keys are enough."""
-        if not value:
-            return ""
-        return normalize_user_public_key(value)
 
 
 class ChameleonDefaults(ComputeRequest):
@@ -115,7 +109,9 @@ class ChameleonDefaults(ComputeRequest):
     ssh_username: str = Field(
         default=DEFAULT_CHAMELEON_SSH_USER, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
     )
-    ssh_public_key: str = Field(default="", max_length=8192)
+    #: The saved SSH key the control plane signs in to every new server with;
+    #: cloud-init installs its public half for the SSH user.
+    ssh_connection_id: str = Field(default="", max_length=128)
 
     @field_validator("node_types")
     @classmethod
@@ -124,14 +120,6 @@ class ChameleonDefaults(ComputeRequest):
         if len(set(value)) != len(value):
             raise ValueError("candidate node types must be distinct")
         return value
-
-    @field_validator("ssh_public_key")
-    @classmethod
-    def validate_ssh_public_key(cls, value: str) -> str:
-        """Accept one OpenSSH public key, or blank for the deployment key alone."""
-        if not value.strip():
-            return ""
-        return normalize_user_public_key(value.strip())
 
 
 class RenewalPolicy(ComputeRequest):

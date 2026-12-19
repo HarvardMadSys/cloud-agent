@@ -87,7 +87,7 @@ const cloudLabDefaults = {
   profile_project: 'cloud-agent',
   profile_name: 'kata-node',
   ssh_username: 'researcher',
-  ssh_public_key: '',
+  ssh_connection_id: '',
   node_types: ['r6615', 'c6620', 'r650', 'r6525', 'c6525-100g', 'c6525-25g'],
   node_type_binding: 'phystype',
 };
@@ -1085,20 +1085,20 @@ describe('settings search', () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
 
-    const results = searchFor('cloudlab ssh public key');
+    const results = searchFor('cloudlab sign-in ssh key');
     expect(getCloudLabDefaults).not.toHaveBeenCalled();
     fireEvent.click(
       within(results).getByRole('button', {
-        name: 'Open CloudLab SSH public key in Compute',
+        name: 'Open CloudLab sign-in SSH key in Compute',
       }),
     );
     expect(screen.getByRole('tabpanel', { name: 'Compute' })).toBeVisible();
     expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText('CloudLab SSH public key')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('CloudLab sign-in SSH key')).not.toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('');
 
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
-    const input = await screen.findByLabelText('CloudLab SSH public key');
+    const input = await screen.findByLabelText('CloudLab sign-in SSH key');
     await waitFor(() => expect(input).toHaveFocus());
     expectVisibleSetting(input);
     expect(saveCloudLabDefaults).not.toHaveBeenCalled();
@@ -1110,8 +1110,8 @@ describe('settings search', () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
     fireEvent.click(
-      within(searchFor('cloudlab ssh public key')).getByRole('button', {
-        name: 'Open CloudLab SSH public key in Compute',
+      within(searchFor('cloudlab sign-in ssh key')).getByRole('button', {
+        name: 'Open CloudLab sign-in SSH key in Compute',
       }),
     );
     expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
@@ -1121,7 +1121,7 @@ describe('settings search', () => {
     searchFor('claude code');
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
 
-    const oldTarget = await screen.findByLabelText('CloudLab SSH public key');
+    const oldTarget = await screen.findByLabelText('CloudLab sign-in SSH key');
     expect(searchInput).toHaveFocus();
     expect(searchInput).toHaveValue('claude code');
     expect(
@@ -1138,8 +1138,8 @@ describe('settings search', () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
     fireEvent.click(
-      within(searchFor('cloudlab ssh public key')).getByRole('button', {
-        name: 'Open CloudLab SSH public key in Compute',
+      within(searchFor('cloudlab sign-in ssh key')).getByRole('button', {
+        name: 'Open CloudLab sign-in SSH key in Compute',
       }),
     );
 
@@ -1147,7 +1147,7 @@ describe('settings search', () => {
     act(() => sandboxTab.focus());
     fireEvent.click(sandboxTab);
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
-    const oldTarget = await screen.findByLabelText('CloudLab SSH public key');
+    const oldTarget = await screen.findByLabelText('CloudLab sign-in SSH key');
     expect(sandboxTab).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
 

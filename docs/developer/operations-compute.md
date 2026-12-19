@@ -450,7 +450,9 @@ for autoscaling, first. It is also refused (`setup_connection_in_use`) while
 Server setup's saved request names it as the control-plane machine's key. That
 request stays after a setup finishes: a setup still being prepared resumes from
 it, and the next run starts from it. Run **Configure automatically** with
-another key first. Both removals are audited by ID.
+another key first. It is refused (`defaults_connection_in_use`) as well while
+CloudLab or Chameleon defaults name it as the key new servers sign in with:
+choose another key there first. Both removals are audited by ID.
 
 ### Tunnels and the sandbox manager route
 
@@ -625,9 +627,10 @@ floating IP, and one instance booted on that reservation. The design record is
 3. Provide a public HTTPS control-plane address, as for
    [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
    The node posts its host keys to it at first boot.
-4. Add a server with the provider **Chameleon** and a verified SSH key. The
-   control plane installs that key's public half for the user `cc`; an extra
-   public key is optional. Node types are tried from top to bottom until one
+4. Under **Chameleon defaults**, choose the **Sign-in SSH key**, a saved and
+   verified SSH key. Every new Chameleon server signs in with it, and the
+   control plane installs its public half for the user `cc`. Then add a server
+   with the provider **Chameleon**: it asks for no key. Node types are tried from top to bottom until one
    has a free node. The image `CC-Ubuntu24.04`, the flavor `baremetal`, the
    network `sharednet1` and the floating-IP network `public` are the defaults
    under Advanced.
@@ -643,7 +646,7 @@ choose another name. A flavor name must also match exactly one flavor.
 **Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
 Chameleon servers and auto-scaling policies start from: the initial duration,
 the preferred node types, the image, flavor, network and floating-IP network,
-the SSH user, and an extra SSH public key. Every new Chameleon server uses them:
+the SSH user, and the sign-in SSH key. Every new Chameleon server uses them:
 **Add server** shows them and does not ask for them, and only the initial
 duration can change per server. A new auto-scaling policy starts from them too:
 a field left blank takes the default when the policy is saved. A saved policy then keeps its own values, and every lease
@@ -676,18 +679,20 @@ pool tries its node types in order and has no profile parameter that pins one.
 ## Day-to-day workflow
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
-initial duration, template project and name, SSH user, and an optional extra
-SSH public key for that user. Every new CloudLab server uses them: **Add
-server** shows them and does not ask for them, and only the initial duration
-can change per server. With the key blank, each new experiment gets the server's
-SSH key, as a Chameleon node does. CloudLab installs only one extra key, so a
-key set here replaces it, and the server's SSH key must then be on the CloudLab
-account.
+initial duration, template project and name, SSH user, and the sign-in SSH key.
+Every new CloudLab server uses them: **Add server** shows them and does not ask
+for them, and only the initial duration can change per server. The sign-in SSH
+key is one saved SSH key: every new server signs in with it, and each new
+experiment gets its public half for the SSH user, as a Chameleon node does, so
+the CloudLab account need not hold it. Until one is chosen, **Add server**
+refuses to create or connect a CloudLab or Chameleon server and links to the
+defaults; it still imports a resource it only tracks.
 
 1. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, add and
    check what the server uses. Existing SSH needs an SSH key holding the
    machine's verified host keys. CloudLab needs an account with an API token
-   and an SSH key with the management private key. A new experiment registers
+   and an SSH key with the management private key, chosen as the sign-in SSH
+   key under CloudLab defaults. A new experiment registers
    its host key at first boot, which needs the Cloud Agent profile as its
    template and a public HTTPS control-plane address
    ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
@@ -701,12 +706,13 @@ account.
    private key; host keys are optional there, because each use that connects
    with them refuses a key without them.
 2. In **Admin → Servers**, choose **Add server**, then existing SSH or
-   CloudLab, and select the saved account and SSH key. Add server only chooses
-   among saved ones; its **Add an account in Settings** link opens the form.
+   CloudLab, and select the saved account, or for existing SSH the saved SSH
+   key. Add server only chooses among saved ones; its **Add an account in
+   Settings** link opens the form. A CloudLab server signs in with the sign-in
+   SSH key its defaults name, which Add server shows and does not ask for.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision, plus its SSH user. A new experiment gets the SSH key's public
-   half for that user, or the public key set in its place.
+   provision.
 4. Submit and follow the operation until it is ready. An existing SSH server is
    checked first and added only once it passes
    ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
