@@ -101,7 +101,8 @@ class SubscriptionVendor:
     credential_files: tuple[str, ...]
     login_dir_env: str | None
     clear_env: tuple[str, ...]
-    #: The model ids a deployment offers until its administrator lists others.
+    #: The model ids an owner is offered until their signed-in CLI lists those
+    #: their plan offers (``cloud_agent_shared.subscription_models``).
     default_models: tuple[str, ...]
     protocol: str
     login_file_env: str | None = None

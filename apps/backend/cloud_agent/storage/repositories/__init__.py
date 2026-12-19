@@ -63,6 +63,9 @@ from cloud_agent.storage.repositories.ssh_servers import PostgresSshServerReposi
 from cloud_agent.storage.repositories.subscription_logins import (
     PostgresSubscriptionLoginRepository,
 )
+from cloud_agent.storage.repositories.subscription_models import (
+    PostgresSubscriptionModelRepository,
+)
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
@@ -111,6 +114,7 @@ __all__ = [
     "PostgresSourceControlRepository",
     "PostgresSshServerRepository",
     "PostgresSubscriptionLoginRepository",
+    "PostgresSubscriptionModelRepository",
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
     "PostgresUserProfileRepository",

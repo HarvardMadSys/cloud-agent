@@ -27,9 +27,16 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.asyncio
 
 
-async def _config(connections: Callable[[str], list[dict[str, Any]]]) -> dict[str, Any]:
-    """The owner's config while their connections are ``connections(user_id)``."""
+async def _config(
+    connections: Callable[[str], list[dict[str, Any]]],
+    listed: dict[str, tuple[str, ...]] | None = None,
+) -> dict[str, Any]:
+    """The owner's config while their connections are ``connections(user_id)``.
+
+    ``listed``: the models the owner's own CLIs listed, by runtime.
+    """
     store = FakeStorage()
+    store.owner_listed_models = {_OWNER: listed or {}}
 
     async def listed(*, user_id):
         return connections(user_id)
@@ -119,3 +126,22 @@ async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatc
     body = await _config(lambda user: [])
     assert "claude-code" in body["runtimes"]
     assert body["sign_in_only_runtimes"] == ["grok"]
+
+
+async def test_an_owner_is_offered_the_models_their_own_cli_listed(monkeypatch) -> None:
+    """No setting lists them: what the owner's signed-in CLI listed replaces the defaults."""
+    monkeypatch.setattr(settings, "_values", None)
+    monkeypatch.setattr(settings, "_revision", -1)
+    settings.apply_settings(
+        1, settings.encode_changes({enabled_key("grok"): True, enabled_key("codex"): True})
+    )
+
+    body = await _config(lambda user: [], {"codex": ("gpt-6.1-sol", "gpt-6-luna")})
+    sources = {source["id"]: source for source in body["subscription_sources"]}
+    assert sources["sub_codex"]["models"] == ["gpt-6.1-sol", "gpt-6-luna"]
+    assert sources["sub_codex"]["model_runtimes"] == {
+        "gpt-6.1-sol": ["codex"],
+        "gpt-6-luna": ["codex"],
+    }
+    # Grok Build listed nothing for this owner yet: its defaults.
+    assert sources["sub_grok"]["models"] == ["grok-4.7", "grok-4.6", "grok-4.5"]

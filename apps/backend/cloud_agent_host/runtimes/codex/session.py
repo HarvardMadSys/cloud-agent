@@ -134,6 +134,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if initialized.get("error") is not None:
             raise DriverError(f"Codex initialize failed: {initialized['error']}")
         self._write_json({"method": "initialized"})
+        if self.on_subscription:
+            self._list_models()
 
         method = "thread/resume" if self._resume_session_id else "thread/start"
         request_id = self._request_id("thread")
@@ -183,6 +185,28 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             session = next((entry for entry in inventory if entry.get("name") == "session"), None)
             if status.get("error") or not session or not session.get("serverInfo"):
                 raise DriverError("Codex could not initialize the session MCP relay")
+
+    def _list_models(self) -> None:
+        """Ask the app-server which models the owner's ChatGPT sign-in offers.
+
+        The first page of ``model/list`` for the launch's own provider
+        (``model_provider="openai"``), which leaves out the models Codex hides
+        from its picker (0.174.0's ``ModelListParams.includeHidden``). An
+        error answer lists nothing: the composer keeps offering what it
+        offered before.
+        """
+        request_id = self._request_id("models")
+        self._write_json({"id": request_id, "method": "model/list", "params": {}})
+        answer = self._read_until(lambda value: value.get("id") == request_id)
+        result = answer.get("result")
+        entries = result.get("data") if isinstance(result, dict) else None
+        self.list_models(
+            [
+                entry.get("model") or entry.get("id")
+                for entry in (entries if isinstance(entries, list) else [])
+                if isinstance(entry, dict)
+            ]
+        )
 
     def _start_protocol_turn(
         self, turn_input: TurnInput, turn: JsonResidentTurn[CodexRuntime]

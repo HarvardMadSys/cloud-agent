@@ -1,4 +1,4 @@
-"""Bring your own subscription, as a deployment offers it: one switch and one model list per agent.
+"""Bring your own subscription, as a deployment offers it: one switch per agent.
 
 Pure rules, no I/O. An agent whose CLI can sign in to its vendor
 (``cloud_agent_shared.subscriptions``) may run on its owner's own subscription
@@ -11,9 +11,12 @@ Where the vendor does not forbid it, a third switch keeps each owner's
 sign-in across their chats (``cloud_agent_shared.kept_logins``), also off by
 default.
 
-The models are the administrator's list, never verified: nobody but the
-owner's own CLI can reach the vendor with their sign-in. A model the vendor
-does not offer that owner fails on the vendor's answer, in the turn.
+No one lists the models: the owner's own CLI, signed in, lists those their
+plan offers when its process starts, and the owner is offered that list
+(``cloud_agent_shared.subscription_models``); until it has, the vendor's
+defaults (``SubscriptionVendor.default_models``). Nothing verifies a model
+against either: a model the vendor does not offer that owner fails on the
+vendor's answer, in the turn.
 
 A turn on a subscription runs at Auto, the level the CLI chooses, unless its
 agent sets a level apart from the model id and its vendor documents levels
@@ -26,8 +29,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.model_connections import ModelConnectionInvalid, clean_models
-from cloud_agent.domain.model_sign_in import split_models
 from cloud_agent.setting_definition import Setting
 from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts
 from cloud_agent_shared.subscriptions import (
@@ -49,11 +50,6 @@ def _key(runtime: str) -> str:
 def enabled_key(runtime: str) -> str:
     """The setting that offers ``runtime`` on its owners' own subscriptions."""
     return f"subscription.{_key(runtime)}.enabled"
-
-
-def models_key(runtime: str) -> str:
-    """The setting that lists the models offered on ``runtime``'s subscriptions."""
-    return f"subscription.{_key(runtime)}.models"
 
 
 def keep_key(runtime: str) -> str:
@@ -113,14 +109,6 @@ _KEEP_TERMS: dict[str, str] = {
 }
 
 
-def _valid_models(value: str) -> bool:
-    try:
-        clean_models(split_models(value))
-    except ModelConnectionInvalid:
-        return False
-    return True
-
-
 def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
     # Where the vendor forbids a platform storing its sign-in, nothing can
     # keep it, and the switch says only that the login is never stored.
@@ -142,25 +130,11 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
                 f"instead of a model connection. The owner signs in to {vendor.agent} itself, "
                 "in a terminal inside each chat's sandbox. The login is kept in that sandbox's "
                 "memory, never on its disk, so it lasts while the sandbox runs and the owner "
-                f"signs in again after it stops; {stored}. "
+                f"signs in again after it stops; {stored}. Owners choose among the models "
+                f"{vendor.agent} itself lists for their plan once they have signed in. "
                 f"{_TERMS.get(vendor.runtime, '')} Read the operations guide's "
                 '"Bring your own subscription" section before turning this on. Turning it '
                 "off stops new turns on it; a running turn finishes."
-            ),
-        ),
-        Setting(
-            models_key(vendor.runtime),
-            f"{vendor.agent} subscription models",
-            CATEGORY,
-            ", ".join(vendor.default_models),
-            apply_mode="next_operation",
-            check=_valid_models,
-            hint="1 to 16 model ids.",
-            description=(
-                f"The model ids owners may choose for {vendor.agent} on their own "
-                f"{vendor.account} subscription, separated by commas, exactly as "
-                f"{vendor.agent} takes them. Nothing verifies them: a model a subscription "
-                "does not include fails in the turn with the vendor's answer."
             ),
         ),
         *((_keep_setting(vendor),) if vendor.kept_login_file else ()),
@@ -202,27 +176,22 @@ class SubscriptionOffer:
     source_id: str
     agent: str
     account: str
-    models: tuple[str, ...]
+
+    def models(self, listed: Mapping[str, tuple[str, ...]]) -> tuple[str, ...]:
+        """The models an owner is offered: what their CLI ``listed``, else the vendor's defaults."""
+        return listed.get(self.runtime) or SUBSCRIPTION_VENDORS[self.runtime].default_models
 
 
 def configured_subscription(values: Mapping[str, object], runtime: str) -> SubscriptionOffer | None:
-    """``runtime``'s offer, or ``None`` while it is off, has no vendor or lists no usable model."""
+    """``runtime``'s offer, or ``None`` while it is off or has no vendor."""
     vendor = SUBSCRIPTION_VENDORS.get(runtime)
     if vendor is None or values.get(enabled_key(runtime)) is not True:
-        return None
-    raw = str(values.get(models_key(runtime)) or "")
-    try:
-        models = tuple(clean_models(split_models(raw)))
-    except ModelConnectionInvalid:
-        return None
-    if not models:
         return None
     return SubscriptionOffer(
         runtime=runtime,
         source_id=subscription_source_id(runtime),
         agent=vendor.agent,
         account=vendor.account,
-        models=models,
     )
 
 
@@ -249,6 +218,5 @@ __all__ = [
     "configured_subscription",
     "enabled_key",
     "keep_key",
-    "models_key",
     "subscription_efforts",
 ]

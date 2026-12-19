@@ -147,3 +147,39 @@ async def test_worker_batch_keeps_each_environment_receipt_after_its_events_in_o
 
     assert response.status_code == 201
     assert receipts == [("first", 3), ("second", 3)]
+
+
+async def test_worker_batch_keeps_the_models_a_subscription_cli_listed(
+    client: AsyncClient, store: FakeStorage
+):
+    """Only the model ids, and only for an agent with a vendor; the store fences the job."""
+    job_id, auth = await _worker_auth(client)
+    listed = {
+        "phase": "subscription_models",
+        "runtime": "codex",
+        "models": ["gpt-6.2-sol", "not a model", 7, "gpt-6.2-sol", "gpt-6-luna"],
+    }
+
+    response = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json={
+            "events": [
+                {"event_type": "lifecycle", "payload": listed, "event_seq": 1},
+                {
+                    "event_type": "lifecycle",
+                    "payload": {**listed, "runtime": "opencode"},
+                    "event_seq": 2,
+                },
+                {
+                    "event_type": "lifecycle",
+                    "payload": {**listed, "models": ["not a model"]},
+                    "event_seq": 3,
+                },
+                {"event_type": "message", "payload": listed, "event_seq": 4},
+            ]
+        },
+        headers=auth,
+    )
+
+    assert response.status_code == 201
+    assert store.recorded_listed_models == [(job_id, "codex", ("gpt-6.2-sol", "gpt-6-luna"))]

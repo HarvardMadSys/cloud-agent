@@ -257,6 +257,7 @@ class ResidentTurn(Generic[_RuntimeT_co]):
         record is written as it is sent, before any of its answer.
         """
         prefixes = TurnPrefixes()
+        yield from self._turn.opening_events()
         try:
             for line in self._turn.raw_lines():
                 yield from prefixes.events(self._turn.request_prefixes())
