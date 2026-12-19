@@ -1,7 +1,7 @@
 """An owner's own vendor sign-in, kept across their chats on one agent.
 
-A deployment may keep an agent's sign-in for each owner (its
-``subscription.<agent>.keep_sign_in`` setting, off by default), and only for
+A deployment keeps an agent's sign-in for each owner wherever it offers the
+agent on owners' own subscriptions, with no switch of its own, and only for
 an agent whose vendor does not forbid a platform storing it
 (``SubscriptionVendor.kept_login_file``). The login stays the CLI's own: the
 CLI's own login command makes it, in a chat's sandbox, and the CLI keeps it
@@ -25,6 +25,10 @@ A sign-in in the chat's Terminal sets the marker once the CLI's login
 command succeeds: :data:`KEPT_LOGIN_NEW` where the deployment keeps the
 agent's sign-ins, none where it does not.
 
+- **Out, at once**, when the sign-in terminal's login succeeds: the control
+  plane takes a new sign-in, and only a new one, from the chat with no lease,
+  keeps it with no base, and then marks the chat with it, only while the chat
+  still holds that sign-in. What this does not reach goes at a turn's end.
 - **Out**, at the end of a turn. The host reads the file as the member, and
   sends it only whole: a JSON object, never one its CLI is rewriting as it
   is read. A new sign-in is sent with no base, so the latest sign-in wins; the
@@ -39,11 +43,10 @@ agent's sign-ins, none where it does not.
   (:class:`KeptLogin`), and the host writes the file into the chat's login dir
   when the chat has no login, or one that descends from an older kept file
   (:func:`kept_login_action`).
-- **Forgotten.** An owner who forgets the kept sign-in, or an administrator
-  who stops keeping the agent's sign-ins, leaves a tombstone, and each chat
+- **Forgotten.** An owner who forgets the kept sign-in leaves a tombstone, and each chat
   whose login descends from a kept file drops it at its CLI's next start,
   refreshed or not. A new sign-in is still sent with no base, and kept.
-- **Off.** While the deployment does not keep the agent's sign-ins, a claim
+- **Off.** While the deployment does not offer the agent's subscription, a claim
   says so: a chat drops a login that descends from a kept file, as if it
   were forgotten, and gives nothing.
 

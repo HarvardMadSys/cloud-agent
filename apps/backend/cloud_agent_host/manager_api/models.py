@@ -18,7 +18,7 @@ from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  
 from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
-from cloud_agent_shared.kept_logins import MARKER_PATTERN
+from cloud_agent_shared.kept_logins import DIGEST_PATTERN, MARKER_PATTERN
 from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
@@ -310,6 +310,21 @@ class SharedKeptLoginRequest(SharedLeaseRequest):
     """
 
     mark: str | None = Field(None, pattern=MARKER_PATTERN)
+
+
+class SharedNewSignInRequest(BaseModel):
+    """Take the sign-in the owner just made in a chat's Terminal, or mark it once kept.
+
+    No lease: the control plane asks once the chat's sign-in terminal
+    succeeded. Without ``mark``: the member's login, only when it is a new
+    sign-in. With it: the copy's SHA-256 becomes the member's marker, only
+    while its login is still that sign-in.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    runtime_id: str = Field(..., min_length=1, max_length=64)
+    slot_id: int = Field(..., ge=0, le=127)
+    mark: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
 class SharedNativeMemoriesRequest(SharedLeaseRequest):

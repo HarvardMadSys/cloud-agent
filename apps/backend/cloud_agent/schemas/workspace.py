@@ -169,6 +169,18 @@ class AgentTerminalSessionResponse(BaseModel):
 # routes add their block to the serialized body instead.
 
 
+class AgentKeptSignInResponse(BaseModel):
+    """Whether the sign-in just made in a chat's Terminal is now kept for the owner's other chats.
+
+    ``false`` when the deployment keeps no sign-in to the chat's agent, the
+    chat holds no new sign-in (the login failed, or a turn's end gave it
+    first), or it could not be stored. The chat's next turn's end still
+    gives a new sign-in it holds.
+    """
+
+    kept: bool
+
+
 class AgentTerminalSessionListResponse(BaseModel):
     """Interactive terminal sessions retained by one live workspace."""
 

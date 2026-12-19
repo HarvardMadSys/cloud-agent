@@ -566,6 +566,23 @@ class SandboxManagerClient:
             headers=self._profiling_headers(profiling),
         )
 
+    async def new_sign_in(
+        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+    ) -> dict[str, Any]:
+        """The sign-in the owner just made in a chat's Terminal, or mark it once kept.
+
+        Without ``mark``: ``changed`` and, when the chat holds a new sign-in,
+        its login file (``content``, base64) and ``digest``. The answer is the
+        owner's credential: never log it.
+        """
+        return await self._shared_sandbox_request(
+            "POST",
+            thread_id,
+            "new-sign-in",
+            json={"runtime_id": runtime_id, "slot_id": slot_id, "mark": mark},
+            timeout=60,
+        )
+
     async def list_terminals(
         self, workspace_id: str, *, profiling: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:

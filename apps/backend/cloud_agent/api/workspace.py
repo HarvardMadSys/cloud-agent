@@ -64,7 +64,7 @@ from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
     _workspace_not_materialized,
 )
-from cloud_agent.application.kept_logins import keeps_sign_in
+from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
@@ -87,6 +87,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.schemas import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
+    AgentKeptSignInResponse,
     AgentTerminalSessionCreateRequest,
     AgentTerminalSessionInputRequest,
     AgentTerminalSessionListResponse,
@@ -112,6 +113,7 @@ if TYPE_CHECKING:
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import (
         SandboxManagerClient,
         SandboxManagerStream,
@@ -127,13 +129,14 @@ logger = get_logger("cloud_agent.api.routes")
 
 
 class _WorkspaceStorage(Protocol):
-    """The five capabilities the workspace surface reaches for."""
+    """The six capabilities the workspace surface reaches for."""
 
     conversation_queries: ConversationQueries
     host_pool: HostPoolRepository
     operation_measurements: OperationMeasurements
     sandbox: SandboxRepository
     source_control: SourceControlPort
+    subscription_logins: SubscriptionLoginRepository
 
     @property
     def environments(self) -> EnvironmentBindingRepository:
@@ -789,6 +792,44 @@ async def create_agent_job_terminal(
         store=store,
     )
     return JSONResponse(answer)
+
+
+@router.post("/jobs/{job_id}/kept-sign-in", response_model=AgentKeptSignInResponse)
+async def keep_agent_job_sign_in(
+    job_id: str,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _WorkspaceStorage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
+) -> AgentKeptSignInResponse:
+    """Keep the sign-in the owner just made in this chat's Terminal for their other chats.
+
+    The web app asks once the chat's sign-in terminal succeeded, so the
+    owner's other chats start signed in at once, not only after this chat's
+    next turn ends. Only a new sign-in is taken (:func:`keep_terminal_sign_in`).
+    """
+    job, sandbox_manager = await _terminal_owner_workspace(
+        job_id=job_id,
+        user=user,
+        store=store,
+        app_credentials=app_credentials,
+        require_ready=True,
+    )
+    member = _member_sign_in(job)
+    if not member["keep"]:
+        return AgentKeptSignInResponse(kept=False)
+    try:
+        kept = await keep_terminal_sign_in(
+            _require_store(store),
+            sandbox_manager,
+            user_id=str(user["user_id"]),
+            job_id=job_id,
+            thread_id=member["thread_id"],
+            runtime=member["runtime_id"],
+            slot_id=member["slot_id"],
+        )
+    except SandboxManagerError as exc:
+        raise _terminal_sandbox_manager_http_error(exc) from exc
+    return AgentKeptSignInResponse(kept=kept)
 
 
 @router.get(

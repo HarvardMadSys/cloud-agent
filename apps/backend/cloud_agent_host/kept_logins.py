@@ -15,6 +15,11 @@ log:
   The chat's own login, with no marker, is never read.
 - :func:`mark_kept_login`, before a new sign-in is given and once the control
   plane has answered a copy: records it as what the chat last gave.
+- :func:`take_new_sign_in`, the moment the owner's sign-in in the chat's
+  Terminal succeeds, with no turn and no lease: the control plane takes the
+  new sign-in, and only a new one, so the owner's other chats start with it
+  at once; once it is kept, the chat is marked with it, only while its login
+  is still that sign-in.
 
 Only the vendor's one login file is read or written
 (``SubscriptionVendor.kept_login_file``), and only as a regular file no larger
@@ -50,6 +55,7 @@ if TYPE_CHECKING:
     import subprocess
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
 #: How long one step may take: each reads or writes one small file on a tmpfs.
 KEPT_STEP_TIMEOUT_S = 20.0
@@ -91,17 +97,32 @@ _MARK = (
 _FORGET = 'set -eu; login="$1"; rm -f -- "$login/$2" "$login/$3"'
 # The marker on the first line, then the login file itself. Exit 4, before
 # the file is opened, when the marker is neither a kept file's SHA-256 nor a
-# new sign-in's: the chat's own login is never read. Exit 3 when there is no
+# new sign-in's, or, with "new" as the fifth argument, anything but a new
+# sign-in's: the chat's own login is never read. Exit 3 when there is no
 # regular file at its name no larger than a login can be.
 _READ = (
-    'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; max="$4"; '
+    'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; max="$4"; only="$5"; '
     'test -f "$marker" && test ! -L "$marker" || exit 4; '
     'mark=$(head -c 64 -- "$marker" | tr -cd 0-9a-z); '
     'case "$mark" in new) ;; "" | *[!0-9a-f]*) exit 4 ;; '
-    '*) test "${#mark}" -eq 64 || exit 4 ;; esac; '
+    '*) test -z "$only" && test "${#mark}" -eq 64 || exit 4 ;; esac; '
     'test -f "$file" && test ! -L "$file" || exit 3; '
     'test "$(stat -c %s -- "$file")" -le "$max" || exit 3; '
     'printf "%s\\n" "$mark"; exec cat -- "$file"'
+)
+# The marker, only while the chat still holds the new sign-in it was taken
+# from: marked new, with the login file whose SHA-256 is given. A sign-in
+# made again meanwhile, or a turn's end that gave this one first, is left
+# as it is.
+_MARK_NEW = (
+    'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; umask 077; '
+    'test -d "$login" && test ! -L "$login" || exit 0; '
+    'test -f "$marker" && test ! -L "$marker" || exit 0; '
+    'test "$(head -c 64 -- "$marker" | tr -cd 0-9a-z)" = new || exit 0; '
+    'test -f "$file" && test ! -L "$file" || exit 0; '
+    'current=$(sha256sum < "$file"); test "${current%% *}" = "$digest" || exit 0; '
+    'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
+    'printf "%s" "$digest" > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
 )
 _NO_LOGIN = 3
 _OWN_LOGIN = 4
@@ -213,13 +234,15 @@ def read_kept_login(
     thread_id: str,
     user_uid: int,
     user_gid: int,
+    new_only: bool = False,
 ) -> KeptLoginCopy | None:
     """At the end of a turn: the chat's login, when it is a new sign-in or a refresh.
 
     ``None`` when the chat holds no login, the kept file it last took or gave,
     or its own login, made where nothing was kept, which is never read; and
     for a file that is not a whole login, cut short as its CLI rewrites it,
-    which the next turn's end reads again.
+    which the next turn's end reads again. ``new_only``: only a new sign-in,
+    never a refresh of a kept one.
     """
     result = _step(
         manager,
@@ -230,6 +253,7 @@ def read_kept_login(
             _login_file(runtime_id),
             KEPT_LOGIN_MARKER,
             str(KEPT_LOGIN_MAX_BYTES),
+            KEPT_LOGIN_NEW if new_only else "",
         ],
         user_uid=user_uid,
         user_gid=user_gid,
@@ -303,6 +327,59 @@ def mark_kept_login(
         raise SandboxError("the chat's kept sign-in could not be marked")
 
 
+def take_new_sign_in(
+    state: SharedSessionState,
+    manager: ChatSandboxManager,
+    thread_id: str,
+    *,
+    runtime_id: str,
+    slot_id: int,
+    mark: str | None = None,
+) -> KeptLoginCopy | None:
+    """The sign-in the owner just made in a chat's Terminal; or mark it once it is kept.
+
+    No lease: like the sign-in terminal, this runs between turns or during
+    one, as the chat's member, in the login dir the terminal wrote. Only a
+    new sign-in is read, never a refresh of a kept one, which only a turn's
+    end gives, nor the chat's own. ``mark`` (the copy's SHA-256) becomes the
+    chat's marker only while its login is still that new sign-in. Raises
+    :class:`SandboxError` when the chat is no member here, or no longer at
+    ``slot_id``.
+    """
+    from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+
+    with state.lock:
+        group, member = state.member(thread_id)
+        if member.resident_slot_id != slot_id:
+            raise SandboxError("the chat's agent is no longer where its sign-in was made")
+        spec = group.spec
+    uid, gid = MEMBER_UID_BASE + slot_id, manager.backend.gid
+    if mark is None:
+        return read_kept_login(
+            manager,
+            spec,
+            runtime_id=runtime_id,
+            slot_id=slot_id,
+            thread_id=thread_id,
+            user_uid=uid,
+            user_gid=gid,
+            new_only=True,
+        )
+    if _DIGEST.fullmatch(mark.encode("ascii")) is None:
+        raise ValueError("a kept sign-in's marker is its SHA-256")
+    result = _step(
+        manager,
+        spec,
+        _MARK_NEW,
+        [member_login_dir(slot_id, thread_id), _login_file(runtime_id), KEPT_LOGIN_MARKER, mark],
+        user_uid=uid,
+        user_gid=gid,
+    )
+    if result.returncode != 0:
+        raise SandboxError("the chat's kept sign-in could not be marked")
+    return None
+
+
 __all__ = [
     "KEPT_STEP_TIMEOUT_S",
     "KeptLoginCopy",
@@ -310,4 +387,5 @@ __all__ = [
     "nothing_was_kept",
     "read_kept_login",
     "sync_kept_login",
+    "take_new_sign_in",
 ]

@@ -34,6 +34,7 @@ from cloud_agent_host.archive.archive_failure_diagnostics import (
     _safe_error_type,
     archive_failure_http_detail,
 )
+from cloud_agent_host.kept_logins import take_new_sign_in
 from cloud_agent_host.observe.member_resources import (
     MEMBER_WINDOW_SAMPLE_INTERVAL_MS,
     RUNNING_CHECKPOINT_INTERVAL_S,
@@ -594,6 +595,19 @@ class SharedChatSessionSupervisor:
     ) -> KeptLoginCopy | None:
         """A leased member's login when it changed since its marker; or mark ``mark``."""
         return self._sessions.kept_login(thread_id, token, mark=mark)
+
+    def new_sign_in(
+        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+    ) -> KeptLoginCopy | None:
+        """The sign-in the owner just made in a member's Terminal; or mark it once kept."""
+        return take_new_sign_in(
+            self._state,
+            self._manager,
+            thread_id,
+            runtime_id=runtime_id,
+            slot_id=slot_id,
+            mark=mark,
+        )
 
     def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
         """The notes a leased member's CLI keeps in the sandbox, read between its turns."""

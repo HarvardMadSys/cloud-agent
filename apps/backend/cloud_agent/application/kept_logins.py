@@ -3,9 +3,9 @@
 The protocol is :mod:`cloud_agent_shared.kept_logins`. Here: whether a
 deployment keeps an agent's sign-in (:func:`keeps_sign_in`), what a claim of a
 turn on that agent's subscription hands the host (:func:`claim_kept_login`),
-storing a host's copy of a chat's login (:func:`keep_chat_login`), what an
-owner sees and forgets, and forgetting an agent's kept sign-ins once the
-deployment stops keeping them (:func:`purge_unkept_logins`).
+storing a host's copy of a chat's login at the end of a turn
+(:func:`keep_chat_login`) or the moment its owner signs in
+(:func:`keep_new_sign_in`), and what an owner sees.
 
 The login file is stored encrypted under the user credential key, in a domain
 of its own: no other credential's ciphertext decrypts as one, nor the
@@ -23,9 +23,9 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipher,
     CredentialCipherError,
 )
-from cloud_agent.domain.subscriptions import keep_key
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import get_setting, setting_env
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.settings import setting_env
 from cloud_agent_shared.kept_logins import (
     KeptLogin,
     decode_login,
@@ -59,14 +59,10 @@ def kept_login_cipher(secret: str | None = None) -> CredentialCipher:
 def keeps_sign_in(runtime: str) -> bool:
     """Whether this deployment keeps owners' sign-ins to ``runtime`` across their chats.
 
-    Only an agent it offers on owners' own subscriptions, whose vendor does
-    not forbid a platform keeping the sign-in, with its keep switch on.
+    Every agent it offers on owners' own subscriptions whose vendor does not
+    forbid a platform keeping the sign-in: there is no switch of its own.
     """
-    return (
-        keepable_vendor(runtime) is not None
-        and get_setting(keep_key(runtime)) is True
-        and subscription_offer(runtime) is not None
-    )
+    return keepable_vendor(runtime) is not None and subscription_offer(runtime) is not None
 
 
 def kept_sign_in_runtimes() -> list[str]:
@@ -79,7 +75,7 @@ async def claim_kept_login(store: _Storage, *, user_id: str, runtime: str) -> Ke
 
     ``None`` for an agent whose sign-in is never kept, or while the control
     plane cannot encrypt one: the turn runs on its chat's own sign-in.
-    ``off`` while the deployment does not keep the agent's sign-ins: a chat
+    ``off`` while the deployment does not offer the agent's subscription: a chat
     drops a copy it holds, as if forgotten, and gives nothing. Otherwise
     what is kept for the owner. A kept file that no longer decrypts (the
     key changed) is handed out as nothing kept: a chat still holding it
@@ -108,6 +104,23 @@ async def claim_kept_login(store: _Storage, *, user_id: str, runtime: str) -> Ke
         return KeptLogin(runtime=runtime, state="none")
 
 
+def _keepable(runtime: str, content: str) -> str | None:
+    """``content`` encrypted to be kept; ``None`` while ``runtime``'s sign-ins are not kept.
+
+    Raises :class:`ValueError` for a copy that is not one small, whole login
+    file.
+    """
+    data = decode_login(content)
+    if not is_login_document(data):
+        raise ValueError("a kept sign-in is a whole login file: one JSON object")
+    if not keeps_sign_in(runtime):
+        return None
+    try:
+        return kept_login_cipher().encrypt(content)
+    except CredentialCipherError:
+        return None
+
+
 async def keep_chat_login(
     store: _Storage,
     *,
@@ -123,16 +136,8 @@ async def keep_chat_login(
     Raises :class:`ValueError` for a copy that is not one small, whole login
     file.
     """
-    data = decode_login(content)
-    if not is_login_document(data):
-        raise ValueError("a kept sign-in is a whole login file: one JSON object")
-    # This process's settings snapshot; the store checks the stored settings
-    # again, which another replica may have changed since.
-    if not keeps_sign_in(runtime):
-        return None
-    try:
-        ciphertext = kept_login_cipher().encrypt(content)
-    except CredentialCipherError:
+    ciphertext = _keepable(runtime, content)
+    if ciphertext is None:
         return None
     return await store.subscription_logins.keep_login(
         job_id=job_id,
@@ -140,13 +145,90 @@ async def keep_chat_login(
         lease_generation=lease_generation,
         runtime=runtime,
         ciphertext=ciphertext,
-        digest=login_digest(data),
+        digest=login_digest(decode_login(content)),
         base_digest=base_digest,
     )
 
 
+async def keep_new_sign_in(
+    store: _Storage,
+    *,
+    user_id: str,
+    job_id: str,
+    runtime: str,
+    content: str,
+) -> KeepOutcome | None:
+    """Store the sign-in the owner just made in a chat's Terminal; ``None`` when nothing is kept.
+
+    A new sign-in, so it is stored with no base: the latest sign-in wins.
+    Raises :class:`ValueError` for a copy that is not one small, whole login
+    file.
+    """
+    ciphertext = _keepable(runtime, content)
+    if ciphertext is None:
+        return None
+    return await store.subscription_logins.keep_owner_login(
+        user_id=user_id,
+        job_id=job_id,
+        runtime=runtime,
+        ciphertext=ciphertext,
+        digest=login_digest(decode_login(content)),
+    )
+
+
+class _NewSignInSource(Protocol):
+    async def new_sign_in(
+        self, thread_id: str, *, runtime_id: str, slot_id: int, mark: str | None = None
+    ) -> dict[str, Any]: ...
+
+
+async def keep_terminal_sign_in(
+    store: _Storage,
+    sandbox_manager: _NewSignInSource,
+    *,
+    user_id: str,
+    job_id: str,
+    thread_id: str,
+    runtime: str,
+    slot_id: int,
+) -> bool:
+    """Keep the sign-in the owner just made in a chat's Terminal; whether it is now kept.
+
+    The moment the sign-in terminal succeeds, rather than at the end of the
+    chat's next turn, so the owner's other chats start with it at once. Only
+    a new sign-in is taken from the chat; once it is stored, the chat is
+    marked with it, as a turn's end would. Where that mark fails, the chat
+    still holds it as new, and the next turn's end gives it again, which
+    changes nothing. Raises the sandbox manager's error when the chat cannot
+    be read.
+    """
+    if not keeps_sign_in(runtime):
+        return False
+    answer = await sandbox_manager.new_sign_in(thread_id, runtime_id=runtime, slot_id=slot_id)
+    content = answer.get("content")
+    if not answer.get("changed") or not isinstance(content, str):
+        return False
+    try:
+        outcome = await keep_new_sign_in(
+            store, user_id=user_id, job_id=job_id, runtime=runtime, content=content
+        )
+    except ValueError:
+        logger.warning("agent_kept_sign_in_invalid", extra={"runtime": runtime})
+        return False
+    if outcome != "kept":
+        return False
+    digest = login_digest(decode_login(content))
+    try:
+        await sandbox_manager.new_sign_in(
+            thread_id, runtime_id=runtime, slot_id=slot_id, mark=digest
+        )
+    except SandboxManagerError:  # the next turn's end marks it; it is kept already
+        logger.warning("agent_kept_sign_in_unmarked", extra={"runtime": runtime})
+    return True
+
+
 async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, Any]]:
-    """The owner's kept sign-ins, for agents whose sign-ins this deployment still keeps."""
+    """The owner's kept sign-ins, for agents whose subscription this deployment still offers."""
     rows = await store.subscription_logins.list_kept_logins(user_id=user_id)
     kept = []
     for row in rows:
@@ -163,30 +245,14 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
     return kept
 
 
-async def purge_unkept_logins(store: _Storage) -> int:
-    """Forget every owner's sign-in to each agent whose keep switch is off.
-
-    As each owner's own Forget does, it deletes the copy and leaves the row's
-    tombstone, so no chat's copy of it is kept again, even once keeping is back
-    on: a chat holding one drops it when its agent next starts. Only that
-    switch forgets them. Pausing the agent's subscription, or saving its
-    models empty, leaves them, there again once the agent is back.
-    """
-    runtimes = [
-        runtime
-        for runtime in sorted(SUBSCRIPTION_VENDORS)
-        if keepable_vendor(runtime) is not None and get_setting(keep_key(runtime)) is not True
-    ]
-    return await store.subscription_logins.purge_logins(runtimes=runtimes)
-
-
 __all__ = [
     "SUBSCRIPTION_LOGIN_DOMAIN",
     "claim_kept_login",
     "keep_chat_login",
+    "keep_new_sign_in",
+    "keep_terminal_sign_in",
     "keeps_sign_in",
     "kept_login_cipher",
     "kept_sign_in_runtimes",
     "owner_kept_logins",
-    "purge_unkept_logins",
 ]

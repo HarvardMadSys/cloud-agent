@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import Any, Literal, Protocol
 
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-#: How a host's copy of a chat's login fared: stored, or one the row held
-#: before (``kept`` either way: the chat marks its login with it); refused
-#: because another chat changed the kept one since the copy's base; or not
-#: heard, because the attempt no longer holds its job's lease, its job does
-#: not run on that agent's subscription, or the stored settings no longer keep
-#: that agent's sign-ins (``off``).
-KeepOutcome = Literal["kept", "conflict", "lease_lost", "not_subscription", "off"]
+#: How a copy of a chat's login fared: stored, or one the row held before
+#: (``kept`` either way: the chat marks its login with it); refused because
+#: another chat changed the kept one since the copy's base; or not heard,
+#: because the attempt no longer holds its job's lease, or the job is not the
+#: owner's (``lease_lost``), or its job does not run on that agent's
+#: subscription.
+KeepOutcome = Literal["kept", "conflict", "lease_lost", "not_subscription"]
 
 
 class SubscriptionLoginRepository(Protocol):
@@ -45,10 +42,7 @@ class SubscriptionLoginRepository(Protocol):
         """Store a chat's login for the owner of the job that ran on it.
 
         Only the attempt holding the job's live lease, on a host still
-        enrolled, whose job runs on ``runtime``'s subscription, is heard, and
-        only while the stored settings keep ``runtime``'s sign-ins, read in
-        the same transaction (``off`` otherwise): a process's settings snapshot
-        may lag a save that turned keeping off and purged every copy. The
+        enrolled, whose job runs on ``runtime``'s subscription, is heard. The
         login replaces the kept one when there is none, when ``base_digest``
         is ``None`` (a chat holding no kept one: its own new sign-in), or when
         ``base_digest`` is the kept one's. Otherwise another chat changed the
@@ -61,16 +55,30 @@ class SubscriptionLoginRepository(Protocol):
         """
         ...
 
+    async def keep_owner_login(
+        self,
+        *,
+        user_id: str,
+        job_id: str,
+        runtime: str,
+        ciphertext: str,
+        digest: str,
+    ) -> KeepOutcome:
+        """Store a sign-in the owner just made in a chat's Terminal, as a new one.
+
+        Heard only for a job of ``user_id``'s (``lease_lost`` otherwise) that
+        runs on ``runtime``'s subscription, and decided as :meth:`keep_login`
+        decides a copy with no base: the latest sign-in wins, and a copy the
+        row held before changes nothing.
+        """
+        ...
+
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
         """Each agent the owner has a kept sign-in to, by ``runtime``, with ``updated_at``."""
         ...
 
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
         """Forget the owner's kept sign-in, leaving its tombstone; ``False`` when none was kept."""
-        ...
-
-    async def purge_logins(self, *, runtimes: Sequence[str]) -> int:
-        """Forget every owner's kept sign-in to these agents, as Forget does; how many."""
         ...
 
 

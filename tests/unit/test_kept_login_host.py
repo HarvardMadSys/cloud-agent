@@ -31,6 +31,7 @@ from cloud_agent_host.kept_logins import (
     mark_kept_login,
     read_kept_login,
     sync_kept_login,
+    take_new_sign_in,
 )
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
@@ -789,3 +790,54 @@ def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeyp
     )
     with pytest.raises(SandboxError):
         member_sessions.MemberSessions.kept_login(_sessions(keyed), _THREAD, "lease")  # type: ignore[arg-type]
+
+
+def _new_sign_in(login, mark: str | None = None, *, slot_id: int = 2) -> KeptLoginCopy | None:
+    """The control plane's take of a new sign-in: no lease, the member's own slot."""
+    sandbox = _Sandbox()
+    sandbox.backend = SimpleNamespace(gid=10001)  # type: ignore[attr-defined]
+    group, member = SimpleNamespace(spec="the group's spec"), SimpleNamespace(resident_slot_id=2)
+    state = SimpleNamespace(lock=nullcontext(), member=lambda thread_id: (group, member))
+    return take_new_sign_in(
+        state,  # type: ignore[arg-type]
+        sandbox,  # type: ignore[arg-type]
+        _THREAD,
+        runtime_id="codex",
+        slot_id=slot_id,
+        mark=mark,
+    )
+
+
+def test_a_terminal_sign_in_is_taken_at_once_and_only_a_new_one(login) -> None:
+    assert _new_sign_in(login) is None
+    # The chat's own login, made where nothing was kept: never read.
+    _hold(login, _OWN_FILE, None)
+    assert _new_sign_in(login) is None
+    # A refresh of a kept one is only ever given at the end of a turn.
+    (login / KEPT_LOGIN_MARKER).write_text(login_digest(_KEPT_FILE))
+    assert _new_sign_in(login) is None
+    (login / KEPT_LOGIN_MARKER).write_text(KEPT_LOGIN_NEW)
+    assert _new_sign_in(login) == KeptLoginCopy(
+        data=_OWN_FILE, digest=login_digest(_OWN_FILE), base=None
+    )
+    # The chat's agent moved to another slot since: its sign-in is not there.
+    with pytest.raises(SandboxError):
+        _new_sign_in(login, slot_id=3)
+
+
+def test_a_terminal_sign_in_is_marked_only_while_the_chat_still_holds_it(login) -> None:
+    digest = login_digest(_OWN_FILE)
+    # Signed in again meanwhile: the newer sign-in stays new, for the turn's end.
+    _hold(login, _KEPT_FILE, KEPT_LOGIN_NEW)
+    _new_sign_in(login, mark=digest)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    # Given by a turn's end first, and marked: left as it is.
+    _hold(login, _OWN_FILE, digest)
+    _new_sign_in(login, mark="a" * 64)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == digest
+    # Still the sign-in that was kept: marked with it.
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    _new_sign_in(login, mark=digest)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == digest
+    with pytest.raises(ValueError):
+        _new_sign_in(login, mark=KEPT_LOGIN_NEW)
