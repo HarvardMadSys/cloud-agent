@@ -91,6 +91,23 @@ async function readSaved(signal: AbortSignal): Promise<Saved> {
   return { connections: connections.connections, users };
 }
 
+/**
+ * What uses each connection, with the SSH key each provider's defaults name
+ * for new servers to sign in with. The catalog carries those keys, so the list
+ * follows a change to the defaults whenever the page reads the catalog again.
+ */
+function withSignInKeys(
+  users: Map<string, Set<string>>,
+  catalog: ComputeCatalog,
+): Map<string, Set<string>> {
+  const all = new Map([...users].map(([id, names]) => [id, new Set(names)]));
+  for (const provider of catalog.providers) {
+    const id = provider.ssh_connection_id;
+    if (id) all.set(id, (all.get(id) ?? new Set<string>()).add(`${provider.label} defaults`));
+  }
+  return all;
+}
+
 function statusText(connection: ComputeConnection): string {
   if (connection.status === 'verified') return 'Verified';
   if (connection.status === 'rejected') return 'Rejected';
@@ -281,7 +298,8 @@ function ConnectionList({
   // Accounts, then keys, each in the order the control plane lists them.
   const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
   const keys = saved.connections.filter((item) => item.provider_id === SSH);
-  const removable = [...accounts, ...keys].filter((item) => !saved.users.has(item.id));
+  const users = withSignInKeys(saved.users, catalog);
+  const removable = [...accounts, ...keys].filter((item) => !users.has(item.id));
   const replace = (connection: ComputeConnection) =>
     setSaved(
       (current) =>
@@ -382,7 +400,7 @@ function ConnectionList({
             key={connection.id}
             catalog={catalog}
             connection={connection}
-            users={saved.users.get(connection.id)}
+            users={users.get(connection.id)}
             confirming={confirming === connection.id}
             editing={editing === connection.id}
             busy={busy}

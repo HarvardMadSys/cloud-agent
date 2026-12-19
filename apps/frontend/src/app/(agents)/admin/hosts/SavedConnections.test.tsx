@@ -213,6 +213,21 @@ describe('SavedConnections', () => {
     expect(keys[3]).toHaveTextContent('Used by auto-scaling and Server setup.');
   });
 
+  it('keeps the SSH key new servers sign in with, naming the defaults that use it', async () => {
+    await openList({
+      using: {
+        ...catalog,
+        providers: catalog.providers.map((provider) =>
+          provider.id === 'cloudlab' ? { ...provider, ssh_connection_id: 'spare-key' } : provider,
+        ),
+      },
+    });
+
+    const [spare] = listed('SSH keys');
+    expect(spare).toHaveTextContent('Used by CloudLab defaults.');
+    expect(within(spare).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
   it('shows what each SSH key holds: its public key and the machines it may sign in to', async () => {
     const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeptBesideItsPrivateKey';
     vi.mocked(api.getComputeConnections).mockResolvedValue({

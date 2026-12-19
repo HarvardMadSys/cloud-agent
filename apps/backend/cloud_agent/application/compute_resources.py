@@ -1312,9 +1312,10 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
             )
+        # An administrator's saved defaults, read once for the key and the fields.
+        saved = await self.provider_defaults(provider_id)
         if entry.ssh_credential_fields is not None and deploy and not ssh_connection_id:
             # One key for every new server: the one its provider's defaults name.
-            saved = await self.provider_defaults(provider_id)
             ssh_connection_id = saved.get("ssh_connection_id") or None
             if not ssh_connection_id:
                 raise ComputeRefusal(
@@ -1327,9 +1328,9 @@ class ComputeCommands:
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
         if provider_id in {"cloudlab", "chameleon"}:
-            # An administrator's saved defaults. Chameleon's leave its form's
-            # own for what they do not cover, such as host-key checking.
-            defaults = await self.provider_defaults(provider_id)
+            # Chameleon's saved defaults leave its form's own for what they do
+            # not cover, such as host-key checking.
+            defaults = saved
             if provider_id == "chameleon":
                 defaults = {
                     **{
