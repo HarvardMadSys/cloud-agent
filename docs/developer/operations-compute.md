@@ -234,7 +234,9 @@ Open **Admin → Settings → Compute** and, under **Server setup**, use
 **Automatic setup**. The
 control-plane image carries the Host source bundle for its own release. The
 application supplies the revision, environment and sandbox manager token,
-generates two tunnel keys per setup slot, and discovers the control-plane
+generates three tunnel keys per setup slot (control, MCP and model; see
+[Tunnels and the sandbox manager route](#tunnels-and-the-sandbox-manager-route)),
+and discovers the control-plane
 listener ports and Docker bridge. Supply these once:
 
 1. Add and validate an SSH key for this node, the one that serves the site and
@@ -448,17 +450,72 @@ request stays after a setup finishes: a setup still being prepared resumes from
 it, and the next run starts from it. Run **Configure automatically** with
 another key first. Both removals are audited by ID.
 
-### Two tunnels and the sandbox manager route
+### Tunnels and the sandbox manager route
+
+Every connection between a server and the control plane is an SSH connection
+that the server opens to the control-plane machine. Nothing on a server listens
+for the control plane, and the control plane's API and relays listen only on its
+own loopback.
+
+#### Why the server opens the connection
+
+A server and the control plane talk in both directions. The server registers,
+sends heartbeats, claims work, reports each job's progress, and carries its
+sandboxes' tool, model and GitHub calls. The control plane asks the server's
+sandbox manager for every file listing, terminal keystroke and `git status`.
+Both directions are plain HTTP requests, each with its own credential: the
+enrolled host's credential, a job's capability token, a residency token, or the
+pool-wide sandbox manager token. SSH is only the transport under them.
+
+The server dials, rather than the control plane, for three reasons:
+
+- **Reachability.** The control plane has one stable address. A server may sit
+  behind a lab firewall or NAT that allows only outgoing connections, and a
+  server enrolled by hand may be one the control-plane machine cannot resolve at
+  all. A connection the server opens works in both cases, and the control
+  plane's requests come back over it as a reverse forward.
+- **Nothing published.** The main API (`8000`), the MCP-only listener (`8001`),
+  the model relay (`8002`) and the GitHub relay (`8443`) stay on the
+  control-plane machine's loopback, and the sandbox manager is never reachable
+  from the server's network. Host credentials and scoped tokens never cross a
+  shared network in the clear.
+- **Narrow keys on the server.** A server runs untrusted repository code. Each
+  key it holds opens one forward on an account with no shell, so a compromised
+  server gains no login to the control-plane machine.
+
+The cost falls on the control-plane machine. Server setup signs in to it with
+the SSH key chosen in **Server setup** to create, for each setup slot, the
+tunnel accounts, their sshd policy and the firewall table described below. That
+key is why Server setup needs SSH access to the control plane's own machine.
+
+Two alternatives were considered and not adopted (December 2026):
+
+- **The control plane dials each server.** It already signs in to every server
+  it installs, to install and upgrade the Host, so it could open these
+  connections itself with the forwards reversed. That would remove the tunnel
+  accounts, sshd policy and firewall table from its machine, but the control
+  plane would then have to keep one long-lived session per server open across
+  its own restarts, and servers it cannot reach could no longer join.
+- **HTTPS instead of SSH.** The server's requests could go to the public API
+  directly, but the control plane's requests to the sandbox manager would need a
+  connection the server holds open, and a per-server token in place of the
+  pool-wide sandbox manager token.
+
+#### The tunnels
 
 Authorize the tunnels on the stable control-plane machine before adding a
-server; bootstrap cannot grant that access. Use two distinct keys with no shell
-and narrowly permitted forwarding. There is no inference tunnel: model calls go
-to each owner's provider over public HTTPS.
+server; bootstrap cannot grant that access. Automatic setup does this for the
+control, MCP and model tunnels. Each tunnel uses its own key, on its own account
+with no shell, allowed only its one destination. A model call on an owner's own
+connection goes to that owner's provider over public HTTPS, not through a
+tunnel.
 
-| Tunnel | Remote destination | Audience |
+| Tunnel | Remote destination | Used by |
 | --- | --- | --- |
-| MCP | Control plane's **MCP-only** listener, default `127.0.0.1:8001` | Sandbox tool relay |
-| Host control | Main API, default `127.0.0.1:8000` | Trusted runner only |
+| Host control | Main API, default `127.0.0.1:8000`, plus the reverse sandbox manager route below | The runner, the sandbox manager and its archive relay; never on a sandbox network |
+| MCP | Control plane's **MCP-only** listener, default `127.0.0.1:8001` | Sandboxes' tool calls, through the MCP relay |
+| Model | Model relay, default `127.0.0.1:8002` | Sandboxes' calls on model connections the deployment provides ([Provided models](operations.md#provided-models)) |
+| GitHub | GitHub relay, default `127.0.0.1:8443` | Sandboxes' GitHub traffic, on hosts started with the `github-relay` profile; configured by hand |
 
 The Host control connection also reverse-forwards from the control-plane
 machine to `sandbox-manager:8092`. Bind that listener to the control-plane
