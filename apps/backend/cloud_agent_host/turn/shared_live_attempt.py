@@ -53,6 +53,7 @@ from cloud_agent_host.service.attempt_lease import (
 from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
 from cloud_agent_host.service.measurement_sender import _enqueue_delivery
 from cloud_agent_host.setup import run_setup
+from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
     AcquireStopped,
     acquire_container_action,
@@ -394,6 +395,8 @@ class _SharedLiveAttempt:
         self.failure_detail: str | None = None
         self.imported_base: str | None = None
         self.recovered_initial = False
+        # Found the tree an unadmitted earlier turn prepared; prepared one here.
+        self.kept_prepared = self.workspace_prepared = False
 
     def run(self) -> int:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
@@ -405,6 +408,7 @@ class _SharedLiveAttempt:
         try:
             return self._run_stages()
         except LeaseLost:
+            self.workspace_prepared = False  # no marker without the lease
             self.failure_detail = "attempt lease lost during shared live execution"
             operation_profiling.finish(
                 self.measurement, outcome="lease_lost", failure_stage=self.stage
@@ -680,6 +684,8 @@ class _SharedLiveAttempt:
     def _prepare_new_workspace(self) -> int | None:
         job, spec = self.job, self.spec
         self.stage = _stage(self.measurement, "workspace_reset")
+        if prepared_workspace.take_for(self):
+            return None
         self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:
@@ -774,7 +780,7 @@ class _SharedLiveAttempt:
             # its earlier thread uploads are already present. A replacement
             # first-turn job can still add files of its own and must import the
             # thread's current attachment set before prompt admission.
-            fresh_container=not self.has_context and not self.recovered_initial,
+            fresh_container=not (self.has_context or self.recovered_initial or self.kept_prepared),
             container_id=str(self.lease["container_id"]),
         )
         if imported_uploads:
@@ -847,6 +853,8 @@ class _SharedLiveAttempt:
             or (archive_enabled is True and (archive_stored is True or pending))
         ):
             raise SandboxError("sandbox manager returned an invalid initial archive receipt")
+        # A stored initial archive is what recovers this tree; else the marker does.
+        self.workspace_prepared = archive_enabled is False
         self.control.append_event(
             NormalizedEvent(
                 "lifecycle",
@@ -1131,7 +1139,9 @@ class _SharedLiveAttempt:
                 process_generation=process_generation,
                 container_id=str(self.lease["container_id"]),
                 workspace_action=(
-                    "prepare"
+                    "keep_prepared"
+                    if self.kept_prepared
+                    else "prepare"
                     if not self.has_context
                     else ("base_import" if self.imported_base else "reuse")
                 ),
@@ -1400,6 +1410,8 @@ class _SharedLiveAttempt:
     def _abandon_before_finish(self, *, lost: bool, detail: str | None) -> None:
         if self.abandoned or self.settled:
             return
+        if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
+            prepared_workspace.leave_from(self)  # still under the lease
         if (
             self.supervisor is not None
             and self.lease_token is not None

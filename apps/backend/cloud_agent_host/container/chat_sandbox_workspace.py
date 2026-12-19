@@ -219,7 +219,10 @@ class WorkspaceFilesMixin(MemberExecMixin):
 
         ``keep_workspace`` leaves ``/workspace`` alone for a group created
         from an installation snapshot: it holds that installation, without
-        the repository, which the import that follows adds or replaces.
+        the repository, which the import that follows adds or replaces. It
+        also keeps the tree an unadmitted earlier first turn prepared and left
+        for this one (``cloud_agent_host.turn.prepared_workspace``), which no
+        import follows.
 
         This is deliberately unavailable as a generic path-taking primitive:
         only the two Docker-layer roots owned by this exact, label-verified

@@ -570,8 +570,9 @@ a deployment may turn it on
   A pinned CLI that moves its login, or renames a new file over the link,
   breaks this boundary: check both on every upgrade.
 - Before the CLI starts, the host runs the CLI's own status command as the
-  member and reads only its exit status. Grok Build has none: its session
-  refuses to open without a login.
+  member and reads only its exit status. Grok Build has none: the host only
+  checks that its login file is there and not empty, never what it holds, and
+  its session refuses to open without a login.
 - Grok Build runs on nothing else, from a release the image pins by the SHA-256
   of each architecture's binary, with `GROK_DISABLE_API_KEY_AUTH=1` so it
   refuses any key. It never trusts the workspace folder, so a repository's own

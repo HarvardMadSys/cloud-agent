@@ -3484,7 +3484,9 @@ Prompt rewriting is not offered on a subscription.
    sign in (`subscription_sign_in_required`). Grok Build, Muse Code and
    Antigravity have no status command: each one's own session refuses to open
    without a login (`Authentication required`, or Muse Code's `log in to Muse
-   before opening a session`), and the turn fails the same way.
+   before opening a session`), and the turn fails the same way. Grok Build's
+   turn fails so before its CLI starts when its login file is missing or
+   empty: the host checks only that the file is there, never what it holds.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
    in to Google**. The failed turn offers the same button, which opens that tab
