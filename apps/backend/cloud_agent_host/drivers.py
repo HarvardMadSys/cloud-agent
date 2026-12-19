@@ -729,6 +729,11 @@ class HarnessSession(Generic[_RuntimeT]):
         if self.on_subscription:
             self._listed_models = listed_models(values)
 
+    @property
+    def listed_models(self) -> tuple[str, ...]:
+        """The models listed and not yet reported, for a start that failed to carry."""
+        return self._listed_models
+
     def take_listed_models(self) -> HarnessEvent | None:
         """The ``lifecycle`` event reporting the listed models, once per listing."""
         models, self._listed_models = self._listed_models, ()

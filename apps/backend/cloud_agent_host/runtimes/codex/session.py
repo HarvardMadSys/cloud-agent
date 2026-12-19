@@ -204,7 +204,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             [
                 entry.get("model") or entry.get("id")
                 for entry in (entries if isinstance(entries, list) else [])
-                if isinstance(entry, dict)
+                # An older pin that lists hidden models anyway still offers none.
+                if isinstance(entry, dict) and entry.get("hidden") is not True
             ]
         )
 

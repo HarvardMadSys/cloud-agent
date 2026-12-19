@@ -29,14 +29,14 @@ pytestmark = pytest.mark.asyncio
 
 async def _config(
     connections: Callable[[str], list[dict[str, Any]]],
-    listed: dict[str, tuple[str, ...]] | None = None,
+    subscription_models: dict[str, tuple[str, ...]] | None = None,
 ) -> dict[str, Any]:
     """The owner's config while their connections are ``connections(user_id)``.
 
-    ``listed``: the models the owner's own CLIs listed, by runtime.
+    ``subscription_models``: the models the owner's own CLIs listed, by runtime.
     """
     store = FakeStorage()
-    store.owner_listed_models = {_OWNER: listed or {}}
+    store.owner_listed_models = {_OWNER: subscription_models or {}}
 
     async def listed(*, user_id):
         return connections(user_id)

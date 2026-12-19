@@ -825,20 +825,27 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         ``control_response`` the turn's stream ignores.
         """
         request_id = "list-models"
-        self._write_line(
-            json.dumps(
-                {
-                    "type": "control_request",
-                    "request_id": request_id,
-                    "request": {"subtype": "initialize"},
-                },
-                separators=(",", ":"),
+        try:
+            self._write_line(
+                json.dumps(
+                    {
+                        "type": "control_request",
+                        "request_id": request_id,
+                        "request": {"subtype": "initialize"},
+                    },
+                    separators=(",", ":"),
+                )
             )
-        )
+        except OSError as exc:
+            # The process died as it started: the same typed refusal as a
+            # prompt written to a dead process.
+            raise DriverError(f"resident process is gone: {exc}") from exc
         deadline = time.monotonic() + CLAUDE_MODELS_S
         unread: list[str] = []
         with contextlib.suppress(queue.Empty):
-            while (line := self.next_line(max(0.0, deadline - time.monotonic()))) is not None:
+            while (remaining := deadline - time.monotonic()) > 0 and (
+                line := self.next_line(remaining)
+            ) is not None:
                 record = _json_object(line) or {}
                 response = record.get("response")
                 if (

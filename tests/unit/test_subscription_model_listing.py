@@ -11,6 +11,8 @@ import json
 from dataclasses import replace
 from typing import Any
 
+import httpx
+import pytest
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
 from cloud_agent_host.drivers import TURN_STARTED, TurnInput
@@ -200,3 +202,106 @@ def test_an_acp_session_with_no_model_option_offers_the_models_it_lists() -> Non
     }
     assert _offered_models(grouped) == ["gemini-4-neon", "gemini-4-hydrogen"]
     assert _offered_models({}) == []
+
+
+def test_a_model_the_sign_in_refuses_still_leaves_the_models_it_listed(tmp_path) -> None:
+    """No turn starts to report them, so the failed start carries them instead."""
+    from tests.unit.test_acp_antigravity import _opened, _session as antigravity_session
+    from tests.unit.test_acp_session import _AcpProcess, _answer
+
+    from cloud_agent_host.drivers import DriverError
+
+    process = _AcpProcess(
+        *_opened(current="gemini-4-neon"),
+        _answer("session-set_model-3", error={"code": -32602, "message": "unknown model"}),
+    )
+    session, _ = antigravity_session(process, tmp_path)
+
+    with pytest.raises(DriverError):
+        session.ensure_started(model="gemini-4-carbon", reasoning_effort=None)
+
+    assert session.listed_models == ("gemini-4-hydrogen", "gemini-4-neon")
+
+
+def test_a_failed_start_sends_the_models_its_cli_listed_and_the_client_reads_them() -> None:
+    from cloud_agent_host.drivers import DriverError
+    from cloud_agent_host.manager_api.context import supervisor_error
+    from cloud_agent_host.sandbox_manager_client import _listed_models
+    from cloud_agent_host.session_lifecycle import LISTED_MODELS_HEADER
+
+    refused = DriverError("Antigravity refused the model: unknown model")
+    assert supervisor_error(refused).headers is None
+    refused.listed_models = ("gemini-4-hydrogen", "gemini-4-neon")
+    answer = supervisor_error(refused)
+    assert answer.status_code == 503
+    assert answer.headers == {LISTED_MODELS_HEADER: "gemini-4-hydrogen,gemini-4-neon"}
+
+    sent = httpx.Response(503, headers=answer.headers, json={"detail": "refused"})
+    assert _listed_models(sent) == ("gemini-4-hydrogen", "gemini-4-neon")
+    assert _listed_models(httpx.Response(503)) == ()
+
+
+def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from cloud_agent_host.claimed_job import ClaimedJob
+    from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
+    from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+    from cloud_agent_host.turn import shared_live_attempt
+    from cloud_agent_shared.model_connections import ModelConnectionAccess
+
+    access = ModelConnectionAccess(
+        connection_id="sub_antigravity",
+        revision=1,
+        base_url="https://cloudcode-pa.googleapis.com",
+        protocol="chat_completions",
+        subscription=True,
+    )
+    job = ClaimedJob(
+        job_id="ajob_1",
+        thread_id="athr_1",
+        attempt_id=7,
+        attempt_no=1,
+        repo="o/n",
+        base_sha="a" * 40,
+        task_prompt="do it",
+        runtime="antigravity",
+        model="gemini-4-carbon",
+        worker_token="ajt.a.b",
+        model_connection=access,
+    )
+    launch = resident_launch(
+        "athr_1",
+        SharedResidentLaunchConfig(
+            runtime_id="antigravity", model="gemini-4-carbon", slot_id=1, **access.launch_fields()
+        ),
+    )
+    supervisor = Mock()
+    supervisor.ensure_shared_resident.side_effect = SandboxManagerError(
+        503, "Antigravity refused the model", listed_models=("gemini-4-hydrogen",)
+    )
+    events: list[Any] = []
+    control = SimpleNamespace(
+        establish_shared_residency=lambda **_: {"generation": 4, "credential": ""},
+        add_secrets=lambda _secrets: None,
+        append_event=events.append,
+    )
+    monkeypatch.setattr(shared_live_attempt, "require_residency_connection", lambda *_: None)
+    attempt = SimpleNamespace(
+        job=job,
+        control=control,
+        measurement=None,
+        spec=SimpleNamespace(sandbox_id="asbx_1"),
+        _acquired=lambda: (supervisor, "lease"),
+    )
+
+    with pytest.raises(SandboxManagerError):
+        shared_live_attempt._SharedLiveAttempt._open_resident(attempt, launch)  # type: ignore[arg-type]
+
+    assert [(event.event_type, event.payload) for event in events] == [
+        (
+            LIFECYCLE,
+            {"phase": MODELS_LISTED, "runtime": "antigravity", "models": ["gemini-4-hydrogen"]},
+        )
+    ]

@@ -32,11 +32,13 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICTS,
     CONTAINER_ACTION_HEADER,
     CONTAINER_ACTIONS,
+    LISTED_MODELS_HEADER,
 )
 from cloud_agent_shared.environment import (
     environment_payload,
 )
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.subscription_models import listed_models
 
 if TYPE_CHECKING:
     import builtins
@@ -90,6 +92,9 @@ class SandboxManagerError(RuntimeError):
     #: What a refused acquire had done to the container by then, as its
     #: :data:`CONTAINER_ACTION_HEADER` says; ``None`` wherever that is unsaid.
     container_action: str | None = None
+    #: The models a resident start's CLI listed on its owner's sign-in before
+    #: it failed, as :data:`LISTED_MODELS_HEADER` names them; none otherwise.
+    listed_models: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return self.message
@@ -158,6 +163,11 @@ def _container_action(response: httpx.Response) -> str | None:
         return None
     action = response.headers.get(CONTAINER_ACTION_HEADER)
     return action if action in CONTAINER_ACTIONS else None
+
+
+def _listed_models(response: httpx.Response) -> tuple[str, ...]:
+    """The model ids a failed resident start names, if it names any."""
+    return listed_models(response.headers.get(LISTED_MODELS_HEADER, "").split(","))
 
 
 def _body(model: BaseModel, *, exclude: set[str] | None = None) -> dict[str, Any]:
@@ -318,6 +328,7 @@ class SandboxManagerClient:
                 _error_detail(response, refused),
                 conflict=_conflict(response),
                 container_action=_container_action(response),
+                listed_models=_listed_models(response),
             )
         try:
             body = response.json()
