@@ -139,9 +139,10 @@ export default function ChameleonSettings({
     <div id={CHAMELEON_DEFAULTS_SECTION} className="mt-10 scroll-mt-6">
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Chameleon defaults</h2>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        What new Chameleon servers and auto-scaling policies start from. Add server can still change
-        any value. An auto-scaling policy takes these for the fields it leaves blank when it is
-        saved, then keeps its own values: change them in the policy.
+        Set up Chameleon once for every new Chameleon server: its node types, image, networks and
+        SSH access. Add server uses these and does not ask for them again; only the initial duration
+        can change per server. An auto-scaling policy takes these for the fields it leaves blank
+        when it is saved, then keeps its own values: change them in the policy.
       </p>
       {error && (
         <div
