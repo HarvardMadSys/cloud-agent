@@ -25,7 +25,8 @@ _REVISION = "0157_provider_sign_in_key"
 _PASTED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPasted researcher@lab"
 
 #: Saved keys and accounts, CloudLab servers whose newest signs in with
-#: ``new-key``, a Chameleon server, and a Chameleon auto-scaling policy, as
+#: ``new-key``, a Chameleon server, a Chameleon auto-scaling policy, and an
+#: acquisition awaiting placement that checkpointed its configuration, as
 #: revision 0156 held them: defaults and configurations carry a pasted key.
 _HISTORY = f"""
     INSERT INTO agent_compute_connections
@@ -51,6 +52,11 @@ _HISTORY = f"""
     ON CONFLICT (id) DO UPDATE SET provider_id=EXCLUDED.provider_id,
         connection_id=EXCLUDED.connection_id, ssh_connection_id=EXCLUDED.ssh_connection_id,
         configuration=EXCLUDED.configuration;
+    INSERT INTO agent_compute_operations
+        (id, request_id, fingerprint, kind, allocation_id, state, result)
+    VALUES ('placing', 'placing', 'f', 'acquire', 'older', 'waiting',
+            '{{"resource_ref": {{"external_id": "lab,exp",
+               "config": {{"project": "lab", "ssh_public_key": "{_PASTED}"}}}}}}');
 """
 
 
@@ -99,6 +105,15 @@ async def test_the_upgrade_names_the_key_in_use_and_forgets_pasted_keys(upgrade_
     assert defaults["automatic_setup"] == {"request": {"control": {"connection_id": "old-key"}}}
     assert servers == {"older": {"project": "lab"}, "newer": {"project": "lab"}, "leased": {}}
     assert policy == {"duration": 6}
+    conn = await asyncpg.connect(**config)
+    try:
+        # The checkpoint an acquisition resumes from passes CloudLab's checks again.
+        checkpoint = json.loads(
+            await conn.fetchval("SELECT result FROM agent_compute_operations WHERE id='placing'")
+        )
+    finally:
+        await conn.close()
+    assert checkpoint == {"resource_ref": {"external_id": "lab,exp", "config": {"project": "lab"}}}
 
     downgrade_to(config, _BEFORE)
     defaults, _servers, _policy = await _read(config)

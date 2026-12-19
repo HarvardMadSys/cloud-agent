@@ -87,6 +87,16 @@ def upgrade() -> None:
         WHERE provider_id IN ('cloudlab', 'chameleon') AND configuration ? 'ssh_public_key'
         """
     )
+    # An acquisition awaiting placement, or a release of an unplaced
+    # experiment, resumes from the configuration it checkpointed, which the
+    # provider validates again: only CloudLab and Chameleon ever held the key.
+    op.execute(
+        """
+        UPDATE agent_compute_operations
+        SET result = result #- '{resource_ref,config,ssh_public_key}'
+        WHERE result #> '{resource_ref,config}' ? 'ssh_public_key'
+        """
+    )
     op.execute(
         """
         UPDATE agent_cloudlab_autoscaling_policy
