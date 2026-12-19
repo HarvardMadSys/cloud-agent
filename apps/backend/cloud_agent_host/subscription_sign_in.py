@@ -12,7 +12,9 @@ place in order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own
 command.
 
 Nothing here reads the login: the check asks the CLI's own status command,
-and only its exit status is used. Where a deployment keeps an owner's sign-in
+and only its exit status is used. A CLI with no status command that keeps its
+login in one file (Grok Build) has only that file's presence checked, never
+what it holds. Where a deployment keeps an owner's sign-in
 across their chats, ``cloud_agent_host.kept_logins`` copies the one login file
 in and out; a sign-in here removes the chat's marker once it succeeds.
 
@@ -53,6 +55,9 @@ STATUS_TIMEOUT_S = 60.0
 #: What the check and the sign-in terminal pass on from the member's launch
 #: environment: where the CLI is, whose home it is, and where it keeps state.
 _PASSED_ON = ("HOME", "PATH", "LANG", "LC_ALL", "TERM")
+#: The check's exit status when a CLI with no status command has no login file
+#: at all: nobody has signed in, so its CLI is not started only to say so.
+_NO_LOGIN_FILE = 79
 
 # Run as the member before the CLI's own status or login command, with the
 # member's login dir, its provider home, whether the login files are links
@@ -241,8 +246,11 @@ def require_signed_in(
     the member, with the member's own home: exit status 0 is signed in,
     anything else is not. The output is not read and not kept. ``kept``: the
     deployment keeps the owner's sign-in, which the refusal says. A CLI with no
-    status command (Grok Build) only has its login's place put in order: its
-    session says itself, when it starts, whether anyone is signed in. Returns
+    status command has its login's place put in order, and its session says
+    itself, when it starts, whether anyone is signed in. One that keeps its
+    login in a file it is given (Grok Build) is first refused when that file is
+    absent or empty, without reading it: starting the CLI, which takes seconds,
+    would only end in its session's refusal. Returns
     the CLI's launch environment ``env`` with where its login is kept, and
     without any variable that would outrank it (``clear_env``), wherever in
     the launch it came from.
@@ -256,7 +264,7 @@ def require_signed_in(
             vendor,
             home=cli_env[vendor.home_env],
             login_dir=login_dir,
-            argv=[binary, *vendor.status] if vendor.status else ["true"],
+            argv=_status_argv(vendor, binary, login_dir),
         ),
         env=cli_env,
         timeout_s=STATUS_TIMEOUT_S,
@@ -264,11 +272,31 @@ def require_signed_in(
         user_gid=user_gid,
     )
     if result.returncode != 0:
-        if not vendor.status:
+        if not vendor.status and result.returncode != _NO_LOGIN_FILE:
             raise DriverError(f"{vendor.agent}'s sign-in could not be put in place in its sandbox")
         raise SubscriptionSignInRequired(vendor, kept=kept)
     passed = {name: value for name, value in env.items() if name not in vendor.clear_env}
     return {**passed, **login_env(vendor, login_dir)}
+
+
+def _status_argv(vendor: SubscriptionVendor, binary: str, login_dir: str) -> list[str]:
+    """What :func:`require_signed_in` runs once the login's place is in order.
+
+    The CLI's own status command. Without one, for a CLI given its login file
+    (``login_file_env``), a test that the file is there and not empty, which
+    exits :data:`_NO_LOGIN_FILE` when it is not; for any other, nothing.
+    """
+    if vendor.status:
+        return [binary, *vendor.status]
+    if vendor.login_file_env:
+        return [
+            "/bin/sh",
+            "-c",
+            f'test -s "$1" || exit {_NO_LOGIN_FILE}',
+            "sh",
+            f"{login_dir}/{vendor.credential_files[0]}",
+        ]
+    return ["true"]
 
 
 def sign_in_argv(runtime_id: str, binary: str, login_dir: str) -> list[str]:

@@ -164,6 +164,10 @@ PAYLOAD = b"receipt"
 INITIAL = (markers.INITIAL_ARCHIVE_MARKER_NAME, markers.INITIAL_ARCHIVE_MARKER_MAX_BYTES)
 SETUP = (SETUP_MARKER_NAME, markers.SETUP_MARKER_MAX_BYTES)
 FINAL = (markers.FINAL_ARCHIVE_MARKER_NAME, markers.FINAL_ARCHIVE_MARKER_MAX_BYTES)
+PREPARED = (
+    markers.PREPARED_WORKSPACE_MARKER_NAME,
+    markers.PREPARED_WORKSPACE_MARKER_MAX_BYTES,
+)
 
 #: Each manager method that runs a program: the program, its marker and bound,
 #: what follows the five arguments every program takes, and whether it sends a
@@ -178,6 +182,11 @@ INVOCATIONS = {
     "read_running_final_archive_marker": (markers._READ_PROGRAM, FINAL, (), False),
     "write_final_archive_marker": (markers._WRITE_PROGRAM, FINAL, ("1",), True),
     "clear_final_archive_marker": (markers._CLEAR_PROGRAM, FINAL, (), False),
+    "read_prepared_workspace_marker": (markers._READ_PROGRAM, PREPARED, (), False),
+    # The latest unadmitted turn's tree is the one the next turn may keep.
+    "write_prepared_workspace_marker": (markers._WRITE_PROGRAM, PREPARED, ("1",), True),
+    # Only the marker the turn read: a newer one is not taken in its place.
+    "delete_prepared_workspace_marker": (markers._DELETE_PROGRAM, PREPARED, (), True),
 }
 
 

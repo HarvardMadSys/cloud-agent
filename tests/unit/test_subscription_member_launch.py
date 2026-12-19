@@ -243,8 +243,15 @@ def test_a_member_starts_only_once_its_own_cli_says_it_is_signed_in(vendor) -> N
     login_dir = f"/run/agent-members/2/logins/{_KEY}"
     assert call["argv"][:3] == ["/bin/sh", "-c", _LOGIN_PLACE]
     assert call["argv"][4:6] == [login_dir, f"/state/{_KEY}"]
-    # Grok Build has no status command: its session says whether it is signed in.
-    status = ["cli", *vendor.status] if vendor.status else ["true"]
+    # Grok Build has no status command: only whether its login file is there is
+    # tested, and its session says the rest. Muse Code and Antigravity, given no
+    # login file, have their sessions say it all.
+    if vendor.status:
+        status = ["cli", *vendor.status]
+    elif vendor.login_file_env:
+        status = ["/bin/sh", "-c", 'test -s "$1" || exit 79', "sh", f"{login_dir}/auth.json"]
+    else:
+        status = ["true"]
     assert call["argv"][-len(status) :] == status
     assert (call["user_uid"], call["user_gid"]) == (11003, 10001)
     # The status command gets the member's home and nothing that is a secret.
@@ -497,13 +504,46 @@ def test_grok_build_has_its_login_put_in_place_and_its_session_says_the_rest() -
     manager = _Manager(0)
     launched = require_signed_in(manager, SimpleNamespace(), **arguments)  # type: ignore[arg-type]
     (call,) = manager.calls
-    assert call["argv"][-2:] == ["--", "true"]
-    assert launched["GROK_AUTH_PATH"] == f"/run/agent-members/2/logins/{_KEY}/auth.json"
+    login_file = f"/run/agent-members/2/logins/{_KEY}/auth.json"
+    assert call["argv"][-6:] == ["--", "/bin/sh", "-c", 'test -s "$1" || exit 79', "sh", login_file]
+    assert launched["GROK_AUTH_PATH"] == login_file
     assert "XAI_API_KEY" not in launched
     # A place that cannot be put in order is the sandbox's failure, not a sign-in.
     with pytest.raises(DriverError, match="could not be put in place") as failed:
         require_signed_in(_Manager(1), SimpleNamespace(), **arguments)  # type: ignore[arg-type]
     assert not isinstance(failed.value, SubscriptionSignInRequired)
+    # No login file at all: nobody signed in, said without starting the CLI.
+    with pytest.raises(SubscriptionSignInRequired, match="Sign in to Grok"):
+        require_signed_in(_Manager(79), SimpleNamespace(), **arguments)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("content", "returncode"), [(None, 79), ("", 79), ('{"signed": "in"}', 0)])
+def test_grok_builds_login_file_is_only_tested_for_being_there(
+    tmp_path, home, content, returncode
+) -> None:
+    """The real check, in a real shell: absent or empty is refused, and nothing is read."""
+    login = tmp_path / "run" / "logins" / "chat"
+    if content is not None:
+        login.mkdir(parents=True)
+        (login / "auth.json").write_text(content)
+    manager = _Manager(0)
+    require_signed_in(
+        manager,  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        runtime_id="grok",
+        binary="grok",
+        env=_cli_env(GROK_SUBSCRIPTION),
+        slot_id=2,
+        thread_id=_THREAD,
+        user_uid=11003,
+        user_gid=10001,
+    )
+    (call,) = manager.calls
+    # What it runs once the place is in order, aimed at this test's login dir.
+    *check, _sandbox_path = call["argv"][-5:]
+    placed = _place(tmp_path, "0", ["auth.json"], *check, str(login / "auth.json"))
+    assert placed.returncode == returncode, placed.stderr
+    assert placed.stdout == ""
 
 
 def test_the_launch_url_is_typed_as_a_sign_in_before_its_protocol() -> None:

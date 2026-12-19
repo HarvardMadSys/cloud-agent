@@ -1,0 +1,216 @@
+"""A new chat's next turn keeps the tree an unadmitted first turn prepared.
+
+A chat whose first turn ends before its prompt reaches the CLI (its agent not
+signed in to its subscription, a Stop, a runtime that cannot start) has no
+settled turn, so its next turn is a first turn again. It used to reset the
+workspace and clone the same pinned commit again: on a large repository, most
+of that turn's wait. What has to hold: such a turn leaves a marker naming what
+it prepared; the next first turn in the same container keeps the tree when the
+marker names exactly what it would prepare itself, imports nothing and resets
+only what is not the workspace; anything else prepares as before; and a turn
+whose prompt was admitted, or that settled, leaves no marker.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from tests.unit.test_runner_host_settings import _JOB
+from tests.unit.test_runner_source_prefetch import _ARCHIVE, _BASE, Source, _run_turn
+
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.turn import shared_live_attempt
+from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
+
+_SIGN_IN = SandboxManagerError(
+    422, "Grok Build is not signed in to Grok in this chat. (subscription_sign_in_required)"
+)
+_PINNED = {"base_sha": _BASE}
+
+
+def _payload(**changes: Any) -> bytes:
+    """The marker the harness's turn leaves, with ``changes`` to its fields."""
+    from dataclasses import replace
+
+    job = replace(_JOB, base_sha=_BASE)
+    fields = json.loads(
+        prepared_workspace_payload(
+            job, container_id="same-container", base_sha=_BASE, snapshot_id=None
+        )
+    )
+    return json.dumps({**fields, **changes}, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _phases(turn: Any, phase: str) -> list[dict[str, Any]]:
+    events = [call.args[0] for call in turn.control.append_event.call_args_list]
+    return [event.payload for event in events if event.payload.get("phase") == phase]
+
+
+def _refuse_resident(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The member's CLI refused to start: its agent is not signed in."""
+
+    def refuse(_manager: Any, _supervisor: Any) -> None:
+        def probe(*_args: Any, **_kwargs: Any) -> Any:
+            raise _SIGN_IN
+
+        monkeypatch.setattr(shared_live_attempt, "probe_live_resident", probe)
+
+    return refuse
+
+
+def test_a_first_turn_that_ends_before_its_prompt_leaves_its_tree(monkeypatch):
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=_PINNED,
+        configure=_refuse_resident(monkeypatch),
+    )
+
+    assert turn.result == 2
+    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
+    turn.manager.write_prepared_workspace_marker.assert_called_once()
+    (_spec, payload), options = turn.manager.write_prepared_workspace_marker.call_args
+    assert payload == _payload()
+    assert options == {"expected_container_id": "same-container"}
+    # Left while the turn still held the group: before it gave the lease back.
+    assert turn.supervisor.abandon_shared.called
+    # A container this turn created held no marker to look for.
+    assert not turn.manager.read_prepared_workspace_marker.called
+
+
+@pytest.mark.parametrize("container_action", ["start", "reuse", None])
+def test_the_next_first_turn_keeps_that_tree_and_clones_nothing(monkeypatch, container_action):
+    """Started again, found running, or held live already (no action reported)."""
+    source = Source()
+
+    def found(manager: Any, _supervisor: Any) -> None:
+        manager.read_prepared_workspace_marker.return_value = _payload()
+
+    turn = _run_turn(
+        monkeypatch,
+        source,
+        container_action=container_action,
+        job_changes=_PINNED,
+        configure=found,
+    )
+
+    assert turn.result == 0
+    assert turn.imported == [], "the tree is the one already there"
+    turn.manager.reset_unsettled_state.assert_called_once()
+    assert turn.manager.reset_unsettled_state.call_args.kwargs == {"keep_workspace": True}
+    # Taken, so a turn that goes on to admit its prompt leaves none behind.
+    (_spec, taken), _options = turn.manager.delete_prepared_workspace_marker.call_args
+    assert taken == _payload()
+    [checked_out] = _phases(turn, "checked_out")
+    assert checked_out["reused"] is True and checked_out["base_sha"] == _BASE
+    assert turn.finish.call_args.kwargs["base_sha"] == _BASE
+    assert not turn.manager.prepare_shared_workspace.called
+    # The turn settled, so its chat's later turns are follow-ups: nothing is left.
+    assert not turn.manager.write_prepared_workspace_marker.called
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"container_id": "another-container"},
+        {"thread_id": "athr_other"},
+        {"base_sha": "d" * 40},
+        {"base_ref": "main"},
+        {"repo": "o/other"},
+        {"setup_sha256": "e" * 64},
+        {"environment_snapshot_id": "snap_1"},
+        {"format": 0},
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+def test_a_tree_prepared_for_anything_else_is_prepared_again(monkeypatch, changes):
+    def found(manager: Any, _supervisor: Any) -> None:
+        manager.read_prepared_workspace_marker.return_value = _payload(**changes)
+
+    turn = _run_turn(
+        monkeypatch, Source(), container_action="reuse", job_changes=_PINNED, configure=found
+    )
+
+    assert turn.result == 0
+    [(_spec, path, content)] = turn.imported
+    assert (path, content) == (CHAT_WORKDIR, _ARCHIVE)
+    assert turn.manager.reset_unsettled_state.call_args.kwargs == {"keep_workspace": False}
+    assert turn.manager.delete_prepared_workspace_marker.called, "taken all the same"
+    [checked_out] = _phases(turn, "checked_out")
+    assert checked_out["reused"] is False
+
+
+@pytest.mark.parametrize(
+    ("container_action", "job_changes"),
+    [("create", _PINNED), ("start", {"base_sha": None})],
+    ids=["created-here", "unpinned"],
+)
+def test_no_marker_is_looked_for_where_none_can_serve(monkeypatch, container_action, job_changes):
+    """A container the turn created, or a chat with no pinned commit."""
+    turn = _run_turn(
+        monkeypatch, Source(), container_action=container_action, job_changes=job_changes
+    )
+
+    assert turn.result == 0
+    assert not turn.manager.read_prepared_workspace_marker.called
+    assert len(turn.imported) == 1
+
+
+def test_a_turn_whose_prompt_was_admitted_leaves_no_tree(monkeypatch):
+    """Its CLI saw the prompt, so the tree may hold the agent's work."""
+
+    def broken_stream(**_kwargs: Any) -> Any:
+        raise DriverError("the CLI died mid-turn")
+
+    def break_stream(_manager: Any, _supervisor: Any) -> None:
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", broken_stream)
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=_PINNED,
+        configure=break_stream,
+    )
+
+    assert turn.result == 2
+    assert not turn.manager.write_prepared_workspace_marker.called
+
+
+def test_a_turn_that_fails_before_its_tree_is_prepared_leaves_none(monkeypatch):
+    from cloud_agent_host.turn.source_preparation import WorktreeError
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(error=WorktreeError("could not fetch")),
+        container_action="create",
+        job_changes=_PINNED,
+    )
+
+    assert turn.result == 2
+    assert not turn.manager.write_prepared_workspace_marker.called
+
+
+def test_a_tree_that_cannot_be_left_does_not_change_how_the_turn_ends(monkeypatch):
+    refuse = _refuse_resident(monkeypatch)
+
+    def refuse_and_break(manager: Any, supervisor: Any) -> None:
+        refuse(manager, supervisor)
+        manager.write_prepared_workspace_marker.side_effect = OSError("disk gone")
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=_PINNED,
+        configure=refuse_and_break,
+    )
+
+    assert turn.result == 2
+    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
+    assert turn.supervisor.abandon_shared.called

@@ -1,8 +1,9 @@
 """Sandbox-manager-private markers inside one exact retained container.
 
 A marker is a small root-owned file the sandbox user can neither write nor
-forge: the initial archive's receipt, the final archive's policy fence, and
-the record of the installation a container's layer holds. A running
+forge: the initial archive's receipt, the final archive's policy fence, the
+record of the installation a container's layer holds, and a new chat's
+workspace kept for its next turn. A running
 container's markers are read and written by fixed programs run as guest root
 through the exact container's exec boundary; a stopped container's final
 marker is copied through ``docker cp``. Request data is passed as argv and
@@ -56,6 +57,11 @@ FINAL_ARCHIVE_MARKER_PATH = f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKE
 # but leave enough room for every schema-valid marker.
 FINAL_ARCHIVE_MARKER_MAX_BYTES = 8192
 SETUP_MARKER_MAX_BYTES = 1024
+#: A new chat's workspace, prepared by a turn that ended before its prompt
+#: reached the CLI, for the chat's next turn to start from instead of cloning
+#: again (``cloud_agent_host.turn.prepared_workspace``).
+PREPARED_WORKSPACE_MARKER_NAME = "prepared-workspace-v1.json"
+PREPARED_WORKSPACE_MARKER_MAX_BYTES = 2048
 
 # Runs only through an exact-container, guest-root ``docker exec``.  Keeping
 # the filesystem checks in one source-controlled program makes read, publish,
@@ -458,20 +464,40 @@ def delete_initial(
     expected_container_id: str,
 ) -> None:
     """Remove the initial marker, only if it still holds ``expected_payload``."""
-    check_payload(expected_payload, INITIAL_ARCHIVE_MARKER_MAX_BYTES, "initial archive marker")
+    delete_exact(
+        manager,
+        spec,
+        expected_payload,
+        name=INITIAL_ARCHIVE_MARKER_NAME,
+        max_bytes=INITIAL_ARCHIVE_MARKER_MAX_BYTES,
+        what="initial archive marker",
+        expected_container_id=expected_container_id,
+    )
+
+
+def delete_exact(
+    manager: ArchiveMarkersMixin,
+    spec: ChatSandboxSpec,
+    expected_payload: bytes,
+    *,
+    name: str,
+    max_bytes: int,
+    what: str,
+    expected_container_id: str,
+) -> None:
+    """Remove one marker, only if it still holds ``expected_payload``."""
+    check_payload(expected_payload, max_bytes, what)
     result = _run(
         manager,
         spec,
         _DELETE_PROGRAM,
-        name=INITIAL_ARCHIVE_MARKER_NAME,
-        max_bytes=INITIAL_ARCHIVE_MARKER_MAX_BYTES,
+        name=name,
+        max_bytes=max_bytes,
         expected_container_id=expected_container_id,
         input_bytes=expected_payload,
     )
     if result.returncode != 0:
-        raise SandboxError(
-            "initial archive marker could not be removed safely: " + _stderr_tail(result)
-        )
+        raise SandboxError(f"{what} could not be removed safely: " + _stderr_tail(result))
 
 
 def read_stopped_final(
@@ -664,6 +690,59 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
             max_bytes=SETUP_MARKER_MAX_BYTES,
             expected_container_id=expected_container_id,
             replace_existing=True,
+        )
+
+    def read_prepared_workspace_marker(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        expected_container_id: str,
+    ) -> bytes | None:
+        """Read the root-only record of a new chat's workspace kept for its next turn."""
+        return read(
+            self,
+            spec,
+            name=PREPARED_WORKSPACE_MARKER_NAME,
+            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
+            what="prepared workspace marker",
+            expected_container_id=expected_container_id,
+        )
+
+    def write_prepared_workspace_marker(
+        self,
+        spec: ChatSandboxSpec,
+        payload: bytes,
+        *,
+        expected_container_id: str,
+    ) -> None:
+        """Record, root-only, the prepared workspace a turn leaves for the chat's next one."""
+        check_payload(payload, PREPARED_WORKSPACE_MARKER_MAX_BYTES, "prepared workspace marker")
+        write(
+            self,
+            spec,
+            payload,
+            name=PREPARED_WORKSPACE_MARKER_NAME,
+            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
+            expected_container_id=expected_container_id,
+            replace_existing=True,
+        )
+
+    def delete_prepared_workspace_marker(
+        self,
+        spec: ChatSandboxSpec,
+        expected_payload: bytes,
+        *,
+        expected_container_id: str,
+    ) -> None:
+        """Remove the prepared workspace record, only if it is still the one read."""
+        delete_exact(
+            self,
+            spec,
+            expected_payload,
+            name=PREPARED_WORKSPACE_MARKER_NAME,
+            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
+            what="prepared workspace marker",
+            expected_container_id=expected_container_id,
         )
 
     def write_final_archive_marker(

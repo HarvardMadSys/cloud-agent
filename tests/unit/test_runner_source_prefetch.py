@@ -86,6 +86,9 @@ def _run_turn(
     before_acquire: Callable[[], None] | None = None,
     setup_script: str | None = None,
     heart: Any = None,
+    container_action: str | None = None,
+    job_changes: dict[str, Any] | None = None,
+    configure: Callable[[Mock, Mock], None] | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -131,6 +134,7 @@ def _run_turn(
         "activation_generation": 3,
         "context_status": "live" if has_context else "new",
         "resident_state": "live",
+        **({"container_action": container_action} if container_action else {}),
     }
 
     def acquire(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -157,12 +161,14 @@ def _run_turn(
     monkeypatch.setattr(
         shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: (0, "", [], None, None)
     )
+    if configure is not None:
+        configure(manager, supervisor)
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "1800")
     finish = Mock()
     result = shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime("claude-code"),
-        job=replace(_JOB, setup_script=setup_script),
+        job=replace(_JOB, setup_script=setup_script, **(job_changes or {})),
         control=control,
         heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
@@ -172,7 +178,12 @@ def _run_turn(
         host_settings={"source_import_max_mib": 64},
     )
     return SimpleNamespace(
-        result=result, finish=finish, imported=imported, supervisor=supervisor, control=control
+        result=result,
+        finish=finish,
+        imported=imported,
+        supervisor=supervisor,
+        control=control,
+        manager=manager,
     )
 
 
