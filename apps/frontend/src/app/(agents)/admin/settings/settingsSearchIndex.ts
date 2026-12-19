@@ -58,8 +58,8 @@ const COMPUTE_FIELDS: StaticSearchField[] = [
     key: 'setup',
     label: 'Server setup',
     description:
-      'The control-plane machine, the sandbox network and the tunnels every server connects through.',
-    keywords: ['automatic setup', 'manual setup', 'tunnel', 'control plane'],
+      'How servers connect to this node: its SSH account, the sandbox network and the tunnels.',
+    keywords: ['automatic setup', 'manual setup', 'tunnel', 'control plane', 'this node', 'ssh'],
   },
   {
     key: 'accounts',

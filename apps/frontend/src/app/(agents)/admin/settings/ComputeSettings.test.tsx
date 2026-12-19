@@ -207,11 +207,9 @@ describe('Settings → Compute', () => {
       name: 'Configure automatically',
     });
     await waitFor(() => expect(configure).toBeEnabled());
-    expect(
-      within(setup).getByText('Add an SSH key for the control-plane machine below.'),
-    ).toBeInTheDocument();
+    expect(within(setup).getByText('Add an SSH key for this node below.')).toBeInTheDocument();
     for (const [label, value] of [
-      ['Control-plane SSH username', 'ops'],
+      ['SSH username', 'ops'],
       ['SSH private key', 'private-key-input'],
       ['Verified host keys', key.configuration.known_hosts],
       ['Sandbox network pool', '172.29.0.0/16'],
@@ -224,9 +222,7 @@ describe('Settings → Compute', () => {
     expect(await within(setup).findByRole('alert')).toHaveTextContent('Try again.');
     // The tab lists the key it saved, so the setup can be sent again with it.
     await waitFor(() =>
-      expect(within(setup).getByLabelText('Control-plane SSH key')).toHaveTextContent(
-        'Control-plane key',
-      ),
+      expect(within(setup).getByLabelText('SSH key')).toHaveTextContent('Control-plane key'),
     );
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0].control).toEqual({
       connection_id: 'new-key',

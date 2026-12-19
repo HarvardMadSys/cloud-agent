@@ -744,23 +744,24 @@ msgstr "打开 **Admin → Settings → Compute**，在 **Server setup** 下使�
 
 #: ../developer/operations-compute.md:239
 msgid ""
-"Add and validate a management SSH connection to the stable control-plane "
-"machine, with its independently verified host key."
-msgstr "添加并验证一个通往稳定控制平面机器的管理 SSH 连接，附上经过独立验证的主机密钥。"
+"Add and validate an SSH key for this node, the one that serves the site "
+"and runs the control plane, with its independently verified host key."
+msgstr "为本节点（提供网站并运行控制平面的那台）添加并验证一把 SSH 密钥，附上经过独立验证的主机密钥。"
 
 #: ../developer/operations-compute.md:241
 msgid ""
-"Select it and confirm the machine's SSH address and user. The supported "
-"control-plane deployer supplies the node's FQDN; override it with "
-"`AGENT_CONTROL_PLANE_SSH_HOST` when SSH uses another address (other "
-"deployers must supply it). Saved and pending setups take precedence. The "
-"machine needs Python 3, passwordless `sudo`, nftables (`/usr/sbin/nft`), "
-"systemd and the supported Docker Compose deployment."
+"Select it and enter its SSH user. Setup signs in at the deployment's "
+"address for the node: the supported deployer supplies its FQDN, or "
+"`AGENT_CONTROL_PLANE_SSH_HOST` (other deployers must supply it). "
+"**Different SSH address or port** overrides it, open when none is known. "
+"Saved and pending setups take precedence. The node needs Python 3, "
+"passwordless `sudo`, nftables (`/usr/sbin/nft`), systemd and the "
+"supported Docker Compose deployment."
 msgstr ""
-"选择这个连接，确认机器的 SSH 地址和用户。官方控制平面部署脚本会提供节点的 FQDN；SSH 使用其他地址时，用 "
-"`AGENT_CONTROL_PLANE_SSH_HOST` 覆盖（其他部署方式必须自己提供）。已保存和待完成的设置优先。这台机器需要 "
-"Python 3、免密码 `sudo`、nftables（`/usr/sbin/nft`）和 systemd，并运行官方的 Docker "
-"Compose 部署。"
+"选择这把密钥并填写它的 SSH 用户。设置会用部署给出的节点地址登录：官方部署脚本提供节点的 FQDN，或者使用 "
+"`AGENT_CONTROL_PLANE_SSH_HOST`（其他部署方式必须自己提供）。**Different SSH address or "
+"port** 可以覆盖这个地址，没有已知地址时它会自动展开。已保存和待完成的设置优先。本节点需要 Python 3、免密码 "
+"`sudo`、nftables（`/usr/sbin/nft`）和 systemd，并运行官方的 Docker Compose 部署。"
 
 #: ../developer/operations-compute.md:247
 msgid ""
