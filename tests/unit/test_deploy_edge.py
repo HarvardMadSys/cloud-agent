@@ -498,11 +498,26 @@ def _host_authenticated(route: APIRoute) -> bool:
             for parameter in dependant.body_params
         )
 
+    def reads_job_token(dependant) -> bool:
+        # A job's calls check its worker token, in the endpoint or a dependency.
+        calls = [route.endpoint, *(dependency.call for dependency in _dependencies(dependant))]
+        return any(
+            callable(call) and "worker_claims(" in inspect.getsource(call)
+            for call in calls
+            if inspect.isfunction(call) or inspect.ismethod(call)
+        )
+
     return (
         depends_on_host(route.dependant)
         or spends_enrollment(route.dependant)
-        or "worker_claims(" in inspect.getsource(route.endpoint)
+        or reads_job_token(route.dependant)
     )
+
+
+def _dependencies(dependant):
+    for dependency in dependant.dependencies:
+        yield dependency
+        yield from _dependencies(dependency)
 
 
 def test_every_route_a_host_authenticates_is_under_a_host_only_prefix() -> None:
@@ -534,28 +549,45 @@ def _refusals(items: list) -> list[str]:
             _directive(children, "proxy_pass") is None
             and (_directive(children, "return") or [""])[0] == "404"
         ):
-            assert len(arguments) == 2, f"a refusal is a plain prefix location: {arguments}"
-            found.append(arguments[1])
+            # `^~` ends nginx's search at this prefix: no regex can take the path.
+            assert arguments[1:2] == ["^~"] and len(arguments) == 3, (
+                f"a refusal is a `location ^~ <prefix>`: {arguments}"
+            )
+            found.append(arguments[2])
     return found
+
+
+def _regex_locations(items: list):
+    """Each `location ~` or `location ~*` directly in this block, as a compiled pattern."""
+    for arguments, children in items:
+        if children is not None and arguments[:1] == ["location"] and arguments[1] in {"~", "~*"}:
+            flags = re.IGNORECASE if arguments[1] == "~*" else 0
+            yield re.compile(_unquote(arguments[2]), flags)
 
 
 @pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
 def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
-    """nginx picks the longest matching prefix, and no regular expression here
-    matches these paths, so each Host route gets the 404 and nothing else does."""
-    api_block = _block(_block(_parse(config.read_text()), "server"), "location", "/api/")
+    """Each Host route gets the 404, and nothing else does.
+
+    nginx first picks the longest prefix location, then lets a matching regex
+    location win unless that prefix is `^~`. A server-level regex is checked
+    before `/api/` is entered at all, so none may match a Host route; inside
+    `/api/` the refusals' `^~` rules regexes out.
+    """
+    server = _block(_parse(config.read_text()), "server")
+    api_block = _block(server, "location", "/api/")
     refused = _refusals(api_block)
     assert sorted(refused) == sorted("/api" + prefix for prefix in HOST_ONLY_PREFIXES)
-    for arguments, children in api_block:
-        if children is not None and arguments[:2] == ["location", "~"]:
-            pattern = re.compile(_unquote(arguments[2]))
-            for prefix in HOST_ONLY_PREFIXES:
-                assert not pattern.search("/api" + prefix + "x"), (
-                    "a regex would win over the refusal"
-                )
+    host_paths = []
     for path, _route in _main_api_routes():
         concrete = "/api" + re.sub(r"\{[^}]+\}", "0f3c2a9e", path)
         assert concrete.startswith(tuple(refused)) == path.startswith(HOST_ONLY_PREFIXES), path
+        if path.startswith(HOST_ONLY_PREFIXES):
+            host_paths.append(concrete)
+    assert host_paths
+    for pattern in _regex_locations(server):
+        for concrete in host_paths:
+            assert not pattern.search(concrete), f"{pattern.pattern} takes {concrete} first"
 
 
 def test_node_registration_stays_on_the_edge() -> None:
