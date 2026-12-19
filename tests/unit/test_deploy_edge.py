@@ -12,6 +12,9 @@ the web app. What it must get right besides the split (which
   neither buffered nor compressed, so each event leaves when it arrives.
 - **Everything else is buffered in memory and JSON is gzipped**, except
   pgAdmin's pages, which carry its CSRF token.
+- **Routes only a Host calls are not served.** A Host reaches registration,
+  claims and each job's calls through its control tunnel; the edge answers
+  404 for those prefixes, and only for them.
 - **A path reaches the route the browser checked.** A dot segment that an
   escape hides from the browser is refused before nginx resolves it, here and
   at the local stack's edge.
@@ -280,8 +283,8 @@ def _walk(items: list):
             yield from _walk(children)
 
 
-def _main_api_streams() -> set[str]:
-    """The routes of the main listener whose endpoints answer with a stream."""
+def _main_api_routes() -> list[tuple[str, APIRoute]]:
+    """Every route of the main listener (port 8000, behind `/api/`), with its full path."""
     from cloud_agent.app import create_app
 
     def routes(entries, prefix=""):
@@ -292,13 +295,20 @@ def _main_api_streams() -> set[str]:
             else:
                 yield prefix, entry
 
+    return [
+        (prefix + route.path, route)
+        for prefix, route in routes(create_app().router.routes)
+        if isinstance(route, APIRoute)
+    ]
+
+
+def _main_api_streams() -> set[str]:
+    """The routes of the main listener whose endpoints answer with a stream."""
     found = set()
-    for prefix, route in routes(create_app().router.routes):
-        if not isinstance(route, APIRoute):
-            continue
+    for path, route in _main_api_routes():
         annotation = inspect.signature(route.endpoint).return_annotation
         if "StreamingResponse" in str(getattr(annotation, "__name__", annotation)):
-            found.add(prefix + route.path)
+            found.add(path)
     return found
 
 
@@ -459,6 +469,102 @@ def test_a_dot_segment_hidden_by_an_escape_is_refused_before_any_location(config
         assert pattern.search(path), path
     for path in PLAIN_PATHS:
         assert not pattern.search(path), path
+
+
+# --- Routes only a Host calls -------------------------------------------------
+
+#: Where the main API serves the routes only a Host calls. The edge refuses
+#: these prefixes: a Host reaches them through its control tunnel.
+HOST_ONLY_PREFIXES = ("/v1/agent/worker/", "/v1/agent/host/", "/v1/agent/hosts/")
+
+
+def _host_authenticated(route: APIRoute) -> bool:
+    """Whether only a Host can call this route: by enrollment, host credential or job token."""
+    from cloud_agent.api.hosts import authenticate_host
+    from cloud_agent.api.worker import verify_claiming_host
+
+    host_checks = {authenticate_host, verify_claiming_host}
+
+    def depends_on_host(dependant) -> bool:
+        return any(
+            dependency.call in host_checks or depends_on_host(dependency)
+            for dependency in dependant.dependencies
+        )
+
+    def spends_enrollment(dependant) -> bool:
+        # Registration: the request body carries a one-time enrollment token.
+        return any(
+            "enroll_token" in getattr(parameter.field_info.annotation, "model_fields", {})
+            for parameter in dependant.body_params
+        )
+
+    return (
+        depends_on_host(route.dependant)
+        or spends_enrollment(route.dependant)
+        or "worker_claims(" in inspect.getsource(route.endpoint)
+    )
+
+
+def test_every_route_a_host_authenticates_is_under_a_host_only_prefix() -> None:
+    """A new Host route outside these prefixes would be served at the edge."""
+    outside = [
+        path
+        for path, route in _main_api_routes()
+        if _host_authenticated(route) and not path.startswith(HOST_ONLY_PREFIXES)
+    ]
+    assert outside == []
+
+
+def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
+    """The edge refuses the whole prefix, so a user route there would be unreachable."""
+    routes = [
+        (path, route) for path, route in _main_api_routes() if path.startswith(HOST_ONLY_PREFIXES)
+    ]
+    assert routes, "the main API serves no Host route"
+    assert [path for path, route in routes if not _host_authenticated(route)] == []
+
+
+def _refusals(items: list) -> list[str]:
+    """The prefixes of the locations inside `/api/` that answer 404 without a proxy."""
+    found = []
+    for arguments, children in items:
+        if children is None or arguments[0] != "location":
+            continue
+        if (
+            _directive(children, "proxy_pass") is None
+            and (_directive(children, "return") or [""])[0] == "404"
+        ):
+            assert len(arguments) == 2, f"a refusal is a plain prefix location: {arguments}"
+            found.append(arguments[1])
+    return found
+
+
+@pytest.mark.parametrize("config", [EDGE, LOCAL_EDGE], ids=["standalone", "local"])
+def test_the_edge_refuses_every_host_route_and_no_other(config: Path) -> None:
+    """nginx picks the longest matching prefix, and no regular expression here
+    matches these paths, so each Host route gets the 404 and nothing else does."""
+    api_block = _block(_block(_parse(config.read_text()), "server"), "location", "/api/")
+    refused = _refusals(api_block)
+    assert sorted(refused) == sorted("/api" + prefix for prefix in HOST_ONLY_PREFIXES)
+    for arguments, children in api_block:
+        if children is not None and arguments[:2] == ["location", "~"]:
+            pattern = re.compile(_unquote(arguments[2]))
+            for prefix in HOST_ONLY_PREFIXES:
+                assert not pattern.search("/api" + prefix + "x"), (
+                    "a regex would win over the refusal"
+                )
+    for path, _route in _main_api_routes():
+        concrete = "/api" + re.sub(r"\{[^}]+\}", "0f3c2a9e", path)
+        assert concrete.startswith(tuple(refused)) == path.startswith(HOST_ONLY_PREFIXES), path
+
+
+def test_node_registration_stays_on_the_edge() -> None:
+    """A new CloudLab node registers its host keys over public HTTPS at first boot."""
+    paths = {path for path, _route in _main_api_routes()}
+    assert any(path.startswith("/v1/compute/node-registrations") for path in paths)
+    assert not any(
+        path.startswith(HOST_ONLY_PREFIXES) for path in paths if "node-registrations" in path
+    )
 
 
 # --- Logs -----------------------------------------------------------------------

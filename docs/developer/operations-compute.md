@@ -481,7 +481,9 @@ The server dials, rather than the control plane, for three reasons:
   the model relay (`8002`) and the GitHub relay (`8443`) stay on the
   control-plane machine's loopback, and the sandbox manager is never reachable
   from the server's network. Host credentials and scoped tokens never cross a
-  shared network in the clear.
+  shared network in the clear. The public edge answers 404 for the routes only
+  a Host calls (`/v1/agent/worker/`, `/v1/agent/host/` and `/v1/agent/hosts/`
+  under `/api`), so their credentials are never tried from the internet.
 - **Narrow keys on the server.** A server runs untrusted repository code. Each
   key it holds opens one forward on an account with no shell, so a compromised
   server gains no login to the control-plane machine.
