@@ -8,6 +8,7 @@ import {
   type AgentTerminalListApi,
   openAgentTerminal,
   deleteAgentTerminal,
+  keepAgentSignIn,
   listAgentTerminals,
   resizeAgentTerminal,
   streamAgentTerminal,
@@ -57,6 +58,7 @@ vi.mock('@xterm/addon-fit', () => ({
 vi.mock('@/lib/api/agents', () => ({
   openAgentTerminal: vi.fn(),
   deleteAgentTerminal: vi.fn(),
+  keepAgentSignIn: vi.fn(),
   listAgentTerminals: vi.fn(),
   resizeAgentTerminal: vi.fn(),
   streamAgentTerminal: vi.fn(),
@@ -171,6 +173,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
       .mockReset()
       .mockResolvedValue(openedTerminal(terminal('term-1')));
     vi.mocked(deleteAgentTerminal).mockReset().mockResolvedValue();
+    vi.mocked(keepAgentSignIn).mockReset().mockResolvedValue(true);
     vi.mocked(resizeAgentTerminal).mockReset().mockResolvedValue();
     vi.mocked(writeAgentTerminalInput).mockReset().mockResolvedValue();
     vi.mocked(streamAgentTerminal)
@@ -407,6 +410,97 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     await waitFor(() => expect(signedIn).toHaveBeenCalledOnce());
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-1', 'term-1'));
     expect(signedIn).toHaveBeenCalledOnce();
+    // Not kept for the owner's other chats: nothing to keep.
+    expect(keepAgentSignIn).not.toHaveBeenCalled();
+  });
+
+  it('keeps a kept sign-in for the owner’s other chats before it reports it', async () => {
+    const signedIn = vi.fn();
+    let kept: (value: boolean) => void = () => {};
+    vi.mocked(keepAgentSignIn).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
+      opts.onAttached({ seq: 0 });
+      opts.onExit({ seq: 1, exit_code: 0 });
+    });
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={{ ...CODEX, kept: true }}
+        onSignedIn={signedIn}
+      />,
+    );
+    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
+    await waitFor(() => expect(signIn).toBeEnabled());
+    fireEvent.click(signIn);
+    await waitFor(() => expect(keepAgentSignIn).toHaveBeenCalledWith('job-1'));
+    // The failed message goes again only once the sign-in is kept.
+    expect(signedIn).not.toHaveBeenCalled();
+    await act(async () => kept(true));
+    expect(signedIn).toHaveBeenCalledOnce();
+    expect(keepAgentSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('reports a kept sign-in to no other chat once the page moved on', async () => {
+    const signedIn = vi.fn();
+    let kept: (value: boolean) => void = () => {};
+    vi.mocked(keepAgentSignIn).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
+      opts.onAttached({ seq: 0 });
+      opts.onExit({ seq: 1, exit_code: 0 });
+    });
+    const view = render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={{ ...CODEX, kept: true }}
+        onSignedIn={signedIn}
+      />,
+    );
+    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
+    await waitFor(() => expect(signIn).toBeEnabled());
+    fireEvent.click(signIn);
+    await waitFor(() => expect(keepAgentSignIn).toHaveBeenCalledWith('job-1'));
+    view.rerender(
+      <TerminalWorkspace
+        jobId="job-2"
+        active
+        signIn={{ ...CODEX, kept: true }}
+        onSignedIn={signedIn}
+      />,
+    );
+    await act(async () => kept(true));
+    expect(signedIn).not.toHaveBeenCalled();
+  });
+
+  it('still reports a kept sign-in that could not be kept at once', async () => {
+    const signedIn = vi.fn();
+    vi.mocked(keepAgentSignIn).mockRejectedValue(new Error('unavailable'));
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
+      opts.onAttached({ seq: 0 });
+      opts.onExit({ seq: 1, exit_code: 0 });
+    });
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={{ ...CODEX, kept: true }}
+        onSignedIn={signedIn}
+      />,
+    );
+    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
+    await waitFor(() => expect(signIn).toBeEnabled());
+    fireEvent.click(signIn);
+    await waitFor(() => expect(signedIn).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('reports neither a login that failed nor a shell that ended', async () => {

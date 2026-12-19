@@ -268,6 +268,7 @@ export {
   writeAgentTerminalInput,
   resizeAgentTerminal,
   deleteAgentTerminal,
+  keepAgentSignIn,
   streamAgentTerminal,
   TerminalAttachError,
 } from './agents/terminals';

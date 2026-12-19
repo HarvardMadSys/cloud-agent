@@ -8,6 +8,7 @@ import { useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   deleteAgentTerminal,
+  keepAgentSignIn,
   listAgentTerminals,
   openAgentTerminal,
   type AgentTerminalApi,
@@ -125,7 +126,11 @@ interface TerminalWorkspaceProps {
    */
   signInRequest?: number;
   onSignInRequestHandled?: (request: number) => void;
-  /** A sign-in opened here succeeded: the login it runs exited 0. */
+  /**
+   * A sign-in opened here succeeded: the login it runs exited 0. Where the
+   * sign-in is kept, called once it is (or could not be) kept for the
+   * owner's other chats.
+   */
   onSignedIn?: () => void;
 }
 
@@ -488,6 +493,27 @@ export function TerminalWorkspace({
     }
   }
 
+  /**
+   * Keep the new sign-in for the owner's other chats at once, then report it:
+   * a message sent again after it starts with the sign-in kept. A sign-in not
+   * kept here is kept at the end of the chat's next turn.
+   */
+  function signedInHere() {
+    if (!signIn?.kept) {
+      onSignedIn?.();
+      return;
+    }
+    // Reported only to the chat whose sign-in it was: not after a move to
+    // another chat, nor once this tab has gone.
+    const requestWorkspace = currentWorkspaceRef.current;
+    const generation = workspaceGenerationRef.current;
+    void keepAgentSignIn(jobIdRef.current)
+      .catch(() => false)
+      .then(() => {
+        if (requestIsCurrent(requestWorkspace, generation)) onSignedIn?.();
+      });
+  }
+
   function exited(terminalId: string, exitCode: number) {
     setExitedIds((current) =>
       current.has(terminalId) ? current : new Set(current).add(terminalId),
@@ -495,7 +521,7 @@ export function TerminalWorkspace({
     const signedIn = signInIdsRef.current.delete(terminalId);
     if (exitCode !== 0) return;
     // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
-    if (signedIn) onSignedIn?.();
+    if (signedIn) signedInHere();
     // `exit` or Ctrl-D closes the terminal, as it would close a terminal
     // window. A shell that failed or was stopped stays open so its last
     // words can be read.

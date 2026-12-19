@@ -20,6 +20,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedKeptLoginRequest,
     SharedLeaseRequest,
     SharedNativeMemoriesRequest,
+    SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
     SharedResidencyLostRequest,
     SharedResidentLaunchRequest,
@@ -277,6 +278,31 @@ class SharedSessionRoutes:
             "digest": copy.digest,
             "base": copy.base,
         }
+
+    @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")
+    async def shared_new_sign_in(
+        self, thread_id: str, body: SharedNewSignInRequest
+    ) -> dict[str, Any]:
+        """Take the sign-in the owner just made in a member's Terminal, or give it back.
+
+        The answer carries the owner's credential: only the control plane
+        asks, once the chat's sign-in terminal succeeded, to keep it for the
+        owner's other chats at once rather than at the end of the next turn.
+        """
+        owner = self._context.require_shared_supervisor()
+        try:
+            copy = await self._context.endpoint_calls.run(
+                owner.new_sign_in,
+                thread_id,
+                runtime_id=body.runtime_id,
+                slot_id=body.slot_id,
+                give_back=body.give_back,
+            )
+        except (SandboxError, ValueError) as exc:
+            raise supervisor_error(exc) from exc
+        if copy is None:
+            return {"changed": False}
+        return {"changed": True, "content": encode_login(copy.data), "digest": copy.digest}
 
     @route("POST", "/shared-sandboxes/{thread_id}/native-memories")
     async def shared_native_memories(

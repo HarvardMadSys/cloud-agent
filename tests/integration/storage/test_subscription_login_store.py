@@ -2,34 +2,22 @@
 
 A chat's copy replaces the owner's kept sign-in only from the base it names:
 none (its own new sign-in), or the one stored now. Only the attempt holding a
-subscription job's live lease is heard; a forgotten sign-in leaves a
-tombstone no base but none replaces; turning keeping off forgets every row's
-copy; and a copy a row held before, given again, changes nothing.
+subscription job's live lease is heard, or, for a sign-in just made in a
+chat's Terminal, the chat's owner; a forgotten sign-in leaves a tombstone no
+base but none replaces; and a copy a row held before, given again, changes
+nothing.
 """
 
 from __future__ import annotations
 
-import asyncio
-
 import asyncpg
 import pytest
-import pytest_asyncio
 from tests.support.agent_jobs import claim_job, create_job
 from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
-
-from cloud_agent.domain.subscriptions import keep_key
-from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _FIRST, _SECOND, _THIRD = "a" * 64, "b" * 64, "c" * 64
-_KEPT_AGENTS = [runtime for runtime, v in SUBSCRIPTION_VENDORS.items() if v.kept_login_file]
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def _keeping_on(job_store):
-    """The stored settings keep every keepable agent's sign-ins, as an administrator set."""
-    await job_store.settings.seed_settings(dict.fromkeys(map(keep_key, _KEPT_AGENTS), True))
 
 
 async def _running_turn(store, *, owner=OWNER_ID, runtime="codex", source=None) -> dict:
@@ -113,7 +101,7 @@ async def test_a_forgotten_sign_in_is_replaced_only_by_a_new_one(job_store):
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _THIRD
 
 
-async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_forgets_them(job_store):
+async def test_each_owner_and_agent_has_its_own(job_store):
     mine = await _running_turn(job_store)
     theirs = await _running_turn(job_store, owner=OTHER_OWNER_ID)
     grok = await _running_turn(job_store, runtime="grok")
@@ -129,18 +117,13 @@ async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_forgets_
     assert (await logins.kept_login(user_id=OTHER_OWNER_ID, runtime="codex"))[
         "login_digest"
     ] == _SECOND
+    # Forgetting one owner's sign-in leaves the other owner's and agent's.
     assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
-    assert await logins.purge_logins(runtimes=[]) == 0
-    # Turning keeping off forgets each owner's sign-in, as Forget does: the
-    # copies go, and each row stays a tombstone, so no chat's copy of one is
-    # kept again once keeping is back on.
-    assert await logins.purge_logins(runtimes=["codex"]) == 1
-    for owner in (OWNER_ID, OTHER_OWNER_ID):
-        row = await logins.kept_login(user_id=owner, runtime="codex")
-        assert (row["login_ciphertext"], row["login_digest"]) == (None, None)
-    assert await logins.purge_logins(runtimes=["codex"]) == 0
-    assert await _keep(job_store, theirs, digest=_FIRST, base=_SECOND) == "conflict"
-    assert await _keep(job_store, theirs, digest=_FIRST, base=None) == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert (row["login_ciphertext"], row["login_digest"]) == (None, None)
+    assert (await logins.kept_login(user_id=OTHER_OWNER_ID, runtime="codex"))[
+        "login_digest"
+    ] == _SECOND
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="grok"))["login_digest"] == _THIRD
 
 
@@ -208,47 +191,36 @@ async def test_the_table_refuses_a_half_forgotten_row(job_pool):
             )
 
 
-async def test_a_copy_is_kept_only_while_the_stored_settings_keep_its_agents_sign_ins(
-    job_store, job_pool
-):
-    claim = await _running_turn(job_store)
-    logins = job_store.subscription_logins
-    assert await _keep(job_store, claim, digest=_FIRST, base=None) == "kept"
-    # Another replica turns keeping off and purges, while this process's
-    # settings snapshot still says on: the stored settings decide.
-    await job_store.settings.update_settings({keep_key("codex"): False})
-    assert await logins.purge_logins(runtimes=["codex"]) == 1
-    assert await _keep(job_store, claim, digest=_SECOND, base=None) == "off"
-    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
-    assert (row["login_ciphertext"], row["login_digest"]) == (None, None)
-    # Another agent's switch is its own.
-    grok = await _running_turn(job_store, runtime="grok")
-    assert await _keep(job_store, grok, digest=_THIRD, base=None, runtime="grok") == "kept"
-    # No settings at all keep nothing.
-    async with job_pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_settings")
-    assert await _keep(job_store, grok, digest=_FIRST, base=None, runtime="grok") == "off"
+async def _keep_owner(store, job_id, *, digest, owner=OWNER_ID, runtime="codex") -> str:
+    return await store.subscription_logins.keep_owner_login(
+        user_id=owner,
+        job_id=job_id,
+        runtime=runtime,
+        ciphertext=f"ciphertext-{digest[0]}",
+        digest=digest,
+    )
 
 
-async def test_a_keep_racing_a_save_that_turns_keeping_off_waits_for_it(job_store, job_pool):
+async def test_a_terminal_sign_in_is_kept_for_its_owner_as_a_new_one(job_store):
     claim = await _running_turn(job_store)
     logins = job_store.subscription_logins
-    async with job_pool.acquire() as conn:
-        save = conn.transaction()
-        await save.start()
-        await conn.execute("SELECT 1 FROM agent_settings WHERE id = TRUE FOR UPDATE")
-        await conn.execute(
-            """UPDATE agent_settings SET "values" = "values" || jsonb_build_object($1::text, false)
-            WHERE id = TRUE""",
-            keep_key("codex"),
-        )
-        keep = asyncio.create_task(_keep(job_store, claim, digest=_FIRST, base=None))
-        await asyncio.sleep(0.3)
-        waited = not keep.done()
-        await save.commit()
-    # The keep waits for the save in flight, and then reads what it saved:
-    # nothing is written after the purge that follows the save.
-    assert await keep == "off"
-    assert waited
-    assert await logins.purge_logins(runtimes=["codex"]) == 0
+    # Heard only from the job's own owner, with no lease: none is held.
+    assert await _keep_owner(job_store, claim["id"], digest=_FIRST, owner=OTHER_OWNER_ID) == (
+        "lease_lost"
+    )
+    assert await _keep_owner(job_store, "ajob_missing", digest=_FIRST) == "lease_lost"
+    assert await _keep_owner(job_store, claim["id"], digest=_FIRST, runtime="grok") == (
+        "not_subscription"
+    )
     assert await logins.kept_login(user_id=OWNER_ID, runtime="codex") is None
+    assert await _keep_owner(job_store, claim["id"], digest=_FIRST) == "kept"
+    # The latest sign-in wins over a refresh another chat gave meanwhile.
+    assert await _keep(job_store, claim, digest=_SECOND, base=_FIRST) == "kept"
+    assert await _keep_owner(job_store, claim["id"], digest=_THIRD) == "kept"
+    assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _THIRD
+    # And over a Forget: a new sign-in is kept again.
+    assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
+    assert await _keep_owner(job_store, claim["id"], digest="d" * 64) == "kept"
+    # A copy held before, taken again, changes nothing.
+    assert await _keep_owner(job_store, claim["id"], digest=_SECOND) == "kept"
+    assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == "d" * 64

@@ -3,38 +3,26 @@
 One row per owner and agent in ``agent_subscription_logins``: the login file
 encrypted by the caller, its SHA-256, or neither for a sign-in its owner
 forgot, and the SHA-256s of the copies it held before. A host's copy is
-heard only from the attempt holding its job's live lease, while the stored
-settings keep the agent's sign-ins, and replaces the kept one only from the
-base it names
-(:meth:`PostgresSubscriptionLoginRepository.keep_login`).
+heard only from the attempt holding its job's live lease, and replaces the
+kept one only from the base it names
+(:meth:`PostgresSubscriptionLoginRepository.keep_login`). A sign-in the owner
+just made in a chat's Terminal is heard for the owner's own job
+(:meth:`PostgresSubscriptionLoginRepository.keep_owner_login`).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.subscriptions import keep_key
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
 from cloud_agent_shared.subscriptions import subscription_source_id
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     import asyncpg
 
     from cloud_agent.ports.subscription_logins import KeepOutcome
-
-# Whether the stored settings keep ``runtime``'s sign-ins, share-locked: a
-# settings save takes the row FOR UPDATE, so it waits for a keep in flight,
-# and a keep waits for a save in flight and then reads what it saved. The
-# purge that follows a save that turned keeping off therefore sees every copy
-# kept before it, and no copy is kept after it.
-_KEEPING = (
-    "SELECT COALESCE((\"values\" -> $1) = 'true'::jsonb, FALSE) "
-    "FROM agent_settings WHERE id = TRUE FOR SHARE"
-)
 
 _LOCKED_ROW = (
     "SELECT login_digest, previous_digests FROM agent_subscription_logins "
@@ -152,12 +140,6 @@ class PostgresSubscriptionLoginRepository:
                 return "lease_lost"
             if job["model_connection_id"] != subscription_source_id(runtime):
                 return "not_subscription"
-            # The caller read the switch from its own settings snapshot, which
-            # another replica's save may have turned off since: the stored
-            # settings decide, or a keep racing that save would write a copy
-            # over the tombstone its purge just left.
-            if not await conn.fetchval(_KEEPING, keep_key(runtime)):
-                return "off"
             # A chat with no base holds no kept sign-in, so what it sends is
             # its own new one; any other replaces only the one it is based on.
             # A forgotten row's digest is NULL, which no base equals.
@@ -168,6 +150,40 @@ class PostgresSubscriptionLoginRepository:
                 ciphertext=ciphertext,
                 digest=digest,
                 base_digest=base_digest,
+            )
+
+    async def keep_owner_login(
+        self,
+        *,
+        user_id: str,
+        job_id: str,
+        runtime: str,
+        ciphertext: str,
+        digest: str,
+    ) -> KeepOutcome:
+        """Store a sign-in the owner just made in their job's chat, as a new one."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            job = await conn.fetchrow(
+                """
+                SELECT j.model_connection_id
+                FROM agent_jobs j
+                JOIN agent_threads t ON t.id = j.thread_id
+                WHERE j.id = $1 AND t.user_id = $2
+                """,
+                job_id,
+                user_id,
+            )
+            if job is None:
+                return "lease_lost"
+            if job["model_connection_id"] != subscription_source_id(runtime):
+                return "not_subscription"
+            return await _keep_copy(
+                conn,
+                user_id=user_id,
+                runtime=runtime,
+                ciphertext=ciphertext,
+                digest=digest,
+                base_digest=None,
             )
 
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
@@ -194,24 +210,6 @@ class PostgresSubscriptionLoginRepository:
                 REMEMBERED_COPIES,
             )
         return bool(forgotten)
-
-    async def purge_logins(self, *, runtimes: Sequence[str]) -> int:
-        """Forget every owner's kept sign-in to these agents, as Forget does; how many.
-
-        Each row stays as its owner's tombstone. Deleted, it would let a chat
-        still holding a copy keep it again once keeping is back on, a copy its
-        owner may have forgotten.
-        """
-        if not runtimes:
-            return 0
-        async with self._pool.acquire() as conn:
-            status = await conn.execute(
-                f"UPDATE agent_subscription_logins {forget_sql('$2')} "
-                "WHERE runtime = ANY($1::text[]) AND login_ciphertext IS NOT NULL",
-                list(runtimes),
-                REMEMBERED_COPIES,
-            )
-        return int(status.rsplit(" ", 1)[-1])
 
 
 __all__ = ["PostgresSubscriptionLoginRepository"]

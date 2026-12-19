@@ -365,11 +365,8 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: [
       'subscription.claude_code.enabled',
       'subscription.codex.enabled',
-      'subscription.codex.keep_sign_in',
       'subscription.grok.enabled',
-      'subscription.grok.keep_sign_in',
       'subscription.muse.enabled',
-      'subscription.muse.keep_sign_in',
       'subscription.antigravity.enabled',
     ],
   },

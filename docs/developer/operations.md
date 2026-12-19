@@ -3541,7 +3541,7 @@ deleted chat held may next run another chat, under the same UID. Account
 details the CLI keeps beside its settings (such as the account's email) stay
 in that home.
 
-So, unless the deployment keeps the agent's sign-ins (below), a sign-in lasts
+So, for an agent whose sign-ins are not kept (below), a sign-in lasts
 while the chat's sandbox runs, and each chat signs in for itself. After the
 sandbox stops (by default after 30 idle minutes) or moves to another host, the
 next turn asks the owner to sign in again. A turn on a subscription
@@ -3550,27 +3550,33 @@ new chat, which needs its own sign-in before its CLI can start, and a Fork
 starts the child's CLI at once.
 
 **Keeping a sign-in across an owner's chats.** For Codex, Grok Build and Muse
-Code, an administrator can also switch on keeping each owner's sign-in across
-their chats (**Keep owners' Codex sign-ins across their chats**, and the same
-for the other two), off by default. An owner then signs in once, in any chat on
-the agent, and their other chats on it start signed in
+Code, Cloud Agent keeps each owner's sign-in across their chats wherever the
+deployment offers the agent on owners' own subscriptions, with no switch of
+its own. An owner signs in once, in any chat on the agent, and their other
+chats on it start signed in
 ([design](../agents/specs/2026-12-09-kept-subscription-sign-in.md)). Claude
-Code and Antigravity have no such switch: Anthropic forbids a third party to
+Code and Antigravity never keep a sign-in: Anthropic forbids a third party to
 store Claude.ai credentials or session tokens, and Google forbids using
 Antigravity's credentials outside the Antigravity runtime. Keeping a sign-in
 means that this service stores the owner's vendor credential and writes it into
-other sandboxes, so read the vendor's terms for that too: OpenAI's approval of
-a hosted service has to cover it, xAI publishes nothing on it, and Meta's
-written permission comes first.
+other sandboxes, so read the vendor's terms for that before offering the agent:
+OpenAI's approval of a hosted service has to cover it, xAI publishes nothing on
+it, and Meta's written permission comes first.
 
 1. The owner signs in from a chat's **Terminal** tab, which says that this
-   service keeps the sign-in for their other chats. At the end of the chat's
-   next turn, while the turn still holds its lease, the host reads the login
-   file as the chat's member: Codex's and Grok Build's `auth.json`, or Muse
-   Code's `muse/auth.json`, in the chat's login directory, as a regular file of
-   at most 64 KiB, and nothing else there. It sends the file to the control
-   plane, which keeps one copy per owner and agent, encrypted with
-   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain.
+   service keeps the sign-in for their other chats. As soon as the login
+   command succeeds, the web app asks the control plane to keep it
+   (`POST /v1/agent/jobs/{job_id}/kept-sign-in`), and the control plane asks
+   the chat's sandbox manager for it: the host reads the login file as the
+   chat's member, only while the chat's marker says it is a new sign-in:
+   Codex's and Grok Build's `auth.json`, or Muse Code's `muse/auth.json`, in
+   the chat's login directory, as a regular file of at most 64 KiB, and nothing
+   else there. The host marks the chat with the file's SHA-256 as it hands it
+   over, and the control plane keeps one copy per owner and agent, encrypted
+   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A copy it
+   certainly did not store is marked new again. A sign-in this does not reach
+   (the page was closed, or the host did not answer) is sent at the end of the
+   chat's next turn, while the turn still holds its lease.
 2. A later turn of any of the owner's chats on the agent carries the copy to
    its host, which writes it into that chat's login directory, as the chat's
    member, before the status check and the CLI start. The chat starts signed
@@ -3581,21 +3587,20 @@ written permission comes first.
    copy stands, and this chat takes it at its next start. A sign-in made in any
    chat's **Terminal** tab replaces the copy, whatever the other chats hold.
 
-A sign-in made while the switch was off, or before kept sign-ins existed, was
+A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
 the host does not read it for keeping, and a kept copy never replaces it.
 
 **Settings → Models** lists each agent whose sign-in is kept for the owner, by
 the account it signs in to, with **Forget**, which deletes the copy. Each chat
 that still holds the copy drops it when its agent next starts, and the owner
-signs in there again. Turning an agent's switch off deletes every owner's copy
-too, and each chat that holds one drops it when its agent next starts. Pausing
-the agent's subscription deletes nothing. No route
+signs in there again. Pausing the agent's subscription deletes nothing;
+meanwhile each chat that holds a copy drops it when its agent next starts. No route
 returns a copy. A new encryption key leaves the stored copies unreadable, so an
 owner's new chats ask for a sign-in until a chat that still holds its copy
 gives it again at the end of a turn.
 
-With keeping on, an owner also accepts that anything that runs as the member of
+An owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other
 chats start with. Two chats that refresh the same copy may sign one of them out
 until its next start, where the vendor accepts each refresh token only once.

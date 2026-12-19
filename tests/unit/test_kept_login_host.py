@@ -31,6 +31,7 @@ from cloud_agent_host.kept_logins import (
     mark_kept_login,
     read_kept_login,
     sync_kept_login,
+    take_new_sign_in,
 )
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
@@ -789,3 +790,83 @@ def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeyp
     )
     with pytest.raises(SandboxError):
         member_sessions.MemberSessions.kept_login(_sessions(keyed), _THREAD, "lease")  # type: ignore[arg-type]
+
+
+def _new_sign_in(login, give_back: str | None = None, *, slot_id: int = 2) -> KeptLoginCopy | None:
+    """The control plane's take of a new sign-in: no lease, the member's own slot."""
+    sandbox = _Sandbox()
+    sandbox.backend = SimpleNamespace(gid=10001)  # type: ignore[attr-defined]
+    group, member = SimpleNamespace(spec="the group's spec"), SimpleNamespace(resident_slot_id=2)
+    state = SimpleNamespace(lock=nullcontext(), member=lambda thread_id: (group, member))
+    return take_new_sign_in(
+        state,  # type: ignore[arg-type]
+        sandbox,  # type: ignore[arg-type]
+        _THREAD,
+        runtime_id="codex",
+        slot_id=slot_id,
+        give_back=give_back,
+    )
+
+
+def test_a_terminal_sign_in_is_taken_at_once_and_only_a_new_one(login) -> None:
+    digest = login_digest(_OWN_FILE)
+    assert _new_sign_in(login) is None
+    # The chat's own login, made where nothing was kept: never read.
+    _hold(login, _OWN_FILE, None)
+    assert _new_sign_in(login) is None
+    # A refresh of a kept one is only ever given at the end of a turn.
+    (login / KEPT_LOGIN_MARKER).write_text(login_digest(_KEPT_FILE))
+    assert _new_sign_in(login) is None
+    # A new sign-in is marked with its SHA-256 as it is taken, before it is stored.
+    (login / KEPT_LOGIN_MARKER).write_text(KEPT_LOGIN_NEW)
+    assert _new_sign_in(login) == KeptLoginCopy(data=_OWN_FILE, digest=digest, base=None)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == digest
+    # Taken already: nothing new to take.
+    assert _new_sign_in(login) is None
+    # The chat's agent moved to another slot since: its sign-in is not there.
+    (login / KEPT_LOGIN_MARKER).write_text(KEPT_LOGIN_NEW)
+    with pytest.raises(SandboxError):
+        _new_sign_in(login, slot_id=3)
+
+
+def test_a_sign_in_that_changes_as_it_is_taken_is_left_new(login, monkeypatch) -> None:
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    read = host_kept.read_kept_login
+
+    def refreshed_meanwhile(*args: Any, **kwargs: Any) -> KeptLoginCopy | None:
+        copy = read(*args, **kwargs)
+        (login / "auth.json").write_bytes(_KEPT_FILE)
+        return copy
+
+    monkeypatch.setattr(host_kept, "read_kept_login", refreshed_meanwhile)
+    assert _new_sign_in(login) is None
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+
+
+def test_a_sign_in_larger_than_a_login_is_never_hashed_to_be_marked(login) -> None:
+    big = b"x" * (KEPT_LOGIN_MAX_BYTES + 1)
+    _hold(login, big, KEPT_LOGIN_NEW)
+    sandbox = _Sandbox()
+    result = host_kept._step(
+        sandbox,  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        host_kept._TAKE_NEW,
+        [str(login), "auth.json", KEPT_LOGIN_MARKER, login_digest(big), str(KEPT_LOGIN_MAX_BYTES)],
+        user_uid=0,
+        user_gid=0,
+    )
+    assert result.returncode == host_kept._CHANGED
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+
+
+def test_a_taken_sign_in_not_stored_is_given_back_only_while_still_marked_so(login) -> None:
+    digest = login_digest(_OWN_FILE)
+    _hold(login, _OWN_FILE, digest)
+    _new_sign_in(login, give_back=digest)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    # Marked otherwise meanwhile (a turn's end gave it, or a kept one was restored): left.
+    (login / KEPT_LOGIN_MARKER).write_text("a" * 64)
+    _new_sign_in(login, give_back=digest)
+    assert (login / KEPT_LOGIN_MARKER).read_text() == "a" * 64
+    with pytest.raises(ValueError):
+        _new_sign_in(login, give_back=KEPT_LOGIN_NEW)

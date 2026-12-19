@@ -28,7 +28,6 @@ from cloud_agent.domain.subscriptions import (
     CATEGORY,
     SUBSCRIPTION_SETTINGS,
     enabled_key,
-    keep_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
 from cloud_agent_shared.model_connections import ProtocolPlan
@@ -80,11 +79,8 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
     assert keys == {
         enabled_key("claude-code"),
         enabled_key("codex"),
-        keep_key("codex"),
         enabled_key("grok"),
-        keep_key("grok"),
         enabled_key("muse"),
-        keep_key("muse"),
         enabled_key("antigravity"),
     }
     assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
@@ -295,11 +291,9 @@ def test_a_sign_in_terminal_names_the_chats_member(offer) -> None:
         "runtime_version": "0.145.0",
         "slot_id": 2,
         "thread_id": "athr_1",
-        "keep": False,
+        # Codex's sign-ins are kept wherever it is offered: one to keep.
+        "keep": True,
     }
-    # Where the deployment keeps the agent's sign-ins, the sign-in is one to keep.
-    offer({enabled_key("codex"): True, keep_key("codex"): True})
-    assert _member_sign_in(_sign_in_job())["keep"] is True
 
 
 @pytest.mark.parametrize(

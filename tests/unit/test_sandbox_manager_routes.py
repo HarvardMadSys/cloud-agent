@@ -161,6 +161,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     (
         "POST",
+        "/shared-sandboxes/{thread_id}/new-sign-in",
+        "shared_new_sign_in",
+        _ANY,
+        "SharedNewSignInRequest",
+        (),
+    ),
+    (
+        "POST",
         "/shared-sandboxes/{thread_id}/native-memories",
         "shared_native_memories",
         _ANY,

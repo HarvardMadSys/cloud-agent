@@ -5879,6 +5879,20 @@
         "title": "AgentJobResponse",
         "type": "object"
       },
+      "AgentKeptSignInResponse": {
+        "description": "Whether the sign-in just made in a chat's Terminal is now kept for the owner's other chats.\n\n``false`` when the deployment keeps no sign-in to the chat's agent, the\nchat holds no new sign-in (the login failed, or a turn's end gave it\nfirst), or it could not be stored. The chat's next turn's end still\ngives a new sign-in it holds.",
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "AgentKeptSignInResponse",
+        "type": "object"
+      },
       "AgentMemoryScopeView": {
         "description": "The memories of one scope: the user (``repo`` is null) or a repository.",
         "properties": {
@@ -41298,6 +41312,62 @@
           }
         },
         "summary": "Get Agent Job Git Workspace Metadata"
+      }
+    },
+    "/v1/agent/jobs/{job_id}/kept-sign-in": {
+      "post": {
+        "description": "Keep the sign-in the owner just made in this chat's Terminal for their other chats.\n\nThe web app asks once the chat's sign-in terminal succeeded, so the\nowner's other chats start signed in at once, not only after this chat's\nnext turn ends. Only a new sign-in is taken (:func:`keep_terminal_sign_in`).",
+        "operationId": "keep_agent_job_sign_in_v1_agent_jobs__job_id__kept_sign_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentKeptSignInResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Agent Job Sign In"
       }
     },
     "/v1/agent/jobs/{job_id}/pin": {

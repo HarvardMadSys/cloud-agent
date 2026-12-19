@@ -353,6 +353,20 @@ export async function deleteAgentTerminal(jobId: string, terminalId: string): Pr
   if (!resp.ok) await jsonOrThrow(resp);
 }
 
+/**
+ * Keep the sign-in just made in this chat's Terminal for the owner's other
+ * chats, now rather than at the end of the chat's next turn. Whether it is
+ * kept; the next turn's end still keeps a new sign-in this could not.
+ */
+export async function keepAgentSignIn(jobId: string): Promise<boolean> {
+  const resp = await fetchWithAuth(
+    API_BASE,
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/kept-sign-in`,
+    { method: 'POST' },
+  );
+  return (await jsonOrThrow<{ kept: boolean }>(resp)).kept;
+}
+
 export interface AgentTerminalOutputEvent {
   seq: number;
   data: string;

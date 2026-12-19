@@ -8,30 +8,29 @@ encrypted in a domain of its own, and no route answers it.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent import settings
-from cloud_agent.api import admin_settings, kept_logins as kept_logins_api
+from cloud_agent.api import kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api.deps import get_storage, verify_admin_access
+from cloud_agent.api.deps import get_storage
 from cloud_agent.application.kept_logins import (
     claim_kept_login,
     keep_chat_login,
+    keep_terminal_sign_in,
     keeps_sign_in,
     kept_login_cipher,
     kept_sign_in_runtimes,
     owner_kept_logins,
-    purge_unkept_logins,
 )
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.subscriptions import enabled_key, keep_key
+from cloud_agent.domain.subscriptions import enabled_key
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
 
@@ -62,10 +61,9 @@ def deployment(monkeypatch):
     return save
 
 
-def _offered(runtime: str = "codex", *, keep: bool = True, key: bool = True) -> dict[str, Any]:
+def _offered(runtime: str = "codex", *, key: bool = True) -> dict[str, Any]:
     changes: dict[str, Any] = {
         enabled_key(runtime): True,
-        keep_key(runtime): keep,
     }
     if key:
         changes["source_control_encryption_key"] = _KEY
@@ -81,7 +79,7 @@ class _Logins:
         self.rows: list[dict[str, Any]] = []
         self.kept: list[dict[str, Any]] = []
         self.forgotten: list[tuple[str, str]] = []
-        self.purged: list[list[str]] = []
+        self.owner_kept: list[dict[str, Any]] = []
 
     async def kept_login(self, *, user_id: str, runtime: str) -> dict[str, Any] | None:
         return self.row
@@ -97,9 +95,9 @@ class _Logins:
         self.forgotten.append((user_id, runtime))
         return any(row["runtime"] == runtime for row in self.rows)
 
-    async def purge_logins(self, *, runtimes: list[str]) -> int:
-        self.purged.append(list(runtimes))
-        return 0
+    async def keep_owner_login(self, **values: Any) -> str:
+        self.owner_kept.append(values)
+        return self.outcome
 
 
 class _Store:
@@ -107,15 +105,14 @@ class _Store:
         self.subscription_logins = logins
 
 
-def test_a_sign_in_is_kept_only_where_the_administrator_turned_it_on(deployment) -> None:
+def test_a_sign_in_is_kept_wherever_its_agent_is_offered_with_no_switch(deployment) -> None:
     assert not keeps_sign_in("codex") and kept_sign_in_runtimes() == []
-    deployment(_offered(keep=False))
-    assert not keeps_sign_in("codex")
     deployment(_offered())
     assert keeps_sign_in("codex") and kept_sign_in_runtimes() == ["codex"]
-    # Never for an agent whose vendor forbids it: it has no switch at all.
+    assert not any(key.endswith(".keep_sign_in") for key in settings.SETTINGS_BY_KEY)
+    # Never for an agent whose vendor forbids it, even where it is offered.
     for runtime in ("claude-code", "antigravity"):
-        assert keep_key(runtime) not in settings.SETTINGS_BY_KEY
+        deployment(_offered(runtime))
         assert not keeps_sign_in(runtime)
     # Nor for an agent no longer offered on owners' subscriptions.
     deployment({enabled_key("codex"): False})
@@ -151,7 +148,7 @@ async def test_a_claim_hands_over_what_is_kept_for_its_owner(deployment) -> None
     for runtime in ("claude-code", "antigravity"):
         never = _Store(_Logins(row={"never": "read"}))
         assert await claim_kept_login(never, user_id="owner", runtime=runtime) is None
-    # The agent's subscription paused, its keep switch still on: nothing is kept meanwhile.
+    # The agent's subscription paused: nothing is kept meanwhile.
     deployment({**_offered(), enabled_key("codex"): False})
     assert await claim_kept_login(_Store(_Logins(row)), **claim) == off
 
@@ -197,17 +194,81 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
     ]
 
 
+class _Host:
+    """A sandbox manager holding a chat's new sign-in, or none."""
+
+    def __init__(self, answer: dict[str, Any], *, give_back_fails: bool = False) -> None:
+        self.answer = answer
+        self.give_back_fails = give_back_fails
+        self.calls: list[dict[str, Any]] = []
+
+    async def new_sign_in(self, thread_id: str, **values: Any) -> dict[str, Any]:
+        self.calls.append({"thread_id": thread_id, **values})
+        if values.get("give_back") is None:
+            return self.answer
+        if self.give_back_fails:
+            raise SandboxManagerError(503, "unavailable")
+        return {"changed": False}
+
+
+class _FailingLogins(_Logins):
+    async def keep_owner_login(self, **values: Any) -> str:
+        raise ConnectionError("the database went away mid-commit")
+
+
+_CHAT = {"user_id": "owner", "job_id": "ajob_1", "thread_id": "athr_1", "slot_id": 2}
+_TAKE = {"thread_id": "athr_1", "runtime_id": "codex", "slot_id": 2}
+_NEW = {"changed": True, "content": _CONTENT, "digest": _DIGEST}
+
+
 @pytest.mark.asyncio
-async def test_only_turning_keeping_off_forgets_that_agents_kept_sign_ins(deployment) -> None:
-    logins = _Logins()
-    await purge_unkept_logins(_Store(logins))
+async def test_a_terminal_sign_in_is_kept_at_once_marked_as_it_is_taken(deployment) -> None:
+    # Not offered: the chat is not even read.
+    host, logins = _Host(_NEW), _Logins()
+    assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
+    assert host.calls == [] and logins.owner_kept == []
     deployment(_offered())
-    await purge_unkept_logins(_Store(logins))
-    # Pausing the agent's subscription forgets nothing: the sign-ins are there
-    # again once it is back.
-    deployment({**_offered(), enabled_key("codex"): False})
-    await purge_unkept_logins(_Store(logins))
-    assert logins.purged == [["codex", "grok", "muse"], ["grok", "muse"], ["grok", "muse"]]
+    assert await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
+    (stored,) = logins.owner_kept
+    assert (stored["user_id"], stored["job_id"], stored["digest"]) == ("owner", "ajob_1", _DIGEST)
+    assert kept_login_cipher(_KEY).decrypt(stored["ciphertext"]) == _CONTENT
+    # The host marked the chat as it handed the sign-in over: nothing more to send.
+    assert host.calls == [_TAKE]
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_sign_in_certainly_not_stored_is_given_back(deployment) -> None:
+    deployment(_offered())
+    # No new sign-in in the chat: nothing is stored or given back.
+    host, logins = _Host({"changed": False}), _Logins()
+    assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
+    assert logins.owner_kept == [] and host.calls == [_TAKE]
+    # Not stored (not the owner's job, say): marked new again, for the turn's end.
+    host = _Host(_NEW)
+    assert not await keep_terminal_sign_in(
+        _Store(_Logins(outcome="lease_lost")), host, runtime="codex", **_CHAT
+    )
+    assert host.calls == [_TAKE, {**_TAKE, "give_back": _DIGEST}]
+    # Not a whole login: never stored, and given back.
+    torn = _Host({"changed": True, "content": encode_login(_FILE[:20]), "digest": "e" * 64})
+    logins = _Logins()
+    assert not await keep_terminal_sign_in(_Store(logins), torn, runtime="codex", **_CHAT)
+    assert logins.owner_kept == [] and torn.calls[-1]["give_back"] == "e" * 64
+    # A give-back that fails is only logged.
+    failing = _Host(_NEW, give_back_fails=True)
+    assert not await keep_terminal_sign_in(
+        _Store(_Logins(outcome="lease_lost")), failing, runtime="codex", **_CHAT
+    )
+    # A store that may have committed keeps its mark: the chat's next start decides.
+    host = _Host(_NEW)
+    with pytest.raises(ConnectionError):
+        await keep_terminal_sign_in(_Store(_FailingLogins()), host, runtime="codex", **_CHAT)
+    assert host.calls == [_TAKE]
+    # Never for an agent whose vendor forbids keeping it.
+    deployment(_offered("claude-code"))
+    host = _Host(_NEW)
+    assert not await keep_terminal_sign_in(_Store(_Logins()), host, runtime="claude-code", **_CHAT)
+    assert host.calls == []
 
 
 def _client(store: _Store) -> TestClient:
@@ -317,32 +378,3 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
         # No route answers the file itself.
         assert client.get("/v1/agent/subscription-logins/codex").status_code == 405
     assert logins.forgotten == [("owner", "codex"), ("owner", "grok")]
-
-
-def test_saving_keeping_off_deletes_the_sign_ins_no_longer_kept(deployment) -> None:
-    deployment(_offered())
-    stored = settings.encode_changes(_offered())
-    logins = _Logins()
-
-    class _Settings:
-        async def update_settings(self, changes, *, expected_revision=None):
-            nonlocal stored
-            previous, stored = dict(stored), {**stored, **changes}
-            return 100, stored, previous
-
-    store = SimpleNamespace(
-        settings=_Settings(),
-        audit=SimpleNamespace(record_admin_action=AsyncMock()),
-        subscription_logins=logins,
-    )
-    app = FastAPI()
-    app.include_router(admin_settings.router)
-    app.dependency_overrides[get_storage] = lambda: store
-    app.dependency_overrides[verify_admin_access] = lambda: "admin"
-    with TestClient(app) as client:
-        response = client.put(
-            "/admin/agent/settings", json={"settings": {keep_key("codex"): False}}
-        )
-    assert response.status_code == 200
-    assert not keeps_sign_in("codex")
-    assert logins.purged == [["codex", "grok", "muse"]]
