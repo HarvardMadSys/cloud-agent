@@ -13,17 +13,24 @@ export interface OutgoingMessageView {
 /** The message `useOutgoingMessage` keeps on screen, where its turn will start. */
 export function OutgoingMessage({ message }: { message: OutgoingMessageView | null }) {
   const t = useT();
-  if (!message) return null;
+  const sending = message?.sending ?? false;
   return (
-    <div data-outgoing-message="">
-      <div className={message.sending ? 'opacity-60' : undefined}>
-        <UserMessage text={message.prompt} />
-      </div>
-      {message.sending ? (
-        <p role="status" className="-mt-2 mb-3 text-right text-[11px] text-muted">
-          {t('transcript.sending')}
-        </p>
+    <>
+      {message ? (
+        <div data-outgoing-message="">
+          <div className={sending ? 'opacity-60' : undefined}>
+            <UserMessage text={message.prompt} />
+          </div>
+        </div>
       ) : null}
-    </div>
+      {/* Mounted, empty, before any send: a screen reader announces a status
+          region's text when it changes, not one that appears already filled. */}
+      <p
+        role="status"
+        className={sending ? '-mt-2 mb-3 text-right text-[11px] text-muted' : 'sr-only'}
+      >
+        {sending ? t('transcript.sending') : ''}
+      </p>
+    </>
   );
 }

@@ -158,6 +158,8 @@ describe('a follow-up that starts the next turn', () => {
     vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
     const request = heldSend();
     const { rerender } = render(<JobDetail job={turn(1)} userId="alice" />);
+    // Empty before the send, so a screen reader announces "Sending…" when it fills.
+    expect(within(transcript()).getByRole('status')).toBeEmptyDOMElement();
 
     const box = await send(PROMPT);
     expect(box).toHaveValue('');
