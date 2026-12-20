@@ -1307,17 +1307,30 @@ msgstr "自动优化提示词"
 #: ../developer/web-app.md:570
 msgid ""
 "**Automatic prompt optimization** in the composer sends the draft to the "
-"model the composer has selected and replaces the draft with a fuller "
-"prompt for the owner to review. With **Ask clarification questions "
-"first**, the model returns two to four questions, and the optimization "
-"uses the answers. Nothing is sent to an agent: no job or message is "
-"created, and the draft is not stored or logged. In a conversation, the "
-"control is behind the composer's options button."
+"model the composer has selected and shows the fuller prompt it returns "
+"under the draft, whole, in a box that scrolls. The draft does not change "
+"until the owner chooses **Use this**; **Keep mine** sets the result "
+"aside. After **Use this**, **Revert** puts the owner's draft back until "
+"the prompt is edited or sent. With **Ask clarification questions first**,"
+" the model returns two to four questions, and the optimization uses the "
+"answers. Nothing is sent to an agent: no job or message is created, and "
+"the draft is not stored or logged. In a conversation, the control is "
+"behind the composer's options button."
 msgstr ""
-"输入框里的**自动优化提示词**把草稿发给输入框当前选中的模型，再用一份更完整的提示词替换草稿，由所有者检查后再发送。勾选**先询问几个澄清问题**时，模型先返回两到四个问题，优化会用上这些回答。整个过程不会向"
+"输入框里的**自动优化提示词**把草稿发给输入框当前选中的模型，模型返回的完整提示词显示在草稿下方一个可以滚动的框里，内容不做截断。所有者选择**使用这个**之前，草稿不会改变；选择**保留我的**则放下这份结果。选了**使用这个**以后，**还原**可以换回所有者原来的草稿，直到提示词被编辑或发送为止。勾选**先询问几个澄清问题**时，模型先返回两到四个问题，优化会用上这些回答。整个过程不会向"
 " agent 发送任何内容：不创建任务，也不创建消息，草稿不存储，也不写入日志。在对话里，这个控件收在输入框的选项按钮后面。"
 
-#: ../developer/web-app.md:578
+#: ../developer/web-app.md:580
+msgid ""
+"Run and Send stay enabled while an optimization runs and while its result"
+" waits, and they send the draft in the box. Sending, editing the draft, "
+"or changing the model or its connection drops the request in flight and "
+"any result not yet used, so a late answer is never offered for a newer "
+"draft."
+msgstr ""
+"优化进行中、结果等待选择时，运行和发送按钮都可以用，发出的是框里现有的草稿。发送、编辑草稿、更换模型或它所在的连接，都会丢弃还在进行的请求和尚未使用的结果，所以迟到的回答不会出现在更新后的草稿旁边。"
+
+#: ../developer/web-app.md:585
 msgid ""
 "The control plane makes the call, on the selected model's connection and "
 "no other, with the rules a connection verification follows: the model "
@@ -1333,7 +1346,7 @@ msgstr ""
 "要经过检查，不跟随重定向，失败时只回答失败的类别。所有者的密钥（或部署提供的连接的密钥）只为这一次调用在控制平面里解密。在所有者自己的连接上优化，由所有者的提供方计费。在部署提供的模型上优化，用量计入所有者对该模型的用量。每位所有者每小时最多发起"
 " 30 次优化，同一时间只能运行一次，按控制平面进程分别计数。"
 
-#: ../developer/web-app.md:588
+#: ../developer/web-app.md:595
 #, python-brace-format
 msgid ""
 "`POST /v1/agent/prompts/rewrite` takes `{prompt, model, "
@@ -1345,7 +1358,7 @@ msgstr ""
 " clarify, answers}`，返回 `{kind: \"questions\", questions}` 或 `{kind: "
 "\"prompt\", prompt}`。草稿最长 32,000 个字符，回答最多四条。"
 
-#: ../developer/web-app.md:593
+#: ../developer/web-app.md:600
 msgid ""
 "Refusals: `model_not_available` (409: the model is not listed, verified "
 "or enabled on that connection), `rewrite_in_progress` (409), "
@@ -1360,7 +1373,7 @@ msgstr ""
 " 和 `rewrite_unavailable`（503），以及 "
 "`invalid_rewrite_request`（422，会指出是哪些字段）。任何响应都不会回显草稿。"
 
-#: ../developer/web-app.md:601
+#: ../developer/web-app.md:608
 msgid ""
 "Sources: "
 "[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),"
@@ -1373,11 +1386,11 @@ msgstr ""
 " 和 "
 "[`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)。"
 
-#: ../developer/web-app.md:605
+#: ../developer/web-app.md:612
 msgid "Tool calls"
 msgstr "工具调用"
 
-#: ../developer/web-app.md:607
+#: ../developer/web-app.md:614
 msgid ""
 "Agents run in dangerous mode. Every agent CLI runs without its own "
 "permission prompts, and an MCP call runs without asking the owner: there "
@@ -1392,11 +1405,11 @@ msgstr ""
 "**Allow** 或 **Deny**；此次变更之前保存为 `confirm` 的规则按 **Allow** 运行。中继一侧见 [MCP "
 "servers](operations.md#authorization-and-routing)。"
 
-#: ../developer/web-app.md:615
+#: ../developer/web-app.md:622
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-app.md:617
+#: ../developer/web-app.md:624
 msgid ""
 "Memory holds the lasting rules agents follow for an owner. Avatars and "
 "home suggestions are worked out from recent requests on each read; they "
@@ -1405,11 +1418,11 @@ msgstr ""
 "记忆保存 agent 为某个所有者长期遵守的规则。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 "
 "agent，也不受记忆设置影响。"
 
-#: ../developer/web-app.md:621
+#: ../developer/web-app.md:628
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-app.md:623
+#: ../developer/web-app.md:630
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -1424,7 +1437,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-app.md:630
+#: ../developer/web-app.md:637
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -1440,7 +1453,7 @@ msgstr ""
 "个字符。范围满了时，最先归档的是最久未使用的导入记忆，其次是 agent "
 "保存的记忆中最久未使用的一条；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
 
-#: ../developer/web-app.md:639
+#: ../developer/web-app.md:646
 #, python-brace-format
 msgid ""
 "Claude Code also keeps notes of its own in a chat's sandbox, its auto "
@@ -1564,7 +1577,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:672
+#: ../developer/web-app.md:679
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -1574,11 +1587,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:676
+#: ../developer/web-app.md:683
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:678
+#: ../developer/web-app.md:685
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -1598,7 +1611,7 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:689
+#: ../developer/web-app.md:696
 msgid ""
 "New task shows the avatar at 56px beside its heading. **How your avatar "
 "is generated**, under **My Settings → Profile**, explains the companion, "
@@ -1608,7 +1621,7 @@ msgstr ""
 "avatar is generated** 介绍宝可梦伙伴、它的栖息地和工作领域徽章（`AvatarGuide.tsx`）"
 "。"
 
-#: ../developer/web-app.md:693
+#: ../developer/web-app.md:700
 msgid ""
 "An owner uploads or removes the photo, with their names, under **My "
 "Settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
@@ -1622,11 +1635,11 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
-#: ../developer/web-app.md:699
+#: ../developer/web-app.md:706
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:701
+#: ../developer/web-app.md:708
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -1645,7 +1658,7 @@ msgstr ""
 "`.git` 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md"
 "#temporary-workspaces)）。"
 
-#: ../developer/web-app.md:711
+#: ../developer/web-app.md:718
 msgid ""
 "A Markdown file reads as a document, rendered the way GitHub renders it, "
 "and **Source** shows its text. A link to a heading moves within the "
@@ -1662,7 +1675,7 @@ msgstr ""
 " HTML 仍显示为文本，只有注释会被去掉，`<br>` 会换行。工作区标签栏里的 **Full screen** "
 "让工作区占满整个窗口；焦点不在文本框或终端里时，按 Esc 即可回到原来的页面。"
 
-#: ../developer/web-app.md:720
+#: ../developer/web-app.md:727
 msgid ""
 "The pane's file list has two tabs: **All files**, the workspace's tree, "
 "and **Changes**, the files the diff names. A folder with nothing in it "
@@ -1674,11 +1687,11 @@ msgstr ""
 "涉及的文件。空文件夹会注明是空的。工作区既没有文件也没有改动时（没有仓库的新对话就是这样），面板不显示文件树和预览，而是说明还没有文件，并提供 "
 "**Refresh files**。"
 
-#: ../developer/web-app.md:726
+#: ../developer/web-app.md:733
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:728
+#: ../developer/web-app.md:735
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -1687,7 +1700,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:730
+#: ../developer/web-app.md:737
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -1699,7 +1712,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:735
+#: ../developer/web-app.md:742
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -1709,7 +1722,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:739
+#: ../developer/web-app.md:746
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -1719,7 +1732,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:742
+#: ../developer/web-app.md:749
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -1737,7 +1750,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。"
 
-#: ../developer/web-app.md:751
+#: ../developer/web-app.md:758
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

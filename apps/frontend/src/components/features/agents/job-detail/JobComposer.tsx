@@ -110,7 +110,7 @@ export function JobComposer({
   selectedSkills,
   setChosenSkills,
   mcpBlockedReason,
-  submitting,
+  submitting: submission,
   readingFiles,
   setReadingFiles,
   actionError,
@@ -140,7 +140,8 @@ export function JobComposer({
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
-  submitting: boolean;
+  /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
+  submitting: 'draft' | 'watchPr' | null;
   readingFiles: boolean;
   setReadingFiles: (reading: boolean) => void;
   actionError: string | null;
@@ -168,6 +169,7 @@ export function JobComposer({
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
+  const submitting = submission !== null;
   const {
     config,
     inherited,
@@ -187,9 +189,10 @@ export function JobComposer({
   const otherModel =
     Boolean(modelOverride(inherited, choice).model) ||
     'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
-  // A rewrite in flight, or its questions waiting: sending would send the draft it replaces.
+  // A rewrite in flight, or its questions or result waiting, keeps the prompt
+  // options open. Send still sends the draft as it is.
   const [rewriting, setRewriting] = useState(false);
-  const canSteer = queue.canSendNow && !otherModel && !rewriting;
+  const canSteer = queue.canSendNow && !otherModel;
   const followUp = useComposerDraftValue(draft);
   const followUpBoxRef = useDraftTextBox(draft, followUpBox);
   const { setValue: setFollowUp } = draft;
@@ -305,13 +308,7 @@ export function JobComposer({
             </div>
           ) : (
             <form
-              onSubmit={(event) => {
-                if (rewriting) {
-                  event.preventDefault();
-                  return;
-                }
-                void submitFollowUp(event, goalCommand.submit);
-              }}
+              onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
               onDragOver={(event) => {
                 if (contextLost || submitting || !event.dataTransfer.types.includes('Files'))
                   return;
@@ -396,8 +393,10 @@ export function JobComposer({
                   {...settings.rewrite}
                   value={followUp}
                   disabled={contextLost || submitting}
+                  sending={submission === 'draft'}
                   onApply={setFollowUp}
                   onActiveChange={setRewriting}
+                  focusDraft={() => followUpBox.current?.focus()}
                 />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
@@ -458,7 +457,6 @@ export function JobComposer({
                       contextLost ||
                       inheritedUnavailable ||
                       !followUp.trim() ||
-                      rewriting ||
                       submitting ||
                       attachments.uploading ||
                       readingFiles ||

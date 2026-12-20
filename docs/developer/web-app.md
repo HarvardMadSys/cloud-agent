@@ -568,12 +568,19 @@ and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/
 ### Automatic prompt optimization
 
 **Automatic prompt optimization** in the composer sends the draft to the
-model the composer has selected and replaces the draft with a fuller prompt
-for the owner to review. With **Ask clarification questions first**, the model
-returns two to four questions, and the optimization uses the answers. Nothing
-is sent to an agent: no job or message is created, and the draft is not stored
-or logged. In a conversation, the control is behind the composer's options
-button.
+model the composer has selected and shows the fuller prompt it returns under
+the draft, whole, in a box that scrolls. The draft does not change until the
+owner chooses **Use this**; **Keep mine** sets the result aside. After
+**Use this**, **Revert** puts the owner's draft back until the prompt is edited
+or sent. With **Ask clarification questions first**, the model returns two to
+four questions, and the optimization uses the answers. Nothing is sent to an
+agent: no job or message is created, and the draft is not stored or logged. In
+a conversation, the control is behind the composer's options button.
+
+Run and Send stay enabled while an optimization runs and while its result
+waits, and they send the draft in the box. Sending, editing the draft, or
+changing the model or its connection drops the request in flight and any
+result not yet used, so a late answer is never offered for a newer draft.
 
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be

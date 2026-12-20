@@ -175,7 +175,7 @@ export function JobDetail({
     config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<'draft' | 'watchPr' | null>(null);
   const sendRequestedRef = useRef(false);
   const watchPrRequestedRef = useRef(false);
   const [watchPrAcceptedJobId, setWatchPrAcceptedJobId] = useState<string | null>(null);
@@ -309,7 +309,7 @@ export function JobDetail({
     const prompt = snapshot.value.trim();
     if (!prompt) return null;
     sendRequestedRef.current = true;
-    setSubmitting(true);
+    setSubmitting('draft');
     setActionError(null);
     try {
       // Commands use their own operation and are never queued as messages.
@@ -341,7 +341,7 @@ export function JobDetail({
       return null;
     } finally {
       sendRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(false);
+      if (composerMounted.current) setSubmitting(null);
     }
   }
 
@@ -537,7 +537,7 @@ export function JobDetail({
       return;
     const watchScope = currentDraftScope.current;
     watchPrRequestedRef.current = true;
-    setSubmitting(true);
+    setSubmitting('watchPr');
     setActionError(null);
     try {
       // This action sends its own message. Unsent text, uploads and composer
@@ -560,7 +560,7 @@ export function JobDetail({
       setActionError(failureText(cause, t('watchPr.sendFailed')));
     } finally {
       watchPrRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(false);
+      if (composerMounted.current) setSubmitting(null);
     }
   }
 

@@ -248,6 +248,12 @@
       }
     },
     {
+      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "rules": {
+        "complexity": ["error", 40]
+      }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
         "src/components/features/agents/goal/GoalBar.tsx"
@@ -257,10 +263,7 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
         "complexity": ["error", 42]
       }
@@ -347,7 +350,7 @@
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 73]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -451,7 +454,7 @@
         "max-lines": [
           "error",
           {
-            "max": 988
+            "max": 986
           }
         ]
       }

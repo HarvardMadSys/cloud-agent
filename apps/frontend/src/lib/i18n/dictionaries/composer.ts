@@ -37,6 +37,13 @@ export const composerEn = {
   'rewrite.refused.incomplete':
     'The model did not return a complete optimized prompt. Please try again.',
   'rewrite.refused.request': 'Check the draft, the model and the answers.',
+  // The optimized prompt, offered beside the draft it would replace
+  'rewrite.previewTitle': 'Optimized prompt',
+  'rewrite.previewHint': 'Your draft is unchanged until you choose Use this.',
+  'rewrite.use': 'Use this',
+  'rewrite.keep': 'Keep mine',
+  'rewrite.revert': 'Revert',
+  'rewrite.revertHint': 'Put your own draft back',
   'jobPage.views': 'Run views',
   // The buttons capitalize these with CSS, so their accessible names stay
   // lowercase, as people's screen readers and the page's tests already know them.
