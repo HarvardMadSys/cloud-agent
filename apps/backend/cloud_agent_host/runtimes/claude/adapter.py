@@ -59,10 +59,14 @@ PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
 #: How Claude Code answers a call it stopped rather than ran to an end: the
 #: interrupt the owner's Stop sends, and the calls that interrupt cancels. Each
-#: is an error result on the wire (2.1.353), though the call did not fail.
+#: is an error result on the wire (2.1.353), though the call did not fail. A
+#: call stopped while it ran gets the CLI's refusal text followed by a note that
+#: corrects it ("this call was stopped while running, not refused"). The whole
+#: result is the CLI's message to the model, not output of the call.
 CANCELLED_RESULT_PREFIXES = (
     "[Request interrupted by user",
     "The user doesn't want to take this action right now.",
+    "The user doesn't want to proceed with this tool use.",
     "<tool_use_error>Cancelled:",
 )
 

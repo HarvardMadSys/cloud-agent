@@ -279,6 +279,7 @@ export class TranscriptFold {
         : this.awaitsResult(event)
           ? 'waiting'
           : 'not_recorded';
+    Object.assign(row, this.ownerStop(event.attempt_id, row.resultState));
     const rowIndex = this.push(row);
     if (row.id) this.toolsById.set(key, rowIndex);
     if (row.attemptNo !== undefined) this.lastToolByAttempt.set(row.attemptNo, rowIndex);
@@ -290,6 +291,25 @@ export class TranscriptFold {
     return (
       job !== undefined && job.state === 'running' && job.current_attempt_id === event.attempt_id
     );
+  }
+
+  /**
+   * `stoppedByOwner` for a call of this attempt that ended as `state`, when
+   * the owner's Stop ended it. The job says the owner asked it to stop and
+   * which attempt ran last; the call was then cancelled, or had no result when
+   * that attempt ended. A call still waiting stays waiting until the attempt
+   * settles.
+   */
+  private ownerStop(
+    attemptId: number,
+    state: ToolUseRow['resultState'],
+  ): Pick<ToolUseRow, 'stoppedByOwner'> {
+    const job = this.job;
+    const stopped =
+      (state === 'cancelled' || state === 'not_recorded') &&
+      job?.cancel_requested === true &&
+      job.current_attempt_id === attemptId;
+    return stopped ? { stoppedByOwner: true } : {};
   }
 
   private foldResult(
@@ -310,15 +330,19 @@ export class TranscriptFold {
       (row.parentToolUseId && row.parentToolUseId !== target.parentToolUseId)
     )
       return false;
+    // A call without a result was marked stopped as it was read; its result decides now.
+    const { stoppedByOwner: _unanswered, ...call } = target;
+    const resultState = row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received';
     this.replace(
       targetIndex,
       this.withTaskEnd({
-        ...target,
+        ...call,
         output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
         outputIsError: row.isError,
         ...(row.truncated ? { outputTruncated: true } : {}),
         ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
-        resultState: row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received',
+        resultState,
+        ...this.ownerStop(storedEvent.attempt_id, resultState),
         // Folding is where the pair still exists. Downstream only sees the
         // surviving tool_use row, so a consumer that wanted to time the
         // call — the turn footer does — would find nothing left to pair

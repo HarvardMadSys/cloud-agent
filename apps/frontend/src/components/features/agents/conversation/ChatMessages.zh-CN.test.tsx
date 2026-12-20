@@ -132,4 +132,24 @@ describe("the run's own status in Chinese", () => {
 
     expect(screen.getByText('已取消')).toBeInTheDocument();
   });
+
+  it('says a call the owner stopped was stopped by them, keeping its message for Detailed', () => {
+    renderList([
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: 'npm test',
+        output: ['[Request interrupted by user for tool use]'],
+        outputIsError: true,
+        resultState: 'cancelled',
+        stoppedByOwner: true,
+        sourceEventId: 1,
+      },
+    ]);
+
+    expect(screen.getAllByText('已由你停止').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
+    expect(screen.getByText('调用停止前没有记录到输出。')).toBeInTheDocument();
+    expect(screen.queryByText('发送给 Agent 的消息')).not.toBeInTheDocument();
+  });
 });

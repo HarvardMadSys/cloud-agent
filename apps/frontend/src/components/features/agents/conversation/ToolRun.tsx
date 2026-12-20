@@ -14,12 +14,14 @@ import { SubagentSwitch } from './SubagentSwitch';
 import { CallLogEntry } from './CallLogEntry';
 import {
   ToolCallChip,
+  callFailed,
   toolResultLabel,
   type InspectTranscriptEvent,
   type ToolUseEvent,
 } from './ToolCallChip';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { ToolChipList } from './ToolChipList';
+import { isStopNotice } from './stopNotice';
 import { parseToolActivity } from './toolActivity';
 import { toolKind, toolNeedsAttention, toolSummary } from './toolSummary';
 import { useToolDisclosure } from './transcriptDisclosure';
@@ -36,15 +38,65 @@ const ACTIVITY_CARDS = {
   delegation: { heading: 'subagent.badge', region: 'subagent.activity' },
 } as const satisfies Record<string, { heading: TranslationKey; region: TranslationKey }>;
 
+/** A card's result block, but for its colours. */
+const CARD_RESULT_BLOCK =
+  'max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md p-3 font-mono text-xs';
+
+/**
+ * A card's recorded result: its output, on red only when the call failed. A
+ * result that is the runtime's message to the agent about a stop is no output
+ * of the call's own; only the Detailed view shows it, under its own heading.
+ * The run's details draw the same in their log (`CallLogEntry`).
+ */
+function RecordedResult({
+  event,
+  output,
+  detailed,
+}: {
+  event: ToolUseEvent;
+  output: string[];
+  detailed: boolean;
+}) {
+  const t = useT();
+  if (isStopNotice(event.resultState, event.outputIsError)) {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-muted">{t('transcript.noOutputBeforeStop')}</p>
+        {detailed ? (
+          <>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {t('transcript.agentNotice')}
+            </p>
+            <pre
+              className={`${CARD_RESULT_BLOCK} bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-300`}
+            >
+              {output.join('\n')}
+            </pre>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <pre
+      className={`${CARD_RESULT_BLOCK} ${callFailed(event) ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'}`}
+    >
+      {output.join('\n') || t('transcript.noOutputText')}
+    </pre>
+  );
+}
+
 /** A card's raw call and result, read and drawn only while its disclosure is open. */
 function CardCallDetails({
   event,
   expanded,
   onExpandedChange,
+  detailed,
 }: {
   event: ToolUseEvent;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  detailed: boolean;
 }) {
   const t = useT();
   return (
@@ -62,11 +114,9 @@ function CardCallDetails({
             {event.input === undefined ? event.detail : JSON.stringify(event.input, null, 2)}
           </pre>
           {event.output !== undefined ? (
-            <pre
-              className={`mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md p-3 font-mono text-xs ${event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'}`}
-            >
-              {event.output.join('\n')}
-            </pre>
+            <div className="mt-2">
+              <RecordedResult event={event} output={event.output} detailed={detailed} />
+            </div>
           ) : null}
         </>
       ) : null}
@@ -131,7 +181,7 @@ function RichToolActivityView({
             </span>
           )}
           <span
-            className={`ml-auto text-[11px] ${event.outputIsError || event.resultState === 'failed' ? 'text-red-700 dark:text-red-300' : 'text-gray-500 dark:text-gray-400'}`}
+            className={`ml-auto text-[11px] ${callFailed(event) ? 'text-red-700 dark:text-red-300' : 'text-gray-500 dark:text-gray-400'}`}
           >
             {resultLabel}
           </span>
@@ -147,6 +197,7 @@ function RichToolActivityView({
             event={event}
             expanded={detailsExpanded}
             onExpandedChange={setDetailsExpanded}
+            detailed={presentation === 'detailed'}
           />
         </div>
       </section>
@@ -217,7 +268,12 @@ function ToolActivityBody({
       >
         {expanded &&
           tools.map(({ event, blockKey }, index) => (
-            <CallLogEntry key={blockKey ?? index} event={event} number={index + 1} />
+            <CallLogEntry
+              key={blockKey ?? index}
+              event={event}
+              number={index + 1}
+              detailed={presentation === 'detailed'}
+            />
           ))}
       </div>
     </div>

@@ -399,16 +399,28 @@ the file, the query or address, or the task in progress; an MCP tool shows as
 `server · tool`. A call that took a second or more shows how long. A received
 result draws no mark, since receiving one does not mean the call worked. A
 failed call, or one whose result could not be paired with it, says so in words
-on a tinted chip. A call that was stopped, such as by the owner's Stop, reads
-**Cancelled** on a plain grey chip. A call still waiting shows a spinner, and
-one with no recorded result a dashed circle. A call that starts a subagent is
-violet (`ToolCallChip.tsx`).
+on a tinted chip; only a failed call is red. A call the owner's Stop ended
+reads **Stopped by you** on a plain grey chip: the owner asked to stop the
+turn (`cancel_requested`), the call belongs to the turn's last attempt, and
+the call was cancelled or had no result when that attempt ended. A call
+stopped any other way, such as when a turn runs out of time, reads
+**Cancelled**, also grey. A call still waiting shows a spinner, and one with
+no recorded result a dashed circle. A call that starts a subagent is violet
+(`ToolCallChip.tsx`, `TranscriptFold`).
 
-Claude Code reports a call it stopped as a failed result whose text says so,
-such as "[Request interrupted by user for tool use]". The host's Claude
-adapter records that result with `native_tool_status: cancelled`, and the
-host does not count it among a turn's failed tool calls. Results stored before
-this change still read as failed.
+Claude Code reports a call it stopped as a failed result whose text tells the
+model so, such as "[Request interrupted by user for tool use]", or, for a call
+stopped while it ran, "The user doesn't want to proceed with this tool use…"
+followed by a note that corrects it. The host's Claude adapter records such a
+result with `native_tool_status: cancelled`, and the host does not count it
+among a turn's failed tool calls. That text is written for the model and is
+not the call's output. A call's details say no output was recorded before it
+stopped, and only the **Detailed** view shows the text, under **Message sent
+to agent**. A subagent's reply leaves it out too, and Trajectory's timeline
+does not draw a cancelled call as an error. A cancelled result that is not an
+error, as Codex records an interrupted call, is the call's own output and
+shows as output (`stopNotice.ts`, `CallLogEntry.tsx`, `ToolRun.tsx`). Results
+stored before the host recorded them as cancelled still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header

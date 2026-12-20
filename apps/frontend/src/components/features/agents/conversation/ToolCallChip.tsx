@@ -4,7 +4,8 @@
 // tool's name and what it ran on, how long it took, and how it ended as its
 // record says. A name or a command never says the call succeeded, and a
 // received result is only received: it draws no mark, so the marks a reader
-// sees are the calls that failed, were cancelled or have no result yet.
+// sees are the calls that failed, were stopped or cancelled, or have no result
+// yet. Only a failed call is red, since only a failure may need the reader to act.
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -20,10 +21,11 @@ export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
 
-/** How a call ended, from its recorded result alone. */
+/** How a call ended, from its recorded result and whether the owner stopped its attempt. */
 function callOutcome(event: ToolUseEvent): CallOutcome {
   const state = event.resultState;
   if (state === 'unknown') return 'unknown';
+  if (event.stoppedByOwner) return 'stopped';
   if (state === 'cancelled') return 'cancelled';
   if (event.outputIsError || state === 'failed') return 'failed';
   if (state === 'not_recorded') return 'not_recorded';
@@ -37,6 +39,7 @@ const OUTCOME_LABELS: Record<CallOutcome, TranslationKey> = {
   failed: 'transcript.callFailed',
   waiting: 'transcript.callWaiting',
   cancelled: 'transcript.callCancelled',
+  stopped: 'transcript.callStopped',
   not_recorded: 'transcript.callNotRecorded',
   unknown: 'transcript.callUnknown',
 };
@@ -45,8 +48,18 @@ export function toolResultLabel(event: ToolUseEvent, t: Translator): string {
   return t(OUTCOME_LABELS[callOutcome(event)]);
 }
 
+/** Whether a call failed: the one ending drawn in red, since the reader may need to act on it. */
+export function callFailed(event: ToolUseEvent): boolean {
+  return callOutcome(event) === 'failed';
+}
+
 /** The outcomes a reader is told in words as well as by their mark. */
-const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set(['failed', 'cancelled', 'unknown']);
+const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set([
+  'failed',
+  'stopped',
+  'cancelled',
+  'unknown',
+]);
 
 /** How a call ended: its mark, and its words where they matter. */
 export function CallOutcomeMark({ event }: { event: ToolUseEvent }) {
@@ -89,8 +102,8 @@ function chipLabel(event: ToolUseEvent, presentation?: TranscriptPresentation) {
 
 /**
  * A chip's ground: the calls a reader should find first stand out of a run. A
- * cancelled call did nothing wrong, so it keeps the plain ground and only says
- * it was cancelled.
+ * stopped or cancelled call did nothing wrong, so it keeps the plain ground and
+ * only says how it ended.
  */
 function chipTone(event: ToolUseEvent, outcome: CallOutcome): string {
   if (outcome === 'failed')

@@ -65,6 +65,8 @@ export const taskPageEn = {
   'transcript.callNotRecorded': 'Result not recorded',
   'transcript.callUnknown': 'Pairing unknown',
   'transcript.callCancelled': 'Cancelled',
+  // A call the owner's Stop ended. Grey, like a cancelled call: it is not a fault.
+  'transcript.callStopped': 'Stopped by you',
   'transcript.callFailed': 'Call failed',
   // A recorded task or delegation card's disclosure of the call as recorded.
   'transcript.callDetails': 'Call details',
@@ -84,6 +86,10 @@ export const taskPageEn = {
   'transcript.call': 'Tool call',
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
+  // A stopped call whose result is only the runtime's message to the agent,
+  // which the Detailed view shows under its own heading.
+  'transcript.noOutputBeforeStop': 'No output was recorded before the call stopped.',
+  'transcript.agentNotice': 'Message sent to agent',
   'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
   'transcript.resultMoreLines': '… +{count} lines',
   'transcript.resultFewerLines': 'Show fewer lines',

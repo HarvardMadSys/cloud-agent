@@ -1,5 +1,6 @@
 // Read task and delegation arguments without deriving outcomes from tool success.
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
+import { isStopNotice } from './stopNotice';
 
 export interface ActivityTask {
   id?: string;
@@ -323,8 +324,11 @@ export function recordedDelegationReply(call: DelegationCall): DelegationReply |
   const cancelled = call.resultState === 'cancelled';
   if (call.output === undefined && !failed && !cancelled) return { state: 'not_recorded' };
   const status = text(record(call.structuredOutput).status);
+  // A stopped call's notice to the main agent is not what the subagent returned.
   const returned =
-    call.output === undefined || call.output === EMPTY_TOOL_OUTPUT
+    call.output === undefined ||
+    call.output === EMPTY_TOOL_OUTPUT ||
+    isStopNotice(call.resultState, call.isError)
       ? { text: '', complete: true }
       : returnedText(call.output, call.outputTruncated === true);
   const details = {

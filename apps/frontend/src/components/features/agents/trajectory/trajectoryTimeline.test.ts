@@ -140,3 +140,39 @@ describe('nearestSpan', () => {
     expect(nearestSpan(model, 99)?.index).toBe(7);
   });
 });
+
+describe('a span of a stopped call', () => {
+  it('is not drawn as an error, while a failed call is', () => {
+    const call = (id: number, callId: string, command: string) =>
+      event({
+        id,
+        event_type: 'tool_use',
+        payload: { id: callId, name: 'Bash', input: { command } },
+      });
+    const steps = buildTrajectorySteps([
+      call(1, 'lint', 'npm run lint'),
+      event({
+        id: 2,
+        event_type: 'tool_result',
+        payload: { tool_use_id: 'lint', content: 'Exit code 1', is_error: true },
+      }),
+      call(3, 'test', 'npm test'),
+      event({
+        id: 4,
+        event_type: 'tool_result',
+        payload: {
+          tool_use_id: 'test',
+          content: '[Request interrupted by user for tool use]',
+          is_error: true,
+          native_tool_status: 'cancelled',
+        },
+      }),
+    ]);
+    const spans = deriveTimeline(steps, 'steps').spans;
+
+    expect(spans.map((span) => [span.status, span.isError])).toEqual([
+      ['failed', true],
+      ['cancelled', false],
+    ]);
+  });
+});
