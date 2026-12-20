@@ -1,6 +1,35 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatTokenEstimate, formatTokens } from './metricFormat';
+import { formatDuration, formatTokenEstimate, formatTokens, rounded, trim } from './metricFormat';
+
+describe('rounded', () => {
+  it('keeps one decimal below 100 and none from 100 up', () => {
+    expect(rounded(18.24)).toBe(18.2);
+    expect(rounded(99.94)).toBe(99.9);
+    expect(rounded(99.96)).toBe(100);
+    expect(rounded(100.4)).toBe(100);
+    expect(rounded(1023.6)).toBe(1024);
+  });
+});
+
+describe('trim', () => {
+  it('prints the rounded value with one decimal at most and no trailing ".0"', () => {
+    expect(trim(18.24)).toBe('18.2');
+    expect(trim(18.04)).toBe('18');
+    expect(trim(59.96)).toBe('60');
+    expect(trim(1023.6)).toBe('1024');
+    expect(trim(0)).toBe('0');
+  });
+});
+
+describe('formatDuration', () => {
+  it('formats a span and reports a missing one as null', () => {
+    expect(formatDuration(130_000)).toBe('2m 10s');
+    expect(formatDuration(30_000)).toBe('30s');
+    expect(formatDuration(200)).toBe('200ms');
+    expect(formatDuration(null)).toBeNull();
+  });
+});
 
 describe('formatTokens', () => {
   it.each([
