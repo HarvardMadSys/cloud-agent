@@ -201,7 +201,7 @@ the run settings and **Run**. The chip names the agent, the model and, where
 the model offers it, the reasoning effort (*Claude Code · glm-5.4 · Auto*).
 It opens a panel with the **Agent**, **Model** and **Reasoning** pickers, whose
 menus open inside the panel, so Escape closes one layer at a time. **Run**
-with no model opens the panel on **Model**. Prompt optimization and its
+with no model opens the panel on **Model**. **Improve prompt** and its
 clarifying questions are behind **Prompt options**, as in a conversation.
 
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
@@ -771,33 +771,41 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx)
 and [`NewModelsPopover.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsPopover.tsx).
 
-### Automatic prompt optimization
+### Improve prompt
 
-**Automatic prompt optimization** in the composer sends the draft to the
-model the composer has selected and shows the fuller prompt it returns under
-the draft, whole, in a box that scrolls. The draft does not change until the
-owner chooses **Use this**; **Keep mine** sets the result aside. After
-**Use this**, **Revert** puts the owner's draft back until the prompt is edited
-or sent. With **Ask clarification questions first**, the model returns two to
-four questions, and the optimization uses the answers. Nothing is sent to an
-agent: no job or message is created, and the draft is not stored or logged.
-On the new-task page and in a conversation, the control is behind the
-composer's **Prompt options** button.
+**Improve prompt** in the composer sends the draft to the model the composer
+has selected and shows the fuller prompt it returns under the draft, whole, in
+a box that scrolls. The draft does not change until the owner chooses
+**Use this**; **Keep mine** sets the result aside. After **Use this**,
+**Revert** puts the owner's draft back until the prompt is edited or sent.
+With **Ask clarification questions first**, the model returns two to four
+questions, and the result uses the answers. Nothing is sent to an agent: no
+job or message is created, and the draft is not stored or logged. On the
+new-task page and in a conversation, the control is behind the composer's
+**Prompt options** button.
 
-Run and Send stay enabled while an optimization runs and while its result
-waits, and they send the draft in the box. Sending, editing the draft, or
-changing the model or its connection drops the request in flight and any
-result not yet used, so a late answer is never offered for a newer draft.
+While a request runs, the button is disabled and shows a spinner with
+**Improving…**, or **Preparing questions…** when questions come first.
+**Cancel** beside it stops the request; once the questions are answered,
+**Generate prompt** shows the spinner instead. No status line appears under
+the controls, so the composer does not move; a screen reader hears the same
+words from a polite live region. **Use this** and **Generate prompt** are
+secondary buttons, so Run or Send is the only primary button on screen.
+
+Run and Send stay enabled while a request runs and while its result waits,
+and they send the draft in the box. Sending, editing the draft, or changing
+the model or its connection drops the request in flight and any result not
+yet used, so a late answer is never offered for a newer draft.
 
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
 listed and verified, the Base URL is guarded, no redirect is followed, and
 only the category of a failure is answered. The owner's key, or a provided
 connection's, is decrypted in the control plane for that one call.
-An optimization on the owner's own connection is billed by the owner's
-provider. One on a provided model is added to the owner's use of that model.
-Each owner may start 30 optimizations an hour and run one at a time, counted
-per control-plane process.
+The call on the owner's own connection is billed by the owner's provider.
+One on a provided model is added to the owner's use of that model. Each owner
+may start 30 prompt improvements an hour and run one at a time, counted per
+control-plane process.
 
 `POST /v1/agent/prompts/rewrite` takes
 `{prompt, model, model_connection_id, clarify, answers}` and answers
@@ -808,7 +816,7 @@ Refusals: `model_not_available` (409: the model is not listed, verified or
 enabled on that connection), `rewrite_in_progress` (409), `rewrite_limit`
 (429), `rewrite_rate_limited` (429, the provider's own limit),
 `rewrite_provider_failed` (502, the owner's provider), `invalid_rewrite` (502,
-the model's answer was not an optimized prompt), `model_starting` and
+the model's answer was not an improved prompt), `model_starting` and
 `rewrite_unavailable` (503), and `invalid_rewrite_request` (422, naming the
 fields). No response echoes the draft.
 

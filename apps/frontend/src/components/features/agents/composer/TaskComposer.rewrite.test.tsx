@@ -17,7 +17,7 @@ import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig'
 
 import { TaskComposer } from './TaskComposer';
 
-// Automatic prompt optimization on the new-task page: the result is offered
+// Improve prompt on the new-task page: the result is offered
 // beside the draft, and Run stays enabled throughout, sending the draft in the
 // box. It used to replace the draft unasked and disable Run while it worked.
 
@@ -71,10 +71,10 @@ function runButton() {
 }
 
 function preview() {
-  return screen.queryByRole('region', { name: 'Optimized prompt' });
+  return screen.queryByRole('region', { name: 'Improved prompt' });
 }
 
-/** A repository chosen, a draft typed, the options open: Run is ready before any optimization. */
+/** A repository chosen, a draft typed, the options open: Run is ready before any improvement. */
 async function readyToRun() {
   fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Repository' });
@@ -87,7 +87,7 @@ async function readyToRun() {
 }
 
 function optimize() {
-  fireEvent.click(screen.getByRole('button', { name: 'Automatic prompt optimization' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Improve prompt' }));
 }
 
 beforeEach(() => {
@@ -134,7 +134,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('automatic prompt optimization in the new-task composer', () => {
+describe('Improve prompt in the new-task composer', () => {
   it('keeps Run enabled while it works, and Run sends the draft as it is and drops the late result', async () => {
     const request = deferred();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
@@ -142,7 +142,9 @@ describe('automatic prompt optimization in the new-task composer', () => {
     await readyToRun();
 
     optimize();
-    expect(screen.getByText('Optimizing…')).toHaveAttribute('role', 'status');
+    // The button shows the work; a screen reader hears it from a status.
+    expect(screen.getByRole('button', { name: 'Improving…' })).toBeDisabled();
+    expect(screen.getByText('Improving…', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(runButton()).toBeEnabled();
     const signal = vi.mocked(rewritePrompt).mock.calls[0][1];
 
@@ -196,7 +198,7 @@ describe('automatic prompt optimization in the new-task composer', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ task_prompt: DRAFT });
   });
 
-  it('sends the optimized prompt once it is used', async () => {
+  it('sends the improved prompt once it is used', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
     render(<TaskComposer />);
     await readyToRun();

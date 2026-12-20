@@ -83,9 +83,9 @@ export const landingEn = {
   'landing.learnContextRequest': 'request',
   'landing.learnRewrite': 'A draft becomes a full prompt',
   'landing.learnRewriteDetail':
-    'Automatic prompt optimization turns a short draft into a prompt with the objective, requirements and success criteria, without inventing facts. You review it before it runs.',
+    'Improve prompt turns a short draft into a prompt with the objective, requirements and success criteria, without inventing facts. You review it before it runs.',
   'landing.learnPromptDraft': 'add csv export tests',
-  'landing.learnPromptRewrite': 'Automatic prompt optimization',
+  'landing.learnPromptRewrite': 'Improve prompt',
   'landing.learnPromptObjective': 'Objective',
   'landing.learnPromptCriteria': 'Success criteria',
   'landing.agentabilityTitleLead': 'Get better at',
@@ -141,10 +141,10 @@ export const landingEn = {
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
   'landing.demo.placeholder': 'Add a message for the agent, / for commands',
-  // The app's own words for Automatic prompt optimization at work
+  // The app's own words for Improve prompt at work
   // (`rewrite.generating`, `rewrite.applied`).
-  'landing.demo.rewriting': 'Optimizing…',
-  'landing.demo.rewriteApplied': 'Prompt optimized. Review it before sending.',
+  'landing.demo.rewriting': 'Improving…',
+  'landing.demo.rewriteApplied': 'Prompt improved. Review it before sending.',
   'landing.demo.review': 'Review',
   'landing.demo.changes': 'Changes',
   'landing.demo.files': 'Files',
@@ -183,10 +183,10 @@ export const landingEn = {
   'landing.demo.agentability.answer':
     'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
-    'Your portrait’s tip asks for a success check. Automatic prompt optimization adds it to the draft.',
+    'Your portrait’s tip asks for a success check. Improve prompt adds it to the draft.',
   // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
     'OpenCode runs make check unasked: the rule Claude Code saved applies to every agent.',
   'landing.demo.agentability.caption3':
-    'The tests prove the success check the rewritten prompt asked for.',
+    'The tests prove the success check the improved prompt asked for.',
 } as const;

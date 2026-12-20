@@ -759,7 +759,7 @@
   opacity: 0.45;
 }
 
-/* Automatic prompt optimization, under the text as in the app. */
+/* Improve prompt, under the text as in the app. */
 .rewrite {
   padding: 0 8px 1px;
 }
@@ -772,11 +772,10 @@
 }
 
 .rewriteButton {
-  display: inline-flex;
+  display: inline-grid;
   height: 24px;
   flex-shrink: 0;
   align-items: center;
-  gap: 5px;
   padding: 0 6px;
   border-radius: 7px;
   color: rgb(var(--ui-muted));
@@ -795,8 +794,17 @@
   height: 13px;
 }
 
-.rewriteButton[data-ready='false'],
-.rewrite[data-state='busy'] .rewriteButton {
+/* Its two faces share one place, so the button keeps the wider one's width
+   and nothing beside it moves while it works. */
+.rewriteIdle,
+.rewriteBusy {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 5px;
+}
+
+.rewriteButton[data-ready='false'] {
   opacity: 0.5;
 }
 
@@ -806,20 +814,13 @@
   transform: scale(0.95);
 }
 
-.rewriteBusy {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  color: rgb(var(--ui-muted));
-  font-size: 11.5px;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.2s ease;
+.rewriteBusy,
+.rewrite[data-state='busy'] .rewriteIdle {
+  visibility: hidden;
 }
 
 .rewrite[data-state='busy'] .rewriteBusy {
-  opacity: 1;
+  visibility: visible;
 }
 
 .rewriteSpin {

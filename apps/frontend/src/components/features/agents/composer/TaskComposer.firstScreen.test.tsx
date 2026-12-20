@@ -339,7 +339,7 @@ describe('around the task box', () => {
 
 // The agent, model and reasoning level are already chosen for a newcomer, so
 // the first screen says which in one chip rather than asking three questions,
-// and keeps the prompt optimizer behind Prompt options.
+// and keeps the prompt improver behind Prompt options.
 describe('the run settings chip', () => {
   const chip = () => screen.getByRole('button', { name: 'Agent, model and reasoning' });
 
@@ -357,7 +357,7 @@ describe('the run settings chip', () => {
       'aria-expanded',
       'false',
     );
-    expect(screen.queryByRole('button', { name: 'Automatic prompt optimization' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Improve prompt' })).toBeNull();
     expect(
       screen.queryByRole('checkbox', { name: 'Ask clarification questions first' }),
     ).toBeNull();

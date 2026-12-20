@@ -1,9 +1,9 @@
 """Rewriting a draft with one model call, on the connection its owner chose.
 
-An owner presses Rewrite in the composer. The draft goes, once, to the model
-the composer has selected, with an instruction to return either clarification
-questions or a complete prompt, and the answer goes back to the composer for
-the owner to review. Nothing is sent to an agent: no job, attempt or
+An owner presses Improve prompt in the composer. The draft goes, once, to the
+model the composer has selected, with an instruction to return either
+clarification questions or a complete prompt, and the answer goes back to the
+composer for the owner to review. Nothing is sent to an agent: no job, attempt or
 conversation message is created, and the draft is not stored or logged.
 
 **Which model.** The one named, on the connection named, and no other. An
@@ -32,7 +32,7 @@ and run one at a time (:class:`RewriteLimiter`). The count is kept per process:
 with several replicas an owner may reach that number on each. It bounds a
 runaway client; the provider's own limits on the key bound spending.
 
-See "Automatic prompt optimization" in ``docs/developer/web-app.md``.
+See "Improve prompt" in ``docs/developer/web-app.md``.
 """
 
 from __future__ import annotations
@@ -182,14 +182,14 @@ class RewriteLimiter:
         self._forget(now)
         if user_id in self._running:
             raise PromptRewriteError(
-                "An optimization of yours is still running. Wait for it or cancel it.",
+                "Another prompt of yours is still being improved. Wait for it or cancel it.",
                 status_code=409,
                 error_type="rewrite_in_progress",
             )
         starts = self._starts.setdefault(user_id, deque())
         if len(starts) >= self._limit:
             raise PromptRewriteError(
-                "Too many optimizations in the last hour. Try again later.",
+                "Too many prompt improvements in the last hour. Try again later.",
                 status_code=429,
                 error_type="rewrite_limit",
             )
@@ -211,12 +211,12 @@ class RewriteLimiter:
 
 
 def _unavailable() -> PromptRewriteError:
-    return PromptRewriteError("Prompt optimization is temporarily unavailable. Please try again.")
+    return PromptRewriteError("Improve prompt is temporarily unavailable. Please try again.")
 
 
 def _not_available() -> PromptRewriteError:
     return PromptRewriteError(
-        "The selected model cannot be used for prompt optimization. Choose another model.",
+        "The selected model cannot be used to improve prompts. Choose another model.",
         status_code=409,
         error_type="model_not_available",
     )
@@ -224,7 +224,7 @@ def _not_available() -> PromptRewriteError:
 
 def _invalid() -> PromptRewriteError:
     return PromptRewriteError(
-        "The model did not return a complete optimized prompt. Please try again.",
+        "The model did not return a complete improved prompt. Please try again.",
         status_code=502,
         error_type="invalid_rewrite",
     )
@@ -248,7 +248,7 @@ def _stopped(stop: CheckStop, *, provided: bool) -> PromptRewriteError:
     message = (
         CHECK_MESSAGES[stop.category]
         if stop.category in _OWNER_CATEGORIES
-        else "The provider did not accept the optimization request. Try another model."
+        else "The provider did not accept the request to improve the prompt. Try another model."
     )
     return PromptRewriteError(message, status_code=502, error_type="rewrite_provider_failed")
 

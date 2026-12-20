@@ -1,8 +1,8 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import { say } from '@/lib/i18n/translate';
+import { say, type TranslationKey } from '@/lib/i18n/translate';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
 
 type Rewrite = ReturnType<typeof usePromptRewrite>;
@@ -18,10 +18,10 @@ interface PromptRewriteProps extends Pick<
 }
 
 /**
- * Rewrite the draft with the selected model, optionally after a few
- * clarification questions. The result is shown beside the draft for its owner
- * to use or set aside; nothing is sent to an agent, and the composer can send
- * the draft as it is at any time.
+ * Improve prompt: rewrite the draft with the selected model, optionally after
+ * a few clarification questions. The result is shown beside the draft for its
+ * owner to use or set aside; nothing is sent to an agent, and the composer can
+ * send the draft as it is at any time.
  */
 export function PromptRewrite({
   disabled = false,
@@ -65,36 +65,35 @@ export function PromptRewrite({
 function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: boolean }) {
   const t = useT();
   const clarifyId = useId();
+  // The trigger's own request, before any questions are on screen. Once they
+  // are, Generate prompt shows the work instead.
   const asking = rewrite.pending && !rewrite.questions.length;
+  const working = rewrite.clarify && asking ? 'rewrite.asking' : 'rewrite.generating';
   return (
     <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+      {/* The button shows its own progress. A status line of its own wrapped
+          under the controls and moved the composer while a request ran. */}
       <button
         ref={rewrite.trigger}
         type="button"
         disabled={!rewrite.ready || rewrite.active}
+        aria-busy={asking || undefined}
         title={t('rewrite.hint')}
         onClick={() => void rewrite.rewrite()}
-        className="ui-focus-ring inline-flex min-h-7 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
       >
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          aria-hidden="true"
-          className="h-3.5 w-3.5"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5"
-          />
-        </svg>
-        {t('rewrite.button')}
+        <Faces
+          shown={asking ? working : 'rewrite.button'}
+          faces={[
+            { key: 'rewrite.button', mark: <ImproveIcon /> },
+            { key: 'rewrite.generating', mark: <Spinner /> },
+            { key: 'rewrite.asking', mark: <Spinner /> },
+          ]}
+        />
       </button>
       {/* Tied to its label by id, not only by nesting, so every reader
           names it by its words rather than by its value, "on". */}
-      <span className="flex min-h-7 items-center gap-2 text-xs text-muted [@media(pointer:coarse)]:min-h-11">
+      <span className="flex min-h-7 items-center gap-2 text-xs text-muted max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
         <input
           id={clarifyId}
           type="checkbox"
@@ -107,25 +106,81 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           {t('rewrite.clarify')}
         </label>
       </span>
+      {/* A screen reader hears the work start, wherever focus is. */}
       {rewrite.pending ? (
-        <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted">
-          <span
-            aria-hidden="true"
-            className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
-          />
-          {t(rewrite.clarify && asking ? 'rewrite.asking' : 'rewrite.generating')}
+        <span role="status" className="sr-only">
+          {t(working)}
         </span>
       ) : null}
-      {asking ? (
-        <button
-          type="button"
-          onClick={rewrite.cancel}
-          className="ui-button ui-button-ghost text-xs"
-        >
-          {t('rewrite.cancel')}
-        </button>
-      ) : null}
+      {/* Always in the row, hidden until a request runs: its place is reserved
+          from the start, so the row cannot change however wide the text is.
+          Hidden by visibility, it is not focusable or read out meanwhile. */}
+      <button
+        type="button"
+        aria-hidden={asking ? undefined : true}
+        onClick={rewrite.cancel}
+        className={`ui-button ui-button-ghost min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11 ${asking ? '' : 'invisible'}`}
+      >
+        {t('rewrite.cancel')}
+      </button>
     </div>
+  );
+}
+
+/** One look of a button: its words, after a mark such as an icon or a spinner. */
+interface Face {
+  key: TranslationKey;
+  mark?: ReactNode;
+}
+
+/**
+ * Every face a button can show, stacked in one place: the button keeps the
+ * width of the widest, so nothing beside it moves when its face changes.
+ * Only the face shown names the button.
+ */
+function Faces({ faces, shown }: { faces: readonly Face[]; shown: TranslationKey }) {
+  const t = useT();
+  return (
+    <span className="inline-grid">
+      {faces.map(({ key, mark }) => (
+        <span
+          key={key}
+          aria-hidden={key === shown ? undefined : true}
+          className={`inline-flex items-center gap-1.5 [grid-area:1/1] ${key === shown ? '' : 'invisible'}`}
+        >
+          {mark}
+          {t(key)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Spinner() {
+  return (
+    <span
+      aria-hidden="true"
+      className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
+    />
+  );
+}
+
+function ImproveIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5"
+      />
+    </svg>
   );
 }
 
@@ -177,13 +232,18 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         >
           {t('rewrite.cancel')}
         </button>
+        {/* Secondary: Run or Send stays the one primary button on screen. */}
         <button
           type="button"
           disabled={locked || !complete}
+          aria-busy={rewrite.pending || undefined}
           onClick={() => void rewrite.generate()}
-          className="ui-button ui-button-primary rounded-lg px-3 text-xs"
+          className="ui-button ui-button-secondary rounded-lg px-3 text-xs aria-busy:cursor-wait aria-busy:opacity-100"
         >
-          {t(rewrite.pending ? 'rewrite.generating' : 'rewrite.generate')}
+          <Faces
+            shown={rewrite.pending ? 'rewrite.generating' : 'rewrite.generate'}
+            faces={[{ key: 'rewrite.generate' }, { key: 'rewrite.generating', mark: <Spinner /> }]}
+          />
         </button>
       </div>
     </section>
@@ -191,7 +251,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
 }
 
 /**
- * The optimized prompt beside the unchanged draft, at its full length in a
+ * The improved prompt beside the unchanged draft, at its full length in a
  * box of its own, until its owner uses it or keeps the draft.
  */
 function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
@@ -237,10 +297,11 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         >
           {t('rewrite.keep')}
         </button>
+        {/* Secondary: Run or Send stays the one primary button on screen. */}
         <button
           type="button"
           onClick={rewrite.accept}
-          className="ui-button ui-button-primary rounded-lg px-3 text-xs"
+          className="ui-button ui-button-secondary rounded-lg px-3 text-xs"
         >
           {t('rewrite.use')}
         </button>

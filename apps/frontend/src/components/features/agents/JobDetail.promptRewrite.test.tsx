@@ -13,9 +13,9 @@ import type { AgentJob } from './types';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { soleTurnConversationState } from '@/test/conversationState';
 
-// Automatic prompt optimization in a conversation: the result is offered
-// beside the follow-up, and Send keeps sending the draft in the box while the
-// optimization runs. Send used to stay disabled until it finished.
+// Improve prompt in a conversation: the result is offered beside the
+// follow-up, and Send keeps sending the draft in the box while the request
+// runs. Send used to stay disabled until it finished.
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -107,10 +107,10 @@ function sendButton() {
 }
 
 function preview() {
-  return screen.queryByRole('region', { name: 'Optimized prompt' });
+  return screen.queryByRole('region', { name: 'Improved prompt' });
 }
 
-/** A draft typed, then its optimization started from the prompt options. */
+/** A draft typed, then Improve prompt pressed in the prompt options. */
 async function optimizeDraft({
   clarify = false,
   ...props
@@ -119,7 +119,7 @@ async function optimizeDraft({
   await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
   fireEvent.change(followUp(), { target: { value: DRAFT } });
   fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
-  const trigger = await screen.findByRole('button', { name: 'Automatic prompt optimization' });
+  const trigger = await screen.findByRole('button', { name: 'Improve prompt' });
   await waitFor(() => expect(trigger).toBeEnabled());
   if (clarify) {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
@@ -173,12 +173,14 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('automatic prompt optimization in a conversation', () => {
+describe('Improve prompt in a conversation', () => {
   it('keeps Send enabled while it works, and Send sends the draft as it is', async () => {
     const request = deferred();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
     await optimizeDraft();
-    expect(screen.getByText('Optimizing…')).toHaveAttribute('role', 'status');
+    // The button shows the work; a screen reader hears it from a status.
+    expect(screen.getByRole('button', { name: 'Improving…' })).toBeDisabled();
+    expect(screen.getByText('Improving…', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(sendButton()).toBeEnabled();
     const signal = vi.mocked(rewritePrompt).mock.calls[0][1];
 
@@ -207,7 +209,7 @@ describe('automatic prompt optimization in a conversation', () => {
     expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   });
 
-  it('sends the optimized prompt once it is used', async () => {
+  it('sends the improved prompt once it is used', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
     await optimizeDraft();
     fireEvent.click(screen.getByRole('button', { name: 'Use this' }));

@@ -59,7 +59,7 @@ function localizeTyped(rawPrompt: string, localizedPrompt: string, typed: string
 }
 
 /**
- * What the composer holds: part of the draft until Automatic prompt optimization
+ * What the composer holds: part of the draft until Improve prompt
  * replaces it, else the prompt.
  */
 function composerText(example: DemoExample, localized: DemoExample, frame: DemoFrame): string {
