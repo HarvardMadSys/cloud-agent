@@ -151,16 +151,14 @@ export function TextBlock({
   text,
   what,
   maxHeight = 'max-h-80',
-  empty,
 }: {
   text: string;
   what: string;
   maxHeight?: string;
-  empty?: string;
 }) {
   const t = useT();
   if (!text) {
-    return <EmptyNote>{empty ?? t('stepDetails.nothingRecorded')}</EmptyNote>;
+    return <EmptyNote>{t('stepDetails.nothingRecorded')}</EmptyNote>;
   }
   return (
     <div className="space-y-1">

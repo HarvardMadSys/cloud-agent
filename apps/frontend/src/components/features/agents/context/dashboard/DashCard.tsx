@@ -8,23 +8,16 @@ export function DashCard({
   aside,
   children,
   className = '',
-  labelledBy,
 }: {
   title: string;
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
-  labelledBy?: string;
 }) {
   return (
-    <section
-      aria-labelledby={labelledBy}
-      className={`min-w-0 rounded-xl border border-border bg-surface p-3 ${className}`}
-    >
+    <section className={`min-w-0 rounded-xl border border-border bg-surface p-3 ${className}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 id={labelledBy} className="text-sm font-semibold text-foreground">
-          {title}
-        </h3>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         {aside}
       </div>
       {children}

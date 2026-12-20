@@ -7,37 +7,26 @@ import { PublicPageFrame } from '@/components/PublicPageFrame';
 
 /**
  * The public pages share the app's mark and footer. Account forms use a narrow,
- * centered column; informational pages use a wider column starting at the top.
+ * centered column.
  */
 export function AccountFrame({
   title,
   description,
   steps,
-  layout = 'form',
   children,
 }: {
   title: string;
   description?: string;
   /** Where this page sits in a longer flow, shown above the title. */
   steps?: ReactNode;
-  layout?: 'form' | 'content';
   children: ReactNode;
 }) {
   // The heading names the page in the tab too.
   useDocumentTitle(title);
   return (
     <PublicPageFrame>
-      <main
-        className={`mx-auto w-full flex-1 px-[18px] pb-16 ${
-          layout === 'content'
-            ? 'max-w-[880px] pt-10 sm:px-7 sm:pt-14'
-            : 'flex max-w-[420px] flex-col justify-center pt-6'
-        }`}
-      >
-        <section
-          aria-labelledby="account-heading"
-          className={layout === 'form' ? 'account-form' : undefined}
-        >
+      <main className="mx-auto w-full flex-1 px-[18px] pb-16 flex max-w-[420px] flex-col justify-center pt-6">
+        <section aria-labelledby="account-heading" className="account-form">
           {steps}
           <h2
             id="account-heading"

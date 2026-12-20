@@ -10,6 +10,8 @@
 import type { ReactNode } from 'react';
 
 const SEG_GAP = 0.5;
+/** The ring's width and height, in pixels. */
+const SIZE = 104;
 
 export interface DonutSegment {
   key: string;
@@ -56,14 +58,12 @@ export function Donut({
   segments,
   centerTop,
   centerSub,
-  size = 104,
   hoverKey,
   onHoverKey,
 }: {
   segments: DonutSegment[];
   centerTop: ReactNode;
   centerSub?: ReactNode;
-  size?: number;
   hoverKey?: string | null;
   onHoverKey?: (key: string | null) => void;
 }) {
@@ -72,10 +72,10 @@ export function Donut({
   return (
     <div
       className="relative shrink-0"
-      style={{ width: size, height: size }}
+      style={{ width: SIZE, height: SIZE }}
       onMouseLeave={() => onHoverKey?.(null)}
     >
-      <svg viewBox="0 0 42 42" width={size} height={size} aria-hidden="true">
+      <svg viewBox="0 0 42 42" width={SIZE} height={SIZE} aria-hidden="true">
         {arcs.length === 0 ? (
           <circle className="fill-none stroke-border" strokeWidth={4} cx="21" cy="21" r="15.9155" />
         ) : (
@@ -99,12 +99,12 @@ export function Donut({
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center leading-tight">
         <b
           className="tabular-nums text-foreground"
-          style={{ fontSize: centerFont(centerTop, size) }}
+          style={{ fontSize: centerFont(centerTop, SIZE) }}
         >
           {centerTop}
         </b>
         {centerSub !== undefined ? (
-          <span className="text-muted" style={{ fontSize: Math.max(9, Math.round(size * 0.1)) }}>
+          <span className="text-muted" style={{ fontSize: Math.max(9, Math.round(SIZE * 0.1)) }}>
             {centerSub}
           </span>
         ) : null}
