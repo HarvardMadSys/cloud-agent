@@ -12,6 +12,7 @@ import {
   record,
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
+import { CompletedAnswers } from '../trajectory/streamedAnswer';
 import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
 import { asText, EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel, linesOf, toDisplayEvent } from './events';
 
@@ -170,7 +171,7 @@ export class TranscriptFold {
   // every row before it, once per answer and again for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
   // The answers whose complete message is folded, by attempt and preview.
-  private readonly completedPreviews = new Set<string>();
+  private readonly completedAnswers = new CompletedAnswers<true>();
   // How each background task whose end is recorded ended, by attempt and task
   // id, for a call whose result is folded after that end. A task id names a
   // task of its own attempt's process only.
@@ -363,15 +364,13 @@ export class TranscriptFold {
    * row's place. True when the row needs no place of its own.
    *
    * Pieces merge by preview id. A piece of an answer whose complete message is
-   * already folded adds nothing to it: hosts used to send what their redactor
-   * still held back of each answer when the attempt ended, after the turn's
-   * result, and each such piece ("a", "am") read as an answer of its own. A
-   * blank piece starts no row either, which would show an empty answer.
+   * already folded adds nothing to it (see `CompletedAnswers`). A blank piece
+   * starts no row either, which would show an empty answer.
    */
   private foldAnswer(row: Extract<AgentEvent, { kind: 'message' }>, event: AgentJobEventApi) {
     const previewKey = `${row.attemptNo}:${row.previewId}`;
-    if (!row.streaming) this.completedPreviews.add(previewKey);
-    else if (this.completedPreviews.has(previewKey)) return true;
+    if (!row.streaming) this.completedAnswers.complete(previewKey, true);
+    else if (this.completedAnswers.answerOf(previewKey)) return true;
     const previewIndex = this.streamingPreviewRows.get(previewKey);
     const preview = previewIndex === undefined ? undefined : this.rows[previewIndex];
     if (previewIndex === undefined || preview?.kind !== 'message') {
