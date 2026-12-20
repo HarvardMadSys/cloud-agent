@@ -209,7 +209,6 @@ export const taskPageEn = {
   'paneResizer.title': '{label} (double-click to reset)',
 
   'workspaceTabs.views': 'Workspace views',
-  'workspaceTabs.back': 'Back to chat',
   'workspaceTabs.close': 'Close sidebar',
   // The pane that holds the workspace beside the conversation, and its seam.
   'workspace.region': 'Task workspace',
@@ -275,12 +274,15 @@ export const taskPageEn = {
   'terminal.runtimeFailed': 'Could not load terminal',
 
   'gitPanel.region': 'Git workspace',
+  // Under a temporary workspace's name in its Changes panel, beside Download workspace.
+  'gitPanel.scratchFiles': 'Files stay in this task’s workspace and are not saved to GitHub.',
   'gitPanel.unavailable': 'Unavailable',
   'gitPanel.refresh': 'Refresh',
   'gitPanel.refreshing': 'Refreshing…',
   'gitPanel.loadFailed': 'Could not load Git workspace',
   'gitPanel.views': 'Git views',
   // The tabs capitalize these with CSS, so their accessible names stay lowercase.
+  'gitPanel.view.preview': 'preview',
   'gitPanel.view.diff': 'diff',
   'gitPanel.view.review': 'review',
   'gitPanel.view.commits': 'commits',
@@ -302,6 +304,8 @@ export const taskPageEn = {
   'gitPanel.files.other': '{count} changed files',
   'gitPanel.changedFile': 'Changed file',
   'gitPanel.noChanges': 'No changes yet.',
+  'gitPanel.showDiff': 'Show the diff',
+  'gitPanel.noPreview': 'This path has no preview. The diff view shows its change.',
   'gitPanel.comparedWith': 'Compared with {base}',
   'gitPanel.pinnedBase': 'the pinned base',
   'gitPanel.noPullRequest': 'No pull request yet. Ask the agent to open one.',

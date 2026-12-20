@@ -5,12 +5,14 @@ import { Select } from '@/components/ui/Select';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
+import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { diffDisplay } from '../workspace/diffDisplay';
+import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 
@@ -24,7 +26,13 @@ const DIFF_LINE_CLASS = {
   del: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
 } as const;
 
-type GitView = 'diff' | 'review' | 'commits';
+type GitView = 'preview' | 'diff' | 'review' | 'commits';
+
+/** A conversation with a repository: its diff first, then the pull request and commits. */
+const REPOSITORY_VIEWS: GitView[] = ['diff', 'review', 'commits'];
+// Without a repository nothing goes to GitHub, so there is no pull request to
+// review, and the changed files read better as files than as a diff.
+const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const t = useT();
@@ -93,11 +101,119 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
 // page around the panel.
 const DiffLines = memo(DiffLinesView);
 
+/**
+ * What the changes belong to: a repository and its branch, or a temporary
+ * workspace, which is on no branch anyone pushes and offers its download.
+ */
+function GitHeading({
+  job,
+  live,
+}: {
+  job: Pick<AgentJob, 'id' | 'repo' | 'branch'>;
+  live: AgentGitWorkspaceApi | null;
+}) {
+  const t = useT();
+  if (isTemporaryWorkspace(job.repo)) {
+    return (
+      <>
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+            {t('temporaryWorkspace.name')}
+          </p>
+          <p className="mt-0.5 text-xs leading-5 text-muted">{t('gitPanel.scratchFiles')}</p>
+        </div>
+        <WorkspaceDownloadButton jobId={job.id} />
+      </>
+    );
+  }
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{job.repo}</p>
+      <p className="truncate font-mono text-xs text-muted">
+        {live?.available ? live.branch || 'detached HEAD' : job.branch}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The changed files beside what is shown of the selected one: a list when the
+ * panel is wide, a selector above it when narrow.
+ */
+function ChangedFiles({
+  files,
+  selected,
+  label,
+  onSelect,
+  children,
+}: {
+  files: AgentDiffFile[];
+  selected: AgentDiffFile;
+  /** How many files changed, in words. */
+  label: string;
+  onSelect: (path: string) => void;
+  children: (file: AgentDiffFile) => ReactNode;
+}) {
+  const t = useT();
+  return (
+    <section className="agent-git-diff overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
+      <div className="agent-git-file-list border-b border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60">
+        <div className="flex items-center px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
+          <span>{label}</span>
+          <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
+        </div>
+        <div className="max-h-[34rem] overflow-auto border-t border-gray-200 dark:border-white/10">
+          {files.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              onClick={() => onSelect(file.path)}
+              aria-pressed={selected.path === file.path}
+              title={file.path}
+              className={`ui-focus-ring flex w-full items-center gap-3 border-b border-gray-100 dark:border-white/5 px-3 py-2.5 text-left text-xs last:border-b-0 ${
+                selected.path === file.path
+                  ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50'
+                  : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-white/10'
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
+              <span className="shrink-0 font-mono">
+                <span className="text-emerald-600 dark:text-emerald-400">+{file.add}</span>{' '}
+                <span className="text-red-500 dark:text-red-400">−{file.del}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="min-w-0 bg-white dark:bg-gray-900">
+        <label className="agent-git-file-picker border-b border-border bg-surface-muted px-3 py-2 text-xs text-muted">
+          <span>{label}</span>
+          <Select
+            aria-label={t('gitPanel.changedFile')}
+            value={selected.path}
+            onValueChange={onSelect}
+            className="ui-input mt-1 block w-full min-w-0 py-2 font-mono text-xs"
+            options={files.map((file) => ({
+              value: file.path,
+              label: `${file.path} (+${file.add} −${file.del})`,
+            }))}
+          />
+        </label>
+        <div className="agent-git-selected-path border-b border-gray-100 dark:border-white/5 px-4 py-2.5 font-mono text-xs text-gray-600 dark:text-gray-400">
+          {selected.path}
+        </div>
+        {children(selected)}
+      </div>
+    </section>
+  );
+}
+
 export function GitPanel({
   job,
   active,
   onReview,
   onWatchPr,
+  onOpenFile,
 }: {
   job: Pick<
     AgentJob,
@@ -118,9 +234,12 @@ export function GitPanel({
   active: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** Open a workspace file a previewed document links to. */
+  onOpenFile?: (path: string) => void;
 }) {
   const t = useT();
-  const [view, setView] = useState<GitView>('diff');
+  const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
   const [loading, setLoading] = useState(true);
@@ -214,14 +333,7 @@ export function GitPanel({
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
       <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 dark:border-white/10 pb-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
-            {isTemporaryWorkspace(job.repo) ? t('temporaryWorkspace.name') : job.repo}
-          </p>
-          <p className="truncate font-mono text-xs text-muted">
-            {live?.available ? live.branch || 'detached HEAD' : job.branch}
-          </p>
-        </div>
+        <GitHeading job={job} live={live} />
         {/* Silent while the workspace is still answering: a badge that appears
             only to vanish reads as a fault. The Refresh button carries the wait. */}
         {error || (!loading && !live?.available) ? (
@@ -244,7 +356,7 @@ export function GitPanel({
         role="tablist"
         aria-label={t('gitPanel.views')}
       >
-        {(['diff', 'review', 'commits'] as GitView[]).map((item, index, views) => (
+        {views.map((item, index) => (
           <button
             key={item}
             type="button"
@@ -294,61 +406,7 @@ export function GitPanel({
       ) : null}
 
       <div id={`${gitId}-panel-${view}`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
-        {view === 'diff' && files.length ? (
-          <section className="agent-git-diff overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
-            <div className="agent-git-file-list border-b border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60">
-              <div className="flex items-center px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
-                <span>{changedFiles}</span>
-                <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
-              </div>
-              <div className="max-h-[34rem] overflow-auto border-t border-gray-200 dark:border-white/10">
-                {files.map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    onClick={() => setSelectedPath(file.path)}
-                    aria-pressed={selected?.path === file.path}
-                    title={file.path}
-                    className={`ui-focus-ring flex w-full items-center gap-3 border-b border-gray-100 dark:border-white/5 px-3 py-2.5 text-left text-xs last:border-b-0 ${
-                      selected?.path === file.path
-                        ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50'
-                        : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-white/10'
-                    }`}
-                  >
-                    <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-                    <span className="shrink-0 font-mono">
-                      <span className="text-emerald-600 dark:text-emerald-400">+{file.add}</span>{' '}
-                      <span className="text-red-500 dark:text-red-400">−{file.del}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="min-w-0 bg-white dark:bg-gray-900">
-              <label className="agent-git-file-picker border-b border-border bg-surface-muted px-3 py-2 text-xs text-muted">
-                <span>{changedFiles}</span>
-                <Select
-                  aria-label={t('gitPanel.changedFile')}
-                  value={selected?.path ?? ''}
-                  onValueChange={setSelectedPath}
-                  className="ui-input mt-1 block w-full min-w-0 py-2 font-mono text-xs"
-                  options={files.map((file) => ({
-                    value: file.path,
-                    label: `${file.path} (+${file.add} −${file.del})`,
-                  }))}
-                />
-              </label>
-              <div className="agent-git-selected-path border-b border-gray-100 dark:border-white/5 px-4 py-2.5 font-mono text-xs text-gray-600 dark:text-gray-400">
-                {selected?.path}
-              </div>
-              {selected ? <DiffLines file={selected} /> : null}
-            </div>
-          </section>
-        ) : view === 'diff' ? (
-          <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
-            {t('gitPanel.noChanges')}
-          </div>
-        ) : view === 'review' ? (
+        {view === 'review' ? (
           <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
             <div className="flex items-center gap-3">
               <div>
@@ -396,7 +454,7 @@ export function GitPanel({
               <p className="text-xs text-muted">{t('gitPanel.noPullRequest')}</p>
             )}
           </section>
-        ) : (
+        ) : view === 'commits' ? (
           <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
             {live?.available && live.commits.length ? (
               <ul className="divide-y divide-gray-100 dark:divide-white/5">
@@ -420,6 +478,32 @@ export function GitPanel({
               <p className="px-5 py-12 text-center text-sm text-muted">{t('gitPanel.noCommits')}</p>
             )}
           </section>
+        ) : files.length ? (
+          <ChangedFiles
+            files={files}
+            selected={selected}
+            label={changedFiles}
+            onSelect={setSelectedPath}
+          >
+            {(file) =>
+              view === 'preview' ? (
+                <ChangedFilePreview
+                  jobId={job.id}
+                  file={file}
+                  active={active}
+                  version={`${refreshKey}:${live?.revision ?? job.workspaceGitRevision ?? ''}`}
+                  onOpenFile={onOpenFile}
+                  onShowDiff={() => setView('diff')}
+                />
+              ) : (
+                <DiffLines file={file} />
+              )
+            }
+          </ChangedFiles>
+        ) : (
+          <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
+            {t('gitPanel.noChanges')}
+          </div>
         )}
       </div>
     </div>

@@ -167,8 +167,9 @@ describe('in Chinese', () => {
     );
 
     expect(screen.getByRole('tablist', { name: '工作区视图' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '返回聊天' })).toBeInTheDocument();
-    // Shown at every width, where the way back is only on narrow screens.
+    // The one way back at every width: a narrow screen shows the workspace as
+    // a sheet over the conversation, with no second bar to leave it by.
+    expect(screen.queryByRole('button', { name: '返回聊天' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '关闭侧边栏' })).toHaveAttribute(
       'title',
       '关闭侧边栏',

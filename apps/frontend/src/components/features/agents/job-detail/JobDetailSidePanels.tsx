@@ -24,6 +24,7 @@ import type { AgentJob } from '../types';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
+import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
 import {
   RecordedDiffPanel,
   SideChat,
@@ -89,7 +90,7 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
 function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
   if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : null;
-  return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], .xterm`);
+  return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`);
 }
 
 /**
@@ -119,6 +120,7 @@ function WorkspacePanelsView({
   onSignInRequestHandled,
   onSignedIn,
   onSelect,
+  onOpenFile,
   onAddChat,
   onCloseChat,
   onBack,
@@ -149,6 +151,8 @@ function WorkspacePanelsView({
   /** A sign-in in the Terminal tab succeeded. */
   onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
+  /** Open a file of the workspace in the Files tab. */
+  onOpenFile: (path: string) => void;
   onAddChat: () => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
   onBack: () => void;
@@ -211,6 +215,7 @@ function WorkspacePanelsView({
             active={open && tab === 'git'}
             onReview={onReview}
             onWatchPr={onWatchPr}
+            onOpenFile={onOpenFile}
           />
         )}
       </div>
@@ -287,10 +292,14 @@ function WorkspacePanelsView({
 
 const WorkspacePanels = memo(WorkspacePanelsView);
 
-/** The workspace's region: a resizable column beside the conversation, or the whole window. */
+/**
+ * The workspace's region: a resizable column beside the conversation, a sheet
+ * over the page on a narrow screen, or the whole window.
+ */
 function WorkspacePane({
   open,
   fullScreen,
+  narrow,
   width,
   onExitFullScreen,
   onClose,
@@ -298,6 +307,7 @@ function WorkspacePane({
 }: {
   open: boolean;
   fullScreen: boolean;
+  narrow: boolean;
   width: number;
   onExitFullScreen: () => void;
   /** Close the pane beside the conversation, giving focus back to what opened it. */
@@ -305,36 +315,87 @@ function WorkspacePane({
   children: ReactNode;
 }) {
   const t = useT();
+  const pane = useRef<HTMLElement>(null);
+  const sheet = narrow && open;
+  useSheet(pane, sheet, fullScreen ? onExitFullScreen : onClose);
   return (
-    <aside
-      id="job-workspace-pane"
-      role="region"
-      aria-label={t('workspace.region')}
-      hidden={!open}
-      data-full-screen={fullScreen || undefined}
-      // In full screen a click on text keeps focus in the pane, where its
-      // Escape is handled, and the Escape that leaves is no stop for the run.
-      tabIndex={fullScreen ? -1 : undefined}
-      // The pane is a layer like any other: Escape closes it first, one step
-      // at a time (full screen, then the pane), and never also reaches the
-      // run's Stop, which takes only an Escape from outside every panel.
-      onKeyDown={(event) => {
-        if (!leavesWorkspace(event)) return;
-        event.preventDefault();
-        if (fullScreen) onExitFullScreen();
-        else onClose();
-      }}
-      style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
-      className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
-        // Above the page's header, sidebar and conversation; below its
-        // dialogs, menus and notices, which may open from inside.
-        fullScreen
-          ? 'fixed inset-0 z-40 outline-none'
-          : 'h-full lg:w-[var(--job-workspace-width)] lg:shrink-0'
-      }`}
-    >
-      {children}
-    </aside>
+    <>
+      {sheet && !fullScreen ? <SheetScrim onClose={onClose} /> : null}
+      <aside
+        ref={pane}
+        id="job-workspace-pane"
+        {...sheetRole(sheet)}
+        aria-label={t('workspace.region')}
+        hidden={!open}
+        data-full-screen={fullScreen || undefined}
+        // In full screen or a sheet a click on text keeps focus in the pane,
+        // where its Escape is handled, and the Escape that leaves is no stop
+        // for the run.
+        tabIndex={fullScreen || sheet ? -1 : undefined}
+        // The pane is a layer like any other: Escape closes it first, one step
+        // at a time (full screen, then the pane), and never also reaches the
+        // run's Stop, which takes only an Escape from outside every panel.
+        onKeyDown={(event) => {
+          if (!leavesWorkspace(event)) return;
+          event.preventDefault();
+          if (fullScreen) onExitFullScreen();
+          else onClose();
+        }}
+        style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
+        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
+          // Above the page's header, sidebar and conversation; below its
+          // dialogs, menus and notices, which may open from inside. A sheet has
+          // no resize handle and covers the page, so it takes the default
+          // width: the dragged width is sized against the conversation beside it.
+          fullScreen
+            ? 'fixed inset-0 z-40 outline-none'
+            : 'h-full outline-none lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full'
+        }`}
+      >
+        {children}
+      </aside>
+    </>
+  );
+}
+
+/** The step inspector's region: a column beside the trajectory, or a sheet on a narrow screen. */
+function InspectorPane({
+  open,
+  narrow,
+  label,
+  width,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  narrow: boolean;
+  label: string;
+  width: number;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const pane = useRef<HTMLElement>(null);
+  const sheet = narrow && open;
+  // Escape inside or outside the open inspector is useJobDetailPanels' to handle.
+  useSheet(pane, sheet);
+  return (
+    <>
+      {sheet ? <SheetScrim onClose={onClose} /> : null}
+      <aside
+        ref={pane}
+        id="job-inspector-pane"
+        {...sheetRole(sheet)}
+        aria-label={label}
+        hidden={!open}
+        tabIndex={sheet ? -1 : undefined}
+        style={{ '--job-inspector-width': `${width}px` } as CSSProperties}
+        className={`${
+          open ? 'flex' : 'hidden'
+        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white outline-none dark:border-white/10 dark:bg-gray-900 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
+      >
+        {children}
+      </aside>
+    </>
   );
 }
 
@@ -373,6 +434,7 @@ export function JobDetailSidePanels({
     workspaceTab,
     workspaceTabs,
     openWorkspace,
+    openWorkspaceFile,
     addSideChat,
     closeSideChat,
     toggleWorkspace,
@@ -394,6 +456,7 @@ export function JobDetailSidePanels({
     closeInspector,
   } = panels;
   const workspaceJob = useWorkspaceJob(job);
+  const narrow = useNarrowLayout();
   // The page's actions are new on every render. The retained panels hold
   // these instead, which call the latest and keep one identity while offered.
   const actions = useRef({ onReview, onWatchPr, onSignedIn });
@@ -419,6 +482,7 @@ export function JobDetailSidePanels({
         key={workspaceScope}
         open={workspaceOpen}
         fullScreen={workspaceFullScreen}
+        narrow={narrow}
         width={workspacePane.width}
         onExitFullScreen={toggleWorkspaceFullScreen}
         onClose={toggleWorkspace}
@@ -445,6 +509,7 @@ export function JobDetailSidePanels({
             onSignInRequestHandled={signInRequestHandled}
             onSignedIn={signedIn}
             onSelect={openWorkspace}
+            onOpenFile={openWorkspaceFile}
             onAddChat={addSideChat}
             onCloseChat={closeSideChat}
             onBack={toggleWorkspace}
@@ -465,15 +530,12 @@ export function JobDetailSidePanels({
         />
       ) : null}
 
-      <aside
-        id="job-inspector-pane"
-        role="region"
-        aria-label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
-        hidden={!inspector}
-        style={{ '--job-inspector-width': `${inspectorPane.width}px` } as CSSProperties}
-        className={`${
-          inspector ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white dark:border-white/10 dark:bg-gray-900 lg:w-[var(--job-inspector-width)] lg:shrink-0`}
+      <InspectorPane
+        open={inspector !== null}
+        narrow={narrow}
+        label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
+        width={inspectorPane.width}
+        onClose={closeInspector}
       >
         {inspector ? (
           <TrajectoryInspector
@@ -490,7 +552,7 @@ export function JobDetailSidePanels({
             onOpenGitDiff={() => openWorkspace('git')}
           />
         ) : null}
-      </aside>
+      </InspectorPane>
     </>
   );
 }

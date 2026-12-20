@@ -64,6 +64,39 @@ function popupTakesEscape(event: KeyboardEvent, panel: HTMLElement): boolean {
   );
 }
 
+/**
+ * Makes everything beside `branch` and beside each of its ancestors inert, up
+ * to the body, except elements `keep` accepts, and returns the undo. Every
+ * modal surface counts its marks here, so a nested surface that closes never
+ * wakes what an outer one still holds, and an element's own `inert` comes back.
+ */
+export function inertOutside(
+  branch: HTMLElement,
+  keep: (element: HTMLElement) => boolean = () => false,
+): () => void {
+  const background: HTMLElement[] = [];
+  for (let level: HTMLElement | null = branch; level?.parentElement; level = level.parentElement) {
+    for (const sibling of level.parentElement.children) {
+      if (sibling === level || !(sibling instanceof HTMLElement) || keep(sibling)) continue;
+      const held = isolated.get(sibling);
+      if (held) held.count += 1;
+      else isolated.set(sibling, { count: 1, previous: sibling.getAttribute('inert') });
+      sibling.setAttribute('inert', '');
+      background.push(sibling);
+    }
+    if (level.parentElement === document.body) break;
+  }
+  return () => {
+    for (const sibling of background) {
+      const held = isolated.get(sibling);
+      if (!held || --held.count > 0) continue;
+      if (held.previous === null) sibling.removeAttribute('inert');
+      else sibling.setAttribute('inert', held.previous);
+      isolated.delete(sibling);
+    }
+  };
+}
+
 function controls(panel: HTMLElement): HTMLElement[] {
   const candidates = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     (element) => available(element) && !element.closest(`[${MODAL_POPUP}]`),
@@ -112,20 +145,9 @@ export function useModalDialog(
     if (!dialogs.length) previousOverflow = document.body.style.overflow;
     dialogs.push(node);
     document.body.style.overflow = 'hidden';
-    const background: HTMLElement[] = [];
     // Keep the overlay's backdrop interactive, while excluding surrounding UI
     // at every ancestor level. This also works for non-portaled dialogs.
-    for (let branch = node.parentElement; branch?.parentElement; branch = branch.parentElement) {
-      for (const sibling of branch.parentElement.children) {
-        if (sibling === branch || !(sibling instanceof HTMLElement)) continue;
-        const held = isolated.get(sibling);
-        if (held) held.count += 1;
-        else isolated.set(sibling, { count: 1, previous: sibling.getAttribute('inert') });
-        sibling.setAttribute('inert', '');
-        background.push(sibling);
-      }
-      if (branch.parentElement === document.body) break;
-    }
+    const release = node.parentElement ? inertOutside(node.parentElement) : () => {};
     const isTop = () => dialogs.at(-1) === node;
     const focus = () => {
       const requested = options.current.initialFocus
@@ -167,13 +189,7 @@ export function useModalDialog(
       window.removeEventListener('keydown', keyboard, true);
       const index = dialogs.indexOf(node);
       if (index >= 0) dialogs.splice(index, 1);
-      for (const sibling of background) {
-        const held = isolated.get(sibling);
-        if (!held || --held.count > 0) continue;
-        if (held.previous === null) sibling.removeAttribute('inert');
-        else sibling.setAttribute('inert', held.previous);
-        isolated.delete(sibling);
-      }
+      release();
       if (!dialogs.length) document.body.style.overflow = previousOverflow;
       if (previousTabIndex === null) node.removeAttribute('tabindex');
       const target = options.current.returnFocus?.current ?? previous;

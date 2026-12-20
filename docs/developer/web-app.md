@@ -644,6 +644,25 @@ name, and with a mouse it shows in a tooltip. Touch screens show no tooltips,
 so on a phone held upright, where the pane is that narrow, these tabs show only
 their icons.
 
+From 1024px wide the workspace is a column beside the conversation. On a
+narrower screen it opens as a sheet over the page, at the pane's default width
+from the right edge, or across the whole screen below 640px. The page behind it
+is dimmed and cannot be reached, and its **Chat**, **Trajectory** and
+**Context** tabs go on naming the view underneath. Focus moves into the sheet
+when it opens and back to the control that opened it when it closes. The
+sheet's close button, a click on the dimmed page and Escape each close it, and
+an Escape while it is open never stops the run. Step and run details open the
+same way
+([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
+
+In a conversation without a repository, nothing is on GitHub, so the Git tab
+leads with **Preview**: each changed file as the Files tab shows it, under a
+line saying the files stay in the task's workspace and **Download workspace**.
+When a file cannot be read, for example because the retained workspace is gone,
+its preview says so and offers **Retry** and **Show the diff**. **Diff** is the
+next view, and there is no **Review** view, since no pull request can come from
+it.
+
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
 lines (`---` and `+++`, file modes, similarity, renames, copies and binary
 notes) are left out, and what they said shows as a label above the diff:
