@@ -178,6 +178,21 @@ msgstr ""
 "大于零），这一步改为显示 **Enable your model connection**。部署没有可用的 GitHub App 时省略 "
 "GitHub 相关步骤；没有可做的步骤时，清单和侧边栏那一行都隐藏。"
 
+#: ../developer/web-app.md:87
+msgid ""
+"**Connect GitHub** and **Grant a repository** do not leave for GitHub "
+"when pressed, in the checklist, the row or the settings page. The step "
+"opens under itself with one sentence on what GitHub will be asked, and "
+"its **Continue to GitHub** button makes the trip. Connecting authorizes "
+"the deployment's GitHub App, with which agents push branches and open "
+"pull requests as the owner, only in the repository each task works on "
+"(the GitHub relay's policy); granting chooses on GitHub which "
+"repositories the App may use. The sentences name the deployment by its "
+"configured name (`AGENT_WEB_APP_NAME`). One step is open at a time. "
+"**Connect a model** and **Run your first task** stay links to the Models "
+"settings and the new-task box."
+msgstr "无论在清单、侧边栏那一行还是设置页面上，点 **Connect GitHub** 或 **Grant a repository** 都不会直接去 GitHub。这一步先在下方展开，用一句话说明 GitHub 会请求什么，再由其中的 **Continue to GitHub** 按钮跳过去。连接是授权部署的 GitHub App：agent 借助它以所有者的身份推送分支、开 PR，且只限每个任务所在的仓库（这是 GitHub 中继的策略）；授权仓库则是在 GitHub 上选择 App 可以使用哪些仓库。说明里用部署配置的名称（`AGENT_WEB_APP_NAME`）称呼部署。同一时间只展开一步。**Connect a model** 和 **Run your first task** 仍然是链接，分别通向 Models 设置和新建任务输入框。"
+
 #: ../developer/web-app.md:91
 msgid ""
 "**Settings → Getting started**, at the top of the settings navigation, "

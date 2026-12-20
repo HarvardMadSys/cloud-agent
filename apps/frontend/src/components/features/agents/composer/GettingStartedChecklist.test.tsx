@@ -128,6 +128,42 @@ describe('GettingStartedChecklist', () => {
     );
   });
 
+  it('names every step, and opens one GitHub step at a time without leaving', async () => {
+    newcomer();
+
+    render(newTaskPage());
+
+    const list = within(await checklist()).getByRole('list');
+    // Each step is one control, named for the step: none is announced without a name.
+    const controls = [
+      within(list).getByRole('link', { name: 'Connect a model' }),
+      within(list).getByRole('button', { name: 'Connect GitHub', expanded: false }),
+      within(list).getByRole('button', { name: 'Grant a repository', expanded: false }),
+      within(list).getByRole('link', { name: 'Run your first task' }),
+    ];
+    expect([
+      ...within(list).queryAllByRole('link'),
+      ...within(list).queryAllByRole('button'),
+    ]).toHaveLength(controls.length);
+    const [, connect, repository] = controls;
+
+    fireEvent.click(connect);
+    expect(connect).toHaveAttribute('aria-expanded', 'true');
+    expect(within(list).getByRole('button', { name: 'Continue to GitHub' })).toBeInTheDocument();
+
+    fireEvent.click(repository);
+    expect(connect).toHaveAttribute('aria-expanded', 'false');
+    expect(repository).toHaveAttribute('aria-expanded', 'true');
+    expect(within(list).getAllByRole('button', { name: 'Continue to GitHub' })).toHaveLength(1);
+    expect(
+      within(list).getByRole('button', { name: 'Continue to GitHub' }),
+    ).toHaveAccessibleDescription(
+      'Choose on GitHub which repositories, your own or an organization’s, Cloud Agent may work on. You can change the choice there at any time.',
+    );
+    expect(githubAccessUrl).not.toHaveBeenCalled();
+    expect(leaveFor).not.toHaveBeenCalled();
+  });
+
   it('ticks the model step itself when a connection is saved', async () => {
     newcomer();
     render(newTaskPage());
@@ -203,9 +239,9 @@ describe('GettingStartedChecklist', () => {
     const stop = onGitHubAccessRequest(take);
     try {
       render(newTaskPage());
-      fireEvent.click(
-        within(await checklist()).getByRole('button', { name: 'Grant a repository' }),
-      );
+      const section = await checklist();
+      fireEvent.click(within(section).getByRole('button', { name: 'Grant a repository' }));
+      fireEvent.click(within(section).getByRole('button', { name: 'Continue to GitHub' }));
 
       expect(take).toHaveBeenCalledWith('manage');
       expect(githubAccessUrl).not.toHaveBeenCalled();
@@ -310,6 +346,21 @@ describe('GettingStartedChecklist', () => {
       expect(within(section).getByText('连接模型，已完成')).toBeInTheDocument();
       expect(within(section).getByRole('button', { name: '连接 GitHub' })).toBeInTheDocument();
       expect(within(section).getByRole('button', { name: '跳过' })).toBeInTheDocument();
+    });
+
+    it('says in Chinese what the GitHub step allows', async () => {
+      newcomer({ model_connection_required: false });
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+
+      render(<LocaleProvider>{newTaskPage()}</LocaleProvider>);
+
+      const section = await screen.findByRole('region', { name: '新手指引' });
+      fireEvent.click(within(section).getByRole('button', { name: '连接 GitHub' }));
+      expect(
+        within(section).getByRole('button', { name: '前往 GitHub' }),
+      ).toHaveAccessibleDescription(
+        '在 GitHub 上授权 Cloud Agent 后，Agent 可以以你的身份推送分支、开 PR，且只限每个任务所在的仓库。',
+      );
     });
   });
 });

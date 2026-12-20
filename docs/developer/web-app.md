@@ -88,6 +88,17 @@ connection** instead. The GitHub steps are left out while the deployment has
 no usable GitHub App, and the checklist and the row are hidden when nothing is
 left to offer.
 
+**Connect GitHub** and **Grant a repository** do not leave for GitHub when
+pressed, in the checklist, the row or the settings page. The step opens under
+itself with one sentence on what GitHub will be asked, and its **Continue to
+GitHub** button makes the trip. Connecting authorizes the deployment's GitHub
+App, with which agents push branches and open pull requests as the owner, only
+in the repository each task works on (the GitHub relay's policy); granting
+chooses on GitHub which repositories the App may use. The sentences name the
+deployment by its configured name (`AGENT_WEB_APP_NAME`). One step is open at
+a time. **Connect a model** and **Run your first task** stay links to the
+Models settings and the new-task box.
+
 **Settings → Getting started**, at the top of the settings navigation, lists
 the same steps with the same ticks for every account, newcomer or not, and
 links to Environments for an optional repository environment. There the first

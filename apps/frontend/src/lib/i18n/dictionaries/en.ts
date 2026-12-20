@@ -12,6 +12,7 @@ import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
 import { homeSuggestionsEn } from './homeSuggestions';
 import { taskListEn } from './taskList';
+import { gettingStartedEn } from './gettingStarted';
 
 /**
  * The source dictionary.
@@ -879,16 +880,7 @@ export const en = {
     'Repository access will come back on its own. Try again in a minute.',
 
   // ── First visit ─────────────────────────────────────────────────────────
-  'gettingStarted.title': 'Getting started',
-  'gettingStarted.progress': '{done}/{total}',
-  'gettingStarted.skip': 'Skip',
-  'gettingStarted.hidden': 'Hidden. Bring it back in Settings.',
-  'gettingStarted.undo': 'Undo',
-  'gettingStarted.model': 'Connect a model',
-  'gettingStarted.connect': 'Connect GitHub',
-  'gettingStarted.repository': 'Grant a repository',
-  'gettingStarted.firstTask': 'Run your first task',
-  'gettingStarted.stepDone': '{step}, done',
+  ...gettingStartedEn,
   'firstRun.started':
     'The agent runs in the cloud and keeps going if you close this page. A blue dot appears next to the task when it finishes.',
   'firstRun.preparing':

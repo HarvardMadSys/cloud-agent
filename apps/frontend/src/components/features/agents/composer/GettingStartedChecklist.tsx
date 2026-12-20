@@ -33,7 +33,10 @@ export function GettingStartedChecklist() {
         </h2>
         <SkipControl done={step.done} total={step.total} skipButton={skipButton} onSkip={onSkip} />
       </div>
-      <GettingStartedStepList steps={steps} className="mt-1 grid gap-x-2 sm:grid-cols-2" />
+      <GettingStartedStepList
+        steps={steps}
+        className="mt-1 grid items-start gap-x-2 sm:grid-cols-2"
+      />
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type MouseEvent,
@@ -14,8 +15,9 @@ import {
 } from 'react';
 
 import { useT } from '@/components/providers';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
-import { CheckIcon } from '@/components/features/settings/icons';
+import { CheckIcon, ChevronIcon } from '@/components/features/settings/icons';
 
 import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun';
 import { githubAccessUrl, leaveFor } from './githubAccess';
@@ -32,6 +34,22 @@ const STEP_LABELS = {
   repository: 'gettingStarted.repository',
   task: 'gettingStarted.firstTask',
 } as const satisfies Record<FirstRunStepId, string>;
+
+// The steps that leave the app for GitHub, and what each says first. GitHub's
+// own page names the App and asks to act on the owner's behalf, so the step
+// says beforehand what that allows: the owner's GitHub token is used only in
+// the repository a task works on (the GitHub relay's policy), and the App's
+// installation decides which repositories those can be.
+const GITHUB_STEPS = {
+  connect: 'gettingStarted.connectAbout',
+  repository: 'gettingStarted.repositoryAbout',
+} as const satisfies Partial<Record<FirstRunStepId, string>>;
+
+type GitHubStepId = keyof typeof GITHUB_STEPS;
+
+export function leavesForGitHub(step: FirstRunStepId): step is GitHubStepId {
+  return step in GITHUB_STEPS;
+}
 
 /** A step as a list shows it; `done` is unknown until `/config` has answered. */
 export interface ShownStep {
@@ -52,10 +70,12 @@ export function stepLabel(step: Pick<ShownStep, 'id' | 'enable'>) {
 export function StepAction({
   step,
   className,
+  describedBy,
   children,
 }: {
   step: FirstRunStepId;
   className: string;
+  describedBy?: string;
   children: (leaving: boolean) => ReactNode;
 }) {
   const pathname = usePathname() ?? '';
@@ -103,12 +123,73 @@ export function StepAction({
   return (
     <button
       type="button"
-      disabled={leaving}
-      onClick={() => void goToGitHub(step === 'connect' ? 'connect' : 'manage')}
+      // Marked rather than disabled while leaving, so it keeps keyboard focus.
+      aria-disabled={leaving || undefined}
+      aria-describedby={describedBy}
+      onClick={() => {
+        if (!leaving) void goToGitHub(step === 'connect' ? 'connect' : 'manage');
+      }}
       className={className}
     >
       {children(leaving)}
     </button>
+  );
+}
+
+/**
+ * A step that leaves for GitHub. Pressed, it opens under itself a sentence on
+ * what GitHub will be asked and why, with the button that goes there: nothing
+ * leaves the app before that button. `children` is the step as its list draws
+ * it; `panelClassName` lines the sentence up with the step's label.
+ */
+export function GitHubStep({
+  step,
+  open,
+  onToggle,
+  className,
+  panelClassName,
+  children,
+}: {
+  step: GitHubStepId;
+  open: boolean;
+  onToggle: () => void;
+  className: string;
+  panelClassName: string;
+  children: ReactNode;
+}) {
+  const t = useT();
+  const { branding } = useSiteConfig();
+  const panelId = useId();
+  const aboutId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={onToggle}
+        className={className}
+      >
+        {children}
+        <ChevronIcon
+          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+        />
+      </button>
+      {open ? (
+        <div id={panelId} className={panelClassName}>
+          <p id={aboutId} className="text-[12px] leading-5 text-muted">
+            {t(GITHUB_STEPS[step], { app_name: branding.appName })}
+          </p>
+          <StepAction
+            step={step}
+            describedBy={aboutId}
+            className="ui-button ui-button-secondary mt-2 text-[13px] aria-disabled:cursor-wait aria-disabled:opacity-70"
+          >
+            {(leaving) => (leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub'))}
+          </StepAction>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -135,12 +216,62 @@ function StepMark({ done, number }: { done?: boolean; number: number }) {
 
 const ITEM =
   'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] [@media(pointer:coarse)]:min-h-11';
+// Under the step's label: past its padding, its mark and the gap after it.
+const ITEM_PANEL = 'pb-2 pl-[2.375rem] pr-2';
+
+/** A step still ahead: the way to take it, or for GitHub, what it allows first. */
+function StepAhead({
+  step,
+  number,
+  tone,
+  open,
+  onToggle,
+}: {
+  step: ShownStep;
+  number: number;
+  tone: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const t = useT();
+  const className = `ui-focus-ring group ${ITEM} transition-colors hover:bg-surface-hover ${tone}`;
+  const summary = (
+    <>
+      <StepMark number={number} />
+      <span className="min-w-0 flex-1">{t(stepLabel(step))}</span>
+    </>
+  );
+  if (leavesForGitHub(step.id)) {
+    return (
+      <GitHubStep
+        step={step.id}
+        open={open}
+        onToggle={onToggle}
+        className={className}
+        panelClassName={ITEM_PANEL}
+      >
+        {summary}
+      </GitHubStep>
+    );
+  }
+  return (
+    <StepAction step={step.id} className={className}>
+      {() => (
+        <>
+          {summary}
+          <ArrowIcon />
+        </>
+      )}
+    </StepAction>
+  );
+}
 
 /**
  * The steps in order, each ticked once it is behind the owner. A step still
- * ahead goes to the screen that does it, and the next one stands out; one
- * behind them is only ticked. Steps whose state is not known yet all read
- * alike, none ticked.
+ * ahead goes to the screen that does it, or opens to say what GitHub will be
+ * asked, and the next one stands out; one behind them is only ticked. Steps
+ * whose state is not known yet all read alike, none ticked. One step is open
+ * at a time.
  */
 export function GettingStartedStepList({
   steps,
@@ -152,6 +283,7 @@ export function GettingStartedStepList({
   className?: string;
 }) {
   const t = useT();
+  const [open, setOpen] = useState<FirstRunStepId | null>(null);
   const next = steps.find((step) => step.done === false)?.id;
   return (
     <ol aria-label={label} className={className}>
@@ -168,26 +300,19 @@ export function GettingStartedStepList({
           </li>
         ) : (
           <li key={step.id}>
-            <StepAction
-              step={step.id}
-              className={`ui-focus-ring group ${ITEM} transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70 ${
+            <StepAhead
+              step={step}
+              number={index + 1}
+              tone={
                 step.id === next
                   ? 'font-medium text-foreground'
                   : step.done === undefined
                     ? 'text-foreground'
                     : 'text-muted'
-              }`}
-            >
-              {(leaving) => (
-                <>
-                  <StepMark number={index + 1} />
-                  <span className="min-w-0 flex-1">
-                    {leaving ? t('connect.leaving') : t(stepLabel(step))}
-                  </span>
-                  <ArrowIcon />
-                </>
-              )}
-            </StepAction>
+              }
+              open={open === step.id}
+              onToggle={() => setOpen((current) => (current === step.id ? null : step.id))}
+            />
           </li>
         ),
       )}
