@@ -159,7 +159,7 @@ export function ChangedFilePreview({
       {notice ? (
         <p
           role={notice.error ? 'alert' : 'status'}
-          className={`px-4 py-1 text-[11px] ${notice.error ? 'text-red-600 dark:text-red-400' : 'text-muted'}`}
+          className={`px-4 py-1 text-[12px] ${notice.error ? 'text-red-600 dark:text-red-400' : 'text-muted'}`}
         >
           {notice.text}
         </p>
