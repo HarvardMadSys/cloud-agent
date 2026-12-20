@@ -4,10 +4,14 @@ import { useId, type ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { useT } from '@/components/providers';
-import Link from 'next/link';
 import { siteMisconfiguredReason } from '../adapt/jobState';
 import { TurnActionRow } from '../conversation/TurnActionRow';
-import { hasLostContext, ownerRunNote, workspaceStarted } from '../conversationJob';
+import {
+  hasLostContext,
+  lostContextCause,
+  ownerRunNote,
+  workspaceStarted,
+} from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
@@ -20,19 +24,21 @@ function turnPullRequestUrl(job: AgentJob): string | undefined {
   return job.prUrl ?? job.workspacePrUrl;
 }
 
-function RunGuidance({ job }: { job: AgentJob }) {
+/** What lost a chat's session, in the words the card says it with (`lostContextCause`). */
+const LOST_SESSION_NOTES = {
+  stop: 'outcome.lostAtStop',
+  run: 'outcome.lostAtEnd',
+  sandbox: 'outcome.sandboxLost',
+  unknown: 'outcome.contextLost',
+} as const;
+
+function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) {
   const t = useT();
-  if (hasLostContext(job)) {
+  const lost = lostContextCause(job, laterTurn);
+  // Says what happened; the message box below offers the way on, a new task.
+  if (lost) {
     return (
-      <div className="mt-2 space-y-2 text-xs text-gray-600 dark:text-gray-400">
-        <p>{t('outcome.contextLost')}</p>
-        <Link
-          href="/"
-          className="inline-flex rounded-md bg-white px-3 py-1.5 font-medium text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:ring-white/10 dark:hover:bg-white/5"
-        >
-          {t('outcome.newChat')}
-        </Link>
-      </div>
+      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t(LOST_SESSION_NOTES[lost])}</p>
     );
   }
   // Stopped before a host took it: nothing ran, so there is nothing to continue from.
@@ -328,7 +334,15 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
 }
 
 /** A turn that failed or was stopped: why, and what the owner can do next. */
-function StoppedOutcome({ job, signIn }: { job: AgentJob; signIn?: OutcomeSignIn }) {
+function StoppedOutcome({
+  job,
+  signIn,
+  laterTurn,
+}: {
+  job: AgentJob;
+  signIn?: OutcomeSignIn;
+  laterTurn: boolean;
+}) {
   const t = useT();
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   if (job.failureCause === 'site_misconfigured') {
@@ -347,7 +361,7 @@ function StoppedOutcome({ job, signIn }: { job: AgentJob; signIn?: OutcomeSignIn
           {runNote}
         </p>
       ) : null}
-      <RunGuidance job={job} />
+      <RunGuidance job={job} laterTurn={laterTurn} />
     </div>
   );
 }
@@ -357,17 +371,19 @@ function OutcomeNotice({
   job,
   signIn,
   firstRun,
+  laterTurn,
 }: {
   job: AgentJob;
   signIn?: OutcomeSignIn;
   firstRun: boolean;
+  laterTurn: boolean;
 }) {
   const successful = job.state === 'done' || job.state === 'needs_review';
-  if (!successful) return <StoppedOutcome job={job} signIn={signIn} />;
+  if (!successful) return <StoppedOutcome job={job} signIn={signIn} laterTurn={laterTurn} />;
   if (firstRun && job.prUrl) return <FirstRunOutcome />;
   return hasLostContext(job) ? (
     <div className="mt-4">
-      <RunGuidance job={job} />
+      <RunGuidance job={job} laterTurn={laterTurn} />
     </div>
   ) : null;
 }
@@ -408,7 +424,9 @@ export function OutcomeCard({
   const successful = job.state === 'done' || job.state === 'needs_review';
   return (
     <>
-      {settled ? <OutcomeNotice job={job} signIn={signIn} firstRun={firstRun} /> : null}
+      {settled ? (
+        <OutcomeNotice job={job} signIn={signIn} firstRun={firstRun} laterTurn={laterTurn} />
+      ) : null}
       <TurnActionRow
         jobId={job.id}
         status={status}

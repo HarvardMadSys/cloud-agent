@@ -230,7 +230,7 @@ export const trajectoryEn = {
     'This task’s agent is not signed in. Sign in from the failed message or from the task’s Terminal tab.',
   'runDetails.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
   'runDetails.contextLost':
-    'We couldn’t reconnect this task. You can review its messages and available files. Start a new task to continue.',
+    'This task’s agent session was lost, so it can’t take more messages. You can review its messages and available files, or continue in a new task.',
   'runDetails.repositoryLimit':
     'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
   'runDetails.siteMisconfigured':

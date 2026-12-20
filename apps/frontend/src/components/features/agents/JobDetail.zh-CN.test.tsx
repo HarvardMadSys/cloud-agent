@@ -180,3 +180,50 @@ describe('a failed request in Chinese', () => {
     expect(await screen.findByText('无法发送这条消息。')).toBeInTheDocument();
   });
 });
+
+describe('an idle or lost task in Chinese', () => {
+  it('says a sandbox stopped for inactivity wakes with the next message', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail
+          job={{ ...JOB, sandboxId: 'asbx_a', nativeState: 'ready', residentState: 'stopped' }}
+          threadJobs={[]}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByText(
+        '此任务的沙箱因一段时间无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('添加后续消息')).toBeEnabled();
+  });
+
+  it('says the sandbox was lost and offers a new task in place of the box', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail
+          job={{ ...JOB, sandboxId: 'asbx_a', contextStatus: 'live', nativeState: 'lost' }}
+          threadJobs={[]}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByText(
+        '此任务的沙箱已被删除，或随其所在的服务器一起丢失，因此此任务无法继续。',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('添加后续消息')).toBeNull();
+    expect(
+      screen.getByText(
+        '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '在新任务中继续' })).toHaveAttribute(
+      'href',
+      '/?repo=owner%2Frepository',
+    );
+  });
+});

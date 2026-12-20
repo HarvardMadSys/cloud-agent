@@ -934,7 +934,7 @@ msgstr ""
 "留给消息框，结束输入法组字的那次按键也留给它。已打开的层先处理 Escape：菜单、对话框、轮次预览和步骤检查器都会先关闭，再按一次 Escape"
 " 才停止运行；在工作区面板里按 Escape 会关闭面板。"
 
-#: ../developer/web-app.md:425
+#: ../developer/web-app.md:412
 msgid ""
 "The button reads **Stopping…** from the moment it is pressed until the "
 "turn has ended. The state comes from the job's `cancel_requested`, so it "
@@ -942,12 +942,9 @@ msgid ""
 "is not sent. **Run stopped** appears once the job is `cancelled`. When "
 "the agent CLI ended the interrupted turn itself, the conversation keeps "
 "its context and the message box takes a follow-up at once (see [context "
-"recall](context-recall.md))."
-msgstr ""
-"按钮从按下的那一刻起显示**正在停止…**，直到这一轮结束。这个状态来自任务的 "
-"`cancel_requested`，所以重新加载页面或从别的对话回来后也一样，也不会再发送一次停止。任务变成 `cancelled` "
-"后才显示**运行已停止**。如果 agent CLI 自己结束了被中断的轮次，对话会保留上下文，消息框立即可以接收后续消息（见[原生对话回忆"
-"](context-recall.md)）。"
+"recall](context-recall.md)). When it did not, the session is lost and the"
+" task continues in a new task, as the next section describes."
+msgstr "按钮从按下的那一刻起显示**正在停止…**，直到这一轮结束。这个状态来自任务的 `cancel_requested`，所以重新加载页面或从别的对话回来后也一样，也不会再发送一次停止。任务变成 `cancelled` 后才显示**运行已停止**。如果 agent CLI 自己结束了被中断的轮次，对话会保留上下文，消息框立即可以接收后续消息（见[原生对话回忆](context-recall.md)）。如果没有，会话就丢失了，任务要在新任务中继续，见下一节。"
 
 #: ../developer/web-app.md:433
 msgid ""
@@ -961,6 +958,107 @@ msgstr ""
 "/job-detail/useJobRunActions.ts) 和 "
 "[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents"
 "/job-detail/escapeStopsRun.ts)。"
+
+#: ../developer/web-app.md:424
+msgid "Idle sandboxes and tasks that can't continue"
+msgstr "空闲的沙箱和无法继续的任务"
+
+#: ../developer/web-app.md:426
+msgid ""
+"A sandbox stops after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity and "
+"keeps its files and the agent's session (see [the idle "
+"clock](operations.md#the-idle-clock-and-safety-watchdogs)). While a "
+"task's sandbox is stopped (`resident_state` is `stopped` and "
+"`native_state` is `ready`) and no turn is queued or running, a line above"
+" the message box says that the sandbox stopped after a period of "
+"inactivity and that the next message starts it again with its files and "
+"conversation."
+msgstr "沙箱在 `AGENT_CHAT_IDLE_TIMEOUT_S` 内没有活动就会停止，但保留它的文件和 agent 的会话（见[空闲时钟](operations.md#the-idle-clock-and-safety-watchdogs)）。任务的沙箱处于停止状态（`resident_state` 为 `stopped` 且 `native_state` 为 `ready`），并且没有排队或正在运行的轮次时，消息框上方有一行说明：沙箱因一段时间无活动已停止，下一条消息会重新启动它，文件和对话都还在。"
+
+#: ../developer/web-app.md:434
+msgid ""
+"A task whose agent session is lost (the job's `native_state`, or its "
+"newest attempt's `context_status`, is `lost`) can't take more messages. "
+"The run's card keeps its own message, so **This response was stopped at "
+"your request** appears only after the owner's Stop, and adds a line on "
+"what lost the session:"
+msgstr "agent 会话已丢失的任务（任务的 `native_state` 或其最新一次尝试的 `context_status` 为 `lost`）不能再接收消息。运行卡片保留自己的消息，所以只有所有者按了停止之后才会显示 **This response was stopped at your request**；卡片还会加一行，说明会话是怎么丢失的："
+
+#: ../developer/web-app.md
+msgid "Line"
+msgstr "说明"
+
+#: ../developer/web-app.md
+msgid "When"
+msgstr "何时显示"
+
+#: ../developer/web-app.md
+msgid "The agent was stopped before it could save its session"
+msgstr "Agent 在保存会话之前就被停止了"
+
+#: ../developer/web-app.md
+msgid "The attempt's `context_status` is `lost` and the job is `cancelled`"
+msgstr "该尝试的 `context_status` 为 `lost`，且任务为 `cancelled`"
+
+#: ../developer/web-app.md
+msgid "This run ended before the agent could save its session"
+msgstr "这次运行在 Agent 保存会话之前就结束了"
+
+#: ../developer/web-app.md
+msgid ""
+"The attempt's `context_status` is `lost` and the job failed or was "
+"interrupted"
+msgstr "该尝试的 `context_status` 为 `lost`，且任务失败或被中断"
+
+#: ../developer/web-app.md
+msgid "The sandbox was deleted, or lost with its server"
+msgstr "沙箱已被删除，或随其所在的服务器一起丢失"
+
+#: ../developer/web-app.md
+msgid ""
+"The turn kept the session, no later turn ran, and `native_state` is now "
+"`lost`"
+msgstr "该轮次保留了会话，之后没有运行过别的轮次，而 `native_state` 现在为 `lost`"
+
+#: ../developer/web-app.md
+msgid "The agent session was lost"
+msgstr "Agent 会话已丢失"
+
+#: ../developer/web-app.md
+msgid ""
+"Any other case, such as a turn that never ran or one with a later turn "
+"after it"
+msgstr "其他情况，例如从未运行过的轮次，或者之后还有轮次的轮次"
+
+#: ../developer/web-app.md:446
+msgid ""
+"A sandbox group in state `lost`, such as one whose checkpoint restores "
+"ran out, reports `native_state: lost` for each of its chats, since the "
+"server refuses their follow-ups with `sandbox_context_lost`."
+msgstr "状态为 `lost` 的沙箱组（例如检查点恢复次数已用完的沙箱组）会为它的每个对话报告 `native_state: lost`，因为服务器会以 `sandbox_context_lost` 拒绝这些对话的后续消息。"
+
+#: ../developer/web-app.md:450
+msgid ""
+"**Continue in a new task** takes the place of the message box. It opens "
+"New task on the same repository with the task's agent, model, reasoning "
+"effort and branch: the conversation's branch when its agent opened a pull"
+" request from it, and the branch the task started from otherwise. Text "
+"already in the New task box and its plugins stay. The new task does not "
+"get this conversation or changes that weren't pushed, and a task in a "
+"temporary workspace continues in a new temporary workspace. The panel "
+"says this."
+msgstr "**Continue in a new task** 取代消息框。它在同一个仓库上打开新建任务页面，并沿用该任务的 agent、模型、推理强度和分支：如果 agent 从对话的分支开了拉取请求，就用这个分支，否则用任务开始时的分支。新建任务输入框里已有的文字和插件都会保留。新任务不包括这段对话和尚未推送的更改；临时工作区中的任务会在新的临时工作区中继续。面板上会说明这些。"
+
+#: ../developer/web-app.md:458
+msgid ""
+"Sources: "
+"[`TaskContinuity.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/TaskContinuity.tsx), "
+"[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/RunOutcome.tsx), "
+"[`conversationJob.ts`](../../apps/frontend/src/components/features/agents/conversationJob.ts)"
+" and [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts)."
+msgstr "源码：[`TaskContinuity.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TaskContinuity.tsx)、[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx)、[`conversationJob.ts`](../../apps/frontend/src/components/features/agents/conversationJob.ts) 和 [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts)。"
 
 #: ../developer/web-app.md:436
 msgid "Conversation numbers"

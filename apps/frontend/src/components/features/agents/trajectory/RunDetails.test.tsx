@@ -345,7 +345,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    expect(screen.getByText(/Start a new task to continue/)).toBeInTheDocument();
+    expect(screen.getByText(/or continue in a new task/)).toBeInTheDocument();
     expect(screen.queryByText(/sending a follow-up to try again/)).not.toBeInTheDocument();
   });
 

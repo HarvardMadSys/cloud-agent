@@ -13,8 +13,13 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '发送消息或运行任务；/ 输入命令',
-  'composer.contextLost': '无法重新连接此任务',
-  'composer.runtimeNew': '请开始新任务 · {runtime}',
+  'composer.sandboxAsleep':
+    '此任务的沙箱因一段时间无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
+  'composer.continueRepository':
+    '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
+  'composer.continueScratch':
+    '此任务无法再接收消息。新任务会沿用它的 Agent 和模型，在新的临时工作区中运行，不包括这段对话和这些文件。',
+  'composer.continueInNewTask': '在新任务中继续',
   'composer.runtimeRestores': '恢复所有已保存的更改 · {runtime}',
   'composer.runtimeInherits': '沿用 {runtime}',
   'composer.todos': '待办',

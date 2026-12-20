@@ -454,10 +454,50 @@ same after a reload or a visit to another chat, and a second Stop is not sent.
 **Run stopped** appears once the job is `cancelled`. When the agent CLI ended
 the interrupted turn itself, the conversation keeps its context and the
 message box takes a follow-up at once (see
-[context recall](context-recall.md)).
+[context recall](context-recall.md)). When it did not, the session is lost and
+the task continues in a new task, as the next section describes.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts)
 and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts).
+
+### Idle sandboxes and tasks that can't continue
+
+A sandbox stops after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity and keeps
+its files and the agent's session (see
+[the idle clock](operations.md#the-idle-clock-and-safety-watchdogs)). While a
+task's sandbox is stopped (`resident_state` is `stopped` and `native_state` is
+`ready`) and no turn is queued or running, a line above the message box says
+that the sandbox stopped after a period of inactivity and that the next
+message starts it again with its files and conversation.
+
+A task whose agent session is lost (the job's `native_state`, or its newest
+attempt's `context_status`, is `lost`) can't take more messages. The run's
+card keeps its own message, so **This response was stopped at your request**
+appears only after the owner's Stop, and adds a line on what lost the session:
+
+| Line | When |
+| --- | --- |
+| The agent was stopped before it could save its session | The attempt's `context_status` is `lost` and the job is `cancelled` |
+| This run ended before the agent could save its session | The attempt's `context_status` is `lost` and the job failed or was interrupted |
+| The sandbox was deleted, or lost with its server | The turn kept the session, no later turn ran, and `native_state` is now `lost` |
+| The agent session was lost | Any other case, such as a turn that never ran or one with a later turn after it |
+
+A sandbox group in state `lost`, such as one whose checkpoint restores ran
+out, reports `native_state: lost` for each of its chats, since the server
+refuses their follow-ups with `sandbox_context_lost`.
+
+**Continue in a new task** takes the place of the message box. It opens New
+task on the same repository with the task's agent, model, reasoning effort and
+branch: the conversation's branch when its agent opened a pull request from
+it, and the branch the task started from otherwise. Text already in the New
+task box and its plugins stay. The new task does not get this conversation or
+changes that weren't pushed, and a task in a temporary workspace continues in
+a new temporary workspace. The panel says this.
+
+Sources: [`TaskContinuity.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TaskContinuity.tsx),
+[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx),
+[`conversationJob.ts`](../../apps/frontend/src/components/features/agents/conversationJob.ts)
+and [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts).
 
 ### Conversation numbers
 

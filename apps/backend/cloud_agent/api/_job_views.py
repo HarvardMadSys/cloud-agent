@@ -16,6 +16,7 @@ import re
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution import SUCCEEDED
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.schemas import (
     BASE_REF_METADATA_KEY,
     EVENT_TYPE_PATTERN,
@@ -123,6 +124,19 @@ def mid_turn_input_supported(job: dict[str, Any]) -> bool:
     return sandbox.get("mid_turn_input_capable") is True
 
 
+def _native_state(sandbox: dict[str, Any]) -> Any:
+    """The chat's native session state, as its next follow-up will find it.
+
+    A lost group refuses every follow-up of its chats
+    (``application.follow_ups``), even where a member's own row still reads
+    otherwise, as after the group's checkpoint restores ran out. The owner is
+    shown that, rather than a message box that cannot send.
+    """
+    if sandbox.get("state") == GroupState.LOST:
+        return "lost"
+    return sandbox.get("native_state")
+
+
 def _job_response(
     job: dict[str, Any],
     telemetry: dict[str, Any] | None = None,
@@ -141,7 +155,7 @@ def _job_response(
         runtime_forks(str(job.get("runtime") or ""))
         and not is_subscription_source(job.get("model_connection_id"))
         and sandbox.get("native_fork_capable") is True
-        and sandbox.get("native_state") == "ready"
+        and _native_state(sandbox) == "ready"
         and sandbox.get("fork_operation_id") is None
         and sandbox.get("active_attempt_id") is None
         and bool(sandbox.get("last_settled_job_id"))
@@ -211,7 +225,7 @@ def _job_response(
         sandbox_id=sandbox.get("sandbox_id"),
         # Every conversation's sandbox group is shared with its Forks.
         workspace_shared=bool(sandbox),
-        native_state=sandbox.get("native_state"),
+        native_state=_native_state(sandbox),
         fork_anchor_job_id=sandbox.get("fork_anchor_job_id"),
         native_fork_available=native_fork_available,
         mid_turn_input_supported=mid_turn_input_supported(job),

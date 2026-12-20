@@ -250,7 +250,7 @@
     {
       "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
       "rules": {
-        "complexity": ["error", 40]
+        "complexity": ["error", 36]
       }
     },
     {
