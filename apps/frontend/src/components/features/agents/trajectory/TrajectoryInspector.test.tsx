@@ -485,10 +485,10 @@ describe('TrajectoryInspector', () => {
     // it: no Summary or Raw around them. Selecting the step lands on the first
     // of the two rather than on a tab that is not offered.
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'System Prompt',
+      'System prompt',
       'Tools',
     ]);
-    expect(screen.getByRole('tab', { name: 'System Prompt' })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'System prompt' })).toHaveAttribute(
       'aria-selected',
       'true',
     );

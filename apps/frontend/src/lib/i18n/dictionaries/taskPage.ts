@@ -111,7 +111,7 @@ export const taskPageEn = {
   'turnResults.backToWorkspace': 'Back to current workspace',
   'turnResults.recordedTurn': 'Recorded changes · Run {number}',
   'turnResults.recordedHint': 'This view shows the changes recorded for this run.',
-  'sideChat.tab': 'Side Chat',
+  'sideChat.tab': 'Side chat',
   'review.tab': 'Review',
   'review.start': 'Start a code-review subagent',
   'review.unavailable': 'Code review is unavailable for this task.',
@@ -137,9 +137,9 @@ export const taskPageEn = {
     'We couldn’t reconnect this task. You can still review the messages and any available workspace files. Start a new task to continue.',
   'outcome.newChat': 'New task',
   'outcome.viewChanges': 'View changes',
-  // Under an earlier turn: its Git view and download read the workspace now.
-  'outcome.workspaceNow': 'Shows the workspace as it is now; later turns may have changed it.',
-  'sideChat.new': 'New Side Chat',
+  // Under an earlier run: its Git view and download read the workspace now.
+  'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',
+  'sideChat.new': 'New side chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',
   'sideChat.message': 'Message side chat',

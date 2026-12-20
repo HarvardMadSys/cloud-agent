@@ -246,7 +246,7 @@ describe('sidebar navigation interactions', () => {
     await act(async () => render(<AgentsSidebar settingsNavigation={{ backHref: '/a' }} />));
     const navigation = screen.getByRole('navigation', { name: 'Settings' });
     expect(within(navigation).getAllByRole('link')).toHaveLength(11);
-    expect(within(navigation).getByRole('link', { name: 'My Settings' })).toHaveAttribute(
+    expect(within(navigation).getByRole('link', { name: 'My settings' })).toHaveAttribute(
       'href',
       '/settings/my-settings',
     );

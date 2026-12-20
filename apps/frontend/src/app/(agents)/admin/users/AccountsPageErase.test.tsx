@@ -76,7 +76,7 @@ describe('erasing from the accounts page', () => {
     // The editor closed with the refresh; the result is the page's.
     expect(screen.queryByLabelText('Type the account id to confirm')).toBeNull();
     const result = await screen.findByText(/Erased 3 rows/);
-    expect(result).toHaveTextContent('1 sandbox archive(s) remain');
+    expect(result).toHaveTextContent('1 sandbox archive remains');
     const archives = screen.getByRole('list', { name: 'Retained archives' });
     expect(within(archives).getByText('sandbox-archives/x/archive.tar.zst')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));

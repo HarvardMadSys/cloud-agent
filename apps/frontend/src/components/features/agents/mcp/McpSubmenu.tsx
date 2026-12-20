@@ -114,7 +114,10 @@ export function McpSubmenu({
                   >
                     {choice.busy
                       ? t('common.loading')
-                      : (choice.error ?? t('attach.mcpTools', { count: choice.toolCount }))}
+                      : (choice.error ??
+                        t(choice.toolCount === 1 ? 'attach.mcpToolsOne' : 'attach.mcpTools', {
+                          count: choice.toolCount,
+                        }))}
                   </span>
                   {choice.error || choice.blocked ? (
                     <Link

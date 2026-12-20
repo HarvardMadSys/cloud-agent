@@ -711,10 +711,10 @@ identifier or request text is embedded, and no image service or model is
 used.
 
 New task shows the avatar at 56px beside its heading. **How your avatar is
-generated**, under **My Settings → Profile**, explains the companion, its
+generated**, under **My settings → Profile**, explains the companion, its
 habitat and the work-area badges (`AvatarGuide.tsx`).
 
-An owner uploads or removes the photo, with their names, under **My Settings →
+An owner uploads or removes the photo, with their names, under **My settings →
 Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
 a picture the server will not keep, such as one that is not a PNG, JPEG or
 WebP image of up to 2 MB). Any other field it refuses, such as a name with a
@@ -749,7 +749,7 @@ files** in place of the tree and preview.
 
 ## Smaller features
 
-- **Notifications** (**My Settings → Notifications**): browser notifications
+- **Notifications** (**My settings → Notifications**): browser notifications
   for agent questions and finished turns, per account, while the app is open.
 - **Plugins** (**+ → Plugins**, before a chat's first task, up to eight):
   Claude Code and Codex take `name@marketplace` from a GitHub repository or

@@ -255,8 +255,8 @@ function openWorkspace() {
 }
 
 function addSideChat() {
-  fireEvent.click(screen.getByRole('button', { name: 'New Side Chat' }));
-  return screen.getByRole('tabpanel', { name: /^Side Chat/ }).dataset.sideChatId!;
+  fireEvent.click(screen.getByRole('button', { name: 'New side chat' }));
+  return screen.getByRole('tabpanel', { name: /^Side chat/ }).dataset.sideChatId!;
 }
 
 function sideChatFixture() {
@@ -434,7 +434,7 @@ describe('JobDetail', () => {
     const props = { job, userId, threadJobs: [source] };
     const view = render(<JobDetail {...props} />);
     openWorkspace();
-    expect(screen.queryByRole('tab', { name: /Side Chat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Side chat/ })).not.toBeInTheDocument();
     addSideChat();
     // This is the first test that opens the code-split SideChat panel. Give a
     // loaded CI worker time to import it before its session effect starts.
@@ -444,7 +444,7 @@ describe('JobDetail', () => {
     });
     addSideChat();
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(2), { timeout: 5_000 });
-    expect(screen.getByRole('tab', { name: 'Side Chat 2' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Side chat 2' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'Second draft' },
@@ -456,7 +456,7 @@ describe('JobDetail', () => {
     await waitFor(() =>
       expect(submitThreadMessage).toHaveBeenCalledWith('tabs-thread-2', { prompt: 'Second draft' }),
     );
-    fireEvent.click(screen.getByRole('tab', { name: 'Side Chat' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Side chat' }));
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('First draft');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
@@ -468,12 +468,12 @@ describe('JobDetail', () => {
     expect(new Set(vi.mocked(forkAgentJob).mock.calls.map((call) => call[1]?.requestId)).size).toBe(
       2,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Close Side Chat 2' }));
-    expect(screen.getByRole('tab', { name: 'Side Chat' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Side chat 2' }));
+    expect(screen.getByRole('tab', { name: 'Side chat' })).toHaveAttribute('aria-selected', 'true');
     view.unmount();
     render(<JobDetail {...props} />);
     openWorkspace();
-    expect(screen.queryByRole('tab', { name: 'Side Chat 2' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Side chat 2' })).not.toBeInTheDocument();
     await waitFor(() => expect(getAgentJobThread).toHaveBeenCalledWith('tabs-child-1-next'));
     expect(forkAgentJob).toHaveBeenCalledTimes(2);
     expect(cancelAgentJob).not.toHaveBeenCalled();
@@ -1067,7 +1067,7 @@ describe('JobDetail', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await screen.findByRole('button', { name: 'Stop side chat' });
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Side Chat' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Side chat' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledExactlyOnceWith('running-side'));
   });
 
@@ -1082,7 +1082,7 @@ describe('JobDetail', () => {
         .map((tab) => tab.textContent?.replace(/\d+$/, '').trim());
     expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment']);
     addSideChat();
-    expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment', 'Side Chat']);
+    expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment', 'Side chat']);
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toBeVisible();
     fireEvent.keyDown(screen.getByRole('region', { name: 'Side chat messages' }), {
       key: 'Escape',

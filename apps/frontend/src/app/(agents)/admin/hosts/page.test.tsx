@@ -479,8 +479,8 @@ describe('AdminHostsPage', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(mocked.pin).not.toHaveBeenCalled();
     expect(await screen.findByText('removing')).toBeInTheDocument();
-    expect(screen.getByText('2 running turn(s) left')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('is removed when its 2 running turn(s)');
+    expect(screen.getByText('2 running turns left')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('is removed when its 2 running turns');
     expect(screen.queryByText('draining')).not.toBeInTheDocument();
   });
 
@@ -617,7 +617,7 @@ describe('AdminHostsPage', () => {
 
     expect(
       await screen.findByText(
-        'Moving out: 0 sandbox(es), 0 running turn(s) left; 2 cannot move, remove again to leave them',
+        'Moving out: 0 sandboxes, 0 running turns left; 2 cannot move, remove again to leave them',
       ),
     ).toBeInTheDocument();
   });

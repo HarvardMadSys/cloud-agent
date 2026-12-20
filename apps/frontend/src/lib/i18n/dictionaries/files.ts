@@ -4,7 +4,7 @@
  * an unknown delta apart, in both languages. */
 
 export const filesEn = {
-  'files.title': 'File Activity',
+  'files.title': 'File activity',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
   'files.churnUnknownTip':
@@ -64,7 +64,7 @@ export const filesEn = {
   'files.ops.unknownScope': 'no file named',
   'files.ops.step': 'Step',
   'files.ops.turnLink': 'Run',
-  'files.coverage.short': '{events} events scanned',
+  'files.coverage.short': 'Events scanned: {events}',
   'files.coverage.cappedShort': 'newest part of a long history',
   'files.coverage.detail':
     'Recorded events scanned: {events}. Runs: {turns}. Attempts: {attempts}.',

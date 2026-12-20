@@ -287,22 +287,22 @@ export function partialReasons(record: MeasurementRecord): string[] {
   const truncated = record.truncated_fragments ?? [];
   if (truncated.length) {
     reasons.push(
-      `${number(truncated.length)} fragment(s) answered but were cut short: ${truncated.join(', ')}.`,
+      `${number(truncated.length)} ${truncated.length === 1 ? 'fragment' : 'fragments'} answered but ${truncated.length === 1 ? 'was' : 'were'} cut short: ${truncated.join(', ')}.`,
     );
   }
   const missing = record.missing_fragments ?? [];
   if (missing.length) {
     reasons.push(
-      `${number(missing.length)} expected fragment(s) never answered: ${missing.join(', ')}.`,
+      `${number(missing.length)} expected ${missing.length === 1 ? 'fragment' : 'fragments'} never answered: ${missing.join(', ')}.`,
     );
   }
   const producers = record.missing_producers ?? [];
   if (producers.length) {
-    reasons.push(`Producer(s) that never reported: ${producers.map(producerLabel).join(', ')}.`);
+    reasons.push(`Producers that never reported: ${producers.map(producerLabel).join(', ')}.`);
   }
   if (typeof record.dropped_spans === 'number' && record.dropped_spans > 0) {
     reasons.push(
-      `${number(record.dropped_spans)} span(s) were dropped under the record's bound and are not here.`,
+      `${number(record.dropped_spans)} ${record.dropped_spans === 1 ? 'span was' : 'spans were'} dropped under the record's bound and are not here.`,
     );
   }
   return reasons;

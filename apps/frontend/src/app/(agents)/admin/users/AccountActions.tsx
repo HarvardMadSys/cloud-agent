@@ -61,6 +61,16 @@ export function actionsFor(account: AccountEntry): AccountAction[] {
 
 export const SUMMARY = 'rounded-lg border border-border bg-surface-muted p-3 text-sm text-muted';
 
+/** A count of things an erasure left, in the right number, or nothing for none. */
+function counted(
+  t: ReturnType<typeof useT>,
+  count: number,
+  one: TranslationKey,
+  other: TranslationKey,
+) {
+  return count === 0 ? '' : t(count === 1 ? one : other, { count });
+}
+
 /** What an erasure removed and what it left for the operator, archive keys included. */
 export function ErasureSummary({ result }: { result: ErasureResult }) {
   const t = useT();
@@ -70,11 +80,14 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
   const archives = result.retained_archives;
   const parts = [
     t(rows === 1 ? 'adminAccounts.erase.rowsOne' : 'adminAccounts.erase.rows', { count: rows }),
-    archives.length ? t('adminAccounts.erase.archives', { count: archives.length }) : '',
-    teams.length ? t('adminAccounts.erase.teams', { count: teams.length }) : '',
-    environments.length
-      ? t('adminAccounts.erase.environments', { count: environments.length })
-      : '',
+    counted(t, archives.length, 'adminAccounts.erase.archivesOne', 'adminAccounts.erase.archives'),
+    counted(t, teams.length, 'adminAccounts.erase.teamsOne', 'adminAccounts.erase.teams'),
+    counted(
+      t,
+      environments.length,
+      'adminAccounts.erase.environmentsOne',
+      'adminAccounts.erase.environments',
+    ),
   ].filter(Boolean);
   return (
     <div className="space-y-1">

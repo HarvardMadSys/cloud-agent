@@ -69,6 +69,19 @@ describe('GoalBar', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
+  it('says one round in the singular', () => {
+    render(
+      <GoalBar
+        threadId="thread_1"
+        goal={goal({ roundsUsed: 1 })}
+        state={idle}
+        onChanged={() => {}}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('1 round run');
+    expect(screen.getByRole('status')).not.toHaveTextContent('rounds');
+  });
+
   it('names the total when, and only when, the owner set one', () => {
     render(
       <GoalBar
@@ -78,7 +91,7 @@ describe('GoalBar', () => {
         onChanged={() => {}}
       />,
     );
-    expect(screen.getByRole('status')).toHaveTextContent('2 of at most 10 rounds');
+    expect(screen.getByRole('status')).toHaveTextContent('Rounds: 2 of at most 10');
   });
 
   it('names a repair round as its own state, not as more work', () => {

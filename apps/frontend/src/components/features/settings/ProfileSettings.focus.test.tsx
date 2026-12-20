@@ -121,7 +121,7 @@ it('keeps focus on Save while the profile is saved, sends it once, and once it i
   keepsFocusUnsent(button, 1);
 
   // With focus on another control, Save is disabled again, as it was.
-  focus(screen.getByLabelText('Last Name'));
+  focus(screen.getByLabelText('Last name'));
   expect(button).toBeDisabled();
 });
 
@@ -144,7 +144,7 @@ it('keeps focus in the field Enter was pressed in, read-only until the profile i
   expect(field).toBeEnabled();
   expect(field).toHaveAttribute('readonly');
   expect(field).toHaveFocus();
-  expect(screen.getByLabelText('Last Name')).toHaveAttribute('readonly');
+  expect(screen.getByLabelText('Last name')).toHaveAttribute('readonly');
   fireEvent.submit(field.closest('form')!);
   expect(saveUserProfile).toHaveBeenCalledTimes(1);
 

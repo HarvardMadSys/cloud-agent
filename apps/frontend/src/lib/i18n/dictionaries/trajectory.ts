@@ -104,7 +104,7 @@ export const trajectoryEn = {
   'stepDetails.views': 'Step detail views',
   'stepDetails.tab.summary': 'Summary',
   'stepDetails.tab.raw': 'Raw',
-  'stepDetails.tab.systemPrompt': 'System Prompt',
+  'stepDetails.tab.systemPrompt': 'System prompt',
   'stepDetails.tab.tools': 'Tools',
   'stepDetails.tab.overview': 'Overview',
   'stepDetails.tab.usage': 'Usage',

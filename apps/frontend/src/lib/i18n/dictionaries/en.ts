@@ -274,7 +274,7 @@ export const en = {
     'You switched to another account in a different tab, so this tab went back to the start.',
   'nav.account': 'Account menu',
   'nav.help': 'Help',
-  'nav.docsNamed': '{name} Docs',
+  'nav.docsNamed': '{name} docs',
   'nav.contact': 'Contact us',
   'nav.expandTaskList': 'Expand task list',
   'nav.collapseTaskList': 'Collapse task list',
@@ -395,7 +395,7 @@ export const en = {
   'settings.helpDescription':
     'Connect a model and a repository, prepare its environment, and start your first task.',
   'settings.helpEnvironment': 'Optional: set up a repository environment',
-  'settings.title': 'My Settings',
+  'settings.title': 'My settings',
   'settings.shortcuts.title': 'Keyboard shortcuts',
   'settings.shortcuts.description':
     'Customize navigation shortcuts. Changes apply immediately and are saved for your account in this browser.',
@@ -426,15 +426,15 @@ export const en = {
     'Stop a run (outside inputs, or in an empty message box; panels and menus close first)',
   'settings.profile.title': 'Profile',
   'settings.profile.email': 'Email',
-  'settings.profile.image': 'Profile Image',
+  'settings.profile.image': 'Profile image',
   'settings.profile.imageAlt': 'Your profile image',
   'settings.profile.upload': 'Upload image',
   'settings.profile.remove': 'Remove image',
   'settings.profile.imageHelp': 'PNG, JPEG, or WebP up to 2 MB',
   'settings.profile.defaultImageHelp':
     'Your Pokémon companion is used when you have no uploaded image.',
-  'settings.profile.firstName': 'First Name',
-  'settings.profile.lastName': 'Last Name',
+  'settings.profile.firstName': 'First name',
+  'settings.profile.lastName': 'Last name',
   'settings.profile.save': 'Save',
   'settings.profile.saving': 'Saving…',
   'settings.profile.saved': 'Profile saved.',
@@ -810,7 +810,7 @@ export const en = {
   // Rounds are a count, and a total only when the owner stated one themselves.
   // "1/10" for a goal nobody bounded reported a limit that did not exist.
   'goal.roundsRun': '{used} rounds run',
-  'goal.roundsBounded': '{used} of at most {max} rounds',
+  'goal.roundsBounded': 'Rounds: {used} of at most {max}',
   'goal.active': 'In progress',
   'goal.activeWaiting': 'Waiting for next round',
   'goal.activeRepairing': 'Updating report',

@@ -115,7 +115,7 @@ describe('LocaleProvider', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount();
     // Asked for, not yet shown: English text never wears Chinese's `lang`.
-    expectShown('en', 'zh-CN', 'My Settings', 'en');
+    expectShown('en', 'zh-CN', 'My settings', 'en');
     expectSettling(true);
 
     await page.deliver();
@@ -127,14 +127,14 @@ describe('LocaleProvider', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount();
     await page.fail();
-    expectShown('en', 'zh-CN', 'My Settings', 'en');
+    expectShown('en', 'zh-CN', 'My settings', 'en');
     // Never held for good: the page opens in English.
     expectSettling(false);
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
 
     chunk.hold();
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expectShown('en', 'zh-CN', 'My Settings', 'en');
+    expectShown('en', 'zh-CN', 'My settings', 'en');
     await page.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
   });
@@ -143,13 +143,13 @@ describe('LocaleProvider', () => {
     const page = await mount();
     // A reader of English never fetches the Chinese.
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expectShown('en', 'en', 'My Settings', 'en');
+    expectShown('en', 'en', 'My settings', 'en');
     expectSettling(false);
     expect(chunk.requests).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
-    expectShown('en', 'zh-CN', 'My Settings', 'en');
+    expectShown('en', 'zh-CN', 'My settings', 'en');
     // Only the first resolution holds a page; this one is already open.
     expectSettling(false);
     await page.deliver();
@@ -157,7 +157,7 @@ describe('LocaleProvider', () => {
 
     // Both dictionaries are here now, so switching is immediate either way.
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
-    expectShown('en', 'en', 'My Settings', 'en');
+    expectShown('en', 'en', 'My settings', 'en');
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
   });
@@ -167,7 +167,7 @@ describe('LocaleProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     await page.deliver();
-    expectShown('en', 'en', 'My Settings', 'en');
+    expectShown('en', 'en', 'My settings', 'en');
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
   });
 });
@@ -182,13 +182,13 @@ describe('a sign-in while the Chinese dictionary loads', () => {
       id: 'B',
       identity: { locale: 'en', locale_chosen_at: '2026-10-29T09:00:00.000Z' },
     });
-    expectShown('en', 'en', 'My Settings', 'en');
+    expectShown('en', 'en', 'My settings', 'en');
     // The account's language is on screen, so nothing waits for the old load.
     expectSettling(false);
 
     // The load the browser's old choice started must not land on top of it.
     await page.deliver();
-    expectShown('en', 'en', 'My Settings', 'en');
+    expectShown('en', 'en', 'My settings', 'en');
     expect(api.saveAccountLocale).not.toHaveBeenCalled();
   });
 
@@ -203,7 +203,7 @@ describe('a sign-in while the Chinese dictionary loads', () => {
     await waitFor(() =>
       expect(api.saveAccountLocale).toHaveBeenCalledWith('zh-CN', '2026-10-29T10:00:00.000Z'),
     );
-    expectShown('en', 'zh-CN', 'My Settings', 'en');
+    expectShown('en', 'zh-CN', 'My settings', 'en');
 
     await page.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');

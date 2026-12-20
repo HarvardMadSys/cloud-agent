@@ -179,7 +179,7 @@ describe('account menu', () => {
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'My Settings',
+      'My settings',
       'Appearance',
       'Language',
       'Help',
@@ -187,7 +187,7 @@ describe('account menu', () => {
       'Switch account',
       'Log out',
     ]);
-    const settings = within(menu).getByRole('menuitem', { name: 'My Settings' });
+    const settings = within(menu).getByRole('menuitem', { name: 'My settings' });
     expect(settings).toHaveAttribute('href', '/settings/my-settings');
     expect(settings).toHaveAttribute('aria-current', 'page');
     expect(document.activeElement).toBe(settings);
@@ -207,7 +207,7 @@ describe('account menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((entry) => entry.textContent),
-    ).toEqual(['My Settings', 'Appearance', 'Language', 'About', 'Switch account', 'Log out']);
+    ).toEqual(['My settings', 'Appearance', 'Language', 'About', 'Switch account', 'Log out']);
     expect(menu.querySelector('a[href=""]')).toBeNull();
   });
 
@@ -255,7 +255,7 @@ describe('account menu', () => {
     await openMenu();
     const help = submenu('Help');
 
-    const docs = within(help).getByRole('menuitem', { name: 'Acme Docs' });
+    const docs = within(help).getByRole('menuitem', { name: 'Acme docs' });
     expect(docs).toHaveAttribute('href', 'https://docs.acme.example/agents');
     expect(docs).toHaveAttribute('target', '_blank');
     expect(docs).toHaveAttribute('rel', 'noopener noreferrer');
@@ -273,7 +273,7 @@ describe('account menu', () => {
     await openMenu();
     const help = submenu('Help');
 
-    expect(within(help).queryByRole('menuitem', { name: /Docs/ })).not.toBeInTheDocument();
+    expect(within(help).queryByRole('menuitem', { name: /docs/ })).not.toBeInTheDocument();
     expect(within(help).getByRole('menuitem', { name: 'Contact us' })).toHaveAttribute(
       'target',
       '_blank',
@@ -283,7 +283,7 @@ describe('account menu', () => {
     renderMenu({ appName: 'Acme Cloud Agent', docsUrl: 'https://docs.acme.example/' });
     await openMenu();
     expect(
-      within(submenu('Help')).getByRole('menuitem', { name: 'Acme Cloud Agent Docs' }),
+      within(submenu('Help')).getByRole('menuitem', { name: 'Acme Cloud Agent docs' }),
     ).toBeInTheDocument();
   });
 
@@ -302,7 +302,7 @@ describe('account menu', () => {
     const help = submenu('Help');
     expect(help).toHaveStyle({ width: 'max-content', minWidth: '216px', maxWidth: '360px' });
     expect(
-      within(help).getByRole('menuitem', { name: 'FreeInference Cloud Agent Docs' }),
+      within(help).getByRole('menuitem', { name: 'FreeInference Cloud Agent docs' }),
     ).toBeInTheDocument();
   });
 
@@ -325,7 +325,7 @@ describe('account menu', () => {
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(document.activeElement).toBe(
-      within(menu).getByRole('menuitem', { name: 'My Settings' }),
+      within(menu).getByRole('menuitem', { name: 'My settings' }),
     );
 
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -355,10 +355,10 @@ describe('account menu', () => {
     fireEvent.click(trigger, { detail: 1 });
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(menu).toHaveFocus();
-    expect(within(menu).getByRole('menuitem', { name: 'My Settings' })).not.toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'My settings' })).not.toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(within(menu).getByRole('menuitem', { name: 'My Settings' })).toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'My settings' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(trigger).toHaveFocus();
 
@@ -381,7 +381,7 @@ describe('account menu', () => {
     expect(document.activeElement).toBe(within(panel).getByRole('menuitemradio', { name: 'Dark' }));
 
     // Passing over another parent opens it without taking the focus.
-    const settings = within(menu).getByRole('menuitem', { name: 'My Settings' });
+    const settings = within(menu).getByRole('menuitem', { name: 'My settings' });
     settings.focus();
     fireEvent.pointerEnter(within(menu).getByRole('menuitem', { name: 'Language' }));
     expect(screen.getByRole('menu', { name: 'Language' })).toBeInTheDocument();

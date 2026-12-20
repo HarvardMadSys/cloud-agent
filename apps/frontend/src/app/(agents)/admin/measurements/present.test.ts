@@ -252,7 +252,7 @@ describe('outcome and completeness', () => {
     expect(reasons.join('\n')).toMatch(/sandbox_manager:call-1/);
     expect(reasons.join('\n')).toMatch(/sandbox_manager:call-2:sandbox.start/);
     expect(reasons.join('\n')).toMatch(/never reported: Sandbox Manager/);
-    expect(reasons.join('\n')).toMatch(/2 span\(s\) were dropped/);
+    expect(reasons.join('\n')).toMatch(/2 spans were dropped/);
   });
 });
 

@@ -5,7 +5,7 @@
 // exists only where the record carried or bracketed one.
 
 export const commandExecutionsEn = {
-  'executions.title': 'Command Executions',
+  'executions.title': 'Command executions',
   'executions.search': 'Filter commands…',
   'executions.searchLabel': 'Filter commands by text, working directory or program',
   'executions.programSearch': 'Filter programs…',

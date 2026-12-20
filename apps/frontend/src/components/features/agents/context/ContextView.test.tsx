@@ -362,7 +362,7 @@ function card(title: string): HTMLElement {
 }
 
 function trendGroup(): HTMLElement {
-  return screen.getByRole('group', { name: /Context of \d+ columns/ });
+  return screen.getByRole('group', { name: /Context chart\. Columns: \d+\./ });
 }
 
 function strip(): HTMLElement {
@@ -382,13 +382,13 @@ const OLD_HEADINGS = [
 describe('ContextView', () => {
   it('reads top to bottom: counts, tokens and time, window and trend, browser, events', async () => {
     show();
-    await screen.findByText('Context Browser');
+    await screen.findByText('Context browser');
     const order = [
-      'Token Stats',
-      'Timing Stats',
+      'Token stats',
+      'Timing stats',
       'Latest observed request',
-      'Context Trend',
-      'Context Browser',
+      'Context trend',
+      'Context browser',
       'Context events',
     ].map((name) => screen.getByRole('heading', { name }));
     for (let i = 1; i < order.length; i += 1) {
@@ -477,8 +477,8 @@ describe('ContextView', () => {
 
   it('marks only reported compactions on the trend, and calls a later drop a drop', async () => {
     show();
-    await screen.findByText('Context Browser');
-    const trend = card('Context Trend');
+    await screen.findByText('Context browser');
+    const trend = card('Context trend');
     // One reported compaction, one marker, at request 3; request 4's drop has none.
     expect(trend.querySelectorAll('path.fill-rose-400')).toHaveLength(1);
     expect(within(strip()).getByText('Request 4 · run 2 · 2k')).toBeInTheDocument();
@@ -512,7 +512,7 @@ describe('ContextView', () => {
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Show in trend' }));
     expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 3 · run 2'),
+      await within(card('Context browser')).findByText('Request 3 · run 2'),
     ).toBeInTheDocument();
     expect(card('Selected request')).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Open step' }));
@@ -557,7 +557,7 @@ describe('ContextView', () => {
     // The browser's composition is not the subject here; its reply is absent.
     vi.mocked(getRequestComposition).mockResolvedValue(null);
     show();
-    const trend = await vi.waitFor(() => card('Context Trend'));
+    const trend = await vi.waitFor(() => card('Context trend'));
     fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     const events = card('Context events');
@@ -569,19 +569,22 @@ describe('ContextView', () => {
     const strip = within(trend).getByRole('group', { name: 'Request details' });
     expect(within(strip).getByText('Request 5 · run 3 · 1k')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 5 · run 3'),
+      await within(card('Context browser')).findByText('Request 5 · run 3'),
     ).toBeInTheDocument();
     // Arrow keys move turn columns from the containing turn, not from the end.
-    fireEvent.keyDown(within(trend).getByRole('group', { name: /Context of 130 columns/ }), {
-      key: 'ArrowRight',
-    });
+    fireEvent.keyDown(
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
+      {
+        key: 'ArrowRight',
+      },
+    );
     expect(within(strip).getByText('Request 8 · run 4 · 1.1k')).toBeInTheDocument();
   });
 
   it('opens the selected request’s step and turn from the strip under the trend', async () => {
     const { onOpenPoint, onOpenTurn } = show();
-    await screen.findByText('Context Browser');
-    const trend = card('Context Trend');
+    await screen.findByText('Context browser');
+    const trend = card('Context trend');
     expect(trend).toContainElement(strip());
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 503 });
@@ -623,7 +626,7 @@ describe('ContextView', () => {
 
   it('reads the composition of the selected request, the newest by default', async () => {
     show();
-    expect(await screen.findByText('Context Browser')).toBeInTheDocument();
+    expect(await screen.findByText('Context browser')).toBeInTheDocument();
     expect(await screen.findByText('Request 4 · run 2')).toBeInTheDocument();
     // The newest request, and the one before it for the change by item.
     expect(getRequestComposition).toHaveBeenCalledWith('j2', 503, expect.anything());

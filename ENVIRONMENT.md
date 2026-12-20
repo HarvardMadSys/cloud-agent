@@ -716,7 +716,7 @@ environment, for standalone development.
 | `AGENT_WEB_ORG_NAME` | Optional organisation name beside the product name and above the home page headline. Empty hides it. |
 | `AGENT_WEB_ORG_URL` | Link target for `AGENT_WEB_ORG_NAME`. |
 | `AGENT_WEB_STATUS_URL` | Status page, opened in a new tab from the header. Empty hides the link. |
-| `AGENT_WEB_DOCS_URL` | The deployment's user documentation, opened in a new tab from Help in the account menu and from the My Settings page. Empty hides the link. |
+| `AGENT_WEB_DOCS_URL` | The deployment's user documentation, opened in a new tab from Help in the account menu and from the My settings page. Empty hides the link. |
 | `AGENT_WEB_CONTACT_URL` | Where users reach the deployment's operators: an http(s) support page, or `mailto:` and a single address (no `?subject=` or other fields). Shown as Contact us under Help in the account menu. Empty hides the link. |
 | `AGENT_WEB_DEPLOYED_AT` | ISO timestamp with a timezone, shown as the deployment date under About in the account menu and in the footer of the public pages. The control-plane deploy script sets the activation time in UTC and records it in `.deployed-at` after successful health checks; redeploying the same release keeps it. When starting Compose by hand, supply the real deployment time. Empty shows `Not available`. |
 

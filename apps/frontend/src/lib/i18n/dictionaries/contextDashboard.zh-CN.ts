@@ -68,7 +68,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.noBlocks': '只有 Claude Code 的流带分块计时，从这个版本起才有。',
   'dashboard.timing.strip': '按顺序排列的执行时间',
   'dashboard.timing.stripBounded': '只画出最长的若干段，较短的已省略。',
-  'dashboard.timing.counts': '{executions} 次执行 · {tools} 次工具调用。',
+  'dashboard.timing.counts': '{executions} · {tools}。',
   'dashboard.timing.unpaired': '{count} 次调用没有结果，也就没有时长。',
   'dashboard.timing.activeNote':
     '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每轮开始算到结束。',

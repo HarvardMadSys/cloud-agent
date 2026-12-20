@@ -511,7 +511,7 @@ for (const theme of ['light', 'dark']) {
 
     const account = page.getByRole('button', { name: /^Account menu/ }).first();
     const menu = page.getByRole('menu', { name: 'Account menu', exact: true });
-    const settings = menu.getByRole('menuitem', { name: 'My Settings', exact: true });
+    const settings = menu.getByRole('menuitem', { name: 'My settings', exact: true });
     const background = () =>
       settings.evaluate((element) => getComputedStyle(element).backgroundColor);
 

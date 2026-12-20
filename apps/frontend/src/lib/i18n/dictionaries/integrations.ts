@@ -5,7 +5,7 @@
 // language.
 
 export const integrationsEn = {
-  'integrations.sourceControl': 'Source Control',
+  'integrations.sourceControl': 'Source control',
   'integrations.githubDescription':
     'Connect GitHub for tasks on your repositories and enhanced codebase context',
   'integrations.gitlabDescription': 'Tasks and merge requests on GitLab are not supported yet.',

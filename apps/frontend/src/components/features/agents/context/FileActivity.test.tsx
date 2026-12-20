@@ -233,7 +233,7 @@ describe('FileActivity', () => {
 
     // The section says which bounded window the totals describe; the long
     // explanation is available on hover, not printed in the panel.
-    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
+    expect(screen.getByText('Events scanned: 40')).toBeInTheDocument();
     const detail = screen.getByTitle(
       /Recorded events scanned: 40\. Runs: 2\. Attempts: 2\. Net Git diff is not read here\./,
     );

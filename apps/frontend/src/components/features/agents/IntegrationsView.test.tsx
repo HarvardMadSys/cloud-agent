@@ -243,7 +243,7 @@ describe('IntegrationsView', () => {
   });
   it('keeps profile and notifications in My Settings', async () => {
     render(<MySettingsView />);
-    expect(screen.getByRole('heading', { level: 1, name: 'My Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My settings' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.queryByText('Integrations & MCP')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();

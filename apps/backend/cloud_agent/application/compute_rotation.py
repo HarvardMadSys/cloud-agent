@@ -870,7 +870,8 @@ class ComputeRotation:
                 operation,
                 "waiting",
                 "draining",
-                f"New work is paused; waiting for {running} running turn(s) to finish.",
+                f"New work is paused; waiting for {running} running "
+                f"{'turn' if running == 1 else 'turns'} to finish.",
                 retry=15,
             )
             return False
