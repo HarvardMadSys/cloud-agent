@@ -120,25 +120,47 @@ function hasRunActions(job: AgentJob): boolean {
   return job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
 }
 
-/** A settled turn's actions, in the order every turn's footer shows them. */
+/** Says that the Git view and the download show the workspace now, not as this turn left it. */
+function WorkspaceNowNote({ id }: { id: string }) {
+  const t = useT();
+  return (
+    <p id={id} className="text-[11px] text-muted">
+      {t('outcome.workspaceNow')}
+    </p>
+  );
+}
+
+/**
+ * A settled turn's actions, in the order every turn's footer shows them. When
+ * a later turn exists (the page shows an earlier turn at its own URL), the
+ * Git view and download carry the note `StoredTurnActions` gives them.
+ */
 function RunActions({
   job,
   onOpenDiff,
   onReview,
   onWatchPr,
+  laterTurn,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
+  laterTurn: boolean;
 }) {
   const t = useT();
+  const noteId = useId();
   const prUrl = turnPullRequestUrl(job);
+  const changes = job.diffFiles.length > 0;
+  const download = offersDownload(job);
+  const note = laterTurn && (changes || download);
   return (
     <>
-      {job.diffFiles.length > 0 ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
+      {changes ? (
+        <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={note ? noteId : undefined} />
+      ) : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
-      {offersDownload(job) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
+      {download ? <WorkspaceDownloadButton jobId={job.id} /> : null}
       {prUrl ? (
         <>
           <a
@@ -153,6 +175,7 @@ function RunActions({
           <WatchPullRequestButton onWatchPr={onWatchPr} />
         </>
       ) : null}
+      {note ? <WorkspaceNowNote id={noteId} /> : null}
     </>
   );
 }
@@ -176,15 +199,12 @@ export function StoredTurnActions({
   download: boolean;
   onOpenDiff: () => void;
 }) {
-  const t = useT();
   const noteId = useId();
   return (
     <>
       {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={noteId} /> : null}
       {download ? <WorkspaceDownloadButton jobId={jobId} /> : null}
-      <p id={noteId} className="text-[11px] text-muted">
-        {t('outcome.workspaceNow')}
-      </p>
+      <WorkspaceNowNote id={noteId} />
     </>
   );
 }
@@ -355,6 +375,7 @@ export function OutcomeCard({
   firstRun = false,
   status,
   onOpenRun,
+  laterTurn = false,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
@@ -367,6 +388,8 @@ export function OutcomeCard({
   status?: ReactNode;
   /** Opens the inspector's Run details on this turn. */
   onOpenRun?: () => void;
+  /** A later turn exists, so the workspace may have changed since this one. */
+  laterTurn?: boolean;
 }) {
   const settled = job.state !== 'running' && job.state !== 'queued';
   // A pull request is reviewed or watched from a turn that finished; a turn
@@ -385,6 +408,7 @@ export function OutcomeCard({
               onOpenDiff={onOpenDiff}
               onReview={successful ? onReview : undefined}
               onWatchPr={successful ? onWatchPr : undefined}
+              laterTurn={laterTurn}
             />
           ) : undefined
         }

@@ -206,6 +206,7 @@ export function JobTranscript({
   onWatchPr,
   signIn,
   inPane,
+  laterTurn,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -232,6 +233,8 @@ export function JobTranscript({
   signIn?: OutcomeSignIn;
   /** The shown turn's rows the subagent pane shows instead, while it is open. */
   inPane?: (event: AgentEvent) => boolean;
+  /** The page shows an earlier turn at its own URL: the conversation has a later one. */
+  laterTurn: boolean;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -467,6 +470,7 @@ export function JobTranscript({
           onReview={onReview}
           onWatchPr={onWatchPr}
           signIn={signIn}
+          laterTurn={laterTurn}
           // The inspector's Run details open on the turn the reader is
           // looking at, which is this one.
           onOpenRun={() => openRun(job.id, job.turnNo)}

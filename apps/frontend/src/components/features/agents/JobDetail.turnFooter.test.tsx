@@ -140,13 +140,20 @@ function toolCall(job: AgentJobApi, seq: number): AgentThreadEventApi {
   };
 }
 
-/** A conversation of two turns whose workspace has a change, as the page receives it. */
+/**
+ * A conversation of two turns whose workspace has a change, as the page
+ * receives it: opened at its newest turn, or at the earlier one's own URL.
+ */
 function conversation(
   newest: Partial<AgentJobApi> = {},
-  { calls = 0, earlier = {} }: { calls?: number; earlier?: Partial<AgentJobApi> } = {},
+  {
+    calls = 0,
+    earlier = {},
+    openAt = 'newest',
+  }: { calls?: number; earlier?: Partial<AgentJobApi>; openAt?: 'earlier' | 'newest' } = {},
 ) {
   const jobs = [rawJob('earlier-turn', 1, earlier), rawJob('newest-turn', 2, newest)];
-  const current = jobs[1];
+  const current = openAt === 'earlier' ? jobs[0] : jobs[1];
   const events = Array.from({ length: calls }, (_, index) => toolCall(current, index + 1));
   const thread: AgentThreadApi = {
     thread_id: 'footer-thread',
@@ -322,6 +329,16 @@ describe('the footer every turn ends with', () => {
     expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
     expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+  });
+
+  it('says an earlier turn opened at its own URL shows the workspace as it is now', () => {
+    render(<JobDetail {...conversation({}, { openAt: 'earlier' })} />);
+    expect(document.querySelector('[data-block-key="newest-turn:footer"]')).toBeNull();
+    const footer = footerOf('earlier-turn');
+    expect(
+      within(footer).getByRole('button', { name: 'View changes' }),
+    ).toHaveAccessibleDescription(WORKSPACE_NOW);
+    expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
   });
 
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {

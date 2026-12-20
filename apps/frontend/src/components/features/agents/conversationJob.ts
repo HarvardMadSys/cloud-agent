@@ -7,6 +7,11 @@ export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined
     undefined,
   );
 }
+/** The conversation's newest turn when it is later than `turnNo`, as on an earlier turn's URL. */
+export function laterTurn(jobs: readonly AgentJobApi[], turnNo: number): AgentJobApi | undefined {
+  const newest = latestJob(jobs);
+  return newest && newest.turn_no > turnNo ? newest : undefined;
+}
 export function isActiveJobState(state: string | undefined): boolean {
   return state === 'queued' || state === 'running';
 }

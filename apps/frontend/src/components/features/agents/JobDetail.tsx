@@ -40,7 +40,7 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { hasLiveWork } from './goal/liveWork';
@@ -156,8 +156,7 @@ export function JobDetail({
   const [readingFiles, setReadingFiles] = useState(false);
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
-  const newestTurn = latestJob(threadJobs);
-  const parentTurn = newestTurn && newestTurn.turn_no > job.turnNo ? newestTurn : undefined;
+  const parentTurn = laterTurn(threadJobs, job.turnNo);
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -712,6 +711,7 @@ export function JobDetail({
                     onWatchPr={canWatchPr ? () => void watchPr() : undefined}
                     signIn={signInAgain.outcome}
                     inPane={subagentPane.inPane}
+                    laterTurn={parentTurn !== undefined}
                   />
                 </SubagentLinks.Provider>
               )}
