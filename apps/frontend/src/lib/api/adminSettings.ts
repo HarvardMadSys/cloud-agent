@@ -1,7 +1,7 @@
 import { config } from '@/config/env';
-import { APIError } from '@/lib/utils/errors';
 
 import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
+import { jsonOrThrowKeeping } from './request';
 
 const SETTINGS = '/admin/agent/settings';
 
@@ -75,23 +75,11 @@ export async function getAgentAdminSettings(
  * `invalid_setting` refusal carries its key as `setting`, which the shared
  * parser drops; it is kept as the error's `details.setting`.
  */
-async function settingsJson<T>(resp: Response): Promise<T> {
-  if (resp.ok) return resp.json() as Promise<T>;
-  let setting: unknown;
-  try {
-    const body = (await resp.clone().json()) as { detail?: { error?: { setting?: unknown } } };
-    setting = body?.detail?.error?.setting;
-  } catch {
-    // Not JSON: jsonOrThrow classifies it by status.
-  }
-  try {
-    return await jsonOrThrow<T>(resp);
-  } catch (cause) {
-    if (cause instanceof APIError && typeof setting === 'string') {
-      cause.details = { ...cause.details, setting };
-    }
-    throw cause;
-  }
+function settingsJson<T>(resp: Response): Promise<T> {
+  return jsonOrThrowKeeping<T, { detail?: { error?: { setting?: unknown } } }>(resp, (body) => {
+    const setting = body?.detail?.error?.setting;
+    return typeof setting === 'string' ? { setting } : undefined;
+  });
 }
 
 /**

@@ -3,6 +3,7 @@
 import { config } from '@/config/env';
 
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson, jsonRequest } from './request';
 
 const ROOT = '/admin/agent';
 
@@ -244,19 +245,13 @@ export interface RetirementImpact {
   blocked_reasons: BlockedReason[];
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return jsonOrThrow<T>(
-    await fetchWithAuth(config.apiBase, `${ROOT}${path}`, { signal, cache: 'no-store' }),
-  );
+function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return getJson<T>(`${ROOT}${path}`, signal);
 }
 
 async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
   return jsonOrThrow<T>(
-    await fetchWithAuth(config.apiBase, `${ROOT}${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
+    await fetchWithAuth(config.apiBase, `${ROOT}${path}`, jsonRequest(method, body)),
   );
 }
 

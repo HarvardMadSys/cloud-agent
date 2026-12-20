@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { expectOk } from '../request';
 import { config } from '@/config/env';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { worded } from '@/lib/utils/errors';
@@ -144,7 +145,7 @@ export async function disconnectAgentIntegration(
     `/v1/agent/integrations/${provider}/connections/${encodeURIComponent(connectionId)}`,
     { method: 'DELETE' },
   );
-  if (!resp.ok) await jsonOrThrow(resp);
+  await expectOk(resp);
 }
 
 export interface RepoBranchesApi {

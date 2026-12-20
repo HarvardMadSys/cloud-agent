@@ -1,6 +1,4 @@
-import { config } from '@/config/env';
-
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson } from './request';
 
 /** Someone a team page names: their profile name, else their account email. */
 export interface AdminTeamPerson {
@@ -71,10 +69,6 @@ interface AdminTeamAuditPage {
 
 export type AdminTeamStateFilter = 'active' | 'deleted' | 'all';
 
-async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return jsonOrThrow<T>(await fetchWithAuth(config.apiBase, path, { signal, cache: 'no-store' }));
-}
-
 /**
  * Teams newest first; `q` matches part of a name, a team id, or a member's user id.
  * `before` is the last team a previous page showed: the page starts after it, so
@@ -88,11 +82,11 @@ export function listAdminTeams(
   if (filters.q?.trim()) params.set('q', filters.q.trim());
   if (filters.state) params.set('state', filters.state);
   if (filters.before) params.set('before', filters.before);
-  return read(`/admin/agent/teams${params.size ? `?${params}` : ''}`, signal);
+  return getJson(`/admin/agent/teams${params.size ? `?${params}` : ''}`, signal);
 }
 
 export function getAdminTeam(teamId: string, signal?: AbortSignal): Promise<AdminTeamDetail> {
-  return read(`/admin/agent/teams/${encodeURIComponent(teamId)}`, signal);
+  return getJson(`/admin/agent/teams/${encodeURIComponent(teamId)}`, signal);
 }
 
 export function listAdminTeamAudit(
@@ -101,7 +95,7 @@ export function listAdminTeamAudit(
   signal?: AbortSignal,
 ): Promise<AdminTeamAuditPage> {
   const suffix = before === null ? '' : `?before=${before}`;
-  return read(`/admin/agent/teams/${encodeURIComponent(teamId)}/audit-events${suffix}`, signal);
+  return getJson(`/admin/agent/teams/${encodeURIComponent(teamId)}/audit-events${suffix}`, signal);
 }
 
 /** What an admin page calls someone who has no name: never their bare id. */

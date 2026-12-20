@@ -16,6 +16,7 @@
 
 import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk } from './request';
 
 export interface AttachmentApi {
   id: number;
@@ -76,5 +77,5 @@ export async function deleteAttachment(
     method: 'DELETE',
     ...(options.keepalive ? { keepalive: true } : {}),
   });
-  if (!response.ok) await jsonOrThrow(response);
+  await expectOk(response);
 }

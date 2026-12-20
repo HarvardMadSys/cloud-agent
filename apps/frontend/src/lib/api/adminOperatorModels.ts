@@ -3,6 +3,7 @@ import { config } from '@/config/env';
 import type { ProvidedModelNoteApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { connectionJson, type ModelStatus } from './modelConnections';
+import { expectOk, jsonRequest } from './request';
 
 // Models the deployment provides, as an administrator sets them up.
 //
@@ -122,14 +123,6 @@ function path(id: string, suffix = '') {
   return `${ROOT}/${encodeURIComponent(id)}${suffix}`;
 }
 
-function json(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
-
-async function done(response: Response): Promise<void> {
-  if (!response.ok) await jsonOrThrow(response);
-}
-
 export async function listOperatorModelConnections(
   signal?: AbortSignal,
 ): Promise<OperatorModelConnectionList> {
@@ -144,7 +137,7 @@ export async function listOperatorModelConnections(
 export async function createOperatorModelConnection(
   input: OperatorModelConnectionCreate,
 ): Promise<OperatorModelConnection> {
-  return connectionJson(await fetchWithAuth(config.apiBase, ROOT, json('POST', input)));
+  return connectionJson(await fetchWithAuth(config.apiBase, ROOT, jsonRequest('POST', input)));
 }
 
 /**
@@ -155,7 +148,9 @@ export async function updateOperatorModelConnection(
   id: string,
   changes: OperatorModelConnectionUpdate,
 ): Promise<OperatorModelConnection> {
-  return connectionJson(await fetchWithAuth(config.apiBase, path(id), json('PATCH', changes)));
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id), jsonRequest('PATCH', changes)),
+  );
 }
 
 /**
@@ -177,12 +172,12 @@ export async function setOperatorModelNotes(
   notes: Record<string, ProvidedModelNoteApi>,
 ): Promise<OperatorModelConnection> {
   return connectionJson(
-    await fetchWithAuth(config.apiBase, path(id, '/model-notes'), json('PUT', { notes })),
+    await fetchWithAuth(config.apiBase, path(id, '/model-notes'), jsonRequest('PUT', { notes })),
   );
 }
 
 export async function deleteOperatorModelConnection(id: string): Promise<void> {
-  await done(await fetchWithAuth(config.apiBase, path(id), { method: 'DELETE' }));
+  await expectOk(await fetchWithAuth(config.apiBase, path(id), { method: 'DELETE' }));
 }
 
 /**

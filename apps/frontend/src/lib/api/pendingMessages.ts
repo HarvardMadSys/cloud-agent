@@ -15,7 +15,8 @@
 //    control plane recognises a resend and answers with what the first send
 //    made — the turn, or the waiting message — rather than queueing a second.
 
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { fetchWithAuth } from './client';
+import { jsonOrThrowKeeping } from './request';
 import type { AgentJobApi } from './agents';
 import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
@@ -125,23 +126,11 @@ export function conflictCurrent(cause: unknown): PendingMessageApi | null {
  * A conflict's `current` row is what lets the card show what won, and the
  * shared error parser keeps only the type and the message.
  */
-async function queueJson<T>(resp: Response): Promise<T> {
-  if (resp.ok) return resp.json() as Promise<T>;
-  let current: unknown = null;
-  try {
-    const body = (await resp.clone().json()) as { detail?: { error?: { current?: unknown } } };
-    current = body?.detail?.error?.current ?? null;
-  } catch {
-    // Not JSON: jsonOrThrow classifies it by status.
-  }
-  try {
-    return await jsonOrThrow<T>(resp);
-  } catch (cause) {
-    if (cause instanceof APIError && current) {
-      cause.details = { ...(cause.details ?? {}), current };
-    }
-    throw cause;
-  }
+function queueJson<T>(resp: Response): Promise<T> {
+  return jsonOrThrowKeeping<T, { detail?: { error?: { current?: unknown } } }>(resp, (body) => {
+    const current = body?.detail?.error?.current;
+    return current ? { current } : undefined;
+  });
 }
 
 /**

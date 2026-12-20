@@ -6,6 +6,7 @@
 
 import { agentApiBase } from '@/config/env';
 import { jsonOrThrow, safeFetch } from './client';
+import { expectOk } from './request';
 import type { AccountIdentity, WaitlistEntry } from './accounts';
 import { APIError } from '@/lib/utils/errors';
 
@@ -60,5 +61,5 @@ export async function endSession(): Promise<void> {
     method: 'POST',
     credentials: 'include',
   });
-  if (!resp.ok) await jsonOrThrow(resp);
+  await expectOk(resp);
 }
