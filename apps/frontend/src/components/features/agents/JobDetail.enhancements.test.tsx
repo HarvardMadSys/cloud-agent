@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/pendingMessages';
 
 import { JobDetail } from './JobDetail';
+import { forgetRememberedDefaults } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -138,6 +139,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   localStorage.clear();
+  forgetRememberedDefaults();
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.mocked(getAgentConfig).mockResolvedValue(

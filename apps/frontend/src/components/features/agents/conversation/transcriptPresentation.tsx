@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import {
@@ -87,8 +87,19 @@ function writeStored(key: string, mode: TranscriptPresentation | null) {
   }
 }
 
+/**
+ * The default chosen in this page's life, by default key. It stands in when
+ * storage is blocked, so a level chosen in one task still reaches the next.
+ */
+const rememberedDefaults = new Map<string, TranscriptPresentation>();
+
+/** Forgets the defaults kept in memory; tests call this between cases. */
+export const forgetRememberedDefaults = () => rememberedDefaults.clear();
+
 function readState(defaultKey: string | null, taskKey: string | null) {
-  const defaultMode = (defaultKey ? readStored(defaultKey) : null) ?? 'standard';
+  const defaultMode =
+    (defaultKey ? (readStored(defaultKey) ?? rememberedDefaults.get(defaultKey)) : null) ??
+    'standard';
   const own = taskKey ? readStored(taskKey) : null;
   return { mode: own ?? defaultMode, defaultMode, taskOnly: own !== null };
 }
@@ -112,7 +123,8 @@ export function useTranscriptPresentation(userId: string | undefined, threadId: 
   const latest = useRef(current);
   latest.current = current;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Before the first paint, so the task never shows Standard and then the stored level.
     const read = () => setSaved({ key: taskKey, state: readState(defaultKey, taskKey) });
     read();
     const onStorage = (event: StorageEvent) => {
@@ -129,6 +141,7 @@ export function useTranscriptPresentation(userId: string | undefined, threadId: 
       const before = latest.current;
       const after = nextPresentation(before, change);
       if (defaultKey && after.defaultMode !== before.defaultMode) {
+        rememberedDefaults.set(defaultKey, after.defaultMode);
         writeStored(defaultKey, after.defaultMode);
       }
       if (taskKey && ownMode(after) !== ownMode(before)) writeStored(taskKey, ownMode(after));

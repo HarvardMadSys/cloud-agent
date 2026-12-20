@@ -5,13 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TranscriptPresentationControl,
   changesMode,
+  forgetRememberedDefaults,
   transcriptPresentationDefaultKey,
   transcriptPresentationTaskKey,
   useTranscriptPresentation,
   type TranscriptPresentationState,
 } from './transcriptPresentation';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  forgetRememberedDefaults();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -239,6 +243,19 @@ describe('a task without its own level follows the default', () => {
     });
     act(() => result.current[1]({ mode: 'detailed' }));
     expect(result.current[0]).toEqual(state('detailed', 'detailed', false));
+  });
+
+  it('carries the default to the next task when storage blocks writes', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const { result, rerender } = renderHook(
+      ({ thread }) => useTranscriptPresentation('alice', thread),
+      { initialProps: { thread: 'a' } },
+    );
+    act(() => result.current[1]({ mode: 'compact' }));
+    rerender({ thread: 'b' });
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
   });
 
   it('holds the reading position only when the shown level changes', () => {
