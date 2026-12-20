@@ -515,7 +515,12 @@ class ComputeReconciler:
                     else "Resource state changed; inspect the operation before retrying."
                 ),
                 result={
-                    **({"external_pending": False} if pre_submit else {}),
+                    # An earlier create still unresolved may yet land: its hold stays.
+                    **(
+                        {"external_pending": False}
+                        if pre_submit and not operation.get("result", {}).get("unresolved_creates")
+                        else {}
+                    ),
                     "blocked_reasons": [
                         {
                             "code": str(code) if pre_submit else "resource_state_conflict",

@@ -165,3 +165,21 @@ async def test_an_identified_create_lifts_the_hold_its_sending_set(monkeypatch):
     )
     await h.reconciler.execute(h.operation)
     assert "unresolved_creates" not in h.operation["result"]
+
+
+@pytest.mark.asyncio
+async def test_a_resend_blocked_before_submission_keeps_the_earlier_creates_hold(monkeypatch):
+    h = recovering(monkeypatch)
+    h.allocation.update(autoscaling_owned=True, nodes=[], hosts=[], scope_complete=False)
+    await h.reconciler.execute(h.operation)
+    h.provider.recover_acquire.return_value = AcquisitionResolution(outcome="not_created")
+    h.repository.assert_autoscale_acquire_connections_verified.side_effect = ValueError(
+        "autoscaling_connection_unverified"
+    )
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["unresolved_creates"] == 1
+    assert h.operation["result"]["external_pending"] is True
+    assert not autoscaling_acquire_can_cancel(h.operation, h.allocation)
