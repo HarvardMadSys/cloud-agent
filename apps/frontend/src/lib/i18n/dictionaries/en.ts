@@ -722,8 +722,8 @@ export const en = {
   'temporaryWorkspace.option': 'Start from scratch',
   'temporaryWorkspace.optionHint':
     'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.',
-  'temporaryWorkspace.notice':
-    'Files stay in this task’s workspace and are not saved to GitHub. Download them before deleting the task.',
+  'temporaryWorkspace.deleteNotice':
+    'This task has no repository, so its files are only in its workspace and are deleted with it. Download them first to keep them.',
   'temporaryWorkspace.connect': 'Connect GitHub to use a repository',
   'temporaryWorkspace.download': 'Download workspace',
   'temporaryWorkspace.downloading': 'Preparing download…',

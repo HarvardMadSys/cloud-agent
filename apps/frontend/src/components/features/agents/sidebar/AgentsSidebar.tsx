@@ -15,7 +15,7 @@ import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { useAgentReads } from '../AgentReadProvider';
-import { ArchiveDeleteDialog, SESSION_ERROR_KEYS } from './ArchiveControls';
+import { ArchiveDeleteDialog, SESSION_ERROR_KEYS, scratchJobIds } from './ArchiveControls';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
@@ -965,11 +965,9 @@ export function AgentsSidebar({
       {active && pendingDelete ? (
         <ArchiveDeleteDialog
           count={1}
-          skipped={0}
           scope={t('archive.scopeSession', { title: pendingDelete.job.title })}
-          titles={[]}
           busy={deletingBusy}
-          limitExceeded={false}
+          scratchJobIds={scratchJobIds([pendingDelete.job])}
           error={deleteError}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDelete()}

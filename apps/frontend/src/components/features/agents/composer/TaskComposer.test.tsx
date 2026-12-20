@@ -114,6 +114,7 @@ vi.mock('@/lib/api/agents', () => ({
 
 // Leaving for GitHub is a real navigation; the test stands in for the browser.
 import { githubAccessUrl, leaveFor } from '../githubAccess';
+import { composerControl } from '@/test/runSettings';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -262,8 +263,9 @@ function repositoryOptions(dialog: HTMLElement) {
 }
 
 const TEMPORARY_OPTION = 'Start from scratch';
-const TEMPORARY_NOTICE =
-  'Files stay in this task’s workspace and are not saved to GitHub. Download them before deleting the task.';
+const TEMPORARY_HINT =
+  'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.';
+const DELETE_WARNING = /Download them (first|before)/;
 
 // Nobody connected, and a deployment App to connect to.
 function disconnected(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -623,9 +625,10 @@ describe('TaskComposer source-control onboarding', () => {
     const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
     expect(box).toBeEnabled();
     expect(box).toHaveAttribute('placeholder', expect.stringMatching(/^Describe a task, e\.g\. /));
-    // What a temporary workspace keeps is said under the picker, and to the box.
-    expect(screen.getByText(TEMPORARY_NOTICE)).toBeInTheDocument();
-    expect(box).toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
+    // The choice says where the files stay; the delete confirmation warns of losing them.
+    expect(await repositoryButton()).toHaveAccessibleDescription(TEMPORARY_HINT);
+    expect(screen.queryByText(DELETE_WARNING)).not.toBeInTheDocument();
+    expect(box).not.toHaveAccessibleDescription(expect.stringMatching(DELETE_WARNING));
     fireEvent.change(box, { target: { value: 'Plot the survey results' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
 
@@ -646,24 +649,21 @@ describe('TaskComposer source-control onboarding', () => {
     expect(listEnvironments).not.toHaveBeenCalled();
   });
 
-  // The line belongs to the choice: it comes with Start from scratch, every
-  // time, and goes when a repository is chosen instead.
-  it('says what a temporary workspace keeps only while one is chosen', async () => {
+  // The choice says what it keeps until a repository replaces it; no delete warning shows.
+  it('says what a temporary workspace keeps on its choice, and adds no line for it', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
 
     render(<TaskComposer />);
-    const box = await screen.findByRole('textbox', { name: 'What should the agent do?' });
-    expect(screen.queryByText(TEMPORARY_NOTICE)).not.toBeInTheDocument();
-
     fireEvent.click(await repositoryButton());
     const dialog = await screen.findByRole('dialog', { name: 'Repository' });
     fireEvent.click(within(dialog).getByRole('button', { name: TEMPORARY_OPTION }));
-    expect(await screen.findByText(TEMPORARY_NOTICE)).toBeInTheDocument();
-    expect(box).toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
+    await waitFor(async () =>
+      expect(await repositoryButton()).toHaveAccessibleDescription(TEMPORARY_HINT),
+    );
+    expect(screen.queryByText(DELETE_WARNING)).not.toBeInTheDocument();
 
     await chooseRepository();
-    expect(screen.queryByText(TEMPORARY_NOTICE)).not.toBeInTheDocument();
-    expect(box).not.toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
+    expect(await repositoryButton()).not.toHaveAccessibleDescription(TEMPORARY_HINT);
   });
 
   it('takes a trip to GitHub asked for elsewhere on the page, draft and all', async () => {
@@ -848,8 +848,8 @@ describe('TaskComposer source-control onboarding', () => {
       await screen.findByRole('button', { name: 'Repository: owner/new' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Fix the flaky test');
-    expect(screen.getByLabelText('Agent')).toHaveValue('codex');
-    expect(screen.getByLabelText('Model')).toHaveValue('model-b');
+    expect(composerControl('Agent')).toHaveValue('codex');
+    expect(composerControl('Model')).toHaveValue('model-b');
     expect(sessionStorage.getItem('agents.composer.draft')).toBeNull();
   });
 
@@ -1011,8 +1011,8 @@ describe('TaskComposer source-control onboarding', () => {
     await chooseRepository();
     expect(await repositoryButton()).toHaveAccessibleName('Repository: owner/repository');
     expect(screen.getByLabelText('Branch')).toHaveValue('dev');
-    expect(screen.getByLabelText('Agent')).toHaveValue('claude-code');
-    expect(screen.getByLabelText('Model')).toHaveValue('model-a');
+    expect(composerControl('Agent')).toHaveValue('claude-code');
+    expect(composerControl('Model')).toHaveValue('model-a');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).not.toBeDisabled();
 
@@ -1040,7 +1040,7 @@ describe('TaskComposer source-control onboarding', () => {
 
   /** Choose a model through the composer's themed picker, not a native select. */
   function chooseModel(value: string) {
-    fireEvent.click(screen.getByLabelText('Model'));
+    fireEvent.click(composerControl('Model'));
     fireEvent.click(screen.getByRole('option', { name: value }));
   }
 
@@ -1056,7 +1056,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     await chooseRepository();
     // Not the deployment's starting point, and not the first model in the list.
-    expect(screen.getByLabelText('Model')).toHaveValue('model-b');
+    expect(composerControl('Model')).toHaveValue('model-b');
 
     chooseModel('model-a');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix the flaky test' } });
@@ -1079,8 +1079,8 @@ describe('TaskComposer source-control onboarding', () => {
 
     await chooseRepository();
     // Not a guess: the resolved model stays named, marked unavailable, and Run waits.
-    expect(screen.getByLabelText('Model')).toHaveTextContent('retired-model (unavailable)');
-    expect(screen.getByLabelText('Model')).not.toHaveTextContent('model-a');
+    expect(composerControl('Model')).toHaveTextContent('retired-model (unavailable)');
+    expect(composerControl('Model')).not.toHaveTextContent('model-a');
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
 
@@ -1938,12 +1938,12 @@ describe('durable new-task drafts', () => {
     );
     const first = render(<TaskComposer />);
     await chooseRepository();
-    fireEvent.click(screen.getByLabelText('Model'));
+    fireEvent.click(composerControl('Model'));
     fireEvent.click(screen.getByRole('option', { name: 'model-b' }));
     first.unmount();
     render(<TaskComposer />);
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('model-b'));
+    await waitFor(() => expect(composerControl('Model')).toHaveValue('model-b'));
   });
 
   it('never saves the resolved model as a pick of its own', async () => {
@@ -1952,7 +1952,7 @@ describe('durable new-task drafts', () => {
     );
     const first = render(<TaskComposer />);
     await chooseRepository();
-    expect(screen.getByLabelText('Model')).toHaveValue('model-a');
+    expect(composerControl('Model')).toHaveValue('model-a');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep this text' } });
     first.unmount();
     // The owner then pins model-c in Settings: the draft kept no model of its own.
@@ -1961,7 +1961,7 @@ describe('durable new-task drafts', () => {
     );
     render(<TaskComposer />);
     expect(await screen.findByRole('textbox')).toHaveValue('Keep this text');
-    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('model-c'));
+    await waitFor(() => expect(composerControl('Model')).toHaveValue('model-c'));
   });
 
   it('does not navigate another account after an earlier account submission resolves', async () => {
@@ -2116,13 +2116,13 @@ describe('TaskComposer plugins', () => {
     const box = await screen.findByRole('textbox');
     await selectPlugin();
     fireEvent.change(box, { target: { value: 'Review' } });
-    fireEvent.click(screen.getByLabelText('Agent'));
+    fireEvent.click(composerControl('Agent'));
     fireEvent.click(screen.getByRole('option', { name: 'pi' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Selected plugins do not match pi');
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(createAgentJob).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByLabelText('Agent'));
+    fireEvent.click(composerControl('Agent'));
     fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await runWhenReady();
@@ -2152,7 +2152,7 @@ describe('TaskComposer plugins', () => {
     const box = await screen.findByRole('textbox');
     await selectPlugin();
     fireEvent.change(box, { target: { value: '/goal Review the change' } });
-    fireEvent.click(screen.getByLabelText('Agent'));
+    fireEvent.click(composerControl('Agent'));
     fireEvent.click(screen.getByRole('option', { name: 'pi' }));
     expect(screen.getByRole('alert')).toHaveTextContent('pi does not support plugins');
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();

@@ -3,9 +3,10 @@ import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
 // The new-task composer's two rows of controls under the task box: where the
-// task runs, then how it runs and Run. Long names must wrap the rows by the
+// task runs, then how it runs and Run. Long names must wrap or truncate by the
 // composer's own width rather than scroll sideways or slide under Run, which
-// once left the model clipped and reasoning out of sight.
+// once left the model clipped and reasoning out of sight. The agent, model and
+// reasoning level share one chip whose panel holds their pickers.
 
 const connection = `mconn_${'e'.repeat(32)}`;
 const repo = 'an-organization-with-a-long-name/a-repository-name-long-enough-to-truncate';
@@ -87,9 +88,12 @@ async function expectLaidOut(page: Page) {
   }
   const find = (pattern: RegExp) => boxes.find((box) => pattern.test(box.name))!;
   // Where first, then how: the repository row sits above the run row.
-  expect(find(/^Repository:/).bottom).toBeLessThanOrEqual(find(/^Agent$/).top);
-  expect(find(/^Branch$/).bottom).toBeLessThanOrEqual(find(/^Model$/).top);
+  const how = find(/^Agent, model and reasoning$/);
+  expect(find(/^Repository:/).bottom).toBeLessThanOrEqual(how.top);
+  expect(find(/^Branch$/).bottom).toBeLessThanOrEqual(how.top);
 }
+
+const chipName = 'Agent, model and reasoning';
 
 for (const width of [1280, 768, 390, 320]) {
   test(`composer controls wrap without overflow at ${width}px`, async ({ page }) => {
@@ -104,15 +108,24 @@ for (const width of [1280, 768, 390, 320]) {
       'value',
       branch,
     );
-    const agent = page.getByRole('button', { name: 'Agent', exact: true });
+    const chip = page.getByRole('button', { name: chipName });
+    await expect(chip).toHaveAccessibleDescription(new RegExp(`^Claude Code · ${model}`));
+    await expectLaidOut(page);
+    await expect(page.getByRole('button', { name: /^Run/ })).toBeInViewport({ ratio: 1 });
+
+    await chip.click();
+    const settings = page.getByRole('dialog', { name: chipName });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    const agent = settings.getByRole('button', { name: 'Agent', exact: true });
     await expect(agent).toHaveText('Claude Code');
     await expect(agent).toHaveAttribute('value', 'claude-code');
-    await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute(
+    await expect(settings.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute(
       'value',
       model,
     );
-    await expectLaidOut(page);
-    await expect(page.getByRole('button', { name: /^Run/ })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(chip).toBeFocused();
   });
 }
 
@@ -130,9 +143,13 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   });
   await expectLaidOut(page);
 
-  // The pickers still open from the keyboard and hand focus back.
-  const agent = page.getByRole('button', { name: 'Agent', exact: true });
-  await agent.focus();
+  // The chip and the pickers in its panel open from the keyboard and hand focus back.
+  const chip = page.getByRole('button', { name: chipName });
+  await chip.focus();
+  await page.keyboard.press('ArrowDown');
+  const settings = page.getByRole('dialog', { name: chipName });
+  const agent = settings.getByRole('button', { name: 'Agent', exact: true });
+  await expect(agent).toBeFocused();
   await page.keyboard.press('ArrowDown');
   const panel = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(panel.getByRole('option', { name: 'Codex', exact: true })).toBeVisible();
@@ -141,6 +158,10 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   await expect(panel).toHaveCount(0);
   await expect(agent).toBeFocused();
   await expect(agent).toHaveAttribute('value', 'codex');
+  await expect(chip).toHaveAccessibleDescription(/^Codex · /);
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(chip).toBeFocused();
   await expectLaidOut(page);
 });
 

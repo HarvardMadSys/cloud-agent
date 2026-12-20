@@ -34,6 +34,7 @@ const variants = [
     remove: 'Delete',
     confirm: 'Confirm',
     run: 'Run',
+    runSettings: 'Agent, model and reasoning',
     model: 'Model',
     disabled: 'Model connections are unavailable',
     unavailable: 'unavailable',
@@ -51,6 +52,7 @@ const variants = [
     remove: '删除',
     confirm: '确认',
     run: '运行',
+    runSettings: 'Agent、模型和推理强度',
     model: '模型',
     disabled: '模型连接暂不可用',
     unavailable: '不可用',
@@ -171,6 +173,8 @@ for (const text of variants) {
     await expect(card).toBeVisible();
     await expect(setup).toHaveCount(0);
     await expect(prompt).toHaveValue('Keep the draft while I connect my model');
+    // The model picker is in the run settings panel, which stays open after a choice.
+    await page.getByRole('button', { name: text.runSettings, exact: true }).click();
     await page.getByRole('button', { name: text.model, exact: true }).click();
     // The only source of this model, so its label needs no connection name.
     await page.getByRole('option', { name: 'fixture-model', exact: true }).click();

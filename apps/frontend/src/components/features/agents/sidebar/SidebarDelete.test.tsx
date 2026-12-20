@@ -132,6 +132,9 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
   expect(within(dialog).getByText(/view or restore this task,/)).toBeVisible();
   expect(within(dialog).getByText('Task: Task a')).toBeVisible();
+  // A repository task's files are on GitHub: nothing to warn about or download.
+  expect(within(dialog).queryByText(/no repository/)).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: 'Download workspace' })).toBeNull();
   // Nothing is sent before the owner confirms.
   expect(api.deleteSessions).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
@@ -139,6 +142,28 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   expect(api.deleteSessions).toHaveBeenCalledWith(['thread-a']);
   await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
   expect(api.replace).toHaveBeenCalledWith('/');
+});
+
+// Where the files of a task without a repository are lost is the one place to
+// say so: not on every new task, as the composer once did.
+it('warns that a task without a repository takes its files with it, and offers them', async () => {
+  const scratch = conversation('s');
+  scratch.job = { ...scratch.job, repo: null };
+  api.list.mockResolvedValue({ conversations: [scratch, ...base], next_cursor: null });
+  api.projects.mockResolvedValue([
+    { repo: null, task_count: 1, active_count: 0, last_activity_at: null },
+    { repo: 'owner/repo', task_count: 2, active_count: 0, last_activity_at: null },
+  ]);
+  render(<AgentsSidebar />);
+  await screen.findByText('Task s');
+  chooseDelete('Task s');
+  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
+  expect(
+    within(dialog).getByText(/no repository, so its files are only in its workspace/),
+  ).toBeVisible();
+  expect(dialog).toHaveAccessibleDescription(expect.stringContaining('no repository'));
+  expect(within(dialog).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
+  expect(api.deleteSessions).not.toHaveBeenCalled();
 });
 
 it('sends nothing when the confirmation is cancelled, and gives focus back to More', async () => {

@@ -55,7 +55,10 @@ for (const unavailable of [false, true]) {
       });
     });
     await page.goto('/?repo=fixture%2Frepository');
+    // The model picker is in the run settings panel; the chip names the model it holds.
+    const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
     const picker = page.getByRole('button', { name: 'Model', exact: true });
+    await chip.click();
     await picker.click();
     await expect(page.getByRole('option', { name: otherLabel, exact: true })).toBeVisible();
     await expect(page.getByRole('option', { name: personalLabel, exact: true })).toBeVisible();
@@ -70,16 +73,18 @@ for (const unavailable of [false, true]) {
     await expect(page.locator('#new-task-prompt')).toHaveValue('Use the chosen provider');
 
     if (unavailable) {
-      await expect(picker).toContainText('unavailable');
+      await expect(chip).toContainText('unavailable');
       await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+      // Run points at the model it is waiting for, in the panel.
       await page.locator('#new-task-prompt').press('Enter');
+      await expect(picker).toBeFocused();
       expect(submitted).toEqual([]);
       // Never swapped for the other connection's same model, now its only label.
       await expect(picker).not.toHaveText('fixture-model');
       return;
     }
 
-    await expect(picker).toContainText(personalLabel);
+    await expect(chip).toContainText(personalLabel);
     await page.locator('#new-task-prompt').press('Enter');
     await expect.poll(() => submitted.length).toBe(1);
     expect(submitted[0]).toMatchObject({
@@ -87,6 +92,7 @@ for (const unavailable of [false, true]) {
       model_connection_id: connectionId,
     });
     await expect(page.locator('#new-task-prompt')).toBeEnabled();
+    await chip.click();
     await picker.click();
     await page.getByRole('option', { name: otherLabel, exact: true }).click();
     await page.locator('#new-task-prompt').press('Enter');

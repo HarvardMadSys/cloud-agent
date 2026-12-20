@@ -11,6 +11,8 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { AGENT_SESSION_SELECTION_LIMIT } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/40 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -181,6 +183,29 @@ function counted(t: Translator, count: number, one: TranslationKey, other: Trans
   return t(count === 1 ? one : other, { count });
 }
 
+/** One turn of each task among `jobs` that has no repository. */
+export function scratchJobIds(jobs: { id: string; repo: string | null | undefined }[]): string[] {
+  return jobs.filter((job) => isTemporaryWorkspace(job.repo)).map((job) => job.id);
+}
+
+/**
+ * Said only when a task being deleted has no repository: its files are in its
+ * workspace alone and go with it. One such task offers its download here.
+ */
+function ScratchFilesNotice({ count, jobIds }: { count: number; jobIds: string[] }) {
+  const t = useT();
+  if (!jobIds.length) return null;
+  if (count === 1 && jobIds.length === 1) {
+    return (
+      <div className="space-y-2">
+        <p>{t('temporaryWorkspace.deleteNotice')}</p>
+        <WorkspaceDownloadButton jobId={jobIds[0]!} />
+      </div>
+    );
+  }
+  return <p>{counted(t, jobIds.length, 'archive.deleteScratchOne', 'archive.deleteScratch')}</p>;
+}
+
 /**
  * The confirmation for a permanent delete. Its buttons use `ui-focus-ring`:
  * the sidebar opens it too, and the rule that keeps the ring off a clicked
@@ -188,21 +213,24 @@ function counted(t: Translator, count: number, one: TranslationKey, other: Trans
  */
 export function ArchiveDeleteDialog({
   count,
-  skipped,
+  skipped = 0,
   scope,
-  titles,
+  titles = [],
   busy,
-  limitExceeded,
+  limitExceeded = false,
+  scratchJobIds = [],
   error,
   onCancel,
   onConfirm,
 }: {
   count: number;
-  skipped: number;
+  skipped?: number;
   scope: string;
-  titles: string[];
+  titles?: string[];
   busy: boolean;
-  limitExceeded: boolean;
+  limitExceeded?: boolean;
+  /** A turn of each task being deleted that has no repository, whose files go with it. */
+  scratchJobIds?: string[];
   error: string | null;
   onCancel: () => void;
   onConfirm: () => void;
@@ -305,6 +333,7 @@ export function ArchiveDeleteDialog({
           {skipped > 0 ? (
             <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
           ) : null}
+          <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
           {limitExceeded ? (
             <p className="text-red-600 dark:text-red-300">
               {t('archive.bulkLimit', { count: AGENT_SESSION_SELECTION_LIMIT })}

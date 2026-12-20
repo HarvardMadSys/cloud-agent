@@ -6,6 +6,13 @@ import { agentConfig, offers } from './modelConnectionFixtures';
 // and footer, and the shell's account, view and task action menus. The fixture
 // serves every API response, so no provider is called.
 /** Let the page's own entrance animation finish before a review snapshot. */
+/** The new task's agent, model and reasoning pickers sit in the chip's panel. */
+async function openRunSettings(page: import('@playwright/test').Page) {
+  const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
+  if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
+  await expect(page.getByRole('dialog', { name: 'Agent, model and reasoning' })).toBeVisible();
+}
+
 async function settled(page: import('@playwright/test').Page) {
   await page.locator('main').evaluate(async (element) => {
     await Promise.all(
@@ -49,6 +56,7 @@ for (const variant of variants) {
     const repository = page.getByRole('button', { name: /^Repository:/ });
     await expect(repository).toBeVisible();
 
+    await openRunSettings(page);
     const model = page.getByRole('button', { name: 'Model', exact: true });
     await model.click();
     const modelPanel = page.getByRole('dialog', { name: 'Model', exact: true });
@@ -401,6 +409,7 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
   );
   await page.goto('/');
   await settled(page);
+  await openRunSettings(page);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Model', exact: true });
   await expect(panel).toBeVisible();
@@ -476,6 +485,7 @@ test('hovering one model and arrowing to another highlights only the active row'
   );
   await page.goto('/');
   await settled(page);
+  await openRunSettings(page);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Model', exact: true });
   const option = (name: string) => panel.getByRole('option', { name, exact: true });
