@@ -24,6 +24,15 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+/** A read that fails with `AbortError` once its signal aborts, as a real fetch does. */
+function rejectsOnAbort(signal: AbortSignal): Promise<Page> {
+  return new Promise((_resolve, reject) =>
+    signal.addEventListener('abort', () =>
+      reject(new DOMException('This operation was aborted', 'AbortError')),
+    ),
+  );
+}
+
 function page(rows: string[], next_cursor: string | null = null): Page {
   return { rows, next_cursor };
 }
@@ -184,6 +193,47 @@ describe('useCursorPages', () => {
     expect(result.current.page).toBeNull();
     await act(async () => restarted.resolve(page(['b'])));
     expect(result.current.page).toEqual(page(['b']));
+  });
+
+  it('neither shows nor stops loading for an abandoned first page that fails on abort', async () => {
+    const restarted = deferred();
+    const { result, rerender } = mount(vi.fn(rejectsOnAbort));
+
+    rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
+    await act(async () => {});
+    expect(result.current).toMatchObject({ page: null, error: null, loading: true });
+
+    await act(async () => restarted.resolve(page(['b'])));
+    expect(result.current).toMatchObject({ page: page(['b']), error: null, loading: false });
+  });
+
+  it('shows no error for an abandoned later page that fails on abort', async () => {
+    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    next.mockImplementationOnce((_cursor, _last, signal) => rejectsOnAbort(signal));
+    act(() => void result.current.loadMore());
+
+    rerender({ first: vi.fn().mockReturnValue(deferred().promise) });
+    await act(async () => {});
+    expect(result.current).toMatchObject({
+      page: null,
+      error: null,
+      loading: true,
+      moreLoading: false,
+    });
+  });
+
+  it('keeps loading the current later page when an abandoned one settles', async () => {
+    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const abandoned = deferred();
+    next.mockReturnValueOnce(abandoned.promise);
+    act(() => void result.current.loadMore());
+    rerender({ first: vi.fn().mockResolvedValue(page(['b'], 'c2')) });
+    await waitFor(() => expect(result.current.page).toEqual(page(['b'], 'c2')));
+    next.mockReturnValueOnce(deferred().promise);
+    act(() => void result.current.loadMore());
+
+    await act(async () => abandoned.resolve(page(['stale'])));
+    expect(result.current).toMatchObject({ page: page(['b'], 'c2'), moreLoading: true });
   });
 
   it('abandons the first page in flight when unmounted', () => {

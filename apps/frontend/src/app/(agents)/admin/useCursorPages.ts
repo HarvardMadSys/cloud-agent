@@ -18,7 +18,8 @@ interface CursorPagesOptions<Page extends CursorPage> {
   first: (signal: AbortSignal) => Promise<Page>;
   /**
    * Why nothing can be read, such as a broken link. It is the error on screen,
-   * and no read starts.
+   * and no read starts. It is read when the hook mounts: a caller that changes
+   * it must remount the hook, as the session details page does with its key.
    */
   unreadable?: string | null;
   /** Reads the page that `cursor`, the last page's `next_cursor`, continues. */
