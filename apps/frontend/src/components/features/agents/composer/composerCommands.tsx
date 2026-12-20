@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
-import { GoalIcon } from './ComposerPlusMenu';
+import { GoalIcon } from '../goal/GoalIcon';
 
 // Slash commands, and the one rule that decides what is one.
 //

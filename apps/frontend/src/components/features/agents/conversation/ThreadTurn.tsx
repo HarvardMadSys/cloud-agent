@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
-import { GoalIcon } from '../composer/ComposerPlusMenu';
+import { GoalIcon } from '../goal/GoalIcon';
 import { AssistantMessage, MessageActionButton, UserMessage } from './ChatMessages';
 import { ForkIcon } from './messageIcons';
 import type { AgentThreadMessage, GoalTurn } from '../types';
