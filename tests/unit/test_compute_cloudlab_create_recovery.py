@@ -256,3 +256,15 @@ async def test_an_absent_create_whose_name_may_differ_is_never_sent_again():
     with pytest.raises(ProviderError) as unknown:
         await adapter(Portal()).recover_acquire(operation)
     assert unknown.value.code == "result_unknown"
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_name_is_never_recovered_by_name():
+    # Only an allocation-derived name proves ownership.
+    operation = intent()
+    named = operation.acquisition.model_copy(update={"config": {**CONFIG, "name": NAME}})
+    portal = Portal(experiment())
+    with pytest.raises(ProviderError) as unknown:
+        await adapter(portal).recover_acquire(operation.model_copy(update={"acquisition": named}))
+    assert unknown.value.code == "result_unknown"
+    assert not any(request.url.path.endswith("/experiments/") for request in portal.requests)

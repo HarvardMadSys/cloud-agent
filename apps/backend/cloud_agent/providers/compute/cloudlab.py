@@ -12,7 +12,7 @@ import re
 import socket
 import ssl
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
@@ -40,6 +40,10 @@ from cloud_agent.ports.external.compute_provider import (
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
+from cloud_agent.providers.compute.cloudlab_recovery import (
+    UNANSWERED_CREATE_GRACE,
+    created_by_this_acquisition,
+)
 from cloud_agent.providers.compute.ssh import server_public_key
 
 if TYPE_CHECKING:
@@ -132,33 +136,6 @@ def _error_text(response: httpx.Response) -> str:
     if not text or text == "Internal server error" or len(text) > 300:
         return ""
     return text
-
-
-#: How long an unanswered create may still land. CloudLab has answered a
-#: create only after its 60-second read limit; none has been seen to appear
-#: later than a few minutes.
-_UNANSWERED_CREATE_GRACE = timedelta(minutes=15)
-_CREATE_CLOCK_SKEW = timedelta(minutes=5)
-
-
-def _same_key(listed: Any, key: str) -> bool:
-    """Whether a listed experiment's public key is this one, comment aside."""
-    if not isinstance(listed, str):
-        return False
-    return listed.split()[:2] == key.split()[:2]
-
-
-def _created_since(value: Any, earliest: datetime) -> bool:
-    """Whether CloudLab's creation time is known and not before ``earliest``."""
-    if not isinstance(value, str):
-        return False
-    try:
-        created = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return created >= earliest
 
 
 def _wire_bindings(bindings: dict[str, Any]) -> dict[str, Any]:
@@ -1044,13 +1021,22 @@ class CloudLabProvider(ComputeProvider):
         acquisition began, is the create's. Exactly one is adopted while it
         can still be the newest create's. None means not yet: a stuck create
         can still land, so a create is sent again only once none has appeared
-        for ``_UNANSWERED_CREATE_GRACE``, and a late one then makes CloudLab
+        for ``UNANSWERED_CREATE_GRACE``, and a late one then makes CloudLab
         refuse the new one by its name rather than make a second experiment.
         """
         request = intent.acquisition
         if request is None or request.mode != "provision":
             return AcquisitionResolution(outcome="unknown")
         config = CloudLabConfig.model_validate(validated)
+        if config.name:
+            # Only a name made from the allocation's ID proves the experiment is
+            # this create's; one an administrator chose may name another's.
+            raise ProviderError(
+                "result_unknown",
+                "CloudLab did not answer the create of an experiment with a chosen name. "
+                "Find it in the CloudLab project and resolve the operation with it, or "
+                "confirm nothing was created.",
+            )
         matches = await self._experiments_named(config, intent)
         if len(matches) > 1 or (matches and intent.unresolved_creates > 1):
             raise ProviderError(
@@ -1079,7 +1065,7 @@ class CloudLabProvider(ComputeProvider):
             receipt = self._receipt(await self.inspect(ref))
             return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
         sent = intent.submitted_at or intent.requested_at
-        if datetime.now(UTC) - sent < _UNANSWERED_CREATE_GRACE:
+        if datetime.now(UTC) - sent < UNANSWERED_CREATE_GRACE:
             return AcquisitionResolution(outcome="unknown")
         if intent.unresolved_names_vary:
             # A create sent again might carry another name, which CloudLab
@@ -1129,19 +1115,14 @@ class CloudLabProvider(ComputeProvider):
             if config.ssh_credential_ref
             else None
         )
-        # CloudLab stamps creation itself; allow for its clock running behind.
-        earliest = intent.requested_at - _CREATE_CLOCK_SKEW
-        return [
-            item
-            for item in listed
-            if isinstance(item, dict)
-            and item.get("name") in names
-            and item.get("project") in {None, config.project}
-            and item.get("profile_name") in {None, config.profile_name}
-            and item.get("profile_project") in {None, config.profile_project}
-            and (key is None or not item.get("sshpubkey") or _same_key(item["sshpubkey"], key))
-            and _created_since(item.get("created_at"), earliest)
-        ]
+        return created_by_this_acquisition(
+            listed,
+            names=names,
+            project=config.project,
+            profile=(config.profile_name, config.profile_project),
+            key=key,
+            requested_at=intent.requested_at,
+        )
 
     @staticmethod
     def _receipt(observation: ResourceObservation) -> ProviderReceipt:
