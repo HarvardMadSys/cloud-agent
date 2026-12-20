@@ -372,9 +372,11 @@ and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.p
 The workspace opens on **Git** in a conversation with a repository and on
 **Files** in one without. A tab the reader picks is kept for that
 conversation in the browser tab. When the pane is narrower than 32rem (512px),
-the Git, Terminal, Files and Environment tabs show icons instead of words, and
-each keeps its name in a tooltip and for screen readers, so no tab is cut off
-at the edge of the bar.
+the Git, Terminal, Files and Environment tabs show icons instead of words, so
+no tab is cut off at the edge of the bar. Screen readers still read each tab's
+name, and with a mouse it shows in a tooltip. Touch screens show no tooltips,
+so on a phone held upright, where the pane is that narrow, these tabs show only
+their icons.
 
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
 lines (`---` and `+++`, file modes, similarity, renames, copies and binary
