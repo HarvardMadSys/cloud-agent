@@ -135,6 +135,40 @@ describe('toolTimings', () => {
     ];
     expect(toolTimings(failed)[0].isError).toBe(true);
   });
+
+  it('does not mark a call the owner stopped, or one cancelled, as failed', () => {
+    const call = (resultState: 'cancelled' | 'failed', stoppedByOwner?: boolean): AgentEvent[] => [
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: 'sleep 600',
+        id: 'ts',
+        at: '2026-08-19T10:00:00.000Z',
+        output: ["The user doesn't want to proceed with this tool use."],
+        outputIsError: true,
+        resultState,
+        ...(stoppedByOwner ? { stoppedByOwner } : {}),
+      },
+    ];
+    expect(toolTimings(call('cancelled', true))[0].isError).toBe(false);
+    expect(toolTimings(call('cancelled'))[0].isError).toBe(false);
+    expect(toolTimings(call('failed'))[0].isError).toBe(true);
+  });
+
+  it('does not mark an unfolded cancelled result as failed', () => {
+    const unfolded: AgentEvent[] = [
+      { kind: 'tool_use', tool: 'Bash', detail: 'sleep', id: 'tc', at: '2026-08-19T10:00:00.000Z' },
+      {
+        kind: 'tool_result',
+        text: '[Request interrupted by user for tool use]',
+        toolUseId: 'tc',
+        isError: true,
+        cancelled: true,
+        at: '2026-08-19T10:00:01.000Z',
+      },
+    ];
+    expect(toolTimings(unfolded)[0].isError).toBe(false);
+  });
 });
 
 describe('TurnFooter', () => {

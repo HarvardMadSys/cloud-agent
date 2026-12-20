@@ -186,6 +186,14 @@ def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
         # Output that only quotes the marker is the call's output, not a stop.
         (False, "[Request interrupted by user for tool use]"),
         (True, "grep found: [Request interrupted by user for tool use]"),
+        # The CLI's refusal sentence alone, as a hook's denial or a refused permission
+        # prompt leaves it: the call was refused before it ran, not stopped.
+        (
+            True,
+            "The user doesn't want to proceed with this tool use. The tool use was rejected "
+            "(eg. if it was a file edit, the new_string was NOT written to the file). STOP what "
+            "you are doing and wait for the user to tell you how to proceed.",
+        ),
     ],
 )
 def test_claude_leaves_failures_and_outputs_as_they_are(is_error, content):

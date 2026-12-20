@@ -171,3 +171,29 @@ describe('reading a running turn', () => {
     expect(reads / events.length).toBeLessThan(25);
   });
 });
+
+describe('a Stop pressed while the turn still runs', () => {
+  it('rebuilds the log, so the call the Stop cancelled reads as stopped by the owner', () => {
+    const running: AgentJobApi = { ...JOB, state: 'running', current_attempt_id: 2 };
+    const stored = (
+      id: number,
+      event_type: string,
+      payload: Record<string, unknown>,
+    ): AgentJobEventApi => ({ id, attempt_id: 2, seq: id, event_type, payload, created_at: null });
+    const call = stored(1, 'tool_use', { id: 'c1', name: 'Bash', input: { command: 'sleep 600' } });
+    const cancelled = stored(2, 'tool_result', {
+      tool_use_id: 'c1',
+      content: "The user doesn't want to proceed with this tool use.",
+      is_error: true,
+      native_tool_status: 'cancelled',
+    });
+    const project = createTurnLogProjector();
+
+    project(running, [call]);
+    // The owner presses Stop: the job still runs, but now asks to stop.
+    const log = project({ ...running, cancel_requested: true }, [call, cancelled]);
+
+    const row = log.rows.find((entry) => entry.kind === 'tool_use');
+    expect(row).toMatchObject({ resultState: 'cancelled', stoppedByOwner: true });
+  });
+});
