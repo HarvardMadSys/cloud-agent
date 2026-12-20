@@ -104,6 +104,54 @@ it('opens the newest turn when the address names an earlier one, showing nothing
   expect(onNewerTurn).toHaveBeenCalledOnce();
 });
 
+it('shows the same turns after opening an early turn of a long conversation as a fresh open of the newest', async () => {
+  // Forty turns; an anchored page holds the selected turn and the nine before it.
+  const rows = new Map(
+    Array.from({ length: 40 }, (_, at) => [`job-${at + 1}`, turn(at + 1, 'succeeded')]),
+  );
+  vi.mocked(getAgentJob).mockImplementation(async (id) => rows.get(id)!);
+  vi.mocked(getAgentJobThread).mockImplementation(async (id, options) => {
+    if (!options?.anchor) throw new Error(`Unexpected history read of ${id}`);
+    const selected = rows.get(id)!.turn_no;
+    const jobs = [...rows.values()].filter(
+      (row) => row.turn_no <= selected && row.turn_no > selected - 10,
+    );
+    return {
+      thread_id: 'thread',
+      jobs,
+      messages: jobs.map((row) => ({
+        id: row.turn_no,
+        job_id: row.id,
+        role: 'user',
+        content: row.task_prompt,
+        created_at: null,
+      })),
+      current_job_id: 'job-40',
+      next_cursor: jobs[0].turn_no > 1 ? 'older' : null,
+      sync_cursor: 'tail',
+    };
+  });
+  const newest = Array.from({ length: 9 }, (_, at) => `job-${at + 31}`);
+  const fresh = renderHook(() => useAgentJob('job-40', { onNewerTurn: vi.fn() }));
+  await waitFor(() => expect(fresh.result.current.loading).toBe(false));
+  expect(fresh.result.current.job?.historyTurns?.map((row) => row.jobId)).toEqual(newest);
+  fresh.unmount();
+
+  const onNewerTurn = vi.fn();
+  const { result, rerender } = renderHook(({ id }) => useAgentJob(id, { onNewerTurn }), {
+    initialProps: { id: 'job-1' },
+  });
+  await waitFor(() => expect(onNewerTurn).toHaveBeenCalledWith('job-40'));
+  rerender({ id: 'job-40' });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  // The first turn, read only to find the newest, is not kept above turn 31
+  // with turns 2 to 30 missing between them.
+  expect(result.current.job?.historyTurns?.map((row) => row.jobId)).toEqual(newest);
+  expect(result.current.threadJobs.map((row) => row.id)).toEqual([...newest, 'job-40']);
+  expect(result.current.history?.hasOlder).toBe(true);
+});
+
 it('keeps an earlier turn for a reader that does not ask to move', async () => {
   const { result } = renderHook(() => useAgentJob('job-1'));
 

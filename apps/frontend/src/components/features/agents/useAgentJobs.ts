@@ -198,7 +198,7 @@ export function useAgentJob(
     // before it ends, so events read after a row that says it ended are all
     // of them; read alongside, they could predate an end the row then reports,
     // and the turn would end on screen without its last events.
-    Promise.all([reads.getAgentJob(jobId), readThread(jobId)])
+    Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
       .then(async ([job, foundThread]) => {
         if (cancelled || requestGeneration !== generation.current) return null;
         const newest = foundThread?.current_job_id;

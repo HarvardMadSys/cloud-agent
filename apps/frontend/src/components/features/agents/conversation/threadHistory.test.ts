@@ -92,6 +92,22 @@ describe('bounded thread history cache', () => {
     expect(reads.getAgentJobThread).toHaveBeenLastCalledWith('job-2000', { cursor: 'gap' });
   });
 
+  it('holds nothing of a read its caller hands off to the current turn', async () => {
+    const reads = scope();
+    reads.getAgentJobThread
+      .mockResolvedValueOnce({ ...page([1], null), current_job_id: 'job-2000' })
+      .mockResolvedValueOnce({ ...page([1999, 2000], 'older'), current_job_id: 'job-2000' });
+    reads.getAgentJob.mockResolvedValue(turnRow(2000));
+    const reader = createThreadHistoryReader(reads);
+    // It still answers, so the caller learns which turn to hand off to.
+    expect((await reader.read('job-1', true))?.jobs.map((job) => job.turn_no)).toEqual([1, 2000]);
+    // The current turn's page alone, as a fresh read of it: turn 1 is not kept
+    // above turn 1999 with the turns between them missing.
+    const newest = await reader.read('job-2000', true);
+    expect(newest?.jobs.map((job) => job.turn_no)).toEqual([1999, 2000]);
+    expect(newest?.next_cursor).toBe('older');
+  });
+
   it('preserves prompt-first and mid-turn ordering across page boundaries and fuller previews', () => {
     const held = page([4], 'older');
     held.messages[1].content = 'complete reply';
