@@ -138,3 +138,25 @@ test.describe('at a phone width', () => {
     }
   });
 });
+
+test.describe('at the narrowest width', () => {
+  test.use({ viewport: { width: 320, height: 685 } });
+
+  test('the switch shows the current area in My settings for an administrator', async ({
+    page,
+  }) => {
+    await asAdministrator(page);
+    await page.goto('/settings/keyboard-shortcuts');
+    const nav = page.getByRole('navigation', { name: 'Product navigation' });
+    const current = nav.getByRole('link', { name: 'My settings', exact: true });
+    await expect(current).toHaveAttribute('aria-current', /^(page|true)$/);
+    await expect
+      .poll(async () => {
+        const box = await nav.boundingBox();
+        const item = await current.boundingBox();
+        return item!.x >= box!.x - 0.5 && item!.x + item!.width <= box!.x + box!.width + 0.5;
+      })
+      .toBe(true);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+});

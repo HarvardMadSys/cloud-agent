@@ -116,7 +116,12 @@ export function personName(person: AdminTeamPerson): string | null {
   return name && name !== person.email ? name : null;
 }
 
-/** Someone in a sentence: their name, else their email, else Unnamed user. */
+/**
+ * Someone in a sentence: their name, else their email, else Unnamed user with
+ * the short id the audit log uses, so two such people read differently.
+ */
 export function personLabel(person: AdminTeamPerson): string {
-  return personName(person) ?? (person.email || UNNAMED_PERSON);
+  const id = person.user_id;
+  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
+  return personName(person) ?? (person.email || `${UNNAMED_PERSON} (${short})`);
 }

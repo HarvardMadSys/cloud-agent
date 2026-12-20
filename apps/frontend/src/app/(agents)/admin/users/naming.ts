@@ -17,8 +17,12 @@ export function signInLabel(account: AccountEntry): string {
   return account.identity?.label ?? account.email ?? account.id;
 }
 
-/** The account in a heading or a control's name: its sign-in label, or Unnamed user with its id. */
+/**
+ * The account in a heading or a control's name: how it signs in, which no other
+ * account shares; else its own name; else Unnamed user with its id.
+ */
 export function accountLabel(account: AccountEntry, t: Translator): string {
   const label = signInLabel(account);
-  return label === account.id ? t('adminAccounts.unnamedWithId', { id: account.id }) : label;
+  if (label !== account.id) return label;
+  return accountName(account) ?? t('adminAccounts.unnamedWithId', { id: account.id });
 }

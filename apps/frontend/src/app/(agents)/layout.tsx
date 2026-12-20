@@ -133,6 +133,19 @@ function AgentsHeader({
   // from one area to the next.
   const area = areaOf(pathname);
 
+  // When the switch scrolls (a phone, an administrator), the current item may
+  // sit out of view. Bring it in by moving the switch only, never the page.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (!nav || !current) return;
+    const box = nav.getBoundingClientRect();
+    const item = current.getBoundingClientRect();
+    if (item.right > box.right) nav.scrollLeft += item.right - box.right;
+    else if (item.left < box.left) nav.scrollLeft -= box.left - item.left;
+  }, [area, pathname]);
+
   // One row at every width: on a phone a second row for the nav cost the
   // conversation a touch target's height. Below `md` the nav is sized first and
   // the app name truncates into what is left, down to the toggle and the mark;
@@ -169,6 +182,7 @@ function AgentsHeader({
         {accountMenu ? <AccountMenu variant="header" /> : null}
       </div>
       <nav
+        ref={navRef}
         aria-label={t('nav.aria')}
         className="col-start-2 row-start-1 flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto justify-self-end rounded-lg bg-surface-muted p-0.5 text-xs font-medium ring-1 ring-inset ring-border/70"
       >
