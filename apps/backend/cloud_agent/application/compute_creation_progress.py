@@ -38,16 +38,17 @@ def booting_message(provider_id: str | None) -> str:
 
 
 def progress_result(operation: dict[str, Any], result: dict[str, Any] | None) -> dict[str, Any]:
-    """An acquisition that made progress drops the reasons of an earlier refusal.
+    """An acquisition that made progress drops an earlier refusal's reasons and clock.
 
     Operation results are merged, so without this a refusal's reasons, and
     the start of a run of missed reads, would outlast the next good answer.
-    A result that states its own reasons keeps them.
+    A result that states its own reasons keeps them, and only a missed read
+    states its own clock.
     """
     merged = dict(result or {})
-    if operation.get("kind") == "acquire" and "blocked_reasons" not in merged:
-        merged["blocked_reasons"] = []
-        merged["transient_since"] = None
+    if operation.get("kind") == "acquire":
+        merged.setdefault("blocked_reasons", [])
+        merged.setdefault("transient_since", None)
     return merged
 
 

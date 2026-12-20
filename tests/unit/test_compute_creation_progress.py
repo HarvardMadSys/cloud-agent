@@ -84,6 +84,13 @@ def test_progress_drops_earlier_reasons_unless_it_states_its_own():
         "transient_since": None,
     }
     own = {"blocked_reasons": [{"code": "c", "message": "m"}]}
-    assert progress_result({"kind": "acquire"}, own) == own
+    assert progress_result({"kind": "acquire"}, own) == {**own, "transient_since": None}
+    # A good read that states empty reasons (awaiting placement does) still
+    # stops the clock, so a later lone miss starts a new one.
+    placed = progress_result({"kind": "acquire"}, {"blocked_reasons": []})
+    assert placed["transient_since"] is None
+    # A missed read keeps the clock it states.
+    held = {"blocked_reasons": [], "transient_since": NOW.isoformat()}
+    assert progress_result({"kind": "acquire"}, held) == held
     # Other operations keep their results as they were.
     assert progress_result({"kind": "extend"}, None) == {}
