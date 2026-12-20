@@ -21,7 +21,7 @@ vi.mock('@/components/providers', async (original) => ({
   ...(await original<typeof import('@/components/providers')>()),
   useAuth: () => ({ state: { user: null, loading: false } }),
 }));
-vi.mock('@/components/features/agents/useAgentJobs', () => ({
+vi.mock('@/components/features/agents/useAgentJob', () => ({
   useAgentJob: () => ({ ...chat, error: null, events: [], reload: vi.fn() }),
 }));
 vi.mock('@/components/features/agents/JobDetail', () => ({ JobDetail: () => null }));

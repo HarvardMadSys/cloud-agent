@@ -17,7 +17,7 @@ import {
 
 import { jobRow } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),

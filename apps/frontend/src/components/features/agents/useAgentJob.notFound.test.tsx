@@ -11,7 +11,7 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({

@@ -10,7 +10,7 @@ import {
   listAgentProjects,
   type AgentJobApi,
 } from '@/lib/api/agents';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 import { useAgentProjects } from './useAgentProjects';
 import { jobRow } from '@/test/agentJobs';
 

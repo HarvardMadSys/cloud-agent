@@ -16,7 +16,7 @@ import { StreamRefusedError } from '@/lib/api/reconnect';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { resumeAfter } from './conversation/threadHistory';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
