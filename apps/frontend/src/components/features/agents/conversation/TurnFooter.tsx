@@ -102,6 +102,29 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
 }
 
 /**
+ * How many tool calls one attempt made, as the line says it. The rows above
+ * keep every record, but the Trajectory merges a call id recorded twice in one
+ * attempt into one step, and the task line counts those steps, so a repeated
+ * id is one call here too. A call with no id stays a call of its own.
+ */
+export function toolCallCount(events: AgentEvent[], attemptNo?: number): number {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const event of events) {
+    if (event.kind !== 'tool_use') continue;
+    if (attemptNo !== undefined && event.attemptNo !== undefined && event.attemptNo !== attemptNo)
+      continue;
+    if (event.id) {
+      const identity = `${event.attemptNo ?? ''}:${event.id}`;
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+    }
+    count += 1;
+  }
+  return count;
+}
+
+/**
  * A translated sentence with nodes in its placeholders, so each number keeps
  * its own element, and its style, wherever the language puts it.
  */
@@ -660,12 +683,10 @@ export function TurnFooter({
   const { details: open, partial: showPartialDetails } = controls.opened;
   // A running attempt says so before it has anything to count.
   if (!frame.lead && !duration && stats.length === 0 && !hasDetails) return null;
-  const calls = t(
-    timings.length === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other',
-    {
-      count: timings.length,
-    },
-  );
+  const callCount = toolCallCount(job.events, attemptNo);
+  const calls = t(callCount === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other', {
+    count: callCount,
+  });
 
   const figures = measuredFigures(duration, stats);
   if (partial) {

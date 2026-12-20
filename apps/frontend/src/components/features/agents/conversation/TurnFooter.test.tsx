@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { TurnFooter, toolTimings } from './TurnFooter';
+import { TurnFooter, toolCallCount, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -114,6 +114,20 @@ describe('toolTimings', () => {
     expect(timings[0].ms).toBe(15_000);
     expect(timings).toHaveLength(2);
     expect(timings[1].ms).toBeNull();
+  });
+
+  it('counts a call id recorded twice in one attempt once, as the Trajectory does', () => {
+    const twice: AgentEvent[] = [
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 2 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
+    ];
+    expect(toolCallCount(twice, 1)).toBe(3);
+    expect(toolCallCount(twice)).toBe(4);
+    // The rows keep every record.
+    expect(toolTimings(twice, 1)).toHaveLength(4);
   });
 
   it('marks a failed call from either the result or the tool row', () => {
@@ -707,7 +721,8 @@ describe('per-call resources, through both real adapters', () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
+    // One call, recorded twice: the line counts it once, the table lists both records.
+    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
 
     expect(
       within(screen.getByText('first duplicate').closest('tr')!).getByText('10ms'),

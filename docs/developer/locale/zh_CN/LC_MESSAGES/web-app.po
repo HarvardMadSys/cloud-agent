@@ -1286,9 +1286,9 @@ msgstr "Context 中的 Token stats，**Reported**（默认）"
 
 #: ../developer/web-app.md
 msgid ""
-"`GET …/thread/stats`, the per-attempt rollups that the shown run's **Run "
+"`GET …/thread/stats`, the per-attempt rollups that the latest run's **Run "
 "N usage** line in Context also reads (see [Usage](operations.md#usage))."
-msgstr "`GET …/thread/stats`，即 Context 中所显示运行的 **Run N usage** 一行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
+msgstr "`GET …/thread/stats`，即 Context 中最新一次运行的 **Run N usage** 一行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
 
 #: ../developer/web-app.md
 msgid "Estimated tokens"

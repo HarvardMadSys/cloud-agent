@@ -80,7 +80,8 @@ function UsageSummary({
     values.push({ value: totals.tokens_in, key: 'conversationPage.inputTokens' });
   if (known(totals.tokens_out))
     values.push({ value: totals.tokens_out, key: 'conversationPage.outputTokens' });
-  return values.length > 0 ? (
+  if (values.length === 0) return null;
+  return (
     <p aria-label={label} className={className}>
       {values.map((item, index) => (
         <span key={item.key}>
@@ -90,10 +91,6 @@ function UsageSummary({
           </span>
         </span>
       ))}
-    </p>
-  ) : (
-    <p aria-label={label} className={className}>
-      {t('conversationPage.usageUnavailable')}
     </p>
   );
 }
@@ -168,7 +165,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
 const USAGE_CLASS = 'text-xs leading-5 text-gray-500 dark:text-gray-400';
 
 /**
- * The shown turn's usage, read once for the page (`useLedgerUsage`): Chat's
+ * The shown turn's usage (the latest run's), read once for the page (`useLedgerUsage`): Chat's
  * note under the turn's reply and the Context tab's token line both show it.
  */
 const RunUsage = createContext<LoadedUsage | null>(null);

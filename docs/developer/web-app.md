@@ -578,7 +578,7 @@ that measure different things say which they are:
 | Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
-| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the shown run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. |
 
 Token counts are written by `formatTokens` in

@@ -1,6 +1,6 @@
 'use client';
 
-// A conversation's Context view, top to bottom: a line of counts, the shown
+// A conversation's Context view, top to bottom: a line of counts, the latest
 // run's reported tokens (Chat leaves them here rather than under every
 // answer), the conversation's tokens and time, the selected request's window
 // and the trend of every request beside the browser of what it carried, the
@@ -92,7 +92,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   const { key, view, missing, error, retry } = useThreadContextData(true);
   // The tokens the agents reported, summed: the same totals as each turn's usage line.
   const { stats, status: statsStatus } = useThreadStats(job);
-  // The shown run's own tokens, from the page's read of them, named by its run.
+  // The latest run's own tokens, from the page's read of them, named by its run.
   const runUsage = useRunUsage();
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);

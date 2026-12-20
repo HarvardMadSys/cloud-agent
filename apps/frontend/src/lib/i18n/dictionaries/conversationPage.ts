@@ -13,7 +13,6 @@ export const conversationPageEn = {
   'conversationPage.modelCalls.other': '{count} model calls',
   'conversationPage.inputTokens': '{count} input tokens',
   'conversationPage.outputTokens': '{count} output tokens',
-  'conversationPage.usageUnavailable': 'Token totals are unavailable.',
   'conversationPage.reportedByAgent': 'Reported by agent.',
   'conversationPage.reportedByAgentTitle':
     'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',
