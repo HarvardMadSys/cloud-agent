@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from cloud_agent.domain.compute import move_out_window_seconds
+from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
 from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -556,8 +556,16 @@ class AutoscalingMixin(ComputeRepositoryBase):
             if reservation is None:
                 raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE)
             profile = load_json(reservation["profile_snapshot"]) or {}
-            if policy.get("sandbox_storage_path") is not None:
-                profile["sandbox_storage_path"] = policy["sandbox_storage_path"]
+            # The policy's path wins. Else a node its provider prepares keeps
+            # sandboxes at the path it prepared, as in Add server: a path the
+            # profile carries was chosen for another machine.
+            storage_path = (
+                policy.get("sandbox_storage_path")
+                or provisioned_storage_path(policy.get("provider_id", "cloudlab"))
+                or profile.get("sandbox_storage_path")
+            )
+            if storage_path is not None:
+                profile["sandbox_storage_path"] = storage_path
             allocation_id = allocation.get("id") or str(uuid4())
             configuration = dict(policy.get("configuration") or {})
             for own in ("external_id", "name", "server_id"):

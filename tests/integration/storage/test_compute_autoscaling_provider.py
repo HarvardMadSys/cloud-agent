@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -55,7 +56,8 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
     saved = await repo.update_cloudlab_autoscaling(
         expected_revision=0,
         policy=_policy(),
-        profile_snapshots={"route-a": {"id": "route-a"}},
+        # A path the profile carries was chosen for another machine.
+        profile_snapshots={"route-a": {"id": "route-a", "sandbox_storage_path": "/mydata"}},
         requested_by="admin",
     )
     assert saved["policy"]["provider_id"] == "chameleon"
@@ -77,6 +79,10 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
     assert allocation["connection_id"] == "chi-account"
     assert allocation["configuration"]["credential_ref"] == "chi-account"
     assert allocation["configuration"]["host_key_source"] == "registration"
+    # The policy names no storage path: the node prepares its own.
+    assert allocation["deployment_profile"]["sandbox_storage_path"] == (
+        CHAMELEON_SANDBOX_STORAGE_PATH
+    )
     claimed = await repo.claim_operation(worker_id="worker")
     assert claimed is not None
     # The fenced credential check reads the member's own provider.

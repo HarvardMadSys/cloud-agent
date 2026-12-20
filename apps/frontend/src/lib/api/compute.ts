@@ -39,6 +39,8 @@ export interface ComputeProvider {
   connection_fields: ComputeField[];
   secret_label?: string;
   requires_ssh_connection?: boolean;
+  /** Where a server this provider creates keeps sandboxes; the node prepares it. */
+  provision_storage_path?: string | null;
 }
 
 export interface ComputeCatalog {

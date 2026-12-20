@@ -126,6 +126,12 @@ function renewalPolicyError(policy: RenewalPolicy): string | null {
   return null;
 }
 
+/** What an empty sandbox storage path means for a pool of this provider. */
+function storagePlaceholder(catalog: ComputeCatalog, providerId: string): string {
+  const prepared = catalog.providers.find((item) => item.id === providerId)?.provision_storage_path;
+  return prepared ? `${prepared}, prepared by each new node` : '';
+}
+
 export default function CloudLabAutoscaling({
   catalog,
   connections,
@@ -624,6 +630,7 @@ export default function CloudLabAutoscaling({
               maxLength={4096}
               autoComplete="off"
               value={policy.sandbox_storage_path ?? ''}
+              placeholder={storagePlaceholder(catalog, providerId)}
               onChange={(event) =>
                 changePolicy((current) => ({
                   ...current,

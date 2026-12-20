@@ -37,6 +37,7 @@ from cloud_agent.domain.compute import (
     bootstrap_reasons,
     fingerprint,
     normalize_host_keys,
+    provisioned_storage_path,
     public_connection,
     public_operation,
 )
@@ -741,10 +742,13 @@ class ComputeCommands:
             if existing is not None:
                 return existing
             raise
-        if request.sandbox_storage_path is not None:
-            profile = profile.model_copy(
-                update={"sandbox_storage_path": request.sandbox_storage_path}
-            )
+        # A node the provider prepares itself keeps sandboxes at the path it
+        # prepared, which Add server does not ask for.
+        storage_path = request.sandbox_storage_path or (
+            provisioned_storage_path(entry.id) if request.mode == "provision" else None
+        )
+        if storage_path is not None:
+            profile = profile.model_copy(update={"sandbox_storage_path": storage_path})
         if request.policy.enabled and (
             not entry.provider.capabilities().can_extend or request.mode != "provision"
         ):

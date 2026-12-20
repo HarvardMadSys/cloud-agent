@@ -449,6 +449,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
         modes: ['provision', 'attach'],
         capabilities: {},
         requires_ssh_connection: true,
+        provision_storage_path: '/srv/cloud-agent',
         fields: [
           {
             key: 'duration',
@@ -493,14 +494,19 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
     '/admin/settings?tab=compute#compute-setting-chameleon',
   );
   expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
+  // The node prepares its own storage: the path is shown, not asked, and not sent.
+  expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Sandbox storage' })).toHaveTextContent(
+    '/srv/cloud-agent',
+  );
   fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Lease' } });
-  fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-    target: { value: '/mnt/data' },
-  });
   fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
   await waitFor(() =>
     expect(api.createComputeServer).toHaveBeenCalledWith(
       expect.objectContaining({ provider_id: 'chameleon', configuration: { duration: 24 } }),
     ),
+  );
+  expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty(
+    'sandbox_storage_path',
   );
 });

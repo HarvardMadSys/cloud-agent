@@ -276,7 +276,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 39]
+        "complexity": ["error", 38]
       }
     },
     {

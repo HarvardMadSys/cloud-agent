@@ -30,6 +30,7 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator, model
 from cloud_agent.domain.chameleon import (
     CHAMELEON_NODE_TYPE,
     CHAMELEON_RESOURCE_NAME,
+    CHAMELEON_SANDBOX_STORAGE_PATH,
     DEFAULT_CHAMELEON_DURATION,
     DEFAULT_CHAMELEON_FLAVOR,
     DEFAULT_CHAMELEON_IMAGE,
@@ -161,9 +162,26 @@ def blazar_moment(value: object) -> datetime | None:
     return None
 
 
+#: Idempotent, so every boot may run it: a rebooted node mounts the folder
+#: from /etc/fstab first and this changes nothing.
+_STORAGE_MOUNT = (
+    "set -e\n"
+    f"d={CHAMELEON_SANDBOX_STORAGE_PATH}\n"
+    'mkdir -p "$d"\n'
+    'if ! grep -qFsx "$d $d none bind 0 0" /etc/fstab; then\n'
+    '  if [ -s /etc/fstab ] && [ -n "$(tail -c 1 /etc/fstab)" ]; then echo >> /etc/fstab; fi\n'
+    '  echo "$d $d none bind 0 0" >> /etc/fstab\n'
+    "fi\n"
+    'mountpoint -q "$d" || mount --bind "$d" "$d"\n'
+)
+
+
 def user_data(registration: NodeRegistration | None, keys: tuple[str, ...] = ()) -> str:
     """The cloud-init document a new node boots with, base64-encoded for Nova.
 
+    It prepares the sandbox storage path: the node's only disk is its root
+    disk, so a folder there is bound onto itself and listed in /etc/fstab, at
+    every early boot and before the node registers or accepts a deployment.
     It installs the server SSH key's public half for the image's login user,
     and, for a node that registers its host keys, a root-only unit that runs
     the registration script at every boot, as the CloudLab profile's boot
@@ -172,7 +190,7 @@ def user_data(registration: NodeRegistration | None, keys: tuple[str, ...] = ())
     the project's members through Nova, who administer its nodes already; the
     control plane keeps only its hash.
     """
-    document: dict[str, Any] = {}
+    document: dict[str, Any] = {"bootcmd": [["sh", "-c", _STORAGE_MOUNT]]}
     authorized = list(dict.fromkeys(keys))
     if authorized:
         document["ssh_authorized_keys"] = authorized
