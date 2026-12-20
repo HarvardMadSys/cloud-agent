@@ -88,7 +88,7 @@ function stateCode(state: string | null | undefined): number {
 function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   const { key, view, missing, error, retry } = useThreadContextData(true);
   // The tokens the agents reported, summed: the same totals as each turn's usage line.
-  const stats = useThreadStats(job);
+  const { stats, status: statsStatus } = useThreadStats(job);
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
 
@@ -113,6 +113,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
         conversationKey={key}
         view={view}
         stats={stats}
+        statsStatus={statsStatus}
         nowMs={nowMs}
         selected={point?.index ?? null}
         onSelect={setSelected}

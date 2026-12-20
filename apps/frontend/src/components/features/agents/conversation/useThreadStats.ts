@@ -63,6 +63,19 @@ export function nextReadDelay({ now, lastRead, owed, downSince }: RefreshClock):
   return due.length > 0 ? Math.max(0, Math.min(...due) - now) : null;
 }
 
+/** Whether the totals have been read: still loading, failed with none held, or ready. */
+export type ThreadStatsStatus = 'loading' | 'failed' | 'ready';
+
+export interface ThreadStats {
+  /** The conversation's totals; null unless ready, and null for a thread that has none. */
+  stats: AgentThreadStatsApi | null;
+  /**
+   * `loading` until the first read for this conversation answers; `failed`
+   * while the last read failed and no totals are held, until a read succeeds.
+   */
+  status: ThreadStatsStatus;
+}
+
 /**
  * The conversation's totals, kept current while anything in it runs.
  *
@@ -72,15 +85,17 @@ export function nextReadDelay({ now, lastRead, owed, downSince }: RefreshClock):
  * when there is something new: one read a window while events arrive, none
  * while they do not. Where no stream says so, because it is down or
  * reconnecting or because the running turn is a follow-up to the one shown, a
- * slow clock reads instead. A hidden tab reads nothing until it is shown,
+ * slow clock reads instead. A failed read is read again a window later, in a
+ * settled conversation too. A hidden tab reads nothing until it is shown,
  * except a conversation's first totals.
  */
 export function useThreadStats(
   job: Pick<AgentJob, 'id' | 'state' | 'conversationState'>,
-): AgentThreadStatsApi | null {
+): ThreadStats {
   const [snapshot, setSnapshot] = useState<{
     jobId: string;
     stats: AgentThreadStatsApi | null;
+    failed: boolean;
   } | null>(null);
   // The job whose totals were last read: a hidden tab still loads a
   // conversation it has not read yet, and defers only the reads after that.
@@ -103,8 +118,10 @@ export function useThreadStats(
     let covered = false;
     let downSince = live && !streamed() ? Date.now() : null;
 
+    // A settled conversation has nothing to wait for but a failed read:
+    // `nextReadDelay` gives no delay while nothing is owed and no stream is down.
     const schedule = () => {
-      if (timer !== undefined || reading || !live || document.hidden) return;
+      if (timer !== undefined || reading || document.hidden) return;
       const delay = nextReadDelay({ now: Date.now(), lastRead, owed, downSince });
       if (delay !== null) timer = setTimeout(fire, delay);
     };
@@ -128,11 +145,19 @@ export function useThreadStats(
       readJob.current = jobId;
       try {
         const stats = await getAgentThreadStats(jobId, controller.signal);
-        if (!controller.signal.aborted) setSnapshot({ jobId, stats });
+        if (!controller.signal.aborted) setSnapshot({ jobId, stats, failed: false });
       } catch {
         // Keep the last snapshot through a transient failure and read again
-        // later. An unavailable summary does not need a composer banner.
+        // later. With no totals to keep, say the read failed, so the reader
+        // is not told that nothing was recorded.
         owed = true;
+        if (!controller.signal.aborted) {
+          setSnapshot((held) =>
+            held?.jobId === jobId && held.stats !== null
+              ? held
+              : { jobId, stats: null, failed: true },
+          );
+        }
       } finally {
         reading = false;
         if (!controller.signal.aborted) schedule();
@@ -182,5 +207,6 @@ export function useThreadStats(
 
   // A delayed response or failed load for another conversation must never
   // leave that conversation displaying the previous one's totals.
-  return snapshot?.jobId === job.id ? snapshot.stats : null;
+  if (snapshot?.jobId !== job.id) return { stats: null, status: 'loading' };
+  return { stats: snapshot.stats, status: snapshot.failed ? 'failed' : 'ready' };
 }

@@ -59,7 +59,7 @@ function counted(count: number, noun: string): string {
 
 /** The hook's totals as text, so each test reads what a page would be given. */
 function Totals({ job }: { job: Pick<AgentJob, 'id' | 'state' | 'conversationState'> }) {
-  const stats = useThreadStats(job);
+  const { stats } = useThreadStats(job);
   if (!stats) return null;
   const model = formatDuration(stats.model_seconds * 1000);
   const tools = formatDuration(stats.tool_seconds * 1000);
@@ -76,6 +76,12 @@ function Totals({ job }: { job: Pick<AgentJob, 'id' | 'state' | 'conversationSta
       </p>
     </div>
   );
+}
+
+/** Whether the totals are read, and how many tool calls they hold. */
+function Status({ job }: { job: Pick<AgentJob, 'id' | 'state' | 'conversationState'> }) {
+  const { stats, status } = useThreadStats(job);
+  return <p>{`${status}: ${stats ? counted(stats.tool_calls, 'tool call') : 'no totals'}`}</p>;
 }
 
 describe('nextReadDelay', () => {
@@ -442,6 +448,41 @@ describe('useThreadStats live totals', () => {
     await tick(STATS_REFRESH_WINDOW_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
     expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+  });
+
+  it('says it is loading until the first read answers, and that it failed until a read succeeds', async () => {
+    vi.mocked(getAgentThreadStats)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(makeStats());
+    render(<Status job={makeJob()} />);
+    expect(screen.getByText('loading: no totals')).toBeInTheDocument();
+
+    await tick();
+    expect(screen.getByText('failed: no totals')).toBeInTheDocument();
+
+    // A settled conversation is read again too, a window after the failure.
+    await tick(STATS_REFRESH_WINDOW_MS);
+    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('ready: 56 tool calls')).toBeInTheDocument();
+
+    // Read, the settled totals wait for nothing more.
+    await tick(10 * STATS_REFRESH_WINDOW_MS);
+    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the totals it read, ready, through a failed read', async () => {
+    vi.mocked(getAgentThreadStats)
+      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    openStream();
+    render(<Status job={running} />);
+    await tick();
+    await deliver();
+    await tick(STATS_REFRESH_WINDOW_MS);
+
+    expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('ready: 15 tool calls')).toBeInTheDocument();
   });
 
   it('hides the previous conversation totals when the next conversation cannot load', async () => {

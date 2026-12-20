@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { TokenStats } from './TokenStats';
 
 function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
@@ -69,10 +70,14 @@ const TOKENS = {
   reported_by: 'provider',
 } as SessionTokensApi;
 
-function show(stats: AgentThreadStatsApi | null, tokens: SessionTokensApi | null = TOKENS) {
+function show(
+  stats: AgentThreadStatsApi | null,
+  tokens: SessionTokensApi | null = TOKENS,
+  status: ThreadStatsStatus = 'ready',
+) {
   render(
     <LocaleProvider>
-      <TokenStats tokens={tokens} stats={stats} />
+      <TokenStats tokens={tokens} stats={stats} status={status} />
     </LocaleProvider>,
   );
   return screen.getByRole('heading', { name: /Token Stats|Token 统计/ }).closest('section')!;
@@ -165,7 +170,24 @@ describe('TokenStats, reported', () => {
     ).toBeInTheDocument();
   });
 
-  it('says nothing was recorded before the totals are read', () => {
+  it('says the totals are loading before they are read, not that nothing was recorded', () => {
+    const card = show(null, TOKENS, 'loading');
+    expect(within(card).getByText('Loading context…')).toBeInTheDocument();
+    expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
+    // The estimate does not wait for the totals.
+    fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
+    expect(within(card).getByText('≈59.4k')).toBeInTheDocument();
+  });
+
+  it('says the totals could not be read when the read failed, not that nothing was recorded', () => {
+    const card = show(null, TOKENS, 'failed');
+    expect(
+      within(card).getByText('Could not load the reported totals. Trying again shortly.'),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
+  });
+
+  it('says nothing was recorded for a conversation the server has no totals for', () => {
     const card = show(null);
     expect(within(card).getByText('Nothing recorded yet.')).toBeInTheDocument();
   });
@@ -194,5 +216,14 @@ describe('TokenStats in Chinese', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('says in Chinese that the totals could not be read', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const card = show(null, TOKENS, 'failed');
+
+    expect(
+      await within(card).findByText('无法加载报告的总计，稍后会自动重试。'),
+    ).toBeInTheDocument();
   });
 });

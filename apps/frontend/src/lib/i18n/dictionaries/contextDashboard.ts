@@ -52,6 +52,7 @@ export const contextDashboardEn = {
   'dashboard.tokens.speed': '{rate} tok/s',
   'dashboard.tokens.speedTip': 'Output tokens per second of model time.',
   'dashboard.tokens.none': 'Nothing recorded yet.',
+  'dashboard.tokens.failed': 'Could not load the reported totals. Trying again shortly.',
 
   'dashboard.timing.title': 'Timing Stats',
   'dashboard.timing.active': 'active',

@@ -12,7 +12,8 @@
 //   conversation's totals (`GET …/thread/stats`, see `useThreadStats`), from
 //   the same per-turn rollups as each turn's usage line, so a one-turn
 //   conversation shows the same numbers here and there. The cache hit and the
-//   output speed beside the ring are theirs too.
+//   output speed beside the ring are theirs too. Until they are read the card
+//   says so, and a failed read says it failed, not that nothing was recorded.
 // - Estimated content: each stored item once, by category, priced from its
 //   characters; the system prompt and tool schemas every request carries are
 //   listed as not recorded, with no arc, until the request meter measured them.
@@ -25,6 +26,7 @@ import { useLocale } from '@/components/providers';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { Donut, type DonutSegment } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -170,10 +172,13 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
 export function TokenStats({
   tokens,
   stats,
+  status = 'ready',
 }: {
   tokens: SessionTokensApi | null;
   /** The conversation's reported totals; null until read. */
   stats: AgentThreadStatsApi | null;
+  /** Whether `stats` has been read; while it has not, null means nothing yet. */
+  status?: ThreadStatsStatus;
 }) {
   const { t, locale } = useLocale();
   const [basis, setBasis] = useState<Basis>('provider');
@@ -200,10 +205,14 @@ export function TokenStats({
       />
     </div>
   );
-  if (basis === 'recorded' && !tokens) {
+  // The reported totals not read yet, or not read at all: never "nothing recorded".
+  const unread = basis === 'provider' && status !== 'ready';
+  if ((basis === 'recorded' && !tokens) || unread) {
+    let words: TranslationKey = 'dashboard.tokens.none';
+    if (unread) words = status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed';
     return (
       <DashCard title={t('dashboard.tokens.title')} aside={aside}>
-        <p className="text-xs text-muted">{t('dashboard.tokens.none')}</p>
+        <p className="text-xs text-muted">{t(words)}</p>
       </DashCard>
     );
   }

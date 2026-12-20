@@ -52,6 +52,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.tokens.speed': '{rate} tok/s',
   'dashboard.tokens.speedTip': '模型时间内每秒输出的 token 数。',
   'dashboard.tokens.none': '还没有任何记录。',
+  'dashboard.tokens.failed': '无法加载报告的总计，稍后会自动重试。',
 
   'dashboard.timing.title': '耗时统计',
   'dashboard.timing.active': '活跃',
