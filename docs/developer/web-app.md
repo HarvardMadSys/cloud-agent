@@ -367,6 +367,23 @@ Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/featu
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
 and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
 
+### The workspace pane
+
+The workspace opens on **Git** in a conversation with a repository and on
+**Files** in one without. A tab the reader picks is kept for that
+conversation in the browser tab. When the pane is narrower than 32rem (512px),
+the Git, Terminal, Files and Environment tabs show icons instead of words, and
+each keeps its name in a tooltip and for screen readers, so no tab is cut off
+at the edge of the bar.
+
+Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
+lines (`---` and `+++`, file modes, similarity, renames, copies and binary
+notes) are left out, and what they said shows as a label above the diff:
+added, deleted, renamed or copied from a path, a mode change, a change of
+type, or binary. A file with no hunks, such as a pure rename, says it has no
+lines to show
+([`diffDisplay.ts`](../../apps/frontend/src/components/features/agents/workspace/diffDisplay.ts)).
+
 ### Workspace pane keyboard
 
 In the workspace, Git, file and terminal tab strips, Left/Right, Home and End
@@ -586,6 +603,12 @@ from anywhere else is never fetched and stays a link. HTML in the file stays
 text, except that comments are dropped and `<br>` breaks the line. **Full
 screen** in the workspace's tab bar gives the workspace the whole window, and
 Esc, pressed outside a text box or the terminal, gives the page back.
+
+The pane's file list has two tabs: **All files**, the workspace's tree, and
+**Changes**, the files the diff names. A folder with nothing in it says so.
+When the workspace has no files and no changes, as a new conversation without
+a repository does, the pane says it has no files yet and offers **Refresh
+files** in place of the tree and preview.
 
 ## Smaller features
 

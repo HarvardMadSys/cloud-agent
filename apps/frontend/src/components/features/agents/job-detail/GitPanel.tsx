@@ -9,6 +9,8 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
+import { DiffFileFacts } from '../workspace/DiffFileFacts';
+import { diffDisplay } from '../workspace/diffDisplay';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 
@@ -27,39 +29,44 @@ type GitView = 'diff' | 'review' | 'commits';
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const t = useT();
   const region = useRef<HTMLPreElement>(null);
+  // Git's header lines are left out: what they said shows as labels above.
+  const { lines, facts } = diffDisplay(file);
   // Rows the owner has asked to see, MAX_DIFF_LINES more at a time. Another
   // file, or a new diff of this one, starts again from its first rows.
   const [drawn, setDrawn] = useState({ file, rows: MAX_DIFF_LINES });
   const current = drawn.file === file;
   if (!current) setDrawn({ file, rows: MAX_DIFF_LINES });
-  const shown = file.lines.slice(0, current ? drawn.rows : MAX_DIFF_LINES);
-  const remaining = file.lines.length - shown.length;
+  const shown = lines.slice(0, current ? drawn.rows : MAX_DIFF_LINES);
+  const remaining = lines.length - shown.length;
   const rest = t(remaining === 1 ? 'gitPanel.showRest.one' : 'gitPanel.showRest.other', {
     count: remaining.toLocaleString(),
   });
   return (
     <>
-      <pre
-        ref={region}
-        tabIndex={0}
-        role="region"
-        aria-label={t('gitPanel.diffFor', { path: file.path })}
-        className="ui-focus-ring max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
-      >
-        <code>
-          {shown.map((line, index) => (
-            <span key={index} className={`block min-w-max px-4 ${DIFF_LINE_CLASS[line.marker]}`}>
-              {line.text || ' '}
-            </span>
-          ))}
-        </code>
-      </pre>
+      <DiffFileFacts facts={facts} empty={!lines.length} />
+      {lines.length ? (
+        <pre
+          ref={region}
+          tabIndex={0}
+          role="region"
+          aria-label={t('gitPanel.diffFor', { path: file.path })}
+          className="ui-focus-ring max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
+        >
+          <code>
+            {shown.map((line, index) => (
+              <span key={index} className={`block min-w-max px-4 ${DIFF_LINE_CLASS[line.marker]}`}>
+                {line.text || ' '}
+              </span>
+            ))}
+          </code>
+        </pre>
+      ) : null}
       {remaining > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[11px] text-muted">
           <p>
             {t('gitPanel.diffLimited', {
               shown: shown.length.toLocaleString(),
-              total: file.lines.length.toLocaleString(),
+              total: lines.length.toLocaleString(),
             })}
           </p>
           <button

@@ -3,7 +3,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useSettledCount } from './WorkspaceFiles';
+import { useSettledCount } from './useSettledCount';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {

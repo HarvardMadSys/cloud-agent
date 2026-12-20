@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { latestJob } from '../conversationJob';
 import type { AgentJob } from '../types';
 
@@ -27,9 +28,18 @@ export function sideChatAnchor(
   return { jobId: anchor?.id ?? source.id, sandboxId: source.sandboxId ?? '' };
 }
 
-function read(key: string): TabsState {
-  // A workspace opens on Git with no side chat: one is created by the + button.
-  const initial: TabsState = { selected: 'git', chats: [], nextNumber: 1 };
+/**
+ * The tab a workspace opens on until the reader picks one: Git for a
+ * repository, Files for a conversation without one, whose Git view has no
+ * repository and usually no changes to show.
+ */
+function defaultWorkspaceTab(repo: string | null | undefined): WorkspaceTab {
+  return isTemporaryWorkspace(repo) ? 'files' : 'git';
+}
+
+function read(key: string, fallback: WorkspaceTab): TabsState {
+  // A workspace opens on its default tab with no side chat: one is created by the + button.
+  const initial: TabsState = { selected: fallback, chats: [], nextNumber: 1 };
   try {
     const raw = sessionStorage.getItem(key);
     if (!raw) return initial;
@@ -53,12 +63,12 @@ function read(key: string): TabsState {
       new Set(value.chats.map((chat) => chat.id)).size !== value.chats.length
     )
       return initial;
-    // An unknown tab falls back to Git.
+    // An unknown tab falls back to the default one.
     if (
       !['git', 'terminal', 'files', 'environment'].includes(value.selected) &&
       !value.chats.some((chat) => chat.id === value.selected)
     )
-      value.selected = 'git';
+      value.selected = fallback;
     return value;
   } catch {
     return initial;
@@ -72,10 +82,12 @@ export function useWorkspaceTabs(
   jobs: AgentJobApi[],
 ) {
   const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
-  const [stored, setStored] = useState(() => ({ key, state: read(key) }));
+  // A conversation keeps its repository, so the default is the same on every read.
+  const fallback = defaultWorkspaceTab(source.repo);
+  const [stored, setStored] = useState(() => ({ key, state: read(key, fallback) }));
   // Reset before rendering children when navigating to another thread/account.
-  if (stored.key !== key) setStored({ key, state: read(key) });
-  const state = stored.key === key ? stored.state : read(key);
+  if (stored.key !== key) setStored({ key, state: read(key, fallback) });
+  const state = stored.key === key ? stored.state : read(key, fallback);
   function update(next: TabsState) {
     setStored({ key, state: next });
     try {
@@ -129,7 +141,7 @@ export function useWorkspaceTabs(
       const chats = state.chats.filter((chat) => chat.id !== id);
       const selected =
         state.selected === id
-          ? (chats[Math.min(index, chats.length - 1)]?.id ?? 'git')
+          ? (chats[Math.min(index, chats.length - 1)]?.id ?? fallback)
           : state.selected;
       // Do not delete receipts or stop jobs: closing is only a workspace action.
       update({ ...state, selected, chats });

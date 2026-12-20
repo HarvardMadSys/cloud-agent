@@ -9,6 +9,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 import { APIError } from '@/lib/utils/errors';
+import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile } from '../types';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
@@ -117,6 +118,63 @@ describe('Git panel diff length', () => {
     view.rerender(<GitPanel job={job([diff('package-lock.json', 9000)])} active />);
     expect(drawnRows('package-lock.json')).toHaveLength(4000);
     expect(screen.getByText(note(4000, 9000))).toBeInTheDocument();
+  });
+});
+
+describe('Git panel diff headers', () => {
+  const ADDED = [
+    'diff --git a/notes.md b/notes.md',
+    'new file mode 100644',
+    'index 0000000..3b18e51',
+    '--- /dev/null',
+    '+++ b/notes.md',
+    '@@ -0,0 +1 @@',
+    '+# Notes',
+  ];
+  const RENAMED = [
+    'diff --git a/old.md b/new.md',
+    'similarity index 100%',
+    'rename from old.md',
+    'rename to new.md',
+  ];
+
+  afterEach(() => localStorage.clear());
+
+  it('draws a diff from its hunks and says what the headers said', () => {
+    render(<GitPanel job={job(toDiffFileDetails(ADDED.join('\n')))} active />);
+
+    const region = diffRegion('notes.md');
+    expect(Array.from(region.querySelectorAll('code > span'), (row) => row.textContent)).toEqual([
+      '@@ -0,0 +1 @@',
+      '+# Notes',
+    ]);
+    for (const header of ['new file mode', 'index 0000000', '--- /dev/null', '+++ b/notes.md'])
+      expect(screen.queryByText(header, { exact: false })).not.toBeInTheDocument();
+    expect(screen.getByText('Added')).toBeInTheDocument();
+  });
+
+  it('says a renamed file has no lines to show, rather than drawing an empty diff', () => {
+    render(<GitPanel job={job(toDiffFileDetails(RENAMED.join('\n')))} active />);
+
+    expect(screen.getByText('Renamed from old.md')).toBeInTheDocument();
+    expect(screen.getByText('No lines changed.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Diff for new.md' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/similarity index|rename (from|to)/)).not.toBeInTheDocument();
+  });
+
+  it('names what the headers said in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <GitPanel job={job(toDiffFileDetails([...ADDED, ...RENAMED].join('\n')))} active />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByText('新增')).toBeInTheDocument();
+    chooseOption(screen.getByRole('combobox', { name: '改动的文件' }), /^new\.md /);
+    expect(screen.getByText('重命名自 old.md')).toBeInTheDocument();
+    expect(screen.getByText('没有改动的行。')).toBeInTheDocument();
   });
 });
 

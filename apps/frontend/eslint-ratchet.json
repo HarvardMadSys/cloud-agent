@@ -258,7 +258,10 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+      ],
       "rules": {
         "complexity": ["error", 43]
       }
@@ -266,8 +269,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
@@ -466,7 +468,7 @@
         "max-lines": [
           "error",
           {
-            "max": 935
+            "max": 925
           }
         ]
       }

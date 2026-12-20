@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob, getAgentJobFiles } from '@/lib/api/agents';
+import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -222,5 +223,21 @@ describe('the workspace beside the conversation', () => {
     // With no panel left open, Escape is the run's Stop again.
     fireEvent.keyDown(screen.getByRole('button', { name: 'Open workspace' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens on Files, not Git, for a conversation without a repository', async () => {
+    const scratch = { ...RUNNING, threadId: 'ajob_scratch', repo: TEMPORARY_WORKSPACE };
+    render(<JobDetail job={scratch} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+
+    const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });
+    expect(within(views).getByRole('tab', { name: 'Files' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await within(workspace).findByText('No files yet')).toBeVisible();
+    // The Git view, with no repository to show, is not even drawn.
+    expect(within(workspace).queryByLabelText('Git workspace')).not.toBeInTheDocument();
   });
 });
