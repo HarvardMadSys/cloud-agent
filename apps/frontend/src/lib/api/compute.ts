@@ -39,14 +39,14 @@ export interface ComputeProvider {
   connection_fields: ComputeField[];
   secret_label?: string;
   requires_ssh_connection?: boolean;
-  /** The saved SSH key every new server signs in with, named in the provider's defaults. */
-  ssh_connection_id?: string | null;
 }
 
 export interface ComputeCatalog {
   providers: ComputeProvider[];
   deployment_profiles: { id: string; label: string }[];
   secret_store_configured: boolean;
+  /** The one saved SSH key every server and Server setup's machine sign in with. */
+  ssh_connection_id?: string | null;
 }
 
 export interface CloudLabDefaults {
@@ -55,8 +55,6 @@ export interface CloudLabDefaults {
   profile_project: string;
   profile_name: string;
   ssh_username: string;
-  /** The saved SSH key every new server signs in with; blank for none yet. */
-  ssh_connection_id: string;
   /** Hardware attempted in order for each new allocation. */
   node_types: string[];
   node_type_binding: string;
@@ -71,8 +69,6 @@ export interface ChameleonDefaults {
   network: string;
   public_network: string;
   ssh_username: string;
-  /** The saved SSH key every new server signs in with; blank for none yet. */
-  ssh_connection_id: string;
 }
 
 /** One verified host key saved on an SSH key, as `ssh-keygen -l` prints it. */
@@ -192,7 +188,8 @@ export interface ServerRequest {
   name: string;
   provider_id: string;
   mode: 'attach' | 'provision';
-  connection_id: string;
+  /** A CloudLab or Chameleon account; an existing SSH server names none. */
+  connection_id?: string;
   configuration: Record<string, unknown>;
   deployment_profile?: string;
   sandbox_storage_path?: string;
@@ -224,7 +221,8 @@ export interface AutomaticComputeSetupStatus {
 
 export interface AutomaticComputeSetupRequest {
   request_id: string;
-  control: { connection_id: string; address: string; port: number; username: string };
+  /** The machine signs in with the one SSH key; a saved request names it. */
+  control: { connection_id?: string; address: string; port: number; username: string };
   chat_network_pool: string;
   dns_server: string;
   protected_cidrs: string[];
@@ -270,6 +268,13 @@ export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) 
   write<{ profiles: { id: string; label: string }[] }>(
     '/compute-deployment-profiles/automatic',
     body,
+  );
+/** Name the one saved SSH key every server and Server setup's machine sign in with. */
+export const setComputeSshKey = (sshConnectionId: string) =>
+  write<{ ssh_connection_id: string }>(
+    '/compute-ssh-key',
+    { ssh_connection_id: sshConnectionId },
+    'PUT',
   );
 export const getCloudLabDefaults = (signal?: AbortSignal) =>
   get<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', signal);
@@ -352,11 +357,7 @@ export interface ServerCheck {
 export const checkComputeServer = (
   body: Pick<
     ServerRequest,
-    | 'provider_id'
-    | 'connection_id'
-    | 'configuration'
-    | 'deployment_profile'
-    | 'sandbox_storage_path'
+    'provider_id' | 'configuration' | 'deployment_profile' | 'sandbox_storage_path'
   >,
 ) => write<{ check: ServerCheck }>('/servers/check', body);
 export const importComputeResource = (body: ServerRequest) =>
@@ -479,7 +480,6 @@ export interface CloudLabAutoscalingPolicy {
   min_hosts: number;
   max_hosts: number;
   connection_id: string | null;
-  ssh_connection_id: string | null;
   configuration: CloudLabAutoscalingConfiguration;
   deployment_profiles: string[];
   sandbox_storage_path: string | null;

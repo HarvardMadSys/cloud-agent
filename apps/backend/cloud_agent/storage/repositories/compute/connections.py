@@ -7,7 +7,6 @@ from typing import Any
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage.repositories.compute._common import (
-    SIGN_IN_KEY_PROVIDERS,
     ComputeRepositoryBase,
     _json,
     _optional_row,
@@ -52,7 +51,11 @@ class ConnectionsMixin(ComputeRepositoryBase):
             await lock_compute_entry(conn, exclusive=True)
             if expected_revision is not None and await conn.fetchval(
                 """SELECT 1 FROM agent_cloudlab_autoscaling_policy p
-                   WHERE p.enabled AND (p.connection_id=$1 OR p.ssh_connection_id=$1)
+                   WHERE p.enabled AND (
+                       p.connection_id=$1
+                       OR $1=(SELECT compute_defaults ->> 'ssh_connection_id'
+                              FROM agent_runner_policy WHERE id)
+                   )
                    UNION ALL
                    SELECT 1 FROM agent_cloudlab_autoscaling_members m
                    JOIN agent_compute_allocations a ON a.id=m.allocation_id
@@ -105,14 +108,14 @@ class ConnectionsMixin(ComputeRepositoryBase):
         """Delete an account or SSH key nothing names, and its encrypted credential with it.
 
         A server names its accounts until its records are removed, whether or
-        not it has ended, and the autoscaling policy names its two
+        not it has ended, and the autoscaling policy names its account
         whether or not it is enabled. Either keeps the account. The fence is
         the one new servers and autoscaling changes take to name an account.
         Server setup's saved request names the control-plane machine's SSH key,
         which a setup that has not finished needs to resume; that keeps the
-        key too, and so do CloudLab's or Chameleon's defaults when new servers
-        sign in with it. Saving either takes the runner policy exclusively, so
-        it waits for this check, and this check for it.
+        key too, and so does naming it as the SSH key every server signs in
+        with. Saving either takes the runner policy exclusively, so it waits
+        for this check, and this check for it.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
@@ -129,7 +132,7 @@ class ConnectionsMixin(ComputeRepositoryBase):
                    WHERE connection_id=$1 OR ssh_connection_id=$1
                    UNION ALL
                    SELECT 1 FROM agent_cloudlab_autoscaling_policy
-                   WHERE connection_id=$1 OR ssh_connection_id=$1
+                   WHERE connection_id=$1
                    LIMIT 1""",
                 connection_id,
             ):
@@ -142,12 +145,8 @@ class ConnectionsMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.SETUP_CONNECTION_IN_USE)
             if await conn.fetchval(
                 """SELECT 1 FROM agent_runner_policy WHERE id
-                   AND $1 IN (
-                       SELECT compute_defaults -> provider ->> 'ssh_connection_id'
-                       FROM unnest($2::text[]) AS provider
-                   )""",
+                   AND compute_defaults ->> 'ssh_connection_id'=$1""",
                 connection_id,
-                list(SIGN_IN_KEY_PROVIDERS),
             ):
                 raise StorageConflict(ConflictCode.DEFAULTS_CONNECTION_IN_USE)
             await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)

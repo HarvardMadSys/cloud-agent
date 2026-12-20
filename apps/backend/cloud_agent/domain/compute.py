@@ -109,6 +109,13 @@ def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
     ]
 
 
+#: Why a server or Server setup cannot start: no SSH key is named for every
+#: machine to sign in with.
+SSH_KEY_REQUIRED = (
+    "Choose the SSH key every server signs in with, under SSH key in Settings → Compute."
+)
+
+
 class ComputeRefusal(Exception):
     """A typed, intentionally public reason why a command cannot proceed."""
 

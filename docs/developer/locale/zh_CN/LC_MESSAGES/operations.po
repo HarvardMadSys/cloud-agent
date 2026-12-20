@@ -476,14 +476,15 @@ msgstr "确认页面给出的站点地址；账号邮件中的链接都指向它
 
 #: ../developer/operations.md:152
 msgid ""
-"In **Admin → Settings → Compute**, configure **Server setup** and add the"
-" SSH key or cloud account the first server uses. Then, on **Admin → "
-"Servers**, add the server with **Add server**, which writes the host's "
-"configuration ([Compute resources](operations-compute.md))."
+"In **Admin → Settings → Compute**, configure **Server setup**, which adds "
+"the SSH key every server signs in with, and add the cloud account the first "
+"cloud server uses. Then, on **Admin → Servers**, add the server with **Add "
+"server**, which writes the host's configuration ([Compute "
+"resources](operations-compute.md))."
 msgstr ""
-"在 **Admin → Settings → Compute** 中配置 **Server setup**，并添加第一台服务器要用的 SSH "
-"密钥或云账号。然后在 **Admin → Servers** 中用 **Add server** 添加这台服务器，它会写入该主机的配置（[计算资源"
-"](operations-compute.md)）。"
+"在 **Admin → Settings → Compute** 中配置 **Server setup**（它会添加所有服务器登录所用的 SSH "
+"密钥），并添加第一台云服务器要用的云账号。然后在 **Admin → Servers** 中用 **Add server** "
+"添加这台服务器，它会写入该主机的配置（[计算资源](operations-compute.md)）。"
 
 #: ../developer/operations.md:156
 msgid "Run the usual deployment command."

@@ -2280,7 +2280,6 @@ async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocati
         "min_hosts": 0,
         "max_hosts": 2,
         "connection_id": None,
-        "ssh_connection_id": None,
         "configuration": {},
         "deployment_profiles": ["renew-route-one", "renew-route-two"],
         "sandbox_storage_path": None,
@@ -2496,7 +2495,7 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=1,max_hosts=1,
-                   connection_id='pause-cloudlab',ssh_connection_id='pause-ssh',
+                   connection_id='pause-cloudlab',
                    configuration='{"project":"research"}'::jsonb,
                    deployment_profiles=ARRAY['pause-route']"""
         )
@@ -2510,7 +2509,6 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
         "min_hosts": 1,
         "max_hosts": 1,
         "connection_id": "pause-cloudlab",
-        "ssh_connection_id": "pause-ssh",
         "configuration": {"project": "research"},
         "deployment_profiles": ["pause-route"],
         "sandbox_storage_path": None,
@@ -2564,12 +2562,12 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
             masked_summary="configured",
             status="verified",
         )
+    await repo.set_sign_in_key("scale-ssh")
     policy = {
         "enabled": True,
         "min_hosts": 0,
         "max_hosts": 1,
         "connection_id": "scale-cloudlab",
-        "ssh_connection_id": "scale-ssh",
         "configuration": {},
         "deployment_profiles": ["scale-route"],
         "sandbox_storage_path": None,
@@ -2629,12 +2627,12 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
             masked_summary="configured",
             status="verified",
         )
+    await repo.set_sign_in_key("rotate-ssh")
     policy = {
         "enabled": True,
         "min_hosts": 0,
         "max_hosts": 1,
         "connection_id": "rotate-cloudlab",
-        "ssh_connection_id": "rotate-ssh",
         "configuration": {},
         "deployment_profiles": ["rotate-route"],
         "sandbox_storage_path": None,
@@ -2744,10 +2742,11 @@ async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_crea
                VALUES ('replacement-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('replacement-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
+        await repo.set_sign_in_key("replacement-ssh")
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,max_hosts=1,
-                   connection_id='replacement-cloudlab',ssh_connection_id='replacement-ssh',
+                   connection_id='replacement-cloudlab',
                    deployment_profiles=ARRAY['replacement-route']"""
         )
         await conn.execute(
@@ -3534,10 +3533,11 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
                VALUES ('pool-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('pool-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
+        await repo.set_sign_in_key("pool-ssh")
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=0,max_hosts=2,
-                   connection_id='pool-cloudlab',ssh_connection_id='pool-ssh',
+                   connection_id='pool-cloudlab',
                    deployment_profiles=ARRAY['pool-installing','pool-spare']"""
         )
         for profile_id in ("pool-installing", "pool-spare"):

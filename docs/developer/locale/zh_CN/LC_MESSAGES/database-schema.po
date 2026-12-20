@@ -1355,9 +1355,12 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "The fleet's policy: the host new chats are pinned to, if any, runtime "
-"versions, and host, archive and server defaults. The archive's access key"
-" is encrypted under the settings root key."
-msgstr "整个主机群的策略：新对话被固定到的主机（如果有）、运行时版本，以及主机、归档和服务器的默认设置。归档的访问密钥用设置根密钥加密。"
+"versions, and host, archive and server defaults, among them the SSH key "
+"every machine signs in with. The archive's access key is encrypted under "
+"the settings root key."
+msgstr ""
+"整个主机群的策略：新对话被固定到的主机（如果有）、运行时版本，以及主机、归档和服务器的默认设置，其中包括所有机器登录所用的 SSH "
+"密钥。归档的访问密钥用设置根密钥加密。"
 
 #: ../developer/database-schema.md
 msgid "`agent_host_enroll_tokens`"
@@ -1485,11 +1488,12 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"The autoscaler's settings: the provider that grows the pool "
-"(`provider_id`, `cloudlab` or `chameleon`), the connections and setups it"
-" uses, the range of hosts, and how long load or idleness must last before"
-" it acts."
-msgstr "自动扩缩容器的设置：扩充池所用的提供方（`provider_id`，取值 `cloudlab` 或 `chameleon`）、使用的连接和部署配置、主机数量范围，以及负载或空闲要持续多久它才会动作。"
+"The autoscaler's settings: the provider that grows the pool (`provider_id`, "
+"`cloudlab` or `chameleon`), the account and setups it uses, the range of "
+"hosts, and how long load or idleness must last before it acts."
+msgstr ""
+"自动扩缩容器的设置：扩充池所用的提供方（`provider_id`，取值 `cloudlab` 或 "
+"`chameleon`）、使用的账号和部署配置、主机数量范围，以及负载或空闲要持续多久它才会动作。"
 
 #: ../developer/database-schema.md
 msgid "`agent_cloudlab_autoscaling_runtime`"

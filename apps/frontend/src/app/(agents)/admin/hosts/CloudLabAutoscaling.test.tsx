@@ -25,6 +25,7 @@ vi.mock('@/lib/api/compute', () => ({
 
 const catalog: ComputeCatalog = {
   secret_store_configured: true,
+  ssh_connection_id: 'ssh-key',
   providers: [
     {
       id: 'cloudlab',
@@ -159,7 +160,6 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
       min_hosts: 1,
       max_hosts: 2,
       connection_id: 'cloudlab-account',
-      ssh_connection_id: 'ssh-key',
       configuration: {
         project: 'FAST25',
         group: 'research',
@@ -482,7 +482,6 @@ describe('CloudLab auto-scaling panel', () => {
       min_hosts: 0,
       max_hosts: 0,
       connection_id: null,
-      ssh_connection_id: null,
       configuration: {},
       deployment_profiles: [],
       sandbox_storage_path: null,
@@ -523,7 +522,6 @@ describe('CloudLab auto-scaling panel', () => {
         enabled: false,
         max_hosts: 0,
         connection_id: null,
-        ssh_connection_id: null,
         configuration: {},
         deployment_profiles: [],
         sandbox_storage_path: null,
@@ -718,7 +716,6 @@ describe('CloudLab auto-scaling panel', () => {
     expect(request.policy).toMatchObject({
       enabled: true,
       connection_id: 'cloudlab-account',
-      ssh_connection_id: 'ssh-key',
       deployment_profiles: ['profile-a', 'profile-b', 'profile-spare'],
       configuration: {
         group: 'systems',
@@ -766,7 +763,6 @@ describe('CloudLab auto-scaling panel', () => {
       min_hosts: 0,
       max_hosts: 0,
       connection_id: null,
-      ssh_connection_id: null,
       configuration: {},
       deployment_profiles: [],
       sandbox_storage_path: null,
@@ -782,7 +778,10 @@ describe('CloudLab auto-scaling panel', () => {
     empty.profile_reservations = [];
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(empty);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    const keyless = { ...catalog, ssh_connection_id: null };
+    const { rerender } = render(
+      <CloudLabAutoscaling catalog={keyless} connections={connections} activeHost={null} />,
+    );
 
     fireEvent.change(await screen.findByLabelText('Profile parameters (JSON object)'), {
       target: { value: '{"phystype":"m510"}' },
@@ -790,10 +789,15 @@ describe('CloudLab auto-scaling panel', () => {
     const save = screen.getByRole('button', { name: 'Save auto-scaling' });
     expect(save).toBeDisabled();
     expect(screen.getByText('Select a verified CloudLab account connection.')).toBeInTheDocument();
-    expect(screen.getByText('Select a verified SSH key connection.')).toBeInTheDocument();
+    const noKey = 'Choose the SSH key every server signs in with, under SSH key above.';
+    expect(screen.getByText(noKey)).toBeInTheDocument();
+    // Autoscaled servers sign in with the one key Settings names: none is chosen here.
+    expect(screen.queryByLabelText('Verified SSH key')).not.toBeInTheDocument();
+    rerender(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    expect(screen.queryByText(noKey)).not.toBeInTheDocument();
+    expect(screen.getByText('CloudLab SSH key')).toBeInTheDocument();
 
     chooseOption(screen.getByLabelText('Verified CloudLab account'), 'FAST CloudLab');
-    chooseOption(screen.getByLabelText('Verified SSH key'), 'CloudLab SSH key');
     fireEvent.change(screen.getByLabelText('CloudLab project'), {
       target: { value: 'FAST25' },
     });

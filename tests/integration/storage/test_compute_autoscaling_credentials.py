@@ -67,12 +67,13 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
             masked_summary="configured",
             status="verified",
         )
+    # Autoscaled servers sign in with the one key every server does.
+    await repo.set_sign_in_key(ssh_id)
     policy = {
         "enabled": True,
         "min_hosts": 0,
         "max_hosts": 1,
         "connection_id": cloudlab_id,
-        "ssh_connection_id": ssh_id,
         "configuration": {
             "project": "research",
             "profile_name": "cloud-agent-node",

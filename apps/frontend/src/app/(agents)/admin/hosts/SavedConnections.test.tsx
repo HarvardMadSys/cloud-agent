@@ -139,9 +139,8 @@ beforeEach(() => {
     observed_at: '2026-12-01T00:00:00Z',
   });
   // Only the two connections the list reads.
-  const policy: Pick<CloudLabAutoscalingPolicy, 'connection_id' | 'ssh_connection_id'> = {
+  const policy: Pick<CloudLabAutoscalingPolicy, 'connection_id'> = {
     connection_id: 'lab-account',
-    ssh_connection_id: 'control-key',
   };
   vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue({
     policy,
@@ -210,21 +209,14 @@ describe('SavedConnections', () => {
     expect(keys[0]).toHaveTextContent('SSH key · Verified');
     expect(keys[0]).toHaveTextContent('Not used by any server, auto-scaling or Server setup.');
     expect(keys[1]).toHaveTextContent('Used by web-1 and web-2.');
-    expect(keys[3]).toHaveTextContent('Used by auto-scaling and Server setup.');
+    expect(keys[3]).toHaveTextContent('Used by Server setup.');
   });
 
-  it('keeps the SSH key new servers sign in with, naming the defaults that use it', async () => {
-    await openList({
-      using: {
-        ...catalog,
-        providers: catalog.providers.map((provider) =>
-          provider.id === 'cloudlab' ? { ...provider, ssh_connection_id: 'spare-key' } : provider,
-        ),
-      },
-    });
+  it('keeps the one SSH key every new server signs in with, and says so', async () => {
+    await openList({ using: { ...catalog, ssh_connection_id: 'spare-key' } });
 
     const [spare] = listed('SSH keys');
-    expect(spare).toHaveTextContent('Used by CloudLab defaults.');
+    expect(spare).toHaveTextContent('Used by every new server.');
     expect(within(spare).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
   });
 

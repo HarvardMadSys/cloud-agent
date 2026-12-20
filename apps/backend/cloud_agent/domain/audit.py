@@ -181,6 +181,7 @@ _DECLARED: tuple[AuditAction, ...] = (
     _setting("agent.compute.cloudlab_defaults.set", "cloudlab_defaults"),
     _setting("agent.compute.chameleon_defaults.set", "chameleon_defaults"),
     _setting("agent.compute.cloudlab_autoscaling.set", "cloudlab_autoscaling"),
+    _setting("agent.compute.ssh_key.set", "compute_ssh_key"),
     _setting("agent.database.pgadmin.setup", "pgadmin"),
     _setting("agent.source_control.github_app_created", "github_app"),
     AuditAction("agent.runtime_version.set", "settings", "runtime", "runtime"),

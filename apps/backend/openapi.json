@@ -615,7 +615,7 @@
       },
       "AddServerRequest": {
         "additionalProperties": false,
-        "description": "Acquire or attach a resource and deploy a configured Host profile.",
+        "description": "Acquire or attach a resource and deploy a configured Host profile.\n\n``connection_id`` names a CloudLab or Chameleon account. Every server,\nan existing SSH one included, signs in with the one SSH key named in\nSettings → Compute, so no request names a key.",
         "properties": {
           "configuration": {
             "additionalProperties": true,
@@ -623,10 +623,17 @@
             "type": "object"
           },
           "connection_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Connection Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
           },
           "deployment_profile": {
             "anyOf": [
@@ -684,27 +691,13 @@
               }
             ],
             "title": "Sandbox Storage Path"
-          },
-          "ssh_connection_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ssh Connection Id"
           }
         },
         "required": [
           "request_id",
           "name",
           "provider_id",
-          "mode",
-          "connection_id"
+          "mode"
         ],
         "title": "AddServerRequest",
         "type": "object"
@@ -10369,12 +10362,6 @@
             "title": "Public Network",
             "type": "string"
           },
-          "ssh_connection_id": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Ssh Connection Id",
-            "type": "string"
-          },
           "ssh_username": {
             "default": "cc",
             "maxLength": 64,
@@ -10430,18 +10417,12 @@
       },
       "CheckServerRequest": {
         "additionalProperties": false,
-        "description": "Check an existing SSH machine against server setup before it is added.\n\nThe fields are those of the server it would add. Only a machine that\nexists before it is added can be checked: CloudLab's nodes do not.",
+        "description": "Check an existing SSH machine against server setup before it is added.\n\nThe fields are those of the server it would add. Only a machine that\nexists before it is added can be checked: CloudLab's nodes do not. It\nsigns in with the one SSH key named in Settings → Compute.",
         "properties": {
           "configuration": {
             "additionalProperties": true,
             "title": "Configuration",
             "type": "object"
-          },
-          "connection_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Connection Id",
-            "type": "string"
           },
           "deployment_profile": {
             "anyOf": [
@@ -10475,8 +10456,7 @@
           }
         },
         "required": [
-          "provider_id",
-          "connection_id"
+          "provider_id"
         ],
         "title": "CheckServerRequest",
         "type": "object"
@@ -10612,19 +10592,6 @@
           },
           "slot_policy": {
             "$ref": "#/components/schemas/CloudLabAutoscalingSlotPolicy"
-          },
-          "ssh_connection_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ssh Connection Id"
           }
         },
         "title": "CloudLabAutoscalingPolicy",
@@ -10723,12 +10690,6 @@
             "default": "",
             "maxLength": 128,
             "title": "Project",
-            "type": "string"
-          },
-          "ssh_connection_id": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Ssh Connection Id",
             "type": "string"
           },
           "ssh_username": {
@@ -23910,7 +23871,7 @@
       },
       "SetupMachine": {
         "additionalProperties": false,
-        "description": "A stable infrastructure machine reached through an existing verified key.",
+        "description": "A stable infrastructure machine reached through an existing verified key.\n\nLeft out, the key is the one every server signs in with (Settings → Compute).",
         "properties": {
           "address": {
             "maxLength": 253,
@@ -23920,10 +23881,17 @@
             "type": "string"
           },
           "connection_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Connection Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
           },
           "port": {
             "default": 22,
@@ -23941,11 +23909,27 @@
           }
         },
         "required": [
-          "connection_id",
           "address",
           "username"
         ],
         "title": "SetupMachine",
+        "type": "object"
+      },
+      "SignInKey": {
+        "additionalProperties": false,
+        "description": "The one saved SSH key every server and Server setup's machine sign in with.",
+        "properties": {
+          "ssh_connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ssh Connection Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssh_connection_id"
+        ],
+        "title": "SignInKey",
         "type": "object"
       },
       "SignInProviderOffer": {
@@ -31790,6 +31774,65 @@
           }
         },
         "summary": "Providers"
+      }
+    },
+    "/admin/agent/compute-ssh-key": {
+      "put": {
+        "description": "Name the saved SSH key every server and Server setup's machine sign in with.\n\nThe catalog (``GET /compute-providers``) reports it as ``ssh_connection_id``.",
+        "operationId": "set_sign_in_key_admin_agent_compute_ssh_key_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Sign In Key Admin Agent Compute Ssh Key Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Sign In Key"
       }
     },
     "/admin/agent/conversations": {

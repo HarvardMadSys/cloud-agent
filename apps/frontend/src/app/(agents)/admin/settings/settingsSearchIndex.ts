@@ -55,6 +55,12 @@ function sectionName(section: string, advanced: boolean): string {
 /** The Compute tab's own sections, found by what each sets up. */
 const COMPUTE_FIELDS: StaticSearchField[] = [
   {
+    key: 'ssh-key',
+    label: 'SSH key',
+    description: 'The one key every server and this node sign in with.',
+    keywords: ['ssh key', 'public key', 'sign-in key', 'authorized_keys'],
+  },
+  {
     key: 'setup',
     label: 'Server setup',
     description:
@@ -109,14 +115,8 @@ const CLOUDLAB_FIELDS: StaticSearchField[] = [
   {
     key: 'ssh_username',
     label: 'CloudLab SSH user',
-    description: 'Customize the machine template and SSH access used for new servers.',
-  },
-  {
-    key: 'ssh_connection_id',
-    label: 'CloudLab sign-in SSH key',
     description:
-      'The saved SSH key every new CloudLab server signs in with; each new experiment is given its public half.',
-    keywords: ['ssh key', 'public key'],
+      'Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute.',
   },
 ];
 

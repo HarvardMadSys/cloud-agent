@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
-from cloud_agent.domain.compute import ComputeRefusal, fingerprint
+from cloud_agent.domain.compute import SSH_KEY_REQUIRED, ComputeRefusal, fingerprint
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import SshConnection
 from cloud_agent.providers.compute.sandbox_image import find_published_sandbox_image
@@ -293,6 +293,8 @@ class AutomaticComputeSetup:
         return status
 
     async def _connection(self, machine: SetupMachine) -> SshConnection:
+        if machine.connection_id is None:
+            raise ComputeRefusal("ssh_connection_required", SSH_KEY_REQUIRED, status=422)
         row = await self.repository.get_connection(machine.connection_id)
         if row is None or row["provider_id"] != "existing_ssh":
             raise ComputeRefusal(
@@ -570,6 +572,17 @@ class AutomaticComputeSetup:
                 status=422,
             ) from None
 
+    async def _with_one_key(self, request: AutomaticDeploymentSetup) -> AutomaticDeploymentSetup:
+        """Name the SSH key every machine signs in with, unless the request names one."""
+        if request.control.connection_id is not None:
+            return request
+        key = await self.repository.sign_in_key()
+        if key is None:
+            raise ComputeRefusal("ssh_connection_required", SSH_KEY_REQUIRED, status=422)
+        return request.model_copy(
+            update={"control": request.control.model_copy(update={"connection_id": key})}
+        )
+
     async def create(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
         """Checkpoint exact inputs, provision scoped access, and activate all slots."""
         release = self._release()
@@ -577,6 +590,7 @@ class AutomaticComputeSetup:
         if not status["available"]:
             blocked = status["blocked_reasons"][0]
             raise ComputeRefusal(blocked["code"], blocked["message"], status=503)
+        request = await self._with_one_key(request)
         request_fingerprint = fingerprint(
             "automatic_setup",
             {**_request_document(request), "release": release.sha, "bundle": release.digest},

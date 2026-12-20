@@ -33,7 +33,6 @@ EFFECTIVE = {
     "flavor": "baremetal",
     "public_network": "public",
     "ssh_username": "cc",
-    "ssh_connection_id": "",
 }
 
 
@@ -62,7 +61,6 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
         "network": "sharednet1",
         "public_network": "public",
         "ssh_username": "cc",
-        "ssh_connection_id": "",
     }
 
     saved = await client.put(DEFAULTS, headers=ADMIN, json=SAVED)
@@ -90,7 +88,8 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
         # Longer than an SSH connection's user may be: every lease would be
         # created and billed, then the node refused.
         {"ssh_username": "u" * 65},
-        {"ssh_connection_id": "k" * 129},
+        # Every server signs in with the one key in Settings, not Chameleon's own.
+        {"ssh_connection_id": "node-key"},
     ],
 )
 async def test_invalid_chameleon_defaults_are_refused_and_the_saved_ones_kept(compute_api, invalid):
@@ -128,8 +127,8 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
         "status": "unverified",
         "revision": 1,
     }
-    saved = {**SAVED, "ssh_connection_id": "node-key"}
-    assert (await client.put(DEFAULTS, headers=ADMIN, json=saved)).status_code == 200
+    repo.key = "node-key"
+    assert (await client.put(DEFAULTS, headers=ADMIN, json=SAVED)).status_code == 200
 
     response = await client.post(
         "/admin/agent/servers",
@@ -147,7 +146,7 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
 
     assert response.status_code == 202, response.text
     allocation = next(iter(repo.allocations.values()))
-    # The server signs in with the one key the defaults name.
+    # The server signs in with the one key every server does.
     assert allocation["ssh_connection_id"] == "node-key"
     configuration = allocation["configuration"]
     assert configuration["duration"] == 6
@@ -175,7 +174,7 @@ async def test_empty_node_types_are_saved_and_the_form_starts_from_any_node(comp
 
 
 def _verified_accounts(repo) -> None:
-    """A checked Chameleon account and node SSH key, as an auto-scaling policy needs."""
+    """A checked Chameleon account and the one SSH key, as an auto-scaling policy needs."""
     for connection_id, provider_id, configuration in (
         (
             "chameleon-verified",
@@ -194,6 +193,8 @@ def _verified_accounts(repo) -> None:
             "status": "verified",
             "revision": 1,
         }
+    # The one key every server signs in with.
+    repo.key = "ssh-verified"
 
 
 async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(compute_api):
@@ -213,7 +214,6 @@ async def test_an_autoscaling_policy_keeps_the_defaults_it_was_saved_with(comput
                 "max_hosts": 1,
                 "provider_id": "chameleon",
                 "connection_id": "chameleon-verified",
-                "ssh_connection_id": "ssh-verified",
                 "configuration": {"duration": 6, "host_key_source": "registration"},
                 "deployment_profiles": ["kata"],
                 "sandbox_storage_path": "/mnt/cloud-agent",

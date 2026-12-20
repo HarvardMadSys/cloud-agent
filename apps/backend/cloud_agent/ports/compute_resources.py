@@ -77,6 +77,14 @@ class ComputeResourceRepository(Protocol):
         """Atomically admit provisioned slots while keeping release inputs immutable."""
         ...
 
+    async def sign_in_key(self) -> str | None:
+        """The saved SSH key every server signs in with, if one is named."""
+        ...
+
+    async def set_sign_in_key(self, connection_id: str) -> str:
+        """Name the saved SSH key every server signs in with; refuse an unknown one."""
+        ...
+
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:

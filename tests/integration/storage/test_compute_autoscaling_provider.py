@@ -24,6 +24,8 @@ async def _connections(repo) -> None:
             masked_summary="configured",
             status="verified",
         )
+    # The one SSH key every server signs in with.
+    await repo.set_sign_in_key("deploy-key")
 
 
 def _policy(**changes) -> dict:
@@ -33,7 +35,6 @@ def _policy(**changes) -> dict:
         "min_hosts": 0,
         "max_hosts": 1,
         "connection_id": "chi-account",
-        "ssh_connection_id": "deploy-key",
         "configuration": {"duration": 24, "ssh_username": "cc"},
         "deployment_profiles": ["route-a"],
         "sandbox_storage_path": None,

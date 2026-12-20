@@ -86,25 +86,22 @@ async function readSaved(signal: AbortSignal): Promise<Saved> {
     record(server.ssh_connection_id, server.name);
   }
   record(autoscaling?.policy.connection_id, 'auto-scaling');
-  record(autoscaling?.policy.ssh_connection_id, 'auto-scaling');
   record(setup?.defaults?.control.connection_id, 'Server setup');
   return { connections: connections.connections, users };
 }
 
 /**
- * What uses each connection, with the SSH key each provider's defaults name
- * for new servers to sign in with. The catalog carries those keys, so the list
- * follows a change to the defaults whenever the page reads the catalog again.
+ * What uses each connection, with the one SSH key every new server signs in
+ * with. The catalog names it, so the list follows a change to it whenever the
+ * page reads the catalog again.
  */
 function withSignInKeys(
   users: Map<string, Set<string>>,
   catalog: ComputeCatalog,
 ): Map<string, Set<string>> {
   const all = new Map([...users].map(([id, names]) => [id, new Set(names)]));
-  for (const provider of catalog.providers) {
-    const id = provider.ssh_connection_id;
-    if (id) all.set(id, (all.get(id) ?? new Set<string>()).add(`${provider.label} defaults`));
-  }
+  const id = catalog.ssh_connection_id;
+  if (id) all.set(id, new Set(['every new server', ...(all.get(id) ?? [])]));
   return all;
 }
 
@@ -202,16 +199,16 @@ function SshKeysIntro() {
   return (
     <>
       <p>
-        The private keys Cloud Agent signs in to machines with: this node for Server setup, and each
-        server it sets up. Generate SSH key makes a new one here, so no private key is pasted; Add
-        SSH key saves one you already have.
+        The private keys Cloud Agent can sign in to machines with. Every server and this node sign
+        in with the one chosen under SSH key above. Generate SSH key makes a new one here, so no
+        private key is pasted; Add SSH key saves one you already have.
       </p>
       <ul className="list-disc space-y-1 pl-5">
         <li>
           <strong className="font-medium text-gray-700 dark:text-gray-200">Public key</strong>: a
           machine accepts the key once this is in the SSH user&apos;s ~/.ssh/authorized_keys. A new
-          CloudLab or Chameleon server gets it when it is created (on CloudLab, unless CloudLab
-          defaults name another key); on a machine you already have, add it yourself.
+          CloudLab or Chameleon server gets it when it is created; on a machine you already have,
+          add it yourself.
         </li>
         <li>
           <strong className="font-medium text-gray-700 dark:text-gray-200">

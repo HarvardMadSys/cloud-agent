@@ -25,6 +25,7 @@ import {
   type AutoscalingProviderId,
 } from './autoscaling-ui';
 import ChameleonLeaseSettings, { CHAMELEON_OPTIONAL_KEYS } from './ChameleonLeaseSettings';
+import { OneSshKeyNote, oneSshKey, oneSshKeyBlocker } from './OneSshKey';
 import CloudLabExperimentSettings, {
   bindingsHaveValues,
   parseBindings,
@@ -273,9 +274,6 @@ export default function CloudLabAutoscaling({
   const accountConnections = connections.filter(
     (connection) => connection.provider_id === providerId,
   );
-  const sshConnections = connections.filter(
-    (connection) => connection.provider_id === 'existing_ssh',
-  );
   const profileChoices = useMemo(() => {
     const configured = new Map(catalog.deployment_profiles.map((profile) => [profile.id, profile]));
     for (const id of draft?.policy.deployment_profiles ?? []) {
@@ -301,7 +299,9 @@ export default function CloudLabAutoscaling({
   const { policy, nodeTypes: nodeTypesDraft } = draft;
   const bindingsDraft = draft.bindings;
   const account = connections.find((connection) => connection.id === policy.connection_id);
-  const ssh = connections.find((connection) => connection.id === policy.ssh_connection_id);
+  // Autoscaled servers sign in with the one SSH key every server does.
+  const ssh = oneSshKey(catalog, connections);
+  const sshBlocker = oneSshKeyBlocker(ssh);
   const isPausing =
     snapshot.policy.enabled &&
     !policy.enabled &&
@@ -313,7 +313,6 @@ export default function CloudLabAutoscaling({
     policy.enabled ||
     policy.max_hosts ||
     policy.connection_id ||
-    policy.ssh_connection_id ||
     policy.deployment_profiles.length ||
     Object.entries(policy.configuration).some(
       ([key, value]) => key !== 'bindings' && value !== '' && value !== null && value !== undefined,
@@ -349,8 +348,8 @@ export default function CloudLabAutoscaling({
   if (configurationStarted && account?.status !== 'verified') {
     configurationBlockers.push(`Select a verified ${providerLabel} account connection.`);
   }
-  if (configurationStarted && ssh?.status !== 'verified') {
-    configurationBlockers.push('Select a verified SSH key connection.');
+  if (configurationStarted && sshBlocker) {
+    configurationBlockers.push(sshBlocker);
   }
   const saveBlockers = [...policyBlockers, ...(isPausing ? [] : configurationBlockers)];
   const enableBlockers = [...policyBlockers, ...configurationBlockers];
@@ -363,8 +362,8 @@ export default function CloudLabAutoscaling({
   if (!configurationStarted && account?.status !== 'verified') {
     enableBlockers.push(`Select a verified ${providerLabel} account connection.`);
   }
-  if (!configurationStarted && ssh?.status !== 'verified') {
-    enableBlockers.push('Select a verified SSH key connection.');
+  if (!configurationStarted && sshBlocker) {
+    enableBlockers.push(sshBlocker);
   }
   const counts = {
     ready: snapshot.members.filter((member) => READY_STATES.has(member.state)).length,
@@ -618,20 +617,7 @@ export default function CloudLabAutoscaling({
               options={connectionOptions(accountConnections)}
             />
           </Field>
-          <Field label="Verified SSH key">
-            <Select
-              className={inputClass}
-              required={configurationStarted && !isPausing}
-              value={policy.ssh_connection_id ?? ''}
-              onValueChange={(next) =>
-                changePolicy((current) => ({
-                  ...current,
-                  ssh_connection_id: next || null,
-                }))
-              }
-              options={connectionOptions(sshConnections)}
-            />
-          </Field>
+          <OneSshKeyNote sshKey={ssh} who="Autoscaled servers" />
           <Field label="Sandbox storage path (optional)">
             <input
               className={inputClass}

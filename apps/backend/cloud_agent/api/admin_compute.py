@@ -37,6 +37,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     ResolveComputeOperation,
     RetireComputeRequest,
     RotateComputeRequest,
+    SignInKey,
     UpdateCloudLabAutoscaling,
     UpdateComputeConnection,
     UpdateComputePolicy,
@@ -144,6 +145,22 @@ async def create_automatic_setup(
         "profile.automatic_create",
         profile_id=",".join(profile["id"] for profile in result["profiles"]),
     )
+    return result
+
+
+@router.put("/compute-ssh-key")
+async def set_sign_in_key(
+    request: Request,
+    payload: SignInKey,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Name the saved SSH key every server and Server setup's machine sign in with.
+
+    The catalog (``GET /compute-providers``) reports it as ``ssh_connection_id``.
+    """
+    result = await commands.set_sign_in_key(payload)
+    await _audit(request, actor, "ssh_key.set", connection_id=payload.ssh_connection_id)
     return result
 
 

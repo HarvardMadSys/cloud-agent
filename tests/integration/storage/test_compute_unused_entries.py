@@ -150,21 +150,17 @@ async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(
     assert not {"cloud", "key"} & {row["id"] for row in await repo.list_connections()}
 
 
-async def test_paused_autoscaling_keeps_the_accounts_it_names(host_pool_db, host_pool_store):
+async def test_paused_autoscaling_keeps_the_account_it_names(host_pool_db, host_pool_store):
     repo = host_pool_store.compute_resources
     await _account(repo, "cloud")
-    await _account(repo, "key", provider_id="existing_ssh")
     async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
-               SET enabled=FALSE,connection_id='cloud',ssh_connection_id='key'"""
+               SET enabled=FALSE,connection_id='cloud'"""
         )
 
-    for connection_id in ("cloud", "key"):
-        assert (
-            await _refusal(_remove_account(repo, connection_id)) is ConflictCode.CONNECTION_IN_USE
-        )
-        assert await repo.get_connection(connection_id) is not None
+    assert await _refusal(_remove_account(repo, "cloud")) is ConflictCode.CONNECTION_IN_USE
+    assert await repo.get_connection("cloud") is not None
 
 
 async def test_server_setup_keeps_the_key_its_saved_request_names(host_pool_db, host_pool_store):
@@ -194,24 +190,24 @@ async def test_server_setup_cannot_save_a_request_naming_a_removed_key(
     assert await repo.provider_defaults("automatic_setup") == {}
 
 
-@pytest.mark.parametrize("provider", ["cloudlab", "chameleon"])
-async def test_provider_defaults_keep_the_key_new_servers_sign_in_with(
-    host_pool_db, host_pool_store, provider
-):
+async def test_the_key_every_server_signs_in_with_is_kept(host_pool_db, host_pool_store):
     repo = host_pool_store.compute_resources
     await _account(repo, "old", provider_id="existing_ssh")
-    await _account(repo, "account", provider_id=provider)
+    await _account(repo, "new", provider_id="existing_ssh")
+    await _account(repo, "account", provider_id="cloudlab")
+    assert await repo.sign_in_key() is None
     # Only a saved SSH key can be named: not an unknown id, nor a cloud account.
     for named in ("missing", "account"):
-        saved = repo.set_provider_defaults(provider, {"ssh_connection_id": named})
-        assert await _refusal(saved) is ConflictCode.RECORD_NOT_FOUND
-    await repo.set_provider_defaults(provider, {"ssh_connection_id": "old"})
+        assert await _refusal(repo.set_sign_in_key(named)) is ConflictCode.RECORD_NOT_FOUND
+    await repo.set_sign_in_key("old")
+    assert await repo.sign_in_key() == "old"
 
     assert await _refusal(_remove_account(repo, "old")) is ConflictCode.DEFAULTS_CONNECTION_IN_USE
-    # Choosing no key, or another, lets it go.
-    await repo.set_provider_defaults(provider, {"ssh_connection_id": ""})
+    # Naming another lets it go.
+    await repo.set_sign_in_key("new")
     await _remove_account(repo, "old")
     assert await repo.get_connection("old") is None
+    assert await repo.sign_in_key() == "new"
 
 
 async def test_removal_waits_for_a_setup_request_naming_the_key_and_then_keeps_it(
@@ -311,6 +307,7 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
     await _account(repo, "key", provider_id="existing_ssh")
     async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_compute_connections SET status='verified'")
+    await repo.set_sign_in_key("key")
     await _setup(repo, "chosen")
     # Read by the policy save, then removed before it reserves the route.
     snapshot = _snapshot("chosen")
@@ -323,7 +320,6 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
             "min_hosts": 0,
             "max_hosts": 1,
             "connection_id": "cloud",
-            "ssh_connection_id": "key",
             "configuration": {},
             "deployment_profiles": ["chosen"],
             "sandbox_storage_path": None,

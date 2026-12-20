@@ -175,6 +175,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.ssh_key.set",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.database.pgadmin.setup",
     "category": "settings",
     "kind": "change"

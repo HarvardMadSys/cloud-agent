@@ -40,6 +40,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
   createAutomaticComputeSetup: vi.fn(),
+  setComputeSshKey: vi.fn(),
 }));
 
 const sshProvider: ComputeCatalog['providers'][number] = {
@@ -197,6 +198,11 @@ describe('Settings → Compute', () => {
       return { connection: { ...key, status: 'unverified', revision: 1 } };
     });
     vi.mocked(api.validateComputeConnection).mockResolvedValue({ connection: key });
+    // The key Server setup adds becomes the one every server signs in with.
+    vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
+      vi.mocked(api.getComputeProviders).mockResolvedValue({ ...catalog, ssh_connection_id: id });
+      return { ssh_connection_id: id };
+    });
     vi.mocked(api.createAutomaticComputeSetup)
       .mockRejectedValueOnce(new Error('Try again.'))
       .mockResolvedValueOnce({} as Awaited<ReturnType<typeof api.createAutomaticComputeSetup>>);
@@ -207,7 +213,11 @@ describe('Settings → Compute', () => {
       name: 'Configure automatically',
     });
     await waitFor(() => expect(configure).toBeEnabled());
-    expect(within(setup).getByText('Add an SSH key for this node below.')).toBeInTheDocument();
+    expect(
+      within(setup).getByText(
+        'Add an SSH key for this node below. Every server then signs in with it too.',
+      ),
+    ).toBeInTheDocument();
     for (const [label, value] of [
       ['SSH username', 'ops'],
       ['SSH private key', 'private-key-input'],
@@ -220,9 +230,14 @@ describe('Settings → Compute', () => {
     }
     fireEvent.click(configure);
     expect(await within(setup).findByRole('alert')).toHaveTextContent('Try again.');
-    // The tab lists the key it saved, so the setup can be sent again with it.
+    // The tab names the key it saved as the one key, so the setup can be sent again with it.
+    expect(api.setComputeSshKey).toHaveBeenCalledWith('new-key');
+    await waitFor(() => expect(within(setup).getByText('Control-plane key')).toBeVisible());
+    const sshKey = screen.getByRole('region', { name: 'SSH key' });
     await waitFor(() =>
-      expect(within(setup).getByLabelText('SSH key')).toHaveTextContent('Control-plane key'),
+      expect(within(sshKey).getByLabelText('SSH key every server signs in with')).toHaveTextContent(
+        'Control-plane key',
+      ),
     );
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0].control).toEqual({
       connection_id: 'new-key',
@@ -230,13 +245,11 @@ describe('Settings → Compute', () => {
       port: 22,
       username: 'ops',
     });
-    // The account list beside it reads the new key, which nothing uses yet.
+    // The account list beside it reads the new key, kept as the one every server uses.
     const accounts = screen
       .getByRole('heading', { name: 'Accounts & SSH keys' })
       .closest('section')!;
-    expect(
-      await within(accounts).findByRole('button', { name: 'Remove Control-plane key' }),
-    ).toBeInTheDocument();
+    expect(await within(accounts).findByText('Used by every new server.')).toBeInTheDocument();
 
     // Once the setup is saved it uses the key, which can no longer be removed.
     const control = { connection_id: 'new-key', address: 'control.example.org', port: 22 };
@@ -260,7 +273,9 @@ describe('Settings → Compute', () => {
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0].control).toMatchObject({
       connection_id: 'new-key',
     });
-    expect(await within(accounts).findByText('Used by Server setup.')).toBeInTheDocument();
+    expect(
+      await within(accounts).findByText('Used by every new server and Server setup.'),
+    ).toBeInTheDocument();
     expect(
       within(accounts).queryByRole('button', { name: 'Remove Control-plane key' }),
     ).not.toBeInTheDocument();

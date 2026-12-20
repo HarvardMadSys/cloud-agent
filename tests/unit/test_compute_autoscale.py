@@ -31,7 +31,6 @@ def policy(**changes: Any) -> dict[str, Any]:
         "min_hosts": 0,
         "max_hosts": 2,
         "connection_id": "cloudlab-connection",
-        "ssh_connection_id": "ssh-connection",
         "configuration": {
             "project": "staging",
             "profile_project": "cloud-agent",
@@ -154,6 +153,9 @@ class Repository:
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         assert provider_id == "cloudlab"
         return deepcopy(self.cloudlab_defaults)
+
+    async def sign_in_key(self) -> str | None:
+        return "ssh-connection"
 
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
         return deepcopy(self.state)
@@ -304,6 +306,9 @@ async def test_below_minimum_queues_one_acquire_immediately() -> None:
     assert queued["decision"] == {"action": "scale_up_minimum"}
     assert queued["expected_generation"] == 1
     assert queued["allocation"]["configuration"]["host_key_source"] == "registration"
+    # It signs in with the one SSH key every server does.
+    assert queued["allocation"]["ssh_connection_id"] == "ssh-connection"
+    assert queued["allocation"]["configuration"]["ssh_credential_ref"] == "ssh-connection"
     assert queued["allocation"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
     assert queued["parameters"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
     assert queued["parameters"]["configuration"]["node_type_binding"] == "phystype"

@@ -110,11 +110,12 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
         "registration",
         "known_hosts",
     ]
-    # New servers sign in with the one key the defaults name; no other key is configured.
-    catalog = cloudlab.catalog({"ssh_connection_id": "node-key"})
-    assert catalog["ssh_connection_id"] == "node-key"
-    assert cloudlab.catalog()["ssh_connection_id"] is None
-    assert "ssh_public_key" not in {field["key"] for field in catalog["fields"]}
+    # New servers sign in with the one key named in Settings, not a provider's own.
+    catalog = cloudlab.catalog()
+    assert "ssh_connection_id" not in catalog
+    assert {"ssh_public_key", "ssh_connection_id"}.isdisjoint(
+        field["key"] for field in catalog["fields"]
+    )
 
 
 @pytest.mark.parametrize("mode", ["provision", "attach"])

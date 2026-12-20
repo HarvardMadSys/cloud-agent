@@ -28,6 +28,7 @@ from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     RECLAIMED_QUIET_SECONDS,
+    SSH_KEY_REQUIRED,
     ComputeRefusal,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
@@ -52,6 +53,7 @@ from cloud_agent.schemas.compute import (
     CloudLabAutoscalingPolicy,
     CloudLabDefaults,
     RenewalPolicy,
+    SignInKey,
 )
 
 if TYPE_CHECKING:
@@ -192,6 +194,8 @@ class ComputeCommands:
             "providers": providers,
             "deployment_profiles": [{"id": p.id, "label": p.label} for p in profiles.values()],
             "secret_store_configured": self.secrets.configured,
+            # The SSH key every server signs in with: forms show it, never ask.
+            "ssh_connection_id": await self.repository.sign_in_key(),
         }
 
     async def deployment_profiles(self) -> dict[str, DeploymentProfile]:
@@ -407,6 +411,32 @@ class ComputeCommands:
             "cloudlab", defaults.model_dump(mode="json")
         )
 
+    async def set_sign_in_key(self, request: SignInKey) -> dict[str, Any]:
+        """Name the saved SSH key every server and Server setup's machine sign in with."""
+        try:
+            key = await self.repository.set_sign_in_key(request.ssh_connection_id)
+        except StorageConflict as exc:
+            if exc.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED:
+                raise ComputeRefusal(
+                    "ssh_connection_unverified",
+                    "Auto-scaling is on, so every server must sign in with a verified key: "
+                    "press Check on this key under Accounts & SSH keys first.",
+                    status=409,
+                ) from None
+            if exc.code is not ConflictCode.RECORD_NOT_FOUND:
+                raise
+            raise ComputeRefusal(
+                "ssh_connection_unavailable", "Choose a saved SSH key.", status=404
+            ) from None
+        return {"ssh_connection_id": key}
+
+    async def _one_key(self) -> str:
+        """The SSH key every server signs in with, or a refusal naming where to choose it."""
+        key = await self.repository.sign_in_key()
+        if key is None:
+            raise ComputeRefusal("ssh_connection_required", SSH_KEY_REQUIRED, status=422)
+        return key
+
     @staticmethod
     def _cloudlab_autoscaling_view(snapshot: dict[str, Any]) -> dict[str, Any]:
         raw_policy = dict(snapshot["policy"])
@@ -459,7 +489,6 @@ class ComputeCommands:
         )
         configured = bool(
             policy.connection_id
-            or policy.ssh_connection_id
             or policy.configuration
             or policy.deployment_profiles
             or policy.max_hosts
@@ -467,24 +496,25 @@ class ComputeCommands:
         canonical_configuration = dict(policy.configuration)
         if configured and not pause_existing:
             label = self.registry.get(policy.provider_id).label
-            if policy.connection_id is None or policy.ssh_connection_id is None:
+            if policy.connection_id is None:
                 raise ComputeRefusal(
                     "autoscaling_connections_required",
-                    f"Select verified {label} and SSH connections.",
+                    f"Select a verified {label} account.",
                     status=422,
                 )
+            # Autoscaled servers sign in with the one key, as every server does.
+            key = await self._one_key()
             account = await self._connection(policy.connection_id, policy.provider_id)
-            ssh = await self._connection(policy.ssh_connection_id, "existing_ssh")
+            ssh = await self._connection(key, "existing_ssh")
             if account.get("status") != "verified" or ssh.get("status") != "verified":
                 raise ComputeRefusal(
                     "autoscaling_connection_unverified",
-                    "Validate both connections before saving autoscaling.",
+                    f"Check the {label} account and the SSH key before saving autoscaling.",
                 )
             entry, validated = await self._configuration(
                 policy.provider_id,
                 "provision",
                 policy.connection_id,
-                policy.ssh_connection_id,
                 policy.configuration,
                 deploy=True,
             )
@@ -699,7 +729,6 @@ class ComputeCommands:
             request.provider_id,
             request.mode,
             request.connection_id,
-            request.ssh_connection_id,
             request.configuration,
             deploy=True,
         )
@@ -731,7 +760,7 @@ class ComputeCommands:
                 "name": request.name,
                 "provider_id": entry.id,
                 "mode": request.mode,
-                "connection_id": request.connection_id,
+                "connection_id": config["credential_ref"],
                 "ssh_connection_id": _sign_in_key(entry, config),
                 "management_mode": "manage" if request.mode == "provision" else "observe",
                 "lease_managed": entry.provider.capabilities().can_extend,
@@ -760,7 +789,6 @@ class ComputeCommands:
         entry, config = await self._configuration(
             request.provider_id,
             "attach",
-            request.connection_id,
             None,
             request.configuration,
             deploy=True,
@@ -805,7 +833,7 @@ class ComputeCommands:
             "compute_server_checked",
             extra={
                 "actor": actor,
-                "connection_id": request.connection_id,
+                "connection_id": config["credential_ref"],
                 "address": config.get("address"),
                 "port": config.get("port"),
                 "ready": check["ready"],
@@ -825,7 +853,6 @@ class ComputeCommands:
             request.provider_id,
             "attach",
             request.connection_id,
-            None,
             request.configuration,
             deploy=False,
         )
@@ -1293,13 +1320,24 @@ class ComputeCommands:
         self,
         provider_id: str,
         mode: str,
-        connection_id: str,
-        ssh_connection_id: str | None,
+        connection_id: str | None,
         supplied: dict[str, Any],
         *,
         deploy: bool,
     ) -> tuple[ComputeProviderRegistration, dict[str, Any]]:
+        """Validate a server's configuration with its account and the one SSH key.
+
+        An existing SSH server's credential is the key itself; a CloudLab or
+        Chameleon server's account is ``connection_id`` and, when it deploys,
+        it signs in with the key.
+        """
         entry = self.registry.get(provider_id)
+        if entry.credential_kind == "ssh_key":
+            connection_id = await self._one_key()
+        if connection_id is None:
+            raise ComputeRefusal(
+                "connection_required", f"Choose a {entry.label} account.", status=422
+            )
         account = await self._connection(connection_id, provider_id)
         if account.get("status") == CONNECTION_REJECTED:
             raise ComputeRefusal(
@@ -1312,25 +1350,15 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
             )
-        # An administrator's saved defaults, read once for the key and the fields.
-        saved = await self.provider_defaults(provider_id)
-        if entry.ssh_credential_fields is not None and deploy and not ssh_connection_id:
-            # One key for every new server: the one its provider's defaults name.
-            ssh_connection_id = saved.get("ssh_connection_id") or None
-            if not ssh_connection_id:
-                raise ComputeRefusal(
-                    "ssh_connection_required",
-                    f"Choose the SSH key new {entry.label} servers sign in with, under "
-                    f"{entry.label} defaults in Settings → Compute.",
-                    status=422,
-                )
-        if ssh_connection_id:
+        ssh_connection_id = None
+        if entry.ssh_credential_fields is not None and deploy:
+            ssh_connection_id = await self._one_key()
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
         if provider_id in {"cloudlab", "chameleon"}:
-            # Chameleon's saved defaults leave its form's own for what they do
-            # not cover, such as host-key checking.
-            defaults = saved
+            # An administrator's saved defaults. Chameleon's leave its form's
+            # own for what they do not cover, such as host-key checking.
+            defaults = await self.provider_defaults(provider_id)
             if provider_id == "chameleon":
                 defaults = {
                     **{

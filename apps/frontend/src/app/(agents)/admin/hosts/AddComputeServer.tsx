@@ -38,7 +38,7 @@ import {
   ProviderFields,
 } from './compute-ui';
 import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
-import SettingsSummary, { missingSettings, signInKey } from './SettingsSummary';
+import SettingsSummary, { SshKeySummary, missingSettings, signInKey } from './SettingsSummary';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -141,7 +141,6 @@ function serverFields(
 async function checkBeforeAdding(body: ServerRequest): Promise<FailedServerCheck | null> {
   const { check } = await checkComputeServer({
     provider_id: body.provider_id,
-    connection_id: body.connection_id,
     configuration: body.configuration,
     deployment_profile: body.deployment_profile,
     sandbox_storage_path: body.sandbox_storage_path,
@@ -176,8 +175,8 @@ function submitLabel({
 
 /**
  * Add one server from what Settings' Compute tab has set up: a saved cloud
- * account, or a machine's saved SSH key, is chosen here, never added. A cloud
- * server signs in with the one SSH key its provider's defaults name.
+ * account is chosen here, never added. Every server, an existing machine
+ * included, signs in with the one SSH key named in Settings → Compute.
  */
 export default function AddComputeServer({
   catalog,
@@ -215,10 +214,10 @@ export default function AddComputeServer({
   // the setup a new check would need.
   const sentRequest = useRef<string | null>(null);
   const { asked: fields, saved: providerSettings } = serverFields(provider, mode, observeOnly);
-  // Every new server signs in with the one SSH key its provider's defaults name.
-  const signIn = signInKey(provider, connections, observeOnly);
-  const savedFields = signIn.field ? [...providerSettings, signIn.field] : providerSettings;
-  const settingsMissing = missingSettings(savedFields).length > 0;
+  // Every server signs in with the one SSH key named in Settings → Compute.
+  const signIn = signInKey(catalog, provider, connections, observeOnly);
+  const settingsMissing =
+    missingSettings(providerSettings).length > 0 || (signIn.needed && !signIn.key);
   const mainFields = fields.filter((field) => !field.advanced || field.required);
   const advancedFields = fields.filter((field) => field.advanced && !field.required);
   const resourceFields = mainFields.filter((field) => !field.section);
@@ -245,12 +244,12 @@ export default function AddComputeServer({
     }
   }, [fieldErrors]);
 
-  /** The saved account or SSH key chosen for this server. */
+  /** The saved cloud account chosen for this server. */
   function chosen(draft: CredentialDraft, owner: ComputeProvider): string {
     const saved = connections.filter((item) => item.provider_id === owner.id);
     const id = credentialChoice(draft.selection, saved);
     if (!id) {
-      const what = owner.id === 'existing_ssh' ? 'an SSH key' : `a ${owner.label} account`;
+      const what = `a ${owner.label} account`;
       throw new Error(
         saved.length
           ? `Select ${what}.`
@@ -279,13 +278,14 @@ export default function AddComputeServer({
       const configuration = parseFields(fields, values);
       const storagePath = observeOnly ? undefined : parseSandboxStoragePath(sandboxStoragePath);
       stage = 'account';
-      const connectionId = chosen(account, provider);
+      // An existing machine names no key: it signs in with the one SSH key.
+      const connectionId = cloud ? chosen(account, provider) : undefined;
       const body: ServerRequest = {
         request_id: requestId,
         name,
         provider_id: provider.id,
         mode,
-        connection_id: connectionId,
+        ...(connectionId ? { connection_id: connectionId } : {}),
         configuration,
         ...(storagePath ? { sandbox_storage_path: storagePath } : {}),
       };
@@ -416,7 +416,8 @@ export default function AddComputeServer({
             error={accountError}
           />
         )}
-        <SettingsSummary provider={provider} fields={savedFields} />
+        <SettingsSummary provider={provider} fields={providerSettings} />
+        <SshKeySummary needed={signIn.needed} sshKey={signIn.key} install={!cloud} />
         <CredentialNotes
           selected={signIn.key}
           requireHostKeys={!registersHostKey}
@@ -514,14 +515,11 @@ export default function AddComputeServer({
                   needs passwordless sudo. Add server checks the machine first and adds nothing
                   until it passes.
                 </p>
-                <CredentialPicker
-                  provider={provider}
-                  connections={connections}
-                  value={account}
-                  onChange={setAccount}
-                  requireHostKeys
-                  error={accountError}
-                />
+                {accountError && (
+                  <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                    {accountError}
+                  </p>
+                )}
               </>
             )}
           </Section>

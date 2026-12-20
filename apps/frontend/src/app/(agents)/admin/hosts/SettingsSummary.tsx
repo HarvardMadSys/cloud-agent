@@ -1,9 +1,15 @@
 import Link from 'next/link';
 
-import type { ComputeConnection, ComputeField, ComputeProvider } from '@/lib/api/compute';
+import type {
+  ComputeCatalog,
+  ComputeConnection,
+  ComputeField,
+  ComputeProvider,
+} from '@/lib/api/compute';
 
-import { CREDENTIALS_SETUP, providerSettingsSection } from './ComputeCredentials';
+import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
 import { buttonClass } from './compute-ui';
+import SshKeyFacts from './SshKeyFacts';
 
 /** A saved setting as Add server shows it: the catalog gives its saved value as the default. */
 function shown(field: ComputeField): string {
@@ -13,29 +19,79 @@ function shown(field: ComputeField): string {
 }
 
 /**
- * The one SSH key every new server of this provider signs in with, named in its
- * defaults, as a setting Add server shows: none for a provider without one, or
- * for a resource only tracked.
+ * The one SSH key every server signs in with, named in Settings → Compute,
+ * and whether this server needs it: every server does, except a resource only
+ * tracked, or a cloud server not set up for sandboxes.
  */
 export function signInKey(
+  catalog: ComputeCatalog,
   provider: ComputeProvider | undefined,
   connections: ComputeConnection[],
   observeOnly: boolean,
-): { field: ComputeField | null; key: ComputeConnection | undefined } {
-  if (!provider?.requires_ssh_connection || observeOnly) return { field: null, key: undefined };
-  const key = connections.find(
-    (item) => item.provider_id === 'existing_ssh' && item.id === provider.ssh_connection_id,
+): { needed: boolean; key: ComputeConnection | undefined } {
+  const needed = Boolean(
+    provider &&
+    !observeOnly &&
+    (provider.requires_ssh_connection || provider.id === 'existing_ssh'),
   );
-  return {
-    field: {
-      key: 'ssh_connection_id',
-      label: 'Sign-in SSH key',
-      type: 'text',
-      required: true,
-      default: key?.name ?? '',
-    },
-    key,
-  };
+  const key = connections.find(
+    (item) => item.provider_id === 'existing_ssh' && item.id === catalog.ssh_connection_id,
+  );
+  return { needed, key: needed ? key : undefined };
+}
+
+/**
+ * The SSH key a new server signs in with, as Add server shows it: chosen once
+ * in Settings, never here. A machine that already exists must hold its public
+ * half, so for one the public key is shown to install.
+ */
+export function SshKeySummary({
+  needed,
+  sshKey,
+  install,
+}: {
+  needed: boolean;
+  sshKey: ComputeConnection | undefined;
+  /** An existing machine: it must hold the key's public half already. */
+  install: boolean;
+}) {
+  if (!needed) return null;
+  const href = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`;
+  return (
+    <section
+      className="space-y-3 border-t border-gray-200 pt-5 dark:border-white/10"
+      aria-label="SSH key"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">SSH key</h3>
+        <Link className="text-sm underline underline-offset-2" href={href}>
+          Change the SSH key
+        </Link>
+      </div>
+      {sshKey ? (
+        <>
+          <p className="text-sm">
+            Every server signs in with <span className="font-medium">{sshKey.name}</span>.
+            {install && " Add its public key to the SSH user's ~/.ssh/authorized_keys here."}
+          </p>
+          {install && <SshKeyFacts connection={sshKey} />}
+        </>
+      ) : (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <p>
+            Choose the SSH key every server signs in with, under SSH key in Settings → Compute,
+            before adding this server.
+          </p>
+          <Link className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`} href={href}>
+            Open SSH key settings
+          </Link>
+        </div>
+      )}
+    </section>
+  );
 }
 
 /** The required settings this server needs that Settings has left blank. */
