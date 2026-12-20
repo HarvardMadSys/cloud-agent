@@ -14,10 +14,10 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './Select';
+import { assignRef, Check, menuName, POPUP_CLASS } from './menuParts';
 import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
-import { MENU_SCROLL } from './menuStyles';
+import { MENU_SCROLL, menuOptionClass } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
 
 interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -98,7 +98,7 @@ function SuggestionList({
               if (index !== position) onActive(suggestion);
             }}
             onClick={() => onChoose(suggestion)}
-            className={optionClass(suggestion === value, index === position, false)}
+            className={menuOptionClass(suggestion === value, index === position, false)}
           >
             <span className="min-w-0 flex-1 break-words">{suggestion}</span>
             {suggestion === value ? <Check /> : null}

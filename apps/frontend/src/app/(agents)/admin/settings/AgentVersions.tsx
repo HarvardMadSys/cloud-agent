@@ -3,7 +3,8 @@
 import { useState } from 'react';
 
 import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
-import { Select, type SelectItem } from '@/components/ui/Select';
+import { Select } from '@/components/ui/Select';
+import type { SelectItem } from '@/components/ui/selectModel';
 
 import DinoProgress from './DinoProgress';
 import { SettingsSection } from '../SettingsSection';

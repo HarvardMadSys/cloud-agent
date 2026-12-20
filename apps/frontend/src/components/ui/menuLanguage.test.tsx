@@ -15,7 +15,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import { openSelect } from './__tests__/select';
-import { Select, type SelectItem } from './Select';
+import { Select } from './Select';
+import type { SelectItem } from './selectModel';
 import { SuggestionInput } from './SuggestionInput';
 
 const FRUIT: SelectItem[] = Array.from({ length: 12 }, (_, index) => ({

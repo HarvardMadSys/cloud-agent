@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Select, type SelectItem } from './Select';
+import { Select } from './Select';
+import type { SelectItem } from './selectModel';
 import { useModalDialog } from './useModalDialog';
 
 const FRUIT: SelectItem[] = [
