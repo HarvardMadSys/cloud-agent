@@ -12,10 +12,11 @@ import { conversationPageEn } from './conversationPage';
 export const conversationActivityEn = {
   ...conversationPageEn,
   'threadStats.region': 'Task totals',
-  'threadStats.steps.one': '{count} step',
-  'threadStats.steps.other': '{count} steps',
+  // The whole task's figures, such as "Task 1m 0s · 4 tool calls"; each run's
+  // own line starts with `turnFooter.thisRun`.
+  'threadStats.line': 'Task {figures}',
   'threadStats.title':
-    'Time from each run’s start to its end, summed, and the steps the Trajectory lists. Context has the tokens, cache hits and where the time went.',
+    'Every run of this task: time from each run’s start to its end, summed, and the tool calls the Trajectory lists. Context has the tokens, cache hits and where the time went.',
 
   'turnFooter.peakMemory': 'peak memory',
   'turnFooter.network': 'network',
@@ -53,6 +54,8 @@ export const conversationActivityEn = {
   'turnFooter.hide': 'Hide',
   // The footer of a turn still running, before its tool-call count.
   'turnFooter.inProgress': 'In progress',
+  // Before the shown run's own figures, such as "This run 33s · 1 tool call".
+  'turnFooter.thisRun': 'This run',
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',

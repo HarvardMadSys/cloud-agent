@@ -29,7 +29,6 @@ import { ActivityWindow } from './conversation/ActivityWindow';
 import { SubagentLinks, type SubagentOfCall } from './conversation/SubagentSwitch';
 import { composerOverrides } from './composer/ConversationComposer';
 import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
-import { LedgerUsage, useLedgerUsage } from './conversation/LedgerUsage';
 import { notDeliveredText } from './composer/PendingMessageQueue';
 import { SubagentConversation } from './conversation/SubagentConversation';
 import { BackToBottom, TurnRail } from './conversation/TurnNavigator';
@@ -85,7 +84,6 @@ export function JobDetail({
   onReload?: () => void;
 }) {
   const t = useT();
-  const usage = useLedgerUsage(job);
   const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
@@ -370,7 +368,6 @@ export function JobDetail({
     setInspector(null);
   }
   const selectedAttemptIsCurrent = attemptNo === 0 || attemptNo === liveAttempt;
-  const usageFooter = selectedAttemptIsCurrent ? <LedgerUsage usage={usage} /> : undefined;
 
   const conversation = useJobConversation({ job, panels, attemptNo, liveAttempt, setAttemptNo });
   const {
@@ -676,7 +673,6 @@ export function JobDetail({
                     liveAttempt={liveAttempt}
                     onSelectAttempt={selectAttempt}
                     selectedAttemptIsCurrent={selectedAttemptIsCurrent}
-                    usageFooter={usageFooter}
                     firstRun={firstRun}
                     recordedOutputs={recordedOutputs}
                     onReview={canReview ? openReview : undefined}

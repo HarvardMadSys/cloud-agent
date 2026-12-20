@@ -260,11 +260,12 @@ msgstr ""
 "创建一个带有可验证小改动的任务，例如添加一个包含指定句子的 `CONTRIBUTING.md`。在它从 `queued` "
 "变为被认领的过程中，记录任务、attempt 和主机的标识。轮次会注明所用的模型和连接，推理强度控件提供 Auto 以及服务商声明的级别。"
 
-#: ../developer/smoke.md:108
+#: ../developer/smoke.md:105
 msgid ""
 "Events stream to the browser, a model or tool call succeeds, and the     "
-"usage footer shows reported tokens billed by the provider."
-msgstr "事件实时传到浏览器，至少一次模型或工具调用成功，用量页脚显示上报的 token 数，并注明由服务商计费。"
+"run's usage line in the Context tab shows reported tokens billed by the"
+"     provider."
+msgstr "事件实时传到浏览器，至少一次模型或工具调用成功，Context 标签页中这次运行的用量行显示上报的 token 数，并注明由服务商计费。"
 
 #: ../developer/smoke.md:110
 msgid ""

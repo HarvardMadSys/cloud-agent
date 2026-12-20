@@ -10,6 +10,7 @@ import {
   createAgentJob,
   getAgentFileActivity,
   getAgentFileOperations,
+  getAgentJobUsage,
   getAgentThreadContext,
   type ThreadContextApi,
 } from '@/lib/api/agents';
@@ -299,4 +300,31 @@ it('another conversation never shows the previous one’s context', async () => 
   expect(await screen.findAllByText('8.8k')).not.toHaveLength(0);
   expect(screen.queryAllByText('4.3k')).toHaveLength(0);
   expect(getAgentThreadContext).toHaveBeenLastCalledWith('job-b', expect.anything());
+});
+
+it('shows the run’s reported tokens in Context, named by its run, and not under its answer', async () => {
+  vi.mocked(getAgentJobUsage).mockResolvedValue({
+    runtime: {
+      source: 'runtime',
+      input_tokens: 48_900,
+      normalized_input_tokens: 48_900,
+      output_tokens: 474,
+      cache_read_tokens: null,
+    },
+  });
+  const answered = { ...job('job-a', 'thread-a'), turnNo: 2 };
+  answered.events = [{ kind: 'message', text: 'The fix is ready.' }];
+  render(<JobDetail job={answered} />);
+  expect(await screen.findByText('The fix is ready.')).toBeInTheDocument();
+  await waitFor(() => expect(getAgentJobUsage).toHaveBeenCalled());
+  expect(screen.queryByLabelText('Run usage')).not.toBeInTheDocument();
+  expect(screen.queryByText(/input tokens/)).not.toBeInTheDocument();
+
+  fireEvent.click(contextView());
+  const usage = await screen.findByRole('region', { name: 'Usage' });
+  expect(usage).toHaveTextContent(
+    /^Run 2 usage48\.9k input tokens · 474 output tokensReported by agent\.$/,
+  );
+  // The page's one read serves Context too.
+  expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
 });

@@ -13,7 +13,6 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'conversationPage.modelCalls.other': '{count} 次模型调用',
   'conversationPage.inputTokens': '输入 {count} Token',
   'conversationPage.outputTokens': '输出 {count} Token',
-  'conversationPage.usageUnavailable': 'Token 总数不可用。',
   'conversationPage.reportedByAgent': '由 Agent 上报。',
   'conversationPage.reportedByAgentTitle':
     '只统计 Agent 能归到这次运行的模型调用；这次运行结束后仍在继续的 Codex 子智能体工作不计入。',

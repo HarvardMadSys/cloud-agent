@@ -1,16 +1,23 @@
 'use client';
 
 // What the line under the composer says about the whole conversation: how long
-// its turns ran, and how many steps the trajectory lists. Each comes from the
-// function the Trajectory tab uses for the same number, so the two tabs never
-// disagree:
+// its turns ran, and how many tool calls the trajectory lists. Each comes from
+// the function the Trajectory tab uses for the same number, so the two tabs
+// never disagree:
 //
 // - the elapsed time is every attempt's time from its start to its end, summed
 //   and written by `attemptTotal`, as the trajectory's time breakdown writes
 //   "Recorded execution". The trajectory's breakdown reads the same attempts
 //   from here instead of loading them again;
-// - the steps are `executionSteps` of the trajectory's own projection, as the
-//   trajectory's overview counts them.
+// - the tool calls are the steps of the trajectory's own projection
+//   (`executionSteps`) that start from a tool call's record. The Tools lane
+//   also holds Codex's diff records and results whose call was not stored, so
+//   its count can be higher.
+//
+// Tool calls, not steps: every runtime records one call record per tool call,
+// while how many steps its messages and reasoning make depends on whether the
+// runtime records a message's identity (one step per message) or not (one per
+// record). A turn's own line counts the same call records (`TurnFooter`).
 //
 // The steps cover every turn, since the page reads the whole conversation's
 // events, but the attempts cover only the turn rows the page has loaded (one
@@ -52,8 +59,8 @@ export const STEP_COUNT_SETTLE_MS = 2_000;
 export interface ConversationMetrics {
   /** Every attempt's elapsed time summed, as the trajectory writes it; null before any has one. */
   elapsed: string | null;
-  /** The steps the trajectory lists; null until counted. */
-  steps: number | null;
+  /** The tool calls the trajectory lists; null until counted. */
+  toolCalls: number | null;
 }
 
 /** The attempts the elapsed time sums, for the trajectory's time breakdown to show as well. */
@@ -72,13 +79,22 @@ const Attempts = createContext<ConversationAttempts | null>(null);
 interface StepTally {
   /** The steps the trajectory lists. */
   count: number;
+  /** Of those, the tool calls. */
+  tools: number;
   /** The turns (job ids) the projection holds steps of, runtime records included. */
   turns: ReadonlySet<string>;
 }
 
+/** A step that carries a tool call: one per call record, as a turn's own line counts them. */
+function isToolCall(step: TrajectoryStep): boolean {
+  return step.kind === 'tool' && step.sourceEvents[0]?.event_type === 'tool_use';
+}
+
 function tallySteps(steps: TrajectoryStep[]): StepTally {
+  const listed = executionSteps(steps);
   return {
-    count: executionSteps(steps).length,
+    count: listed.length,
+    tools: listed.filter(isToolCall).length,
     turns: new Set(steps.map((step) => step.jobId)),
   };
 }
@@ -168,8 +184,8 @@ export function ConversationMetricsProvider({
   const partial = useMemo(() => holdsUnloadedTurn(tally, jobs), [tally, jobs]);
   const total = attemptTotal(attempts, 'durationMs', partial);
   const elapsed = total === '—' ? null : total;
-  const steps = tally?.count ?? null;
-  const value = useMemo(() => ({ elapsed, steps }), [elapsed, steps]);
+  const toolCalls = tally?.tools ?? null;
+  const value = useMemo(() => ({ elapsed, toolCalls }), [elapsed, toolCalls]);
   const timing = useMemo(() => ({ jobs, attempts, partial }), [jobs, attempts, partial]);
   return (
     <Attempts.Provider value={timing}>
@@ -178,7 +194,7 @@ export function ConversationMetricsProvider({
   );
 }
 
-/** The conversation's elapsed time and step count, or null outside a conversation page. */
+/** The conversation's elapsed time and tool-call count, or null outside a conversation page. */
 export function useConversationMetrics(): ConversationMetrics | null {
   return useContext(Metrics);
 }

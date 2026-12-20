@@ -1,5 +1,5 @@
 // What the conversation page says around its messages: the names of its
-// regions, the usage line under the latest reply, what a fork or a stop
+// regions, a run's usage line (in the Context tab), what a fork or a stop
 // reports, and the workspace panels while their code loads.
 //
 // A count is a placeholder, so each language puts it where its grammar does.
@@ -13,7 +13,6 @@ export const conversationPageEn = {
   'conversationPage.modelCalls.other': '{count} model calls',
   'conversationPage.inputTokens': '{count} input tokens',
   'conversationPage.outputTokens': '{count} output tokens',
-  'conversationPage.usageUnavailable': 'Token totals are unavailable.',
   'conversationPage.reportedByAgent': 'Reported by agent.',
   'conversationPage.reportedByAgentTitle':
     'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',

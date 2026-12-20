@@ -21,29 +21,30 @@ vi.mock('../context/threadContextData', () => ({
 const t: Translator = (key, vars) => translate('en', key, vars);
 
 describe('statsText', () => {
-  it('says how long the turns ran and how many steps they took, and nothing else', () => {
-    expect(statsText({ elapsed: '3m 44s', steps: 29 }, t)).toBe('3m 44s · 29 steps');
+  it('says it is the task’s, how long its turns ran and how many tool calls they made', () => {
+    expect(statsText({ elapsed: '3m 44s', toolCalls: 12 }, t)).toBe('Task 3m 44s · 12 tool calls');
   });
 
-  it('singularizes one step', () => {
-    expect(statsText({ elapsed: '12s', steps: 1 }, t)).toBe('12s · 1 step');
+  it('counts tool calls in the words a turn’s own line uses, one included', () => {
+    expect(statsText({ elapsed: '12s', toolCalls: 1 }, t)).toBe('Task 12s · 1 tool call');
+    expect(t('turnFooter.toolCalls.one', { count: 1 })).toBe('1 tool call');
   });
 
   it('keeps the trajectory’s floor mark while a turn has no elapsed time yet', () => {
-    expect(statsText({ elapsed: '≥ 3m', steps: 31 }, t)).toBe('≥ 3m · 31 steps');
+    expect(statsText({ elapsed: '≥ 3m', toolCalls: 31 }, t)).toBe('Task ≥ 3m · 31 tool calls');
   });
 
   it('leaves out a number not known yet, never writing it as 0', () => {
-    expect(statsText({ elapsed: null, steps: 4 }, t)).toBe('4 steps');
-    expect(statsText({ elapsed: '8s', steps: null }, t)).toBe('8s');
-    expect(statsText({ elapsed: '8s', steps: 0 }, t)).toBe('8s');
-    expect(statsText({ elapsed: null, steps: null }, t)).toBeNull();
+    expect(statsText({ elapsed: null, toolCalls: 4 }, t)).toBe('Task 4 tool calls');
+    expect(statsText({ elapsed: '8s', toolCalls: null }, t)).toBe('Task 8s');
+    expect(statsText({ elapsed: '8s', toolCalls: 0 }, t)).toBe('Task 8s');
+    expect(statsText({ elapsed: null, toolCalls: null }, t)).toBeNull();
   });
 });
 
 describe('ThreadStatsBar', () => {
   beforeEach(() => {
-    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: '3m 44s', steps: 29 });
+    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: '3m 44s', toolCalls: 12 });
     vi.mocked(useOpenThreadContext).mockReturnValue(undefined);
   });
 
@@ -56,7 +57,7 @@ describe('ThreadStatsBar', () => {
     render(<ThreadStatsBar />);
 
     const region = screen.getByLabelText('Task totals');
-    const line = screen.getByText('3m 44s · 29 steps');
+    const line = screen.getByText('Task 3m 44s · 12 tool calls');
     expect(region).toContainElement(line);
     // One element, cut short rather than wrapped when the column narrows.
     expect(region.children).toHaveLength(1);
@@ -79,7 +80,7 @@ describe('ThreadStatsBar', () => {
     vi.mocked(useOpenThreadContext).mockReturnValue(open);
     render(<ThreadStatsBar />);
 
-    fireEvent.click(screen.getByRole('button', { name: '3m 44s · 29 steps' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Task 3m 44s · 12 tool calls' }));
 
     expect(open).toHaveBeenCalledOnce();
   });
@@ -88,11 +89,11 @@ describe('ThreadStatsBar', () => {
     render(<ThreadStatsBar />);
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByText('3m 44s · 29 steps')).toBeInTheDocument();
+    expect(screen.getByText('Task 3m 44s · 12 tool calls')).toBeInTheDocument();
   });
 
   it('stays absent until there is something to say, rather than showing an empty line', () => {
-    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: null, steps: null });
+    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: null, toolCalls: null });
     const { container, rerender } = render(<ThreadStatsBar />);
     expect(container).toBeEmptyDOMElement();
 
@@ -111,7 +112,8 @@ describe('ThreadStatsBar in Chinese', () => {
   it('says the same two numbers in Chinese, numbers unchanged', () => {
     const zh: Translator = (key, vars) => translate('zh-CN', key, vars);
 
-    expect(statsText({ elapsed: '3m 44s', steps: 29 }, zh)).toBe('3m 44s · 29 步');
+    expect(statsText({ elapsed: '3m 44s', toolCalls: 12 }, zh)).toBe('任务 3m 44s · 12 次工具调用');
     expect(zh('threadStats.title')).toMatch(/上下文/);
+    expect(zh('turnFooter.thisRun')).toBe('本次运行');
   });
 });

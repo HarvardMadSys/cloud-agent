@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { TurnFooter, toolTimings } from './TurnFooter';
+import { TurnFooter, toolCallCount, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -116,6 +116,20 @@ describe('toolTimings', () => {
     expect(timings[1].ms).toBeNull();
   });
 
+  it('counts a call id recorded twice in one attempt once, as the Trajectory does', () => {
+    const twice: AgentEvent[] = [
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 2 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
+      { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
+    ];
+    expect(toolCallCount(twice, 1)).toBe(3);
+    expect(toolCallCount(twice)).toBe(4);
+    // The rows keep every record.
+    expect(toolTimings(twice, 1)).toHaveLength(4);
+  });
+
   it('marks a failed call from either the result or the tool row', () => {
     const failed: AgentEvent[] = [
       {
@@ -176,14 +190,23 @@ describe('TurnFooter', () => {
     const events: AgentEvent[] = [
       { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
     ];
-    const { rerender } = render(<TurnFooter job={job({ events })} />);
+    const { rerender } = render(<TurnFooter job={job({ events, durationMs: 32_500 })} />);
+    // Settled, the run's figures are one line that says they are this run's,
+    // not a box: the line under the composer gives the task's.
     const settled = screen.getByRole('button', { name: '1 tool call' });
-    expect(settled.closest('section')).toHaveClass('border');
+    expect(settled.closest('section')).not.toHaveClass('border');
+    expect(settled.closest('section')).toHaveTextContent(/^This run32\.5s·1 tool call$/);
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+    fireEvent.click(settled);
+    expect(
+      screen.getByRole('region', { name: 'Tool call measurements' }).closest('.border'),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
 
     rerender(<TurnFooter job={job({ state: 'running', events })} variant="inProgress" />);
     const count = screen.getByRole('button', { name: '1 tool call' });
     expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(count.closest('section')).toHaveTextContent(/^In progressThis run1 tool call$/);
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);
@@ -698,7 +721,8 @@ describe('per-call resources, through both real adapters', () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
+    // One call, recorded twice: the line counts it once, the table lists both records.
+    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
 
     expect(
       within(screen.getByText('first duplicate').closest('tr')!).getByText('10ms'),

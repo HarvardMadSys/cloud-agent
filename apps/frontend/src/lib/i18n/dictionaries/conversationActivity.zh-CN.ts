@@ -7,10 +7,9 @@ import { conversationPageZhCN } from './conversationPage.zh-CN';
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
   ...conversationPageZhCN,
   'threadStats.region': '任务总计',
-  'threadStats.steps.one': '{count} 步',
-  'threadStats.steps.other': '{count} 步',
+  'threadStats.line': '任务 {figures}',
   'threadStats.title':
-    '各次运行从开始到结束的耗时之和，以及轨迹列出的步骤数。token、缓存命中和耗时分布在“上下文”中。',
+    '本任务的全部运行：各次运行从开始到结束的耗时之和，以及轨迹列出的工具调用数。token、缓存命中和耗时分布在“上下文”中。',
 
   'turnFooter.peakMemory': '峰值内存',
   'turnFooter.network': '网络',
@@ -45,6 +44,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.partialDetail': '只有本次运行 {percent}% 的时间有用量数据，实际用量可能更高。',
   'turnFooter.hide': '收起',
   'turnFooter.inProgress': '进行中',
+  'turnFooter.thisRun': '本次运行',
   'turnFooter.toolCalls.one': '{count} 次工具调用',
   'turnFooter.toolCalls.other': '{count} 次工具调用',
   'turnFooter.processDetails': '进程详情',

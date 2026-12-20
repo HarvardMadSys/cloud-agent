@@ -144,14 +144,16 @@ test.describe('in an 884px window', () => {
   });
 });
 
-// Token counts that arrive while the turn runs. Under a reply they share a row
-// with its Copy action, so they add height where that row is missing (compact
-// view) or wraps (a phone), and every control below them moved.
+// Usage that arrives while the turn runs. Chat shows its tokens nowhere (they
+// are in the Context tab), but a turn on a provided model says so on the
+// usage line. Under a reply that line shares a row with its Copy action, so it
+// adds height where that row is missing (compact view) or wraps (a phone), and
+// every control below it moved.
 for (const { width, view } of [
   { width: 884, view: 'Compact' },
   { width: 404, view: 'Standard' },
 ]) {
-  test(`token counts that arrive mid-run do not move the tool call’s toggle (${view}, ${width}px)`, async ({
+  test(`usage that arrives mid-run does not move the tool call’s toggle (${view}, ${width}px)`, async ({
     page,
     request,
   }) => {
@@ -174,17 +176,19 @@ for (const { width, view } of [
     await expect(toggle).toBeVisible();
     const before = await box(toggle);
 
-    // The counts come on the owner's change stream, as the control plane pushes them.
+    // The usage comes on the owner's change stream, as the control plane pushes it.
     await expect
       .poll(async () => (await emit(request, { job: 'source' })).changeStreams)
       .toBeGreaterThan(0);
     await emit(request, {
       job: 'source',
       usage: { normalized_input_tokens: 12000, input_tokens: 12000, output_tokens: 900 },
+      source: 'provided',
     });
-    await expect(page.getByLabel('Run usage', { exact: true })).toHaveText(
-      '12k input tokens · 900 output tokens',
+    await expect(page.getByRole('region', { name: 'Usage', exact: true })).toHaveText(
+      /^Ran on a model this deployment provides/,
     );
+    await expect(page.getByText('12k input tokens')).toHaveCount(0);
     const after = await box(toggle);
     expect(after.y).toBeCloseTo(before.y, 0);
     expect(after.x).toBeCloseTo(before.x, 0);

@@ -1,17 +1,20 @@
 'use client';
 
 // The whole conversation in one short line under the composer: how long its
-// turns ran and how many steps they took, "3m 44s · 29 steps". The numbers are
-// the Trajectory tab's own (see `conversationMetrics`), and the line opens the
-// Context tab, which has the rest: the tokens the agents reported, cache hits,
-// output speed and where the time went.
+// turns ran and how many tool calls they made, "Task 3m 44s · 12 tool calls".
+// It names the task because the end of the newest turn shows that run's own
+// figures, which start with "This run" (`TurnFooter`), and both lines are on
+// screen together. The numbers come from the Trajectory tab's own records (see
+// `conversationMetrics`), and the line opens the Context tab, which has the
+// rest: the tokens the agents reported, cache hits, output speed and where the
+// time went.
 //
 // It stays one line however narrow the column: with the workspace open beside
 // the chat, it is cut short rather than wrapped under the composer. A screen
 // narrower than the `sm` breakpoint (640 px), a phone, does not draw it: the
 // composer's controls already wrap there, and each line of the sticky block
 // comes out of the transcript's height. The run's header keeps the Trajectory
-// tab, which shows both numbers: Recorded execution and the step count.
+// tab, which shows the time as Recorded execution and lists each tool call.
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -26,15 +29,16 @@ import {
  *
  * A turn still running has no elapsed time of its own, so the sum carries the
  * trajectory's "≥" until it ends; a conversation whose first turn is running
- * shows only its steps.
+ * shows only its tool calls. The count is in the words a turn's own line uses.
  */
-export function statsText({ elapsed, steps }: ConversationMetrics, t: Translator): string | null {
-  const counted =
-    steps !== null && steps > 0
-      ? t(steps === 1 ? 'threadStats.steps.one' : 'threadStats.steps.other', { count: steps })
-      : null;
+export function statsText(
+  { elapsed, toolCalls }: ConversationMetrics,
+  t: Translator,
+): string | null {
+  const words = toolCalls === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other';
+  const counted = toolCalls !== null && toolCalls > 0 ? t(words, { count: toolCalls }) : null;
   const parts = [elapsed, counted].filter((part): part is string => part !== null);
-  return parts.length > 0 ? parts.join(' · ') : null;
+  return parts.length > 0 ? t('threadStats.line', { figures: parts.join(' · ') }) : null;
 }
 
 export function ThreadStatsBar() {

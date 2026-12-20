@@ -3,15 +3,17 @@
 import type { ReactNode } from 'react';
 import { WorkspaceLinkProvider } from '@/components/ui/Markdown';
 import { ThreadContextProvider } from '../context/threadContextData';
+import { RunUsageProvider } from '../conversation/LedgerUsage';
 import { ConversationMetricsProvider } from './conversationMetrics';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
  * What the conversation page hands everything inside it: transcript links
  * open workspace files, one read of the conversation's context serves the
- * main Context view, which `/context` opens, and the line under the composer
- * gets the conversation's elapsed time and step count, which the Trajectory's
- * time breakdown shares.
+ * main Context view, which `/context` opens, the line under the composer
+ * gets the conversation's elapsed time and tool-call count, which the
+ * Trajectory's time breakdown shares, and one read of the shown turn's usage
+ * serves Chat's note under its reply and the Context view's token line.
  */
 export function JobDetailProviders({
   panels,
@@ -38,7 +40,7 @@ export function JobDetailProviders({
           getSteps={panels.getTrajectorySteps}
           builtSteps={panels.trajectoryBuilt ? panels.trajectorySteps : null}
         >
-          {children}
+          <RunUsageProvider job={panels.job}>{children}</RunUsageProvider>
         </ConversationMetricsProvider>
       </ThreadContextProvider>
     </WorkspaceLinkProvider>

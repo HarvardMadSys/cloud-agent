@@ -135,7 +135,8 @@ describe('LedgerUsage', () => {
     // Uncached input alone is not a total; it is not shown as one.
     expect(screen.queryByLabelText('Run usage')).not.toBeInTheDocument();
     expect(screen.queryByText(/200/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
+    // Nothing to say draws nothing, not an empty line in the Context tab.
+    expect(screen.queryByLabelText('Usage')).not.toBeInTheDocument();
   });
 
   it('never substitutes a conversation total for the current run', async () => {
