@@ -3,7 +3,8 @@ import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { buildTrajectorySteps } from './trajectorySteps';
 import { turnContextFromJobs } from './conversationSteps';
 import { toSessionLog } from './trajectory';
-import { projectProtocolEvents, record } from './trajectoryProtocol';
+import { asRecord } from './payload';
+import { projectProtocolEvents } from './trajectoryProtocol';
 
 function event(
   id: number,
@@ -217,7 +218,7 @@ describe('Codex task and subagent evidence', () => {
       const [call, result] = projectProtocolEvents(records);
       expect(call.event_type).toBe('tool_use');
       expect(result.event_type).toBe('tool_result');
-      expect(record(result.payload).is_error).toBe(status === 'failed');
+      expect(asRecord(result.payload).is_error).toBe(status === 'failed');
       expect(buildTrajectorySteps(records, active)[0].status).toBe(expected);
     }
   });
@@ -244,11 +245,11 @@ describe('Codex task and subagent evidence', () => {
       'tool_use',
       'tool_use',
     ]);
-    expect(record(projected[0].payload).input).toMatchObject({ receiverThreadIds: [] });
-    expect(record(projected[1].payload).input).toMatchObject({
+    expect(asRecord(projected[0].payload).input).toMatchObject({ receiverThreadIds: [] });
+    expect(asRecord(projected[1].payload).input).toMatchObject({
       receiverThreadIds: ['retry-child'],
     });
-    expect(record(projected[2].payload).input).toMatchObject({
+    expect(asRecord(projected[2].payload).input).toMatchObject({
       receiverThreadIds: ['other-job-child'],
     });
     const steps = buildTrajectorySteps(records, active);
@@ -272,7 +273,7 @@ describe('Codex task and subagent evidence', () => {
 });
 
 function recordedItem(event: AgentThreadEventApi): Record<string, unknown> {
-  return record(record(record(record(event.payload).notification).params).item);
+  return asRecord(asRecord(asRecord(asRecord(event.payload).notification).params).item);
 }
 
 describe('Codex trajectory projection', () => {

@@ -5,16 +5,22 @@
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent } from '../types';
+import { asRecord } from '../trajectory/payload';
 import {
   createProtocolProjection,
   notificationHasError,
   rawNotification,
-  record,
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
 import { CompletedAnswers } from '../trajectory/streamedAnswer';
 import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
-import { asText, EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel, linesOf, toDisplayEvent } from './events';
+import {
+  EMPTY_TOOL_OUTPUT,
+  firstText,
+  lifecyclePhaseLabel,
+  linesOf,
+  toDisplayEvent,
+} from './events';
 
 /**
  * The span between a tool call and its result, when both carry a time.
@@ -46,7 +52,7 @@ function reasoningSnapshot(
 ): AgentJobEventApi {
   const notification = rawNotification(stored);
   if (!notification || notificationHasError(notification)) return projected;
-  const item = record(record(notification.params).item);
+  const item = asRecord(asRecord(notification.params).item);
   const id = typeof item.id === 'string' ? item.id : '';
   const method = notification.method;
   if (
@@ -94,10 +100,10 @@ interface ReasoningUpdate {
 function reasoningUpdates(row: ThinkingRow, event: AgentJobEventApi): ReasoningUpdate[] {
   const snapshotBlocks = event.payload?.reasoning_blocks;
   if (!Array.isArray(snapshotBlocks)) {
-    return [{ text: row.text, channel: asText(event.payload, 'stream_channel') || 'summary' }];
+    return [{ text: row.text, channel: firstText(event.payload, 'stream_channel') || 'summary' }];
   }
   return snapshotBlocks.map((value) => {
-    const block = record(value);
+    const block = asRecord(value);
     return {
       text: typeof block.text === 'string' ? block.text : '',
       channel: typeof block.channel === 'string' ? block.channel : 'summary',
@@ -233,7 +239,7 @@ export class TranscriptFold {
   private count(activity: Iterable<AgentJobEventApi>): boolean {
     const before = new Map<string, [number, number]>();
     for (const event of activity) {
-      const id = asText(event.payload, event.event_type === 'tool_use' ? 'id' : 'tool_use_id');
+      const id = firstText(event.payload, event.event_type === 'tool_use' ? 'id' : 'tool_use_id');
       if (!id) continue;
       const key = `${this.attemptNos.get(event.attempt_id)}:${id}`;
       if (!before.has(key)) before.set(key, this.countsOf(key));
@@ -362,8 +368,8 @@ export class TranscriptFold {
   private foldTaskEnd(event: AgentJobEventApi): boolean {
     const payload = event.payload ?? {};
     if (event.event_type !== 'lifecycle' || payload.phase !== BACKGROUND_TASK_ENDED) return false;
-    const taskId = asText(payload, 'task_id');
-    const status = asText(payload, 'status');
+    const taskId = firstText(payload, 'task_id');
+    const status = firstText(payload, 'status');
     if (!taskId || !status) return true;
     const attemptNo = this.attemptNos.get(event.attempt_id);
     this.endedTasks.set(`${attemptNo}:${taskId}`, status);
@@ -416,7 +422,7 @@ export class TranscriptFold {
 
   /** Fold native reasoning into its item's row; true when the row needs no place of its own. */
   private foldReasoning(row: ThinkingRow, event: AgentJobEventApi, storedEvent: AgentJobEventApi) {
-    const nativeId = asText(event.payload, 'native_item_id');
+    const nativeId = firstText(event.payload, 'native_item_id');
     if (nativeId) {
       this.foldNativeReasoning(row, event, storedEvent, nativeItemKey(event, nativeId));
       return true;
@@ -443,7 +449,7 @@ export class TranscriptFold {
     const channels =
       this.reasoningChannelsByItem.get(key) ?? new Map<string, Map<number, string>>();
     this.reasoningChannelsByItem.set(key, channels);
-    const params = record(rawNotification(storedEvent)?.params);
+    const params = asRecord(rawNotification(storedEvent)?.params);
     const delta = event.payload?.stream_state === 'delta';
     for (const update of reasoningUpdates(row, event)) {
       if (update.text) mergeReasoning(channels, update, delta, params);
@@ -530,8 +536,8 @@ export function ownedBySubagent(
   payload: Record<string, unknown> | null | undefined,
   owner: SubagentOwner,
 ): boolean {
-  const parent = asText(payload ?? {}, 'parent_tool_use_id');
-  const thread = asText(payload ?? {}, 'agent_thread_id');
+  const parent = firstText(payload ?? {}, 'parent_tool_use_id');
+  const thread = firstText(payload ?? {}, 'agent_thread_id');
   // One call may start several threads, and each thread's records name that
   // call. Once the threads are known, a record belongs to its own thread.
   if (thread && owner.threads.length) return owner.threads.includes(thread);

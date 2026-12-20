@@ -12,6 +12,7 @@
 // reading it back as ended. Nothing is read from command text: a `&` or a
 // `nohup` inside a command proves nothing about the process.
 
+import { asRecord } from '../trajectory/payload';
 import type { AgentEvent } from '../types';
 
 type ToolUseRow = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -40,12 +41,6 @@ const TASK_KEYS = ['task_id', 'shell_id', 'bash_id'];
 /** Where a launch's notice says the output goes, before the path was recorded on its own. */
 const OUTPUT_FILE = /Output is being written to: (\S+?\.output)\b/;
 
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function nonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
@@ -53,7 +48,7 @@ function nonEmpty(value: unknown): string | undefined {
 /** The background task a `Bash` call started, from its own structured result. */
 export function backgroundTaskId(row: AgentEvent): string | undefined {
   if (row.kind !== 'tool_use' || row.tool.toLowerCase() !== 'bash') return undefined;
-  return nonEmpty(record(row.structuredOutput).backgroundTaskId);
+  return nonEmpty(asRecord(row.structuredOutput).backgroundTaskId);
 }
 
 /** A main-conversation call whose result was received: the only kind that proves anything here. */
@@ -62,7 +57,7 @@ function answeredMainCall(event: AgentEvent): event is ToolUseRow {
 }
 
 function namedTask(row: ToolUseRow): string | undefined {
-  const input = record(row.input);
+  const input = asRecord(row.input);
   return TASK_KEYS.map((key) => nonEmpty(input[key])).find(Boolean);
 }
 
@@ -71,8 +66,8 @@ function endsNamedTask(row: ToolUseRow): boolean {
   const tool = row.tool.toLowerCase();
   if (STOP_TOOLS.has(tool)) return true;
   if (!READ_TOOLS.has(tool)) return false;
-  const result = record(row.structuredOutput);
-  const status = nonEmpty(record(result.task).status) ?? nonEmpty(result.status);
+  const result = asRecord(row.structuredOutput);
+  const status = nonEmpty(asRecord(result.task).status) ?? nonEmpty(result.status);
   return status !== undefined && END_STATUSES.has(status);
 }
 
@@ -92,7 +87,7 @@ function endedByCalls(events: readonly AgentEvent[]): Set<string> {
 }
 
 function outputPath(row: ToolUseRow): string | undefined {
-  const recorded = nonEmpty(record(row.structuredOutput).backgroundOutputPath);
+  const recorded = nonEmpty(asRecord(row.structuredOutput).backgroundOutputPath);
   if (recorded) return recorded;
   return row.output ? OUTPUT_FILE.exec(row.output.join('\n'))?.[1] : undefined;
 }
@@ -112,7 +107,7 @@ export function backgroundCommandsWithoutEnd(events: readonly AgentEvent[]): Bac
     const path = outputPath(event);
     commands.push({
       taskId,
-      command: nonEmpty(record(event.input).command) ?? event.detail,
+      command: nonEmpty(asRecord(event.input).command) ?? event.detail,
       ...(path ? { outputPath: path } : {}),
     });
   }
