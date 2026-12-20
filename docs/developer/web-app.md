@@ -20,6 +20,12 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
+Each row starts with an icon for the conversation's state: a spinner while it
+runs, a dot while it is queued, a check when its latest turn is done, a square
+when it was stopped and a red cross when it failed. The icon has a tooltip,
+and screen readers read the state as the row link's description
+(`ConversationStatusIcon.tsx`).
+
 A run starting leaves the sidebar as the reader left it. An owner who turns on
 **Fold the task list when a run starts** (**My Settings → Task list**, off by
 default, kept per account in the browser) has it fold away as a run's sandbox
@@ -220,7 +226,8 @@ The transcript either follows new output or holds the reader's text in place.
 It opens following, and follows again after **Back to bottom**, a scroll to
 the live end, or a follow-up the reader sent. Scrolling up, jumping through
 the rail or selecting an older attempt holds the position; new content then
-marks **Back to bottom** without pulling the reader back. Switching to
+marks **Back to bottom** with a dot, named **New content below** in the
+button's label and the dot's tooltip, without pulling the reader back. Switching to
 Trajectory and back keeps the position, and reloading opens at the end.
 
 The reading area is the visible transcript above the sticky composer. Its

@@ -431,8 +431,10 @@ export function BackToBottom({
       className="pointer-events-auto relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200/80 bg-white/95 text-zinc-700 shadow-sm transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/50 focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800/95 dark:text-zinc-100 dark:hover:bg-zinc-700"
     >
       {hasNewContent ? (
+        // The button's name already says it; the tooltip names the dot alone.
         <span
           aria-hidden="true"
+          title={t('turnNavigation.newContent')}
           className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-crimson ring-2 ring-white dark:bg-crimson-light dark:ring-zinc-800"
         />
       ) : null}

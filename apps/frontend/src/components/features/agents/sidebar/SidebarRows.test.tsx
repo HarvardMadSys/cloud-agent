@@ -69,7 +69,12 @@ describe('literal search highlighting', () => {
 describe('conversation status in sidebar rows', () => {
   it.each([
     ['failed', 'failed', 'Failed'],
-    ['cancelled', 'idle', 'Idle'],
+    // A stopped turn reads as stopped, not as the idle it shared with done.
+    ['cancelled', 'idle', 'Stopped'],
+    ['done', 'idle', 'Done'],
+    ['needs_review', 'idle', 'Done'],
+    // A row whose latest turn the list has not caught up with yet.
+    ['running', 'idle', 'Idle'],
     ['cancelled', 'running', 'Running'],
     ['done', 'queued', 'Queued'],
   ] as const)(
@@ -103,6 +108,40 @@ describe('conversation status in sidebar rows', () => {
       else expect(screen.getByLabelText('Unread result')).toBeInTheDocument();
     },
   );
+
+  it('draws done, stopped, failed and running differently, and reads each with its row', () => {
+    const drawn = (['done', 'cancelled', 'failed', 'running'] as const).map((state) => {
+      const conversationState =
+        state === 'failed' ? 'failed' : state === 'running' ? 'running' : 'idle';
+      const { unmount } = render(
+        <TaskRow
+          row={{
+            key: `conversation-${state}`,
+            job: { ...JOB, title: `Task ${state}`, state, conversationState },
+            jobIds: [JOB.id],
+            archived: false,
+            lastActivityAt: null,
+          }}
+          activeKey={null}
+          isUnread={() => false}
+          onRead={vi.fn()}
+          archiving={null}
+          pinning={null}
+          deleting={null}
+          onArchive={vi.fn()}
+          onSetPinned={vi.fn()}
+          onDelete={vi.fn()}
+        />,
+      );
+      const link = screen.getByRole('link', { name: `Task ${state}` });
+      const icon = screen.getByRole('img');
+      expect(link).toHaveAccessibleDescription(icon.getAttribute('aria-label') ?? '');
+      const html = icon.outerHTML.replace(/ id="[^"]*"| aria-label="[^"]*"| title="[^"]*"/g, '');
+      unmount();
+      return html;
+    });
+    expect(new Set(drawn).size).toBe(4);
+  });
 });
 
 describe('sessions waiting for human review', () => {
