@@ -56,7 +56,7 @@ export function providerSettingsSection(providerId: string): string {
 }
 
 /** Settings' Compute tab, opening its form to add an account or key of this provider. */
-export function credentialSetupHref(providerId: string): string {
+function credentialSetupHref(providerId: string): string {
   return `${CREDENTIALS_SETUP}&add=${encodeURIComponent(providerId)}#${ACCOUNTS_SECTION}`;
 }
 
@@ -70,7 +70,7 @@ export function credentialChoice(selection: string, saved: ComputeConnection[]):
 }
 
 /** Whether a saved SSH key holds verified host keys. */
-export function hasHostKeys(connection: ComputeConnection | undefined): boolean {
+function hasHostKeys(connection: ComputeConnection | undefined): boolean {
   const known = connection?.configuration.known_hosts;
   return typeof known === 'string' && known.trim() !== '';
 }

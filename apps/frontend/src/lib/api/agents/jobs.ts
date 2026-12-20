@@ -11,7 +11,7 @@ const API_BASE = config.apiBase;
 export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 /** A file the owner attached to a turn's message, under the chat's `/uploads`. */
-export interface AgentJobAttachmentApi {
+interface AgentJobAttachmentApi {
   id: number;
   path: string;
   content_type?: string;

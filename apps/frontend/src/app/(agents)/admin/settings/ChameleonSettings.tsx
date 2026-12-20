@@ -13,7 +13,7 @@ import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
 
 /** Where the section is, for links that open Settings → Compute at it. */
-export const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
+const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
 
 const RESOURCE_NAME = '[A-Za-z0-9][A-Za-z0-9_.:\\-]{0,127}';
 

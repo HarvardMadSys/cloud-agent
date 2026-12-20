@@ -32,7 +32,7 @@ const CONTROL = '/admin/agent/profiling-control';
  * refused by the server rather than silently broadened, which is why the page
  * never invents one.
  */
-export type MeasurementGroupBy =
+type MeasurementGroupBy =
   | 'operation'
   | 'request_kind'
   | 'boundary_version'
@@ -43,7 +43,7 @@ export type MeasurementGroupBy =
   | 'execution_profile';
 
 /** One admission instance of an experiment: the budget one replica enforced. */
-export interface ProfilingAdmissionInstance {
+interface ProfilingAdmissionInstance {
   instance?: string;
   [key: string]: unknown;
 }
@@ -112,7 +112,7 @@ export interface MeasurementSummary {
 }
 
 /** A mark on the local timeline, named by whoever produced it. */
-export interface MeasurementMilestone {
+interface MeasurementMilestone {
   name: string;
   offset_us: number;
   source: string;
@@ -125,7 +125,7 @@ export interface MeasurementMilestone {
  * so only the duration travels. A child can overlap or outlast its parent, and
  * the two are never added together into a total.
  */
-export interface MeasurementChildStage {
+interface MeasurementChildStage {
   stage: string;
   duration_us: number;
   outcome?: string;
@@ -136,14 +136,14 @@ export interface MeasurementChildStage {
 }
 
 /** One local stage, with the remote durations attached to it. */
-export interface MeasurementStage {
+interface MeasurementStage {
   stage: string;
   start_offset_us?: number;
   duration_us: number;
   children?: MeasurementChildStage[];
 }
 
-export interface MeasurementSpan {
+interface MeasurementSpan {
   span_id: string;
   name: string;
   ordinal: number;
@@ -512,7 +512,7 @@ export interface ProfilingControlSnapshot {
   };
 }
 
-export interface StartMeasurementRequest {
+interface StartMeasurementRequest {
   /**
    * Client-generated and stable across retries of the same command, so a
    * response lost in transit does not create a second run.
@@ -527,14 +527,14 @@ export interface StartMeasurementRequest {
   duration_seconds: number | null;
 }
 
-export interface StartMeasurementResponse {
+interface StartMeasurementResponse {
   /** The control state the command produced; the page renders this, not a guess. */
   control: ProfilingControlSnapshot;
   run_id: string;
   revision: number;
 }
 
-export interface StopMeasurementResponse {
+interface StopMeasurementResponse {
   control: ProfilingControlSnapshot;
   run_id: string;
   revision: number;

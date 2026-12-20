@@ -28,7 +28,7 @@ function motionAllowed(frame: HTMLElement): boolean {
 
 type Direction = 'open' | 'close';
 
-export interface SidebarMotion {
+interface SidebarMotion {
   /** The frame around the list, whose width is animated. */
   frameRef: RefObject<HTMLDivElement>;
   /** The list is closed but still shrinking: keep drawing it. */

@@ -103,7 +103,7 @@ export interface ContextChangeApi {
   compaction_between: boolean;
 }
 
-export interface ContextCoverageApi {
+interface ContextCoverageApi {
   turns: number;
   attempts: number;
   attempts_observed: number;

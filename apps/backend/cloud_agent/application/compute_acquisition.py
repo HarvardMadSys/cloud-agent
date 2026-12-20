@@ -20,6 +20,7 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.host_commands import HostCommands
+from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -316,10 +317,10 @@ class ComputeAcquisition:
         if (
             not allocation.get("scope_complete")
             or allocation.get("observed_state") not in {"ready", "active", "running"}
-            or allocation.get("observation_error") is not None
+            or observation_error_blocks(allocation.get("observation_error"))
             or len(allocation.get("nodes", [])) != 1
             or allocation.get("observed_at") is None
-            or (_now() - allocation["observed_at"]).total_seconds() > 300
+            or (_now() - allocation["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
         ):
             await self.reconciler._finish(
                 operation,

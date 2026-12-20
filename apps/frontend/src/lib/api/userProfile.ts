@@ -14,7 +14,7 @@ export interface UserProfile {
   companion_data_url: string;
 }
 
-export interface UserProfileUpdate {
+interface UserProfileUpdate {
   first_name: string;
   last_name: string;
   expected_revision: number;

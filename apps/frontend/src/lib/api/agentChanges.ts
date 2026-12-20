@@ -23,7 +23,7 @@ const API_BASE = config.apiBase;
  * largest it grows to. Each wait is random in its upper half (`reconnectDelay`).
  */
 export const CHANGES_RECONNECT_MIN_MS = 1_000;
-export const CHANGES_RECONNECT_MAX_MS = 30_000;
+const CHANGES_RECONNECT_MAX_MS = 30_000;
 
 /** A job as the change stream reports it, or `{id, deleted: true}` once gone. */
 export interface AgentJobChangeApi {
@@ -62,7 +62,7 @@ export interface AgentThreadChangeApi {
  * usage as its usage read returns it; the others, and a `usage` without one,
  * mean: read that one thing again.
  */
-export const AGENT_CHANGE_HINTS = ['usage', 'queue', 'mcp', 'question'] as const;
+const AGENT_CHANGE_HINTS = ['usage', 'queue', 'mcp', 'question'] as const;
 export type AgentChangeHint = (typeof AGENT_CHANGE_HINTS)[number];
 
 export interface StreamAgentChangesOptions {

@@ -250,13 +250,14 @@ def _view(**row: object) -> dict:
     registry = SimpleNamespace(
         entries={
             "cloudlab": SimpleNamespace(
+                label="CloudLab",
                 provider=SimpleNamespace(
                     capabilities=lambda: ProviderCapabilities(
                         acquisition_modes=("attach", "provision"),
                         can_extend=True,
                         can_release=True,
                     )
-                )
+                ),
             )
         }
     )

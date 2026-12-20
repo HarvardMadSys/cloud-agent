@@ -90,6 +90,7 @@ class Site:
         self.floating = {"id": str(uuid4()), "port_id": None, "floating_ip_address": "129.114.1.5"}
         self.port = str(uuid4())
         self.refuse_types: set[str] = set()
+        self.refuse_floating_ip = False
         self.image_id, self.flavor_id = IMAGE, FLAVOR
         #: Further images, flavors and networks beside the site's own, as listed.
         self.extra: dict[str, list[dict[str, Any]]] = {"images": [], "flavors": [], "networks": []}
@@ -238,6 +239,10 @@ class Site:
         if node_type in self.refuse_types:
             return httpx.Response(
                 500, json={"error_code": 500, "error_message": "Not enough hosts available"}
+            )
+        if self.refuse_floating_ip:
+            return httpx.Response(
+                500, json={"error_code": 500, "error_message": "Not enough floating IPs available"}
             )
         lease = {
             "id": str(uuid4()),
@@ -419,6 +424,22 @@ async def test_every_type_refused_is_a_retryable_capacity_refusal(site, provider
     with pytest.raises(ProviderError) as refused:
         await provider.acquire(request, intent(request))
     assert (refused.value.code, refused.value.retryable) == ("capacity_unavailable", True)
+    assert site.leases == {}
+
+
+async def test_no_free_floating_ip_is_named_and_tries_no_other_type(site, provider):
+    # Free hosts do not help when the site has no reservable public IP left.
+    site.refuse_floating_ip = True
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert (refused.value.code, refused.value.retryable) == ("capacity_unavailable", True)
+    assert "public (floating) IP" in str(refused.value)
+    assert refused.value.diagnostics["provider_reason_code"] == "floating_ip_unavailable"
+    public = provider_diagnostic_result(refused.value, {"step": "acquiring"}, outcome="waiting")
+    assert public["provider_diagnostic"]["provider_reason_code"] == "floating_ip_unavailable"
+    posts = [r for r in site.requests if r.method == "POST" and r.url.path == "/v1/leases"]
+    assert len(posts) == 1
     assert site.leases == {}
 
 

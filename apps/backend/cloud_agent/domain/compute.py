@@ -37,6 +37,22 @@ CREDENTIAL_REJECTED_REASON = {
     ),
 }
 
+#: How old a server's last good provider read may be while new sandboxes still
+#: start on it. A failed read leaves that read's time as it was.
+OBSERVATION_FRESH_SECONDS = 300
+#: Read failures that say nothing new about a server: the provider did not
+#: answer in time, failed on its side or asked to slow down. Until the last good
+#: read is ``OBSERVATION_FRESH_SECONDS`` old it stands, as if no read had been
+#: tried, so one slow answer does not stop new sandboxes. Any other recorded
+#: error stops them at once.
+TRANSIENT_OBSERVATION_ERRORS = frozenset({"temporarily_unavailable", "rate_limited"})
+
+
+def observation_error_blocks(error: str | None) -> bool:
+    """Whether a recorded read failure stops new sandboxes before the last read ages out."""
+    return error is not None and error not in TRANSIENT_OBSERVATION_ERRORS
+
+
 #: What each code a node's preflight, deployment or readiness check reports
 #: means, and what to change before trying again. Operations, the server check
 #: and the admin view show these texts only, never output from the node.

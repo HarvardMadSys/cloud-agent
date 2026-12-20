@@ -3,7 +3,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 
 /** What a reader opened in a turn's footer (`TurnFooter`). */
-export interface FooterOpened {
+interface FooterOpened {
   /** The tool-call measurements or process details. */
   details: boolean;
   /** The note on a partial measurement. */
@@ -11,7 +11,7 @@ export interface FooterOpened {
 }
 
 /** One of the footer's two buttons. */
-export type FooterControl = keyof FooterOpened;
+type FooterControl = keyof FooterOpened;
 
 /**
  * A turn footer's open details and focus, kept by a parent under which the

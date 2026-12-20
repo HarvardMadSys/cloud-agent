@@ -16,7 +16,7 @@ interface Run {
 }
 
 /** The options in order, cut wherever the group changes. */
-export function groupRuns(options: string[], groups: Record<string, string>): Run[] {
+function groupRuns(options: string[], groups: Record<string, string>): Run[] {
   const runs: Run[] = [];
   options.forEach((option, index) => {
     const group = groups[option];

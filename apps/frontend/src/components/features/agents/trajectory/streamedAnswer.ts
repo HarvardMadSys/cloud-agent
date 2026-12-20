@@ -9,7 +9,7 @@ import type { AssistantBlock, StoredEvent, TrajectoryStep } from './trajectorySt
  * its preview until a piece rewrites the text, and a long answer is not read
  * whole again for every piece that lands.
  */
-export function growAnswer(
+function growAnswer(
   step: { blocks?: AssistantBlock[]; detail: string },
   piece: string,
   rewrite: boolean,

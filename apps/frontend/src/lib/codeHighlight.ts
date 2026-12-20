@@ -6,7 +6,7 @@
  * plain, which always renders correctly — the worst case is a bland preview.
  */
 
-export type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
+type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
 
 export interface CodeToken {
   text: string;

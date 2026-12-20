@@ -76,7 +76,7 @@ export const transferOwnedTeam = (accountId: string, teamId: string, userId: str
     { method: 'POST', body: JSON.stringify({ user_id: userId }) },
   );
 
-export interface SignupDomain {
+interface SignupDomain {
   domain: string;
   is_wildcard: boolean;
   created_at: string;

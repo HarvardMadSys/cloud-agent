@@ -103,8 +103,8 @@ Complexity and size limits only ratchet down (#771):
   `RUF100`).
 - `TEST_BASELINE` and the two ESLint ratchet files list the files over a limit
   at their current value. Lower or remove an entry when its file shrinks. A
-  listed complexity applies to every function in its file; keep new functions
-  within 15 anyway.
+  test fails when an entry is looser than its file. A listed complexity
+  applies to every function in its file; keep new functions within 15 anyway.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,

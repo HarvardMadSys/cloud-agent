@@ -63,7 +63,7 @@ export function displayHistoryTurn(
   };
 }
 
-export function transcriptEvents(
+function transcriptEvents(
   events: AgentJobEventApi[],
   job: AgentJobApi,
   messages: AgentThreadMessageApi[],

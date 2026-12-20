@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud_agent.domain.compute import observation_error_blocks
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.move_out import move_out_possible
@@ -44,7 +45,7 @@ class HoldsMixin(ComputeRepositoryBase):
             if (
                 not node["scope_complete"]
                 or node["observed_state"] not in {"ready", "active", "running"}
-                or node["observation_error"] is not None
+                or observation_error_blocks(node["observation_error"])
                 or not node["observation_fresh"]
                 or node["allocation_node_count"] != 1
             ):

@@ -9,7 +9,7 @@ import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'r
 const USABLE_HEIGHT = 200;
 
 /** Where a panel can go, in the coordinates `getBoundingClientRect` uses. */
-export interface ComposerMenuRoom {
+interface ComposerMenuRoom {
   /** Top and bottom of the visible area the panel must stay inside. */
   top: number;
   bottom: number;
@@ -21,7 +21,7 @@ export interface ComposerMenuRoom {
 }
 
 /** What the panel does with focus while it is open. */
-export interface ComposerMenuOptions {
+interface ComposerMenuOptions {
   /**
    * The panel takes focus from the box (the repository and plus menus), so it
    * may cover the composer. A list the owner types through, such as the

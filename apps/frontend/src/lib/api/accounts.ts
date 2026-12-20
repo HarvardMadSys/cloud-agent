@@ -111,8 +111,8 @@ export interface SignInProvider {
 }
 
 /** What finishing a trip to the sign-in provider did. */
-export type ProviderSignInOutcome = 'signed_in' | 'created' | 'linked';
-export interface ProviderSignInResult {
+type ProviderSignInOutcome = 'signed_in' | 'created' | 'linked';
+interface ProviderSignInResult {
   outcome: ProviderSignInOutcome;
   /**
    * The session it opened, as a sign-in returns it. Absent for `linked`,
@@ -130,7 +130,7 @@ export type PhonePurpose =
   | 'link_provider'
   | 'unlink_provider'
   | 'remove_phone';
-export interface BrowserAccount {
+interface BrowserAccount {
   id: string;
   label: string;
   user_name: string | null;

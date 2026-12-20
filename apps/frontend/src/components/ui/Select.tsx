@@ -32,13 +32,13 @@ import {
 } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
 
-export interface SelectOption<T extends string = string> {
+interface SelectOption<T extends string = string> {
   value: T;
   label: string;
   disabled?: boolean;
 }
 
-export interface SelectGroup<T extends string = string> {
+interface SelectGroup<T extends string = string> {
   label: string;
   options: readonly SelectOption<T>[];
 }

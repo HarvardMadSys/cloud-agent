@@ -697,7 +697,7 @@ function CheckMark() {
   );
 }
 
-export function CheckIcon({ className = '' }: { className?: string }) {
+function CheckIcon({ className = '' }: { className?: string }) {
   return (
     <svg aria-hidden="true" className={className} width="15" height="15" viewBox="0 0 16 16">
       <circle cx="8" cy="8" r="7" fill="currentColor" opacity="0.12" />
@@ -713,7 +713,7 @@ export function CheckIcon({ className = '' }: { className?: string }) {
   );
 }
 
-export function PullRequestIcon() {
+function PullRequestIcon() {
   return (
     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none">
       <circle cx="4.5" cy="3.5" r="1.8" stroke="currentColor" strokeWidth="1.3" />

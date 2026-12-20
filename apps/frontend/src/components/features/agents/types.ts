@@ -208,7 +208,7 @@ export interface AgentDiffFile {
   lines: DiffLine[];
 }
 
-export interface AgentGate {
+interface AgentGate {
   label: string;
   state: 'pass' | 'pending' | 'hold';
   detail?: string;

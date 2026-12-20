@@ -4,7 +4,7 @@ import { useT } from '@/components/providers';
 
 import type { AgentJob } from '../types';
 
-export type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
+type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
 
 const ROW_STATUS_KEYS = {
   queued: 'conversation.state.queued',
@@ -22,7 +22,7 @@ const ROW_STATUS_KEYS = {
  * (`needs_review`) is done as well. One whose agent waits for its owner's
  * sign-in to their own plan has not gone wrong: signing in is its next step.
  */
-export function rowStatus(job: StatusJob): RowStatus {
+function rowStatus(job: StatusJob): RowStatus {
   if (job.conversationState === 'failed' && job.failureCause === 'subscription_sign_in_required') {
     return 'signIn';
   }

@@ -132,7 +132,7 @@ interface ProjectionState {
  * the batch changes an event already projected; the caller then projects the
  * whole log again.
  */
-export interface ProtocolProjection {
+interface ProtocolProjection {
   observe(events: readonly StoredEvent[]): boolean;
   project(event: StoredEvent): StoredEvent;
 }

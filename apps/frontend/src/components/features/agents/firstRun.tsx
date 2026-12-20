@@ -47,7 +47,7 @@ export interface FirstRunStep {
 }
 
 /** One step between this owner and a first task, and whether it is behind them. */
-export interface FirstRunItem {
+interface FirstRunItem {
   id: FirstRunStepId;
   done: boolean;
   /**

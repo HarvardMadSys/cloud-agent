@@ -55,6 +55,9 @@ sees no change.
    `virtual:floatingip` on the public network. It tries each node type in the
    configured order; a refusal for lack of hosts (Blazar answers HTTP 500
    "Not enough hosts available", creating nothing) moves to the next type.
+   A refusal for lack of public IPs ("Not enough floating IPs available") is
+   named as such and ends the attempt, since no other type can fix it; the
+   operation waits and tries again like any capacity refusal.
    The receipt saves the lease ID, its reservation IDs and the resolved IDs.
 2. **advance**, once the lease is `ACTIVE` and has no instance, mints the
    one-time registration token and boots the instance with the host

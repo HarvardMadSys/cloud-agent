@@ -25,7 +25,7 @@ export async function setupPgAdmin(
   );
 }
 
-export interface DatabaseColumn {
+interface DatabaseColumn {
   name: string;
   data_type: string;
   nullable: boolean;
@@ -37,7 +37,7 @@ export interface DatabaseTable {
   primary_key: string[];
 }
 
-export interface DatabaseTables {
+interface DatabaseTables {
   tables: DatabaseTable[];
 }
 

@@ -47,7 +47,7 @@ export interface SandboxArchiveSettingsUpdate {
 }
 
 /** The `error.type` of a refused bucket change: the bucket is set once. */
-export const ARCHIVE_BUCKET_LOCKED = 'archive_bucket_locked';
+const ARCHIVE_BUCKET_LOCKED = 'archive_bucket_locked';
 
 /**
  * A bucket change the control plane refused: the bucket the update named, the

@@ -16,7 +16,7 @@ export type CommandFilter = 'all' | 'failed' | 'slow' | 'background';
 export type CommandSort = 'latest' | 'slowest';
 export type CommandDurationBasis = 'recorded' | 'events';
 export type CommandParseBasis = 'executable' | 'shell';
-export type CommandDurationBasisTotal = 'recorded' | 'mixed' | 'events' | 'none';
+type CommandDurationBasisTotal = 'recorded' | 'mixed' | 'events' | 'none';
 
 export interface CommandExecutionApi {
   id: string;

@@ -21,7 +21,7 @@ import { useT } from '@/components/providers';
 const KEPT_LATEST = 2;
 
 /** Chips `start` up to `end` that one chip counts while their run is folded. */
-export type FoldedChips = { start: number; end: number };
+type FoldedChips = { start: number; end: number };
 
 /**
  * The chips a run folds while collapsed, given which of them it pins: every

@@ -319,7 +319,7 @@ export function RefreshSettingsButton({ settings }: { settings: ApplicationSetti
   );
 }
 
-export function ApplicationSettingsHeader({
+function ApplicationSettingsHeader({
   settings,
   title = 'Application settings',
 }: {

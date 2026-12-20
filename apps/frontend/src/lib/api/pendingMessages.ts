@@ -23,12 +23,12 @@ import { APIError } from '@/lib/utils/errors';
 const API_BASE = config.apiBase;
 
 /** `held`: being edited, or refused by a check (see `last_error`). Nothing goes past it. */
-export type PendingMessageState = 'queued' | 'held' | 'sending';
+type PendingMessageState = 'queued' | 'held' | 'sending';
 
 /** Why a queue stopped moving by itself. Only the owner's continue clears it. */
 export type QueuePausedReason = 'stopped' | 'failed' | 'archived';
 
-export interface PendingMessageAttachmentApi {
+interface PendingMessageAttachmentApi {
   id: number;
   path: string;
   content_type: string;
@@ -92,7 +92,7 @@ export interface ThreadMessageRequest {
   reasoning_effort?: string;
 }
 
-export interface PendingMessageEdit {
+interface PendingMessageEdit {
   prompt?: string;
   skill_ids?: number[] | null;
   attachment_ids?: number[] | null;

@@ -14,7 +14,7 @@ const MAX_AGE_MS = 15 * 60 * 1000;
  * `again` signs an account in once more to confirm a change to itself, and
  * goes back to the page it started on whatever the account may use.
  */
-export type ProviderTripKind = 'sign_in' | 'link' | 'again';
+type ProviderTripKind = 'sign_in' | 'link' | 'again';
 
 export interface ProviderTrip {
   kind: ProviderTripKind;

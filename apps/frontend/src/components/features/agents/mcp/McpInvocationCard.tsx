@@ -148,13 +148,11 @@ export function McpInvocationCard({
   busy,
   onDecision,
   onAlwaysAllow,
-  children,
 }: {
   invocation: McpInvocationApi;
   busy: boolean;
   onDecision: (approve: boolean) => void;
   onAlwaysAllow?: () => void;
-  children?: React.ReactNode;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -166,7 +164,6 @@ export function McpInvocationCard({
   const canDecide = () => !busy && (!Number.isFinite(expires) || expires > Date.now());
   return (
     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/25 dark:bg-amber-500/10">
-      {children}
       <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
         {connectionName(invocation)} wants to {invocationAction(invocation)}
       </p>

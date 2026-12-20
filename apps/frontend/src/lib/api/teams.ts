@@ -3,9 +3,9 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 
 const TEAMS = '/v1/agent/teams';
 
-export type TeamRole = 'owner' | 'admin' | 'member';
-export type InvitationStatus = 'open' | 'claimed' | 'revoked' | 'expired';
-export type JoinRequestState = 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired';
+type TeamRole = 'owner' | 'admin' | 'member';
+type InvitationStatus = 'open' | 'claimed' | 'revoked' | 'expired';
+type JoinRequestState = 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired';
 
 export interface Team {
   id: string;
@@ -42,7 +42,7 @@ export interface TeamInvitation {
   request_state: JoinRequestState | null;
 }
 
-export interface CreatedInvitation {
+interface CreatedInvitation {
   invitation: TeamInvitation;
   /** Present only in the response that created the link; never retrievable again. */
   token: string | null;

@@ -6,7 +6,7 @@ import type { AgentGoal } from '../types';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
-import { GoalIcon } from '../composer/ComposerPlusMenu';
+import { GoalIcon } from './GoalIcon';
 import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
 import { GoalActionsMenu } from './GoalActionsMenu';

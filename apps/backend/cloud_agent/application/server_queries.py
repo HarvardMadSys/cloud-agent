@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     CREDENTIAL_REJECTED_REASON,
+    OBSERVATION_FRESH_SECONDS,
     REJECTED_RECHECK_SECONDS,
+    observation_error_blocks,
 )
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -19,6 +21,38 @@ if TYPE_CHECKING:
     from cloud_agent.ports.external.compute_provider import ProviderCapabilities
     from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
     from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+
+
+def _failed_read_reason(
+    row: dict[str, Any], provider: str, now: datetime | None
+) -> dict[str, str] | None:
+    """Say why new sandboxes wait on a server whose provider reads are failing.
+
+    Reads repeat on their own, so the reason names who is failing and what
+    waits, not an action. A provider that missed one read while the last good
+    one is still fresh stops nothing, so it is not reported.
+    """
+    error = row.get("observation_error")
+    if not error or row.get("observed_state") in {"terminated", "absent"}:
+        return None
+    if not observation_error_blocks(error):
+        observed_at = row.get("observed_at")
+        age = (now or datetime.now(UTC)) - observed_at if observed_at else None
+        if age is not None and age.total_seconds() <= OBSERVATION_FRESH_SECONDS:
+            return None
+    # An existing server is read over SSH, so the machine itself answers.
+    ssh = row["provider_id"] == "existing_ssh"
+    if not observation_error_blocks(error):
+        message = (
+            f"{'This server' if ssh else provider} is not answering. Cloud Agent keeps "
+            "retrying, and new sandboxes wait until it answers."
+        )
+    else:
+        message = (
+            f"The last status read from {'this server' if ssh else provider} failed. Cloud "
+            "Agent keeps retrying, and new sandboxes wait until a read succeeds."
+        )
+    return {"code": "observation_stale", "message": message}
 
 
 class ServerQueries:
@@ -40,7 +74,10 @@ class ServerQueries:
     async def servers(self) -> dict[str, Any]:
         """Read inventory from one database snapshot; never refresh cloud APIs here."""
         inventory = await self.repository.server_inventory()
-        inventory["allocations"] = [self.allocation_view(row) for row in inventory["allocations"]]
+        now = inventory.get("observed_at")
+        inventory["allocations"] = [
+            self.allocation_view(row, now=now) for row in inventory["allocations"]
+        ]
         return inventory
 
     def _lifecycle_actions(
@@ -85,7 +122,9 @@ class ServerQueries:
                 {"code": "unmanaged_scope", "message": "Resource lifecycle is not managed."}
             )
 
-    def allocation_view(self, row: dict[str, Any]) -> dict[str, Any]:
+    def allocation_view(
+        self, row: dict[str, Any], *, now: datetime | None = None
+    ) -> dict[str, Any]:
         """Project supported actions and distinguish current resource observations."""
         entry = self.registry.entries.get(row["provider_id"])
         caps = entry.provider.capabilities() if entry else None
@@ -109,13 +148,9 @@ class ServerQueries:
         rejected = row.get("connection_status") == CONNECTION_REJECTED
         if rejected and not terminal:
             reasons.append(dict(CREDENTIAL_REJECTED_REASON))
-        if row.get("observation_error") and row.get("observed_state") not in {
-            "terminated",
-            "absent",
-        }:
-            reasons.append(
-                {"code": "observation_stale", "message": "Resource observation needs refresh."}
-            )
+        stale = _failed_read_reason(row, entry.label if entry else row["provider_id"], now)
+        if stale is not None:
+            reasons.append(stale)
         if not terminal and caps:
             self._lifecycle_actions(
                 row, caps, actions, reasons, autoscaling_owned=autoscaling_owned

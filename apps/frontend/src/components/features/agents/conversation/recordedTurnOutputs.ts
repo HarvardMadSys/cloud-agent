@@ -3,7 +3,7 @@ import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentJobState, DiffLine } from '../types';
 
 /** A file from a recorded native diff, never the shared workspace's live Git view. */
-export interface RecordedTurnFile {
+interface RecordedTurnFile {
   path: string;
   lines: DiffLine[];
   /** Absent for binary and metadata-only changes. */

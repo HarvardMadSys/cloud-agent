@@ -1,5 +1,5 @@
 /** A poll that `pollWhileVisible` returns: call it to stop. */
-export interface VisiblePoll {
+interface VisiblePoll {
   (): void;
   /**
    * Read now: at once, or straight after the read already out. A hidden tab
