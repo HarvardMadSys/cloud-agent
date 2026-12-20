@@ -861,6 +861,7 @@ def _background_task_end(event: dict[str, Any]) -> NormalizedEvent | None:
         event.get("parent_tool_use_id")
         or not isinstance(task_id, str)
         or not task_id.strip()
+        or not isinstance(status, str)
         or status not in BACKGROUND_TASK_END_STATUSES
     ):
         return None

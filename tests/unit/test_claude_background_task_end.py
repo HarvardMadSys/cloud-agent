@@ -87,13 +87,25 @@ def test_long_ids_are_cut_to_a_bound():
         # A Monitor's event: a notice with no end status.
         {"status": None},
         {"status": "running"},
+        # A status that is not text is no end status, and is not hashable either.
+        {"status": {"state": "completed"}},
+        {"status": ["completed"]},
         # A subagent's own notice is its sidechain's.
         {"parent_tool_use_id": "toolu_agent"},
         {"task_id": ""},
         {"task_id": "  "},
         {"task_id": 7},
     ],
-    ids=["no-status", "running", "subagent", "empty-id", "blank-id", "numeric-id"],
+    ids=[
+        "no-status",
+        "running",
+        "object-status",
+        "list-status",
+        "subagent",
+        "empty-id",
+        "blank-id",
+        "numeric-id",
+    ],
 )
 def test_a_notice_that_is_not_an_end_stays_silent(fields):
     runtime = ClaudeCodeRuntime()
