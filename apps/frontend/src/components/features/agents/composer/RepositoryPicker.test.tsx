@@ -35,11 +35,11 @@ function renderPicker(overrides: Partial<Parameters<typeof RepositoryPicker>[0]>
 describe('RepositoryPicker', () => {
   it('sorts and deduplicates repositories, searches, and keeps its footer actions', () => {
     const { onChange, onRefresh, onConfigure } = renderPicker();
-    const panel = screen.getByRole('dialog', { name: 'Repository' });
+    const panel = screen.getByRole('dialog', { name: 'Project' });
     const options = [...panel.querySelectorAll('[data-repository-option]')].map((row) =>
       row.getAttribute('aria-label'),
     );
-    expect(options).toEqual(['Start from scratch', 'alpha/one', 'zeta/repo']);
+    expect(options).toEqual(['Scratch', 'alpha/one', 'zeta/repo']);
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search repositories…' }), {
       target: { value: 'ZETA' },
@@ -78,7 +78,7 @@ describe('RepositoryPicker', () => {
     expect(onChange).toHaveBeenCalledWith('alpha/one');
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Repository' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Project' }), { key: 'Escape' });
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
@@ -90,7 +90,7 @@ describe('RepositoryPicker', () => {
       onRefresh: undefined,
       onConfigure: undefined,
     });
-    expect(screen.getByRole('button', { name: 'Start from scratch' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Scratch' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub to use a repository' }));
     expect(onConnect).toHaveBeenCalledTimes(1);
   });

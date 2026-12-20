@@ -267,7 +267,7 @@ describe('IntegrationsView', () => {
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'User memory' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Project memory' }));
-    expect(screen.getByRole('combobox', { name: 'Repository' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Project' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Profile' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
     await waitFor(() => expect(getMemories).toHaveBeenCalled());

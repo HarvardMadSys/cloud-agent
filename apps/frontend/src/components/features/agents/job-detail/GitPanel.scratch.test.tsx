@@ -104,7 +104,7 @@ describe('the Changes panel of a conversation without a repository', () => {
       ['commits', 'false'],
     ]);
     const git = screen.getByLabelText('Git workspace');
-    expect(git).toHaveTextContent('Start from scratch');
+    expect(git).toHaveTextContent('Scratch');
     expect(git).toHaveTextContent(
       'Files stay in this task’s workspace and are not saved to GitHub.',
     );

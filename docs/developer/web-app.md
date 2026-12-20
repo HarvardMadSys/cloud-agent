@@ -9,10 +9,13 @@ app's Help link opens it (**Admin → Settings → General**, `site.docs_url`, s
 
 The sidebar keeps its layout per signed-in user in the current browser:
 grouping (by project or one list), ordering (last updated or manual), expanded
-projects, manual positions and added workspaces. Pinned conversations share
-one manual order across both groupings and appear once, outside the project
-folders. Conversations without a repository go in a **Start from scratch**
-folder.
+projects, manual positions and added projects. A project is the group of
+conversations on one repository; conversations without a repository go in the
+**Scratch** project. **New project**, beside the **Projects** heading, adds a
+repository the GitHub App can reach as a project without starting a task. The
+new-task page's **Project** picker offers Scratch and every repository the App
+can reach. Pinned conversations share one manual order across both groupings
+and appear once, outside the project folders.
 
 Search (Command+K on a Mac, Ctrl+K elsewhere) matches titles and full
 repository names across the whole history; a result opens the conversation's
@@ -69,14 +72,15 @@ found archived conversations in scope. When a conversation without a
 repository is among those to delete, the confirmation says that its files are
 only in its workspace and go with it, and for a single conversation it offers
 **Download workspace**. The new-task page does not warn about this; the
-**Start from scratch** choice only says where the files stay.
+**Scratch** choice only says where the files stay.
 
 ### Creating a repository
 
-**Create repository**, in the repository pickers, creates a repository with a
-README (so it has a default branch) in the user's personal GitHub account,
-never an organization's. It needs the GitHub App's **Repository creation:
-write** or **Administration: Read and write** permission
+**Create repository**, in the **Project** picker and the **New project**
+panel, creates a repository with a README (so it has a default branch) in the
+user's personal GitHub account, never an organization's. It needs the GitHub
+App's **Repository creation: write** or **Administration: Read and write**
+permission
 ([Credentials](operations.md#2-credentials)). The App does not gain access to
 the new repository, and repository-access checks still apply.
 
@@ -90,7 +94,7 @@ the next step; the row is hidden while the checklist is in view, and shows in
 a phone's task list opened over the new-task page. The ticks come from
 `/config`, which is read again on each page change and when a model connection
 is saved, in this tab or another. The composer's own reads of `/config`, after
-**Create repository**, the repository picker's **Refresh** or a return to the
+**Create repository**, the **Project** picker's **Refresh** or a return to the
 tab, update the ticks too.
 
 The model step appears while `model_connections_enabled` is true. It is done
@@ -556,8 +560,8 @@ task on the same repository with the task's agent, model, reasoning effort and
 branch: the conversation's branch when its agent opened a pull request from
 it, and the branch the task started from otherwise. Text already in the New
 task box and its plugins stay. The new task does not get this conversation or
-changes that weren't pushed, and a task in a temporary workspace continues in
-a new temporary workspace. The panel says this.
+changes that weren't pushed, and a task in Scratch continues in a new task in
+Scratch, whose sandbox starts empty. The panel says this.
 
 Sources: [`TaskContinuity.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TaskContinuity.tsx),
 [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx),

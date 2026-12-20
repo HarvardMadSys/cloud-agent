@@ -61,7 +61,7 @@ describe('add workspace picker', () => {
     vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={[]} onSelect={select} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Create repository' }));
     const name = await screen.findByRole('textbox', { name: 'Repository name' });
     const dialog = screen.getByRole('dialog', { name: 'Create repository' });
@@ -77,7 +77,7 @@ describe('add workspace picker', () => {
     });
     expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: true });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add workspace' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
   });
 
   it('lazily searches accessible repositories, deduplicates them and returns focus on selection', async () => {
@@ -87,7 +87,7 @@ describe('add workspace picker', () => {
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={['owner/repo']} onSelect={select} />);
     expect(getAgentConfig).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByRole('button', { name: 'owner/repo · Already added' });
     expect(screen.getAllByRole('button', { name: 'owner/empty' })).toHaveLength(1);
     const input = screen.getByRole('textbox', { name: 'Search repositories…' });
@@ -99,13 +99,13 @@ describe('add workspace picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'owner/empty' }));
     expect(select).toHaveBeenCalledExactlyOnceWith('owner/empty');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add workspace' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
   });
   it('does not accept an arbitrary repository and closes on Escape or outside click', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     const select = vi.fn();
     render(<AddWorkspace userId="alice" existing={[]} onSelect={select} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByTitle('owner/repo');
     const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: 'unauthorized/private' } });
@@ -114,7 +114,7 @@ describe('add workspace picker', () => {
     expect(select).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByTitle('owner/repo');
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -128,7 +128,7 @@ describe('add workspace picker', () => {
         <OtherPopup />
       </>,
     );
-    const trigger = screen.getByRole('button', { name: 'Add workspace' });
+    const trigger = screen.getByRole('button', { name: 'New project' });
     fireEvent.click(trigger);
     await screen.findByTitle('owner/repo');
     // A click event alone sends no pointerdown, like reaching the other
@@ -138,7 +138,7 @@ describe('add workspace picker', () => {
 
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(screen.queryByRole('menu', { name: 'Other menu' })).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Add workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument();
 
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -148,14 +148,14 @@ describe('add workspace picker', () => {
   it('closes when Tab leaves its last control or Shift+Tab its first, resuming from its button', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: 'Add workspace' });
+    const trigger = screen.getByRole('button', { name: 'New project' });
     fireEvent.click(trigger);
     const last = await screen.findByRole('button', { name: 'Create repository' });
     // Between its own controls, Tab is the browser's and the panel stays.
     const input = screen.getByRole('textbox', { name: 'Search repositories…' });
     expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
     expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
-    expect(screen.getByRole('dialog', { name: 'Add workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument();
 
     // Past the last one, the panel closes and Tab goes on from its button.
     last.focus();
@@ -165,7 +165,7 @@ describe('add workspace picker', () => {
 
     // Backwards past the first one, it closes onto the button itself.
     fireEvent.click(trigger);
-    const first = await screen.findByRole('button', { name: 'Close workspace picker' });
+    const first = await screen.findByRole('button', { name: 'Close project picker' });
     first.focus();
     expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -176,7 +176,7 @@ describe('add workspace picker', () => {
       .mockRejectedValueOnce(new Error('Unavailable'))
       .mockResolvedValueOnce({ ...config(), github_connected: false });
     render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'Manage repository access' })).toHaveAttribute(
@@ -197,15 +197,15 @@ describe('add workspace picker', () => {
       )
       .mockResolvedValueOnce(config(['bob/repo']));
     const { rerender } = render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     rerender(<AddWorkspace userId="bob" existing={[]} onSelect={vi.fn()} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await act(async () => finish(config(['alice/private'])));
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await screen.findByTitle('bob/repo');
     expect(screen.queryByTitle('alice/private')).not.toBeInTheDocument();
     rerender(<AddWorkspace existing={[]} onSelect={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Add workspace' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New project' })).toBeDisabled();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

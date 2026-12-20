@@ -69,7 +69,5 @@ test('a lost task offers one link in place of the box, which fits a phone and ke
 
   await link.click();
   await expect(page).toHaveURL(/\/\?repo=fixture%2Frepository$/);
-  await expect(
-    page.getByRole('button', { name: /^Repository: fixture\/repository/ }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Project: fixture\/repository/ })).toBeVisible();
 });

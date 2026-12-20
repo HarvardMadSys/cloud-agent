@@ -300,7 +300,7 @@ describe('a task whose agent session is lost', () => {
 
     expect(
       screen.getByText(
-        'This task can’t take more messages. A new task keeps its agent and model, in a new temporary workspace without this conversation or these files.',
+        'This task can’t take more messages. A new task in Scratch keeps its agent and model, but not this conversation or these files.',
       ),
     ).toBeInTheDocument();
     expect(continueLink()).toHaveAttribute('href', '/?repo=%3Atemporary');

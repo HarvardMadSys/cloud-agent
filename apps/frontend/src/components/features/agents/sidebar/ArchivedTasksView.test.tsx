@@ -476,15 +476,15 @@ describe('archived session management', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('names the Start from scratch group as people see it when confirming its deletion', async () => {
+  it('names the Scratch group as people see it when confirming its deletion', async () => {
     sessions = [session('one', {}, { repo: ':temporary', published_pr_url: null })];
     render(<ArchivedTasksView />);
-    const actions = await screen.findByRole('button', { name: 'Actions for Start from scratch' });
+    const actions = await screen.findByRole('button', { name: 'Actions for Scratch' });
     await waitFor(() => expect(actions).toBeEnabled());
     fireEvent.click(actions);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Permanently delete group (1)' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Scope: archived tasks in Start from scratch')).toBeVisible();
+    expect(within(dialog).getByText('Scope: archived tasks in Scratch')).toBeVisible();
     expect(dialog).not.toHaveTextContent(':temporary');
   });
 

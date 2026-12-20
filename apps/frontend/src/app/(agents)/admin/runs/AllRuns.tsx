@@ -162,7 +162,7 @@ export function TurnResults({
 /** The repository's own name; the owner is the same for nearly every row. */
 function repoName(repo: string | null): string {
   // A temporary workspace has no repository.
-  if (repo === null) return 'Start from scratch';
+  if (repo === null) return 'Scratch';
   return repo.split('/').pop() || repo;
 }
 
@@ -224,7 +224,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                     {/* The repository gives way first, so a narrow table keeps titles. */}
                     <span
                       className="min-w-0 shrink-[4] truncate text-xs text-muted"
-                      title={run.repo ?? 'Start from scratch'}
+                      title={run.repo ?? 'Scratch'}
                     >
                       {repoName(run.repo)}
                     </span>

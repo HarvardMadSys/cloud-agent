@@ -169,7 +169,7 @@ describe('the task box', () => {
 
     pointer(true);
     render(<TaskComposer />);
-    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
     await waitFor(() => expect(within(menu).getByRole('searchbox')).toHaveFocus());
     expect(await taskBox()).not.toHaveFocus();
   });
@@ -178,7 +178,7 @@ describe('the task box', () => {
     pointer(false);
     render(<TaskComposer />);
     const box = await taskBox();
-    await screen.findByRole('button', { name: /^Repository:/ });
+    await screen.findByRole('button', { name: /^Project:/ });
     expect(box).not.toHaveFocus();
     expect(document.body).toHaveFocus();
   });
@@ -194,7 +194,7 @@ describe('the task box', () => {
     const search = screen.getByRole('button', { name: 'Search' });
     search.focus();
     const box = await taskBox();
-    await screen.findByRole('button', { name: /^Repository:/ });
+    await screen.findByRole('button', { name: /^Project:/ });
     expect(box).not.toHaveFocus();
     expect(search).toHaveFocus();
   });
@@ -265,8 +265,8 @@ describe('around the task box', () => {
     const connect = { name: 'Connect GitHub to use a repository' };
     expect(screen.queryAllByRole('button', connect)).toHaveLength(0);
     expect(screen.queryAllByRole('link', connect)).toHaveLength(0);
-    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
     expect(screen.getAllByRole('button', connect)).toEqual([
       within(menu).getByRole('button', connect),
     ]);
@@ -281,8 +281,8 @@ describe('around the task box', () => {
     const view = render(<TaskComposer initialRepo="owner/repository" />);
     fireEvent.change(await taskBox(), { target: { value: 'Fix the flaky test' } });
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
     fireEvent.click(
       within(menu).getByRole('button', { name: 'Connect GitHub to use a repository' }),
     );
@@ -306,7 +306,7 @@ describe('around the task box', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ repos: ['owner/other'] }));
     render(<TaskComposer />);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(within(dialog).getByRole('searchbox')).toHaveFocus();
     expect(await taskBox()).toHaveValue('Fix the flaky test');
   });
@@ -409,8 +409,8 @@ describe('the run settings chip', () => {
     await waitFor(() =>
       expect(chip()).toHaveAccessibleDescription(expect.stringContaining('Choose model')),
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-    const repositories = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+    const repositories = await screen.findByRole('dialog', { name: 'Project' });
     fireEvent.click(within(repositories).getByRole('button', { name: 'owner/repository' }));
     await screen.findByLabelText('Branch');
     fireEvent.change(box, { target: { value: 'Fix the login bug' } });

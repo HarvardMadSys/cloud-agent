@@ -89,7 +89,7 @@ async function expectLaidOut(page: Page) {
   const find = (pattern: RegExp) => boxes.find((box) => pattern.test(box.name))!;
   // Where first, then how: the repository row sits above the run row.
   const how = find(/^Agent, model and reasoning$/);
-  expect(find(/^Repository:/).bottom).toBeLessThanOrEqual(how.top);
+  expect(find(/^Project:/).bottom).toBeLessThanOrEqual(how.top);
   expect(find(/^Branch$/).bottom).toBeLessThanOrEqual(how.top);
 }
 
@@ -100,7 +100,7 @@ for (const width of [1280, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`/?repo=${encodeURIComponent(repo)}`);
-    const repository = page.getByRole('button', { name: `Repository: ${repo}`, exact: true });
+    const repository = page.getByRole('button', { name: `Project: ${repo}`, exact: true });
     // The name is shown; the owner stays in the accessible name and title.
     await expect(repository).toHaveText('a-repository-name-long-enough-to-truncate');
     await expect(repository).toHaveAttribute('title', repo);
@@ -185,9 +185,7 @@ test('the temporary workspace row has no branch', async ({ page }) => {
     }),
   );
   await page.goto(`/?repo=${encodeURIComponent(':temporary')}`);
-  await expect(
-    page.getByRole('button', { name: 'Repository: Start from scratch', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Project: Scratch', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Branch', exact: true })).toHaveCount(0);
   const { composer, boxes, overflowing } = await controls(page);
   expect(overflowing).toBe(0);

@@ -99,7 +99,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.searchPlaceholder': '标题或仓库',
   'contextInsights.project': '项目',
   'contextInsights.project.all': '全部项目',
-  'contextInsights.project.none': '无仓库',
+  'contextInsights.project.none': '空白项目',
   'contextInsights.project.count': '{name}（{count}）',
   'contextInsights.groupBy': '按项目分组',
   'contextInsights.groups.note': '每个项目按整个范围和当前搜索汇总；点开一个项目列出它的任务。',

@@ -48,7 +48,7 @@ describe('project memory', () => {
   it('loads the first repository and follows the selection', async () => {
     vi.mocked(getMemoryProjects).mockResolvedValue(['alice/api', 'alice/web']);
     render(project());
-    const select = await screen.findByRole('combobox', { name: 'Repository' });
+    const select = await screen.findByRole('combobox', { name: 'Project' });
     await waitFor(() =>
       expect(getMemories).toHaveBeenCalledWith('alice/api', expect.any(AbortSignal)),
     );
@@ -61,7 +61,9 @@ describe('project memory', () => {
   it('shows an empty repository list without loading any project', async () => {
     vi.mocked(getMemoryProjects).mockResolvedValue([]);
     render(project());
-    expect(await screen.findByText('Repositories you work in appear here.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Projects you work in appear here, except Scratch.'),
+    ).toBeInTheDocument();
     expect(getMemories).not.toHaveBeenCalled();
   });
 
@@ -70,8 +72,8 @@ describe('project memory', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(['alice/api']);
     render(project());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load repositories.');
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh repositories' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load projects.');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh projects' }));
     await waitFor(() =>
       expect(getMemories).toHaveBeenCalledWith('alice/api', expect.any(AbortSignal)),
     );

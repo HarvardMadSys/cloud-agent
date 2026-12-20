@@ -91,7 +91,7 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   expect(top).toBeLessThanOrEqual(FIRST_SCREEN.height / 3);
   await expect(box).toBeInViewport({ ratio: 1 });
   for (const control of [
-    page.getByRole('button', { name: /^Repository:/ }),
+    page.getByRole('button', { name: /^Project:/ }),
     page.getByRole('button', { name: 'Agent, model and reasoning' }),
     page.getByRole('button', { name: /^Run/ }),
   ]) {

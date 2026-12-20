@@ -150,6 +150,6 @@ describe('memory settings card', () => {
     expect(screen.getByRole('region', { name: '记忆' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: '记忆范围' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '项目记忆' }));
-    expect(await screen.findByRole('combobox', { name: '仓库' })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: '项目' })).toBeInTheDocument();
   });
 });

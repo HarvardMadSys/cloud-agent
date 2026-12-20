@@ -53,7 +53,7 @@ for (const variant of variants) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await settled(page);
-    const repository = page.getByRole('button', { name: /^Repository:/ });
+    const repository = page.getByRole('button', { name: /^Project:/ });
     await expect(repository).toBeVisible();
 
     await openRunSettings(page);
@@ -88,7 +88,7 @@ for (const variant of variants) {
     await expect(agent).toBeFocused();
 
     await repository.click();
-    const repositoryPanel = page.getByRole('dialog', { name: 'Repository', exact: true });
+    const repositoryPanel = page.getByRole('dialog', { name: 'Project', exact: true });
     await expect(repositoryPanel).toBeVisible();
     const search = repositoryPanel.getByRole('searchbox', { name: 'Search repositories…' });
     await expect(search).toBeFocused();
@@ -267,9 +267,9 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await settled(page);
-  const repository = page.getByRole('button', { name: /^Repository:/ });
+  const repository = page.getByRole('button', { name: /^Project:/ });
   await repository.click();
-  const panel = page.getByRole('dialog', { name: 'Repository', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Project', exact: true });
   const search = panel.getByRole('searchbox', { name: 'Search repositories…' });
   await expect(search).toBeFocused();
 
@@ -311,7 +311,7 @@ test.describe('on a short touch screen', () => {
     await page.goto('/');
     await settled(page);
     const box = page.getByRole('textbox', { name: 'What should the agent do?' });
-    await expect(page.getByRole('button', { name: /^Repository:/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
     await box.tap();
     await page.keyboard.type('/');
     const list = page.getByRole('listbox', { name: 'Commands' });
@@ -589,10 +589,10 @@ test('account navigation links and repository footer anchors highlight on hover'
 
   // The repository menu belongs to the new-task composer, not a conversation.
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /^Repository:/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
   await settled(page);
-  await page.getByRole('button', { name: /^Repository:/ }).click();
-  const repository = page.getByRole('dialog', { name: 'Repository', exact: true });
+  await page.getByRole('button', { name: /^Project:/ }).click();
+  const repository = page.getByRole('dialog', { name: 'Project', exact: true });
   const footer = repository.getByRole('link', {
     name: 'Create on GitHub (opens in a new tab)',
     exact: true,
