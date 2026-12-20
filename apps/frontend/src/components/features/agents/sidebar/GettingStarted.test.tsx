@@ -194,6 +194,23 @@ describe('GettingStarted', () => {
     expect(githubAccessUrl).toHaveBeenCalledTimes(1);
   });
 
+  it('remembers the trip when the step is closed and opened again', async () => {
+    newcomer();
+    vi.mocked(githubAccessUrl).mockReturnValue(new Promise(() => {}));
+
+    sidebar();
+    const step = await screen.findByRole('button', { name: 'Connect GitHub' });
+    fireEvent.click(step);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    fireEvent.click(step);
+    fireEvent.click(step);
+
+    const again = screen.getByRole('button', { name: 'Opening GitHub…' });
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(again);
+    expect(githubAccessUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('closes an open GitHub step when the next step comes', async () => {
     newcomer();
     const view = sidebar();

@@ -71,16 +71,20 @@ export function StepAction({
   step,
   className,
   describedBy,
+  trip,
   children,
 }: {
   step: FirstRunStepId;
   className: string;
   describedBy?: string;
+  /** The trip's state, when the caller outlives this control (a step that can close). */
+  trip?: [boolean, (leaving: boolean) => void];
   children: (leaving: boolean) => ReactNode;
 }) {
   const pathname = usePathname() ?? '';
   const router = useRouter();
-  const [leaving, setLeaving] = useState(false);
+  const own = useState(false);
+  const [leaving, setLeaving] = trip ?? own;
 
   async function goToGitHub(kind: 'connect' | 'manage') {
     // The new-task box holds the draft: when it is on screen, it makes the trip.
@@ -161,6 +165,9 @@ export function GitHubStep({
   const { branding } = useSiteConfig();
   const panelId = useId();
   const aboutId = useId();
+  // Kept here, not in the button inside the panel: closing the step while GitHub
+  // is opening must not forget the trip, or a second press would start another.
+  const trip = useState(false);
   return (
     <>
       <button
@@ -183,6 +190,7 @@ export function GitHubStep({
           <StepAction
             step={step}
             describedBy={aboutId}
+            trip={trip}
             className="ui-button ui-button-secondary mt-2 text-[13px] aria-disabled:cursor-wait aria-disabled:opacity-70"
           >
             {(leaving) => (leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub'))}
