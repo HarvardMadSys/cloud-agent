@@ -236,6 +236,12 @@
       }
     },
     {
+      "files": ["src/app/(agents)/admin/measurements/Timeline.tsx"],
+      "rules": {
+        "complexity": ["error", 21]
+      }
+    },
+    {
       "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": {
         "complexity": ["error", 39]
@@ -396,17 +402,6 @@
           "error",
           {
             "max": 1235
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1056
           }
         ]
       }

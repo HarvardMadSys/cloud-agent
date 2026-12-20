@@ -8,15 +8,12 @@ import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
-  getMeasurement,
   getMeasurementWriterStatus,
   listMeasurements,
   listProfilingRuns,
   summarizeProfilingRun,
-  type MeasurementDetail,
   type MeasurementFilters,
   type MeasurementPage,
-  type MeasurementRecord,
   type MeasurementSummary,
   type MeasurementSummaryResponse,
   type MeasurementWriterStatus,
@@ -38,25 +35,18 @@ import {
   number,
 } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
+import { RowsSkeleton } from './RowsSkeleton';
+import { SampleBreakdown } from './SampleBreakdown';
 import {
-  ATTACHED_STAGE_NOTE,
-  GAP_NOTE,
   LISTED_OPERATIONS,
   MIN_PERCENTILE_SAMPLES,
   SERVER_SIDE_NOTE,
-  TRUNCATED_STAGE_NOTE,
-  coverageLine,
   duration,
-  measuredBetween,
   operationLabel,
   operationName,
-  partialReasons,
-  producerLabel,
   sampleResult,
-  timelineRows,
   timingRows,
   type FormattedDuration,
-  type TimelineRow,
 } from './present';
 import { runLabel } from './runLabel';
 import { MEASUREMENTS_PATH, filterChips, namesRecords, parseAttemptId } from './selection';
@@ -758,290 +748,8 @@ function SampleRow({
 }
 
 // ---------------------------------------------------------------------------
-// One sample: where its time went
-// ---------------------------------------------------------------------------
-
-function SampleBreakdown({
-  measurementId,
-  runId,
-  update,
-  onDenied,
-  refreshKey,
-}: {
-  measurementId: string;
-  runId: string | null;
-  update: (patch: Partial<MeasurementSelection>) => void;
-  onDenied: () => void;
-  refreshKey: number;
-}) {
-  const read = useCallback(
-    (signal: AbortSignal, _nonce: number) => getMeasurement(measurementId, signal),
-    [measurementId],
-  );
-  const { data, error, loading, stale } = useAdminRead<MeasurementDetail>(
-    read,
-    refreshKey,
-    onDenied,
-  );
-  return (
-    <div>
-      {error && (
-        <ErrorNotice>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </ErrorNotice>
-      )}
-      {loading && !data ? (
-        <RowsSkeleton rows={3} />
-      ) : (
-        data && <BreakdownBody detail={data} runId={runId} update={update} />
-      )}
-    </div>
-  );
-}
-
-const LINK = 'text-crimson hover:underline dark:text-crimson-light';
-
-function BreakdownBody({
-  detail,
-  runId,
-  update,
-}: {
-  detail: MeasurementDetail;
-  runId: string | null;
-  update: (patch: Partial<MeasurementSelection>) => void;
-}) {
-  const record = detail.record;
-  const reasons = partialReasons(record);
-  const between = measuredBetween(record);
-  const runtime = detail.runtime_id
-    ? `${detail.runtime_id}${detail.runtime_version ? ` ${detail.runtime_version}` : ''}`
-    : null;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-        {detail.thread_id && (
-          <Link
-            className={LINK}
-            href={`/admin/sessions/${encodeURIComponent(detail.thread_id)}`}
-            title={detail.thread_id}
-          >
-            Session
-          </Link>
-        )}
-        {detail.job_id && (
-          <Link
-            className={LINK}
-            href={`/admin/runs/${encodeURIComponent(detail.job_id)}`}
-            title={detail.job_id}
-          >
-            Turn
-          </Link>
-        )}
-        {detail.host_id && <span>{detail.host_id}</span>}
-        {runtime && <span>{runtime}</span>}
-        {detail.execution_profile && <span>{detail.execution_profile}</span>}
-        {detail.operation === 'terminal.open' && (
-          <button
-            type="button"
-            className={LINK}
-            onClick={() =>
-              update({
-                ...(runId ? { run: runId } : {}),
-                interaction_id: detail.interaction_id,
-                measurement: null,
-              })
-            }
-          >
-            Every request of this terminal opening
-          </button>
-        )}
-      </div>
-
-      {reasons.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
-        >
-          <ul className="list-disc space-y-0.5 pl-4">
-            {reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          <span className="font-medium text-gray-700 dark:text-gray-300">Where the time went</span>
-          {between && (
-            <>
-              {' · '}
-              <span className="cursor-help" title={coverageLine(record.coverage_scope)}>
-                {between}
-              </span>
-            </>
-          )}
-        </p>
-        <Timeline record={record} />
-      </div>
-
-      <details className="text-xs">
-        <summary className="cursor-pointer select-none text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
-          Raw record
-        </summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-white p-3 font-mono text-[12px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
-          {JSON.stringify(detail, null, 2)}
-        </pre>
-      </details>
-    </div>
-  );
-}
-
-function Timeline({ record }: { record: MeasurementRecord }) {
-  const rows = timelineRows(record);
-  const total = duration(record.duration_us);
-  if (rows.length === 0) {
-    return (
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        Total {total.display}. This record has no stages, so there is no breakdown.
-      </p>
-    );
-  }
-  return (
-    <table className="mt-2 w-full table-fixed text-left text-xs" aria-label="Where the time went">
-      <colgroup>
-        <col className="w-60" />
-        <col />
-        <col className="w-24" />
-        <col className="w-16" />
-      </colgroup>
-      <thead className="sr-only">
-        <tr>
-          <th>Stage</th>
-          <th>Position in the total</th>
-          <th>Duration</th>
-          <th>Share of the total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <TimelineLine key={row.key} row={row} total={record.duration_us} />
-        ))}
-        <tr className="border-t border-gray-200 dark:border-white/10">
-          <th scope="row" className="pt-1.5 font-medium text-gray-700 dark:text-gray-300">
-            Total
-          </th>
-          <td />
-          <td
-            className="pt-1.5 text-right font-medium tabular-nums text-gray-900 dark:text-gray-100"
-            title={total.exact ?? undefined}
-          >
-            {total.display}
-          </td>
-          <td />
-        </tr>
-      </tbody>
-    </table>
-  );
-}
-
-/** A hatch in the text colour, so an interval nothing covers reads as empty rather than as work. */
-const HATCH = 'repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px)';
-
-function nameClass(row: TimelineRow): string {
-  if (row.kind === 'gap') return 'italic text-gray-500 dark:text-gray-400';
-  if (row.kind === 'attached') return '';
-  return 'text-gray-800 dark:text-gray-200';
-}
-
-function barClass(row: TimelineRow): string {
-  if (row.kind === 'gap') return 'text-muted';
-  if (row.problem) return 'bg-red-500 dark:bg-red-400';
-  return row.depth ? 'bg-sky-300 dark:bg-sky-600' : 'bg-sky-500 dark:bg-sky-400';
-}
-
-function nameTitle(row: TimelineRow): string | undefined {
-  if (row.kind === 'gap') return GAP_NOTE;
-  if (row.kind !== 'attached') return row.rawName ?? undefined;
-  const source = row.source ? ` · measured by ${producerLabel(row.source)}` : '';
-  return `${row.rawName ?? row.name}${source}. ${ATTACHED_STAGE_NOTE}`;
-}
-
-function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
-  const measured = duration(row.durationUs);
-  const attached = row.kind === 'attached';
-  const placed =
-    !attached &&
-    row.startUs !== null &&
-    row.durationUs !== null &&
-    Number.isFinite(total) &&
-    total > 0;
-  const left = placed ? Math.min(100, Math.max(0, ((row.startUs ?? 0) / total) * 100)) : 0;
-  const width = placed
-    ? Math.min(100 - left, Math.max(0.4, ((row.durationUs ?? 0) / total) * 100))
-    : 0;
-
-  return (
-    <tr className={attached ? 'text-gray-500 dark:text-gray-400' : ''}>
-      <th
-        scope="row"
-        className={`truncate py-1 pr-3 font-normal ${nameClass(row)}`}
-        style={row.depth ? { paddingLeft: '1.25rem' } : undefined}
-        title={nameTitle(row)}
-      >
-        {row.name}
-        {attached && row.source && (
-          <span className="text-muted"> · {producerLabel(row.source)}</span>
-        )}
-        {row.problem && (
-          <span className="ml-1.5 text-red-600 dark:text-red-400">{row.problem}</span>
-        )}
-      </th>
-      <td className="py-1" aria-hidden>
-        {placed && (
-          <div className="relative h-2 rounded-sm bg-gray-100 dark:bg-white/5">
-            <div
-              className={`absolute inset-y-0 rounded-sm ${barClass(row)}`}
-              style={{
-                left: `${left}%`,
-                width: `${width}%`,
-                backgroundImage: row.kind === 'gap' ? HATCH : undefined,
-              }}
-            />
-          </div>
-        )}
-      </td>
-      <td
-        className="py-1 pl-3 text-right tabular-nums"
-        title={
-          row.truncated
-            ? `${measured.exact ?? ''} · ${TRUNCATED_STAGE_NOTE}`
-            : (measured.exact ?? undefined)
-        }
-      >
-        {row.truncated ? '≥ ' : ''}
-        {measured.display}
-      </td>
-      <td className="py-1 pl-2 text-right tabular-nums text-muted">{row.share ?? ''}</td>
-    </tr>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Shells
 // ---------------------------------------------------------------------------
-
-function RowsSkeleton({ rows }: { rows: number }) {
-  return (
-    <div className="space-y-2 px-5 py-4" aria-hidden>
-      {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="h-7 animate-pulse rounded-lg bg-gray-100 dark:bg-white/5" />
-      ))}
-    </div>
-  );
-}
 
 function MeasurementsSkeleton() {
   return (
