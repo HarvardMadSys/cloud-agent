@@ -120,6 +120,33 @@ async def test_server_setups_key_becomes_the_one_key_and_the_others_go(upgrade_s
     assert await _policy_key(config) == "setup-key"
 
 
+async def test_a_running_pool_keeps_a_verified_key(upgrade_store: Storage):
+    """An unverified key would stop the pool: it could neither acquire nor be checked."""
+    config = db_config()
+    downgrade_to(config, _BEFORE)
+    await _execute(
+        config,
+        (_KEYS,),
+        ("UPDATE agent_compute_connections SET status='verified' WHERE id='policy-key'",),
+        (
+            """INSERT INTO agent_cloudlab_autoscaling_policy
+                   (id, enabled, provider_id, connection_id, ssh_connection_id)
+               VALUES (TRUE, TRUE, 'cloudlab', 'lab', 'policy-key')
+               ON CONFLICT (id) DO UPDATE SET enabled=EXCLUDED.enabled,
+                   provider_id=EXCLUDED.provider_id, connection_id=EXCLUDED.connection_id,
+                   ssh_connection_id=EXCLUDED.ssh_connection_id""",
+        ),
+        (
+            "UPDATE agent_runner_policy SET compute_defaults=$1::jsonb WHERE id",
+            json.dumps({"cloudlab": {"ssh_connection_id": "cloud-key"}}),
+        ),
+    )
+
+    apply_migrations(config, _REVISION)
+
+    assert (await _defaults(config))["ssh_connection_id"] == "policy-key"
+
+
 async def test_an_existing_ssh_servers_key_is_named_when_nothing_else_is(
     upgrade_store: Storage,
 ):

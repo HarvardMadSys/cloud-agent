@@ -11,7 +11,9 @@ Server setup's machine, CloudLab's defaults, Chameleon's defaults, the
 auto-scaling policy, and the newest server. The order favours a key machines
 already trust: a CloudLab or Chameleon node installs whichever key it is
 given, while Server setup's machine and an existing SSH server trust only the
-key installed on them. It removes ``ssh_connection_id`` from both providers'
+key installed on them. While auto-scaling is on, a verified key comes first:
+its next acquisition refuses any other, and the key it uses cannot be checked
+until it is paused. It removes ``ssh_connection_id`` from both providers'
 defaults and drops the auto-scaling policy's ``ssh_connection_id`` column.
 Servers already added keep the key they were added with.
 
@@ -57,12 +59,17 @@ def upgrade() -> None:
             SELECT COALESCE(ssh_connection_id, connection_id), 4, created_at
             FROM agent_compute_allocations
         ),
+        pool AS (
+            SELECT COALESCE(bool_or(enabled), FALSE) AS running
+            FROM agent_cloudlab_autoscaling_policy
+        ),
         chosen AS (
             SELECT used.key
             FROM used
             JOIN agent_compute_connections c
               ON c.id = used.key AND c.provider_id = 'existing_ssh'
-            ORDER BY used.rank, used.at DESC
+            CROSS JOIN pool
+            ORDER BY (pool.running AND c.status <> 'verified'), used.rank, used.at DESC
             LIMIT 1
         )
         UPDATE agent_runner_policy

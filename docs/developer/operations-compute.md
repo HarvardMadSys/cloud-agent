@@ -70,7 +70,7 @@ resource it only tracks, and autoscaling cannot be enabled. On a fresh
 deployment, Server setup adds the first key and names it. The upgrade that
 introduced it named the first saved key it found among Server setup's key,
 CloudLab's and then Chameleon's sign-in key, the autoscaling policy's key and
-the newest server's key.
+the newest server's key, preferring a verified one while autoscaling was on.
 
 ### Preparing an existing SSH server
 
