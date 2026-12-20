@@ -359,10 +359,10 @@ and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/age
 
 **Stop** in the header, or Escape, stops the running turn. Escape stops it from
 outside every field, and from the message box while the box is empty; a box
-holding text keeps the key, and so does a key that ends an IME composition.
-Open layers take Escape first: a menu, a dialog, a turn preview and the step
-inspector each close before a later Escape stops the run, and an Escape inside
-the workspace pane closes the pane.
+holding text or a staged attachment keeps the key, and so does a key that ends
+an IME composition. Open layers take Escape first: a menu, a dialog, a turn
+preview and the step inspector each close before a later Escape stops the run,
+and an Escape inside the workspace pane closes the pane.
 
 The button reads **Stopping…** from the moment it is pressed until the turn
 has ended. The state comes from the job's `cancel_requested`, so it is the

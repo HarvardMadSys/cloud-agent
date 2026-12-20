@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob, getAgentAttemptTelemetry } from '@/lib/api/agents';
+import { uploadAttachment } from '@/lib/api/attachments';
 import { JobDetail } from './JobDetail';
 import type { AgentEvent, AgentJob } from './types';
 
@@ -45,6 +46,11 @@ vi.mock('@/lib/api/questions', () => ({
 }));
 
 vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
+
+vi.mock('@/lib/api/attachments', () => ({
+  uploadAttachment: vi.fn(),
+  deleteAttachment: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
@@ -121,6 +127,35 @@ it('leaves Escape to the message box while it holds text or an IME composition',
   fireEvent.keyDown(box, { key: 'Escape', keyCode: 229 });
 
   expect(cancelAgentJob).not.toHaveBeenCalled();
+});
+
+it('leaves Escape to the message box while it holds a pasted image and no text', async () => {
+  vi.mocked(uploadAttachment).mockResolvedValue({
+    id: 7,
+    path: 'pasted-image.png',
+    size_bytes: 6,
+    content_type: 'image/png',
+  });
+  render(<JobDetail job={job} />);
+  const box = messageBox();
+  box.focus();
+
+  fireEvent.paste(box, {
+    clipboardData: {
+      items: [],
+      files: [new File(['pixels'], 'image.png', { type: 'image/png' })],
+    },
+  });
+  const [, path] = vi.mocked(uploadAttachment).mock.calls[0];
+  const remove = await screen.findByRole('button', { name: `Remove ${path!}` });
+  expect(box).toHaveValue('');
+  fireEvent.keyDown(box, { key: 'Escape' });
+  expect(cancelAgentJob).not.toHaveBeenCalled();
+
+  // With the image removed the box is empty again, and Escape stops the run.
+  fireEvent.click(remove);
+  fireEvent.keyDown(box, { key: 'Escape' });
+  await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('job-running'));
 });
 
 it('does not stop the run on an Escape a layer above it claimed, such as a turn preview', () => {

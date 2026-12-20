@@ -20,6 +20,7 @@ import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { droppedFiles } from '../attachments/droppedFiles';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
+import { escapeStopsRunMark } from './escapeStopsRun';
 import { hasLostContext, workspaceStarted } from '../conversationJob';
 import { modelOverride } from '../composer/modelSource';
 import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
@@ -352,7 +353,7 @@ export function JobComposer({
               <ComposerTextarea
                 textareaRef={followUpBoxRef}
                 // While empty, Escape here stops the running turn (escapeStopsRun.ts).
-                data-escape-stops-run=""
+                {...escapeStopsRunMark(attachments.entries.length)}
                 rows={2}
                 onPaste={(event) => {
                   if (contextLost || submitting) return;
