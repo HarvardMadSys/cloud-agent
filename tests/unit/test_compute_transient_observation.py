@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.ports.external.compute_provider import ProviderCapabilities
@@ -129,3 +130,18 @@ def test_the_card_reports_any_other_failure_at_once():
     )
     # A server whose machine is gone has nothing left to read.
     assert _card(observation_error="credential_invalid", observed_state="terminated") == []
+
+
+def test_a_server_being_created_waits_as_long_as_its_creation_does():
+    # Never read yet: the patience counts from its creation, and nothing waits on it.
+    creating = {"observed_state": "pending", "observed_at": None}
+    early = NOW - timedelta(minutes=5)
+    assert _card(observation_error="temporarily_unavailable", created_at=early, **creating) == []
+    late = NOW - timedelta(seconds=CREATION_PATIENCE_SECONDS + 1)
+    assert _card(observation_error="temporarily_unavailable", created_at=late, **creating) == [
+        {
+            "code": "observation_stale",
+            "message": "CloudLab is not answering. Cloud Agent keeps retrying, and the server "
+            "is set up once it answers.",
+        }
+    ]

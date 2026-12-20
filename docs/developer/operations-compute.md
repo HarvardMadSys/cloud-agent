@@ -753,7 +753,11 @@ chosen under **SSH key**.
    checked first and added only once it passes
    ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
    HTTP 202 only means the operation was recorded; allocation, installation,
-   enrollment and readiness follow.
+   enrollment and readiness follow. A new CloudLab node usually boots in 10 to
+   15 minutes, a Chameleon one in 10 to 20; the server shows **Creating** and
+   when it started meanwhile. A status read that times out, fails on the
+   provider's side or is rate limited leaves the operation's message as it
+   was, and is reported only after reads have failed for 10 minutes.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or

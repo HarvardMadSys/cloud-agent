@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     CREDENTIAL_REJECTED_REASON,
@@ -35,17 +36,23 @@ def _failed_read_reason(
     error = row.get("observation_error")
     if not error or row.get("observed_state") in {"terminated", "absent"}:
         return None
+    # A server still being created runs no sandboxes, so a missed read waits
+    # as long as its creation does (compute_creation_progress), counted from
+    # its creation when it has never been read.
+    serving = row.get("observed_state") in {"ready", "active", "running"}
     if not observation_error_blocks(error):
-        observed_at = row.get("observed_at")
-        age = (now or datetime.now(UTC)) - observed_at if observed_at else None
-        if age is not None and age.total_seconds() <= OBSERVATION_FRESH_SECONDS:
+        since = row.get("observed_at") or (None if serving else row.get("created_at"))
+        age = (now or datetime.now(UTC)) - since if since else None
+        patience = OBSERVATION_FRESH_SECONDS if serving else CREATION_PATIENCE_SECONDS
+        if age is not None and age.total_seconds() <= patience:
             return None
     # An existing server is read over SSH, so the machine itself answers.
     ssh = row["provider_id"] == "existing_ssh"
     if not observation_error_blocks(error):
-        message = (
-            f"{'This server' if ssh else provider} is not answering. Cloud Agent keeps "
+        message = f"{'This server' if ssh else provider} is not answering. Cloud Agent keeps " + (
             "retrying, and new sandboxes wait until it answers."
+            if serving
+            else "retrying, and the server is set up once it answers."
         )
     else:
         message = (
