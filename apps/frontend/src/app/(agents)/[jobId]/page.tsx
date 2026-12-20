@@ -13,12 +13,6 @@ import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/si
 import { showTurn } from '@/components/features/agents/conversation/turnAddress';
 import { useAgentJob } from '@/components/features/agents/useAgentJobs';
 
-// An address can name an earlier turn of its conversation: a bookmark, a link
-// copied before a follow-up, or a tab that did not move on. The page shows the
-// conversation, so it opens the newest turn, keeping the query (`?view=`).
-const openNewestTurn = (jobId: string) =>
-  showTurn(jobId, `${window.location.search}${window.location.hash}`);
-
 export default function AgentJobPage() {
   // Moving to another turn replaces the address within this mounted
   // conversation (`showTurn`). Next synchronizes usePathname with that URL;
@@ -33,8 +27,11 @@ export default function AgentJobPage() {
 
 function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) {
   const t = useT();
+  // An address can name an earlier turn of its conversation: a bookmark, a link
+  // copied before a follow-up, or a tab that did not move on. The page shows the
+  // conversation, so it opens the newest turn, keeping the query (`?view=`).
   const { job, events, threadJobs, history, loading, error, reload } = useAgentJob(jobId, {
-    onNewerTurn: openNewestTurn,
+    onNewerTurn: showTurn,
   });
   useDocumentTitle(job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {

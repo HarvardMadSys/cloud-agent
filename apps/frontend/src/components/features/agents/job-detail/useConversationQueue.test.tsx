@@ -86,3 +86,21 @@ it.each([
     expect(followLatest).toHaveBeenCalledOnce();
   },
 );
+
+it.each([
+  ['a turn it did not ask for, such as a goal round', []],
+  ["a queued message's turn", [WAITING]],
+])('keeps the query and hash when a queue read moves the page to %s', async (_, waiting) => {
+  window.history.replaceState(null, '', '/job-1?view=context#latest');
+  vi.mocked(getThreadQueue).mockResolvedValue(queue(1, waiting));
+  const { result } = renderHook(() => useConversationQueue(turn(1), vi.fn()));
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+
+  vi.mocked(getThreadQueue).mockResolvedValue(queue(2));
+  await act(() => result.current.refresh());
+
+  // As the hand-off does: a reload then opens the same view of the newer turn.
+  expect(window.location.pathname).toBe('/job-2');
+  expect(window.location.search).toBe('?view=context');
+  expect(window.location.hash).toBe('#latest');
+});

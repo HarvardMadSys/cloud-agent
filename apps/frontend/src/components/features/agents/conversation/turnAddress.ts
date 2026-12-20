@@ -10,10 +10,11 @@
  * turn, and an address naming an earlier one moves on to the newest when it is
  * read; Back therefore leaves the conversation instead of stepping to a turn
  * the page would only leave again. A reload keeps the address, which names the
- * turn on screen. `suffix` is the query and fragment to keep, if any.
+ * turn on screen. The query and fragment stay, so a reload also keeps the view
+ * the address names (`?view=context`).
  */
-export function showTurn(jobId: string, suffix = ''): void {
+export function showTurn(jobId: string): void {
   const path = `/${encodeURIComponent(jobId)}`;
   if (window.location.pathname === path) return;
-  window.history.replaceState(null, '', `${path}${suffix}`);
+  window.history.replaceState(null, '', `${path}${window.location.search}${window.location.hash}`);
 }
