@@ -49,8 +49,14 @@ _BOLD = re.compile(r"\*\*(?=[^\s*])([^*]+)(?<=\S)\*\*")
 #: or an opening quote; a CJK one at its full-width mark.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'“\u2018(])|(?<=[。\uff01\uff1f])")
 _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|etc|vs|cf|approx|incl)\.$", re.IGNORECASE)
+#: A greeting ends at punctuation before a space or the end, so ``hello.py``
+#: and ``Hi-C`` are not greetings; a dash may also end one before a word. The
+#: word after the greeting is matched possessively, so a long run of dashes
+#: takes linear time.
 _GREETING = re.compile(
-    r"^(?:hi|hello|hey|hiya)(?:\s+[^\s,!.:;]+)?(?:\s*[,!.:;—\u2013-]+\s*|\s*$)", re.IGNORECASE
+    r"^(?:hi|hello|hey|hiya)(?:\s+[^\s,!.:;—\u2013]++)?"
+    r"(?:\s*[,!.:;—\u2013-]+(?:(?<=[—\u2013])|(?=\s|$))\s*|\s*$)",
+    re.IGNORECASE,
 )
 _REQUEST = re.compile(
     r"^(?:"
@@ -134,8 +140,12 @@ def _sentences(text: str) -> list[str]:
 
 
 def _strip_quotes(text: str) -> str:
-    """Drop quotes that wrap the whole text, and one left open at either end."""
-    while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1]:
+    """Drop quotes that wrap the whole text, and one left open at either end.
+
+    A pair wraps the text only when its closing quote does not also occur
+    inside it: ``"Add" button should read "Save"`` quotes two phrases.
+    """
+    while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1] and text[-1] not in text[1:-1]:
         text = text[1:-1].strip()
     # An apostrophe at either end is usually part of a word ("the users'").
     first = text[:1]

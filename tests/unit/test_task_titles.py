@@ -65,6 +65,11 @@ def test_a_link_becomes_its_host_and_last_path_segment(prompt, expected):
         ("Hey there!", "Hey there!"),
         ("Helper functions are slow", "Helper functions are slow"),
         ("Pleased users report a crash", "Pleased users report a crash"),
+        # A file or project name that starts with a greeting word is not a greeting.
+        ("hello.py prints nothing", "hello.py prints nothing"),
+        ("hello-world example fails to build", "hello-world example fails to build"),
+        ("Hi-C contact maps look wrong", "Hi-C contact maps look wrong"),
+        ("Hi—can you fix the build?", "Fix the build"),
     ],
 )
 def test_a_request_opener_is_dropped_and_a_question_kept(prompt, expected):
@@ -86,6 +91,10 @@ def test_a_request_opener_is_dropped_and_a_question_kept(prompt, expected):
         ("“Fix the parser", "Fix the parser"),
         ("Check the users' profile page", "Check the users' profile page"),
         ('Rename "old" to "new"', 'Rename "old" to "new"'),
+        # Two quoted phrases at the ends do not wrap the sentence.
+        ('"Session expired" shows after "login"', '"Session expired" shows after "login"'),
+        ('"Add" button should read "Save"', '"Add" button should read "Save"'),
+        ("「修复」和「测试」", "「修复」和「测试」"),
         ("#123 crashes on start", "#123 crashes on start"),
         ("```\nonly code\n```", "New task"),
     ],
@@ -150,6 +159,7 @@ def test_a_warmup_banner_is_recognized_and_a_real_title_is_not(value, expected):
     [
         ("Rattle language examples", "Rattle language examples"),
         ('"Fix the login redirect."', "Fix the login redirect"),
+        ('"Fix login" vs "Fix logout"', '"Fix login" vs "Fix logout"'),
         ("  修复\u200b登录问题。 ", "修复登录问题"),
         ("\n\nRattle examples\nsecond line", "Rattle examples"),
         ("Fix\x00 the\u202e login\x07", "Fix the login"),
