@@ -357,7 +357,7 @@ describe('the run settings chip', () => {
       'aria-expanded',
       'false',
     );
-    expect(screen.queryByRole('button', { name: 'Automatic prompt optimization' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Improve prompt' })).toBeNull();
     expect(
       screen.queryByRole('checkbox', { name: 'Ask clarification questions first' }),
     ).toBeNull();
