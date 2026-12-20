@@ -6,6 +6,7 @@ import {
   MEASUREMENTS_PATH,
   filterChips,
   namesRecords,
+  parseAttemptId,
   selectionFromQuery,
   selectionHref,
   selectionQuery,
@@ -101,5 +102,81 @@ describe('selection and links', () => {
     expect(chips[1].clear).toEqual({ attempt_id: null });
     // The operation has its own menu, so it is not a chip as well.
     expect(filterChips({ ...EMPTY_SELECTION, operation: ['files.list'] })).toEqual([]);
+  });
+});
+
+describe('parseAttemptId', () => {
+  it('reads an absent or blank attempt id as no attempt', () => {
+    expect(parseAttemptId('')).toEqual({ attemptId: null, error: null });
+    expect(parseAttemptId('  ')).toEqual({ attemptId: null, error: null });
+  });
+
+  it('reads a whole number, surrounding spaces trimmed', () => {
+    expect(parseAttemptId(' 42 ')).toEqual({ attemptId: 42, error: null });
+    expect(parseAttemptId('0')).toEqual({ attemptId: 0, error: null });
+  });
+
+  it('names the value it refuses', () => {
+    expect(parseAttemptId(' latest ')).toEqual({
+      attemptId: null,
+      error: 'This link asks for attempt_id=latest, which is not an attempt number.',
+    });
+  });
+});
+
+describe('selection edge cases', () => {
+  it('reads collection_complete=true as fully measured only', () => {
+    expect(selectionFromQuery('collection_complete=true').selection.collection_complete).toBe(true);
+  });
+
+  it('names the first unsupported parameter', () => {
+    expect(selectionFromQuery('host=a&region=b').error).toBe('Unsupported filter: host.');
+  });
+
+  it('drops an empty repeat instead of selecting an operation named ""', () => {
+    expect(
+      selectionFromQuery('operation=&operation=files.list&request_kind=').selection,
+    ).toMatchObject({ operation: ['files.list'], request_kind: [] });
+  });
+
+  it('writes neither an empty value nor an empty repeat, and true as a value', () => {
+    expect(
+      selectionQuery({
+        ...EMPTY_SELECTION,
+        run: '',
+        collection_complete: true,
+        coverage_scope: ['', 'host_startup'],
+      }),
+    ).toBe('collection_complete=true&coverage_scope=host_startup');
+    expect(selectionQuery(EMPTY_SELECTION)).toBe('');
+  });
+
+  it('counts a turn or a session alone as naming records', () => {
+    expect(namesRecords({ ...EMPTY_SELECTION, job_id: 'ajob_1' })).toBe(true);
+    expect(namesRecords({ ...EMPTY_SELECTION, thread_id: 'athr_1' })).toBe(true);
+  });
+
+  it('gives every other filter a chip, in a fixed order, each clearing only itself', () => {
+    const chips = filterChips({
+      ...EMPTY_SELECTION,
+      interaction_id: 'aint_1',
+      thread_id: 'athr_1',
+      request_kind: ['terminal.list', 'terminal.create'],
+      coverage_scope: ['server_request'],
+      collection_complete: true,
+    });
+    expect(chips).toEqual([
+      { clear: { thread_id: null }, label: 'Session athr_1' },
+      { clear: { interaction_id: null }, label: 'Interaction aint_1' },
+      { clear: { request_kind: [] }, label: 'Request terminal.list, terminal.create' },
+      { clear: { coverage_scope: [] }, label: 'Scope server_request' },
+      { clear: { collection_complete: null }, label: 'Fully measured only' },
+    ]);
+  });
+
+  it('labels an outcome this page does not know as unrecognised', () => {
+    expect(filterChips({ ...EMPTY_SELECTION, outcome: 'paused' })).toEqual([
+      { clear: { outcome: null }, label: 'Result paused (unrecognised outcome)' },
+    ]);
   });
 });
