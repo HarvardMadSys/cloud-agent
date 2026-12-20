@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { inertOutside } from '@/components/ui/useModalDialog';
+import { isFreshEscape } from '@/lib/keyboardShortcuts';
 
 // Below 1024px there is no room for a side panel beside the conversation. The
 // workspace and the step inspector then open as a sheet over the page: a modal
@@ -68,7 +69,7 @@ export function useSheet(panel: RefObject<HTMLElement>, open: boolean, onEscape?
     const node = panel.current;
     if (!open || !node) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return;
+      if (!isFreshEscape(event)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target && (node.contains(target) || target.closest(`${OTHER_DIALOG}, [role="menu"]`)))
         return;

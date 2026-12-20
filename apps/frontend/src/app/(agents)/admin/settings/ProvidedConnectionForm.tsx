@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { refusedModels, type ModelStatus } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import {
   initialFields,
@@ -141,13 +142,7 @@ export function ProvidedConnectionForm({
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<ModelStatus[]>([]);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   const current: ProvidedFields = {
     name: fields.name.trim(),

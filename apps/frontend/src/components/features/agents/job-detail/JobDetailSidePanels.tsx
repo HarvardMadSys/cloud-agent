@@ -7,7 +7,7 @@ import type {
   AgentJobEventApi,
   AgentThreadEventApi,
 } from '@/lib/api/agents';
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import {
   memo,
   useCallback,
@@ -88,7 +88,7 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
  * list, a side chat stopping its run) has prevented it.
  */
 function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
-  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
+  if (!isFreshEscape(event)) return false;
   const target = event.target instanceof Element ? event.target : null;
   return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`);
 }

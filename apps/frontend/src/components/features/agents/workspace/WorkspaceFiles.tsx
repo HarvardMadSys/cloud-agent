@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useT } from '@/components/providers';
 import type { AgentJobFileEntryApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
@@ -487,7 +488,6 @@ export function WorkspaceFiles({
   const copyScope = useMemo(() => ({ jobId: job.id, selected, file }), [job.id, selected, file]);
   const currentCopyScope = useRef(copyScope);
   currentCopyScope.current = copyScope;
-  const mounted = useRef(true);
   const paneRef = useRef<HTMLElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Partial<Record<SidebarMode, HTMLButtonElement | null>>>({});
@@ -499,12 +499,7 @@ export function WorkspaceFiles({
     setCopyNotice(null);
     setCopying(false);
   }, [copyScope]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   async function copy(value: string, kind: 'path' | 'contents') {
     const scope = currentCopyScope.current;

@@ -2,6 +2,19 @@
 export const KEYBOARD_INPUT_SELECTOR =
   'input, textarea, select, [role="combobox"], [role="listbox"], [contenteditable="true"]';
 
+/**
+ * An Escape press no handler has used yet: not a key held down and repeating,
+ * and not one an earlier handler already took with `preventDefault`. Takes a
+ * DOM event or React's.
+ */
+export function isFreshEscape(event: {
+  key: string;
+  repeat: boolean;
+  defaultPrevented: boolean;
+}): boolean {
+  return event.key === 'Escape' && !event.repeat && !event.defaultPrevented;
+}
+
 export const SHORTCUT_ACTIONS = ['search', 'sidebar', 'workspace'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 

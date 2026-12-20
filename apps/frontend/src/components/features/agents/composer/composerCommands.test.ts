@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { composerCommandMatches, parseContextCommand, parseGoalCommand } from './composerCommands';
+import {
+  composerCommandMatches,
+  GOAL_COMMAND_PREFIX,
+  parseContextCommand,
+  parseGoalCommand,
+  withGoalCommand,
+} from './composerCommands';
 
 // The composer takes prose and commands in the same box, so the rule that tells
 // them apart is the whole feature. Every case here is a message someone could
@@ -97,5 +103,35 @@ describe('parseContextCommand', () => {
     expect(parseContextCommand('/contexts')).toBeNull();
     expect(parseContextCommand('explain /context')).toBeNull();
     expect(parseContextCommand('```\n/context\n```')).toBeNull();
+  });
+});
+
+describe('withGoalCommand', () => {
+  it('starts the command in an empty box', () => {
+    expect(withGoalCommand('')).toBe(GOAL_COMMAND_PREFIX);
+    expect(withGoalCommand('   ')).toBe('/goal ');
+  });
+
+  it('completes a command name still being typed', () => {
+    expect(withGoalCommand('/')).toBe('/goal ');
+    expect(withGoalCommand('/go')).toBe('/goal ');
+    expect(withGoalCommand('/GO')).toBe('/goal ');
+    expect(withGoalCommand('/goal')).toBe('/goal ');
+  });
+
+  it('leaves a box that already holds the command alone', () => {
+    // Prefixing again would make `/goal /goal …` an objective nobody wrote.
+    expect(withGoalCommand('/goal ship it')).toBe('/goal ship it');
+    expect(withGoalCommand('  /Goal ship it')).toBe('  /Goal ship it');
+    expect(withGoalCommand('/goal\nship it')).toBe('/goal\nship it');
+  });
+
+  it('makes what was typed the objective', () => {
+    expect(withGoalCommand('fix the flaky test')).toBe('/goal fix the flaky test');
+    expect(withGoalCommand('ship it\n\nand leave the tree clean')).toBe(
+      '/goal ship it\n\nand leave the tree clean',
+    );
+    // A longer word that starts the same way is prose, so it is prefixed too.
+    expect(withGoalCommand('/goals are tracked')).toBe('/goal /goals are tracked');
   });
 });

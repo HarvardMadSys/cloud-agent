@@ -4,11 +4,12 @@
 // milestones, the sandbox getting ready, the model provider being retried, and
 // diagnostics. Each status that changes is one row that changes in place.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
+import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import type { AgentEvent } from '../types';
 import {
@@ -30,17 +31,6 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 };
 
 const ROW = 'flex items-center gap-2.5 text-[13px] text-gray-500 dark:text-gray-400';
-
-/** The current time, read again every second while `active`. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 /**
  * A row's mark: a tick for a milestone, a cross for one that needs attention,

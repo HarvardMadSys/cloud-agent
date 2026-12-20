@@ -39,15 +39,15 @@ import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ComposerCommandMenu } from './ComposerCommandMenu';
-import { composerCommandMatches } from './composerCommands';
+import { withGoalCommand } from './composerCommands';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { PluginSelectionDialog, SkillSelectionDialog } from '../job-detail/LazyPanels';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
 import { droppedFiles } from '../attachments/droppedFiles';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { GOAL_COMMAND_PREFIX, useGoalCommand } from '../goal/useGoalCommand';
-import { useComposerMcp } from '../mcp/useComposerMcp';
+import { useGoalCommand } from '../goal/useGoalCommand';
+import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
 import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -65,6 +65,7 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
 // (BYOA × BYOM is the product), so one chip always says which pair runs; the
@@ -96,13 +97,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
   });
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
   // Restore this account's unsent text and settings on any return to New task.
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
@@ -341,11 +336,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, [config?.github_connected, repo, temporary, draft]);
 
-  // Until /config answers, nothing says the runtime cannot take MCP servers.
-  const mcpBlockedReason =
-    runtime && config && !config.mcp_runtimes.includes(runtime)
-      ? t('attach.mcpUnsupported', { runtime })
-      : undefined;
   const pluginsSupported = config?.plugin_runtimes.includes(runtime) ?? false;
   const incompatiblePlugins = plugins.some((plugin) => !validPluginForRuntime(runtime, plugin));
   const pluginBlockedReason = !pluginsSupported
@@ -461,18 +451,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
    */
   function insertGoalCommand() {
     setGoalHint(null);
-    setTask((current) => {
-      // Switching menus while typing a command completes its partial token.
-      if (composerCommandMatches(current).some((entry) => entry.name === 'goal')) {
-        return GOAL_COMMAND_PREFIX;
-      }
-      // Already the command: nothing to add, and prefixing again would make
-      // `/goal /goal …` an objective nobody wrote.
-      if (/^\s*\/goal(\s|$)/i.test(current)) return current;
-      // Anything already typed *is* the objective — the row means "make this
-      // message a goal", and an objective is a whole sentence.
-      return current.trim() ? `${GOAL_COMMAND_PREFIX}${current}` : GOAL_COMMAND_PREFIX;
-    });
+    setTask(withGoalCommand);
     taskBox.current?.focus();
   }
 
@@ -781,7 +760,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               goalSummary={t('commands.goalHint')}
               onOpenGoal={insertGoalCommand}
               mcp={mcp}
-              mcpBlockedReason={mcpBlockedReason}
+              mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
               ssh={ssh}
               onOpenPlugins={
                 pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined

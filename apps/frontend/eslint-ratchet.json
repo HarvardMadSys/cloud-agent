@@ -346,13 +346,13 @@
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 65]
+        "complexity": ["error", 63]
       }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 71]
+        "complexity": ["error", 69]
       }
     },
     {
@@ -434,23 +434,12 @@
       }
     },
     {
-      "files": ["src/components/features/agents/JobDetail.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 814
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "max-lines": [
           "error",
           {
-            "max": 977
+            "max": 956
           }
         ]
       }
@@ -472,7 +461,7 @@
         "max-lines": [
           "error",
           {
-            "max": 916
+            "max": 911
           }
         ]
       }

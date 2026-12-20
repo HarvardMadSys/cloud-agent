@@ -14,6 +14,7 @@ import {
   type AgentConfigApi,
   type CreatedGitHubRepository,
 } from '@/lib/api/agents';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-crimson focus:outline-none disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
@@ -35,7 +36,6 @@ export function CreateRepositoryDialog({
   const t = useT();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const mounted = useRef(true);
   const submission = useRef(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -45,12 +45,7 @@ export function CreateRepositoryDialog({
   const [error, setError] = useState<Message | null>(null);
   const [checked, setChecked] = useState(false);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   useModalDialog(panel, { open, busy, onClose, initialFocus: 'input' });
 

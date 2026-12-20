@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAgentJobFiles } from '@/lib/api/agents';
 import type { AgentJobFileApi, AgentJobFileEntryApi, AgentJobSymlinkApi } from '@/lib/api/agents';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { filesError, isMissing } from '../readFailures';
 
 /** One directory of the workspace tree, as far as it has been loaded. */
@@ -81,7 +82,6 @@ export function useWorkspaceFiles(
   const directoryRequests = useRef(new Map<string, { generation: number; request: number }>());
   const directoryRequest = useRef(0);
   const fileRequest = useRef(0);
-  const alive = useRef(true);
   const expandedRef = useRef(expanded);
   const selectedRef = useRef(selected);
 
@@ -90,12 +90,7 @@ export function useWorkspaceFiles(
     selectedRef.current = selected;
   }, [expanded, selected]);
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const alive = useMountedRef();
 
   const loadDirectory = useCallback(
     async (path: string) => {
@@ -144,7 +139,7 @@ export function useWorkspaceFiles(
           directoryRequests.current.delete(path);
       }
     },
-    [jobId],
+    [alive, jobId],
   );
 
   const loadFile = useCallback(
@@ -199,7 +194,7 @@ export function useWorkspaceFiles(
         if (isCurrent()) setFileLoading(false);
       }
     },
-    [jobId, loadDirectory],
+    [alive, jobId, loadDirectory],
   );
 
   useEffect(() => {
