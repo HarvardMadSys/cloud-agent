@@ -19,7 +19,7 @@ async function openAt(page: Page, width: number) {
   }, String(width));
   await page.goto('/source');
   await page.getByRole('button', { name: 'Open workspace' }).click();
-  const workspace = page.getByRole('region', { name: 'Job workspace' });
+  const workspace = page.getByRole('region', { name: 'Task workspace' });
   await expect.poll(async () => (await workspace.boundingBox())?.width).toBe(width);
   return workspace.getByRole('tablist', { name: 'Workspace views' });
 }
