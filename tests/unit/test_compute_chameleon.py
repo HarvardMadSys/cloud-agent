@@ -557,9 +557,10 @@ async def test_an_ip_whose_lease_was_refused_is_freed(site, provider):
 @pytest.mark.parametrize(
     "message",
     [
-        f"No more IP addresses available on network {PUBLIC}.",
+        "No more IP addresses available on network 0b6e1d3a-4c2f-4e8b-9a71-5d3c2b1a0f9e.",
         "Quota exceeded for resources: ['floatingip'].",
     ],
+    ids=["pool_empty", "quota_used_up"],
 )
 async def test_neither_pool_with_an_ip_is_a_named_capacity_refusal(site, provider, message):
     site.refuse_floating_ip = True
