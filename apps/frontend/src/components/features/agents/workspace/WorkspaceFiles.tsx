@@ -18,6 +18,7 @@ import {
 } from './WorkspaceFileView';
 import { deletedWorkspacePaths } from './workspaceGitMetadata';
 import { WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
+import { FileTreeToggle } from './FileTreeToggle';
 import { useSettledCount } from './useSettledCount';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
@@ -600,6 +601,7 @@ export function WorkspaceFiles({
 
   const sourceKey = sourceNote(directories[directoryPath ?? ''], file, source);
   const sourceLabel = sourceKey && t(sourceKey);
+  const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: job.diffFiles.length });
 
   return (
     <section
@@ -626,25 +628,8 @@ export function WorkspaceFiles({
             </svg>
             {t('workspaceFiles.back')}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((open) => !open)}
-            aria-label={t(showTree ? 'workspaceFiles.hideTree' : 'workspaceFiles.showTree')}
-            aria-pressed={showTree}
-            className={`ui-icon-button ui-button-ghost shrink-0 ${showTree ? 'bg-surface-hover text-foreground' : ''}`}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              className="h-4 w-4"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
+        ) : empty ? null : (
+          <FileTreeToggle shown={showTree} onToggle={() => setSidebarOpen((open) => !open)} />
         )}
 
         {selected ? (
@@ -717,7 +702,7 @@ export function WorkspaceFiles({
         </p>
       ) : null}
 
-      {workspaceIsEmpty(root, { directoryPath, selected, changes: job.diffFiles.length }) ? (
+      {empty ? (
         <WorkspaceFilesEmpty refreshing={root.loading} onRefresh={reload} />
       ) : (
         <div className="flex min-h-0 flex-1">

@@ -252,16 +252,16 @@
       }
     },
     {
-      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "files": [
+        "src/components/features/agents/job-detail/JobComposer.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+      ],
       "rules": {
         "complexity": ["error", 42]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": {
         "complexity": ["error", 43]
       }
@@ -468,7 +468,7 @@
         "max-lines": [
           "error",
           {
-            "max": 925
+            "max": 910
           }
         ]
       }

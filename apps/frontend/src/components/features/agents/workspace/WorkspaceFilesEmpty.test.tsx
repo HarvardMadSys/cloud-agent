@@ -86,6 +86,24 @@ describe('an empty workspace', () => {
     expect(screen.getByRole('tab', { name: 'All files' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('offers no file-tree toggle while there is no tree, and offers it again with the list', async () => {
+    serve({ '': [] });
+    render(<WorkspaceFiles job={SCRATCH} active />);
+    await screen.findByText('No files yet');
+    // It would say a tree is shown, and toggle nothing on screen.
+    expect(screen.queryByRole('button', { name: 'Hide file tree' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show file tree' })).not.toBeInTheDocument();
+
+    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
+
+    expect(await screen.findByRole('button', { name: 'hello.py' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Hide file tree' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
   it('keeps the file list when a change names a file, such as one the run deleted', async () => {
     serve({ '': [] });
     render(<WorkspaceFiles job={{ ...SCRATCH, diffFiles: ['old.txt'] }} active />);
