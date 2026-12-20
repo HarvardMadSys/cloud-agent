@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, type ComponentProps } from 'react';
-import { ago, dateTime } from '../runs/shared';
+import { ago, dateTime } from '../shared';
 import {
   finiteMetric,
   formatBytes,

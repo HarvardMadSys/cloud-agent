@@ -12,7 +12,7 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
-import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, number, RunState } from './shared';
+import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, number, RunState } from '../shared';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather

@@ -23,7 +23,7 @@ import {
   dateTime,
   ErrorNotice,
   RunState,
-} from '../../runs/shared';
+} from '../../shared';
 import { conversationLink } from '../filters';
 
 export default function AdminConversationPage() {

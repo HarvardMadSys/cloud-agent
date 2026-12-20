@@ -36,7 +36,7 @@ import {
   ErrorNotice,
   INPUT,
   number,
-} from '../runs/shared';
+} from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import {
   ATTACHED_STAGE_NOTE,

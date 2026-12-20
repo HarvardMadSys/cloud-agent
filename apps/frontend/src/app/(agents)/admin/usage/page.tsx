@@ -27,7 +27,7 @@ import {
   ICON_BUTTON,
   number,
   TOOLBAR_SELECT,
-} from '../runs/shared';
+} from '../shared';
 import {
   cachedShare,
   change,

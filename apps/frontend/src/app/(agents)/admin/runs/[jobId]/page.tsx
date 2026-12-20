@@ -31,7 +31,7 @@ import {
   dateTime,
   ErrorNotice,
   RunState,
-} from '../shared';
+} from '../../shared';
 import { UsageSnapshot } from '../UsageSnapshot';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
