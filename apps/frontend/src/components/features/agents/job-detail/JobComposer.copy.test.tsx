@@ -23,23 +23,19 @@ beforeAll(async () => {
 });
 
 describe('runtimeNote', () => {
-  it('names the agent, never its id, in each of its three notes', () => {
+  it('names the agent, never its id, in each of its notes', () => {
     const codex = turn({ runtime: 'codex' });
     const stopped = turn({ runtime: 'codex', state: 'cancelled', sandbox_id: 'asbx_1' });
 
-    expect(runtimeNote(codex, false, english)).toBe('Continues with Codex');
-    expect(runtimeNote(codex, true, english)).toBe('Start a new task · Codex');
-    expect(runtimeNote(stopped, false, english)).toBe('Restores any saved changes · Codex');
+    expect(runtimeNote(codex, english)).toBe('Continues with Codex');
+    expect(runtimeNote(stopped, english)).toBe('Restores any saved changes · Codex');
 
-    expect(runtimeNote(turn(), false, chinese)).toBe('继续使用 Claude Code');
-    expect(runtimeNote(codex, true, chinese)).toBe('请开始新任务 · Codex');
-    expect(runtimeNote(stopped, false, chinese)).toBe('恢复所有已保存的更改 · Codex');
+    expect(runtimeNote(turn(), chinese)).toBe('继续使用 Claude Code');
+    expect(runtimeNote(stopped, chinese)).toBe('恢复所有已保存的更改 · Codex');
   });
 
   it('keeps an agent id it has no name for', () => {
-    expect(runtimeNote(turn({ runtime: 'new-agent' }), false, english)).toBe(
-      'Continues with new-agent',
-    );
+    expect(runtimeNote(turn({ runtime: 'new-agent' }), english)).toBe('Continues with new-agent');
   });
 });
 

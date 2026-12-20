@@ -74,8 +74,6 @@ describe('a chat stopped after it had a sandbox', () => {
   });
 
   it('restores them with the next message', () => {
-    expect(runtimeNote(stopped(ran), english)).toBe(
-      'Restores any saved changes · Claude Code',
-    );
+    expect(runtimeNote(stopped(ran), english)).toBe('Restores any saved changes · Claude Code');
   });
 });

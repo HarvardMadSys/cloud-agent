@@ -140,7 +140,7 @@ export const landingEn = {
   'landing.demo.viewPr': 'View PR',
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
-  'landing.demo.placeholder': 'Message or run a task, / commands',
+  'landing.demo.placeholder': 'Add a message for the agent, / for commands',
   // The app's own words for Automatic prompt optimization at work
   // (`rewrite.generating`, `rewrite.applied`).
   'landing.demo.rewriting': 'Optimizing…',
