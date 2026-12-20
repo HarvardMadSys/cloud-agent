@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
-import { EventList, EventRow, UserMessage } from './ChatMessages';
+import { EventList, EventRow } from './ChatMessages';
+import { UserMessage } from './MessageBubbles';
 import type { InspectTranscriptEvent } from './ToolCallChip';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
