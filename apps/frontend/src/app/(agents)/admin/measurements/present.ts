@@ -14,7 +14,7 @@ import type {
   MeasurementSummaryResponse,
 } from '@/lib/api/adminMeasurements';
 
-import { number } from '../runs/shared';
+import { number } from '../shared';
 
 /** The route this page owns, for links and for writing its own selection back. */
 export const MEASUREMENTS_PATH = '/admin/measurements';

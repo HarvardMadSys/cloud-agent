@@ -6,7 +6,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { conversationHref } from '@/lib/api/adminConversations';
 import { Select } from '@/components/ui/Select';
 
-import { BUTTON, dateTime, ErrorNotice } from '../runs/shared';
+import { BUTTON, dateTime, ErrorNotice } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';

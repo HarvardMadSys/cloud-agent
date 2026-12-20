@@ -1,6 +1,6 @@
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
-import { CARD, number } from './shared';
+import { CARD, number } from '../shared';
 
 /** Pure presentation: what the turn's agent reported, and who bills it. */
 export function UsageSnapshot({ usage }: { usage: AgentJobUsageApi }) {

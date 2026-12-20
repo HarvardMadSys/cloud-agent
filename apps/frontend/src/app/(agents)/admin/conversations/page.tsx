@@ -39,7 +39,7 @@ import {
   ICON_BUTTON,
   RunState,
   TOOLBAR_SELECT,
-} from '../runs/shared';
+} from '../shared';
 
 const STATES: AgentJobApiState[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
 

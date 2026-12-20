@@ -22,14 +22,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { ADMIN_PAGE } from '../../../AdminPageHeader';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  ErrorNotice,
-  dateTime,
-} from '../../../runs/shared';
+import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, dateTime } from '../../../shared';
 
 const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;

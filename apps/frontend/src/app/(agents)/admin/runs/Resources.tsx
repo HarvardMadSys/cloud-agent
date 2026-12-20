@@ -8,7 +8,7 @@ import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { turnSummaryRows } from './presentTurnResources';
-import { accessDenied, BUTTON, CARD, ErrorNotice } from './shared';
+import { accessDenied, BUTTON, CARD, ErrorNotice } from '../shared';
 
 function metric(value: string | null, partial = false): string {
   return value === null ? 'Unavailable' : `${partial ? '≥ ' : ''}${value}`;

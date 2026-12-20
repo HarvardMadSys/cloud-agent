@@ -4,7 +4,7 @@ import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
-import { AdminRequired } from './runs/shared';
+import { AdminRequired } from './shared';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { state } = useAuth();

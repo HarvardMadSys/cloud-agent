@@ -27,7 +27,7 @@ import type {
   TurnStorageIoResourcesApi,
 } from '@/lib/api/adminRuns';
 
-import { number } from './shared';
+import { number } from '../shared';
 
 //: The display state of a turn's resource accounting. `unavailable` is a lack
 //: of measurement, which is a different statement from a measured zero.
