@@ -99,6 +99,23 @@ msgstr ""
 "内逐渐变化。页头的切换按钮和账号菜单只在侧边栏收起时显示，它们以同样的速度让出或占用自己的位置，所以页面和页头随侧边栏一起移动。正在收起的侧边栏在完全缩回之前仍然显示，但不能操作（inert）。开启减少动态效果时，以及在手机上（展开的列表会盖住页面），变化会立即完成（`sidebarMotion.ts`）。"
 
 #: ../developer/web-app.md:47
+msgid ""
+"Tasks, Admin and **My settings** share this shell. Whether the sidebar is"
+" open is one remembered choice for all three, so its toggle and the "
+"account menu stay in the same places as the reader moves between them; in"
+" **My settings** the sidebar holds the settings navigation instead of the"
+" task list. The header's switch has an item for each area, Admin only for"
+" administrators, and lights the one the page is in. Its `aria-current` is"
+" `page` on the page the item links to and `true` elsewhere in that area "
+"(`app/(agents)/layout.tsx`)."
+msgstr ""
+"Tasks、Admin 和 **My settings** 共用这套外壳。侧边栏是否展开是三者共同记住的同一个选择，"
+"所以读者在它们之间切换时，侧边栏的切换按钮和账号菜单都留在原处；在 **My settings** 中，"
+"侧边栏显示设置导航而不是任务列表。页头的切换栏为每个区域各有一项（Admin 只对管理员显示），"
+"并点亮当前页面所在的区域。它的 `aria-current` 在该项链接到的页面上为 `page`，在该区域的其他页面上为 "
+"`true`（`app/(agents)/layout.tsx`）。"
+
+#: ../developer/web-app.md:47
 msgid "Deleting a conversation"
 msgstr "删除对话"
 

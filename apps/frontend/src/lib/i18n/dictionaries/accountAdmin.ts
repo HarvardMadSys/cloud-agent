@@ -46,6 +46,8 @@ export const accountAdminEn = {
   'adminAccounts.density.comfortable': 'Comfortable',
   'adminAccounts.adminBadge': 'Admin',
   'adminAccounts.detailsOf': 'Details for {label}',
+  'adminAccounts.unnamed': 'Unnamed user',
+  'adminAccounts.unnamedWithId': 'Unnamed user ({id})',
   'adminAccounts.identityVerified': 'Identity verified',
   'adminAccounts.emailUnverified': 'Email unverified',
   'adminAccounts.counts': 'Account counts',

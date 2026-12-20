@@ -13,6 +13,7 @@ import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type { Density } from './density';
+import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 
 const COLUMNS: TranslationKey[] = [
@@ -64,10 +65,6 @@ const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 /** A day in the administrator's language, as the words around it are, not the browser's. */
 function date(value: string | null | undefined, t: Translator, locale: Locale): string {
   return value ? new Date(value).toLocaleDateString(locale) : t('adminAccounts.never');
-}
-
-function labelOf(account: AccountEntry): string {
-  return account.identity?.label ?? account.email ?? account.id;
 }
 
 function verified(account: AccountEntry): boolean {
@@ -144,17 +141,21 @@ function Identity({
   onToggle: () => void;
 }) {
   const t = useT();
-  const label = labelOf(account);
-  const name = account.identity?.user_name;
+  const label = signInLabel(account);
+  const name = accountName(account);
   const compact = density === 'compact';
   const flagged = !verified(account);
+  // Without a name the row says so, and the sign-in label (the id, when it is
+  // all there is) follows: on the second line, or on this one in a compact row.
+  const unnamed = t('adminAccounts.unnamed');
+  const labelClass = `truncate ${label === account.id ? 'font-mono' : ''}`;
   return (
     <div className="flex min-w-0 max-w-[10.5rem] items-center gap-1.5 sm:max-w-[16rem] lg:max-w-[22rem]">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
-        aria-label={t('adminAccounts.detailsOf', { label })}
+        aria-label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
         onClick={onToggle}
         className="ui-focus-ring -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
       >
@@ -162,9 +163,21 @@ function Identity({
       </button>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13px] font-medium text-foreground" title={name ?? label}>
-            {name ?? label}
-          </span>
+          {name ? (
+            <span className="truncate text-[13px] font-medium text-foreground" title={name}>
+              {name}
+            </span>
+          ) : (
+            <span className="truncate text-[13px] text-muted" title={`${unnamed} · ${label}`}>
+              <span className="font-medium">{unnamed}</span>
+              {compact && (
+                <>
+                  {' · '}
+                  <span className={labelClass}>{label}</span>
+                </>
+              )}
+            </span>
+          )}
           {account.is_admin && (
             <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-surface">
               {t('adminAccounts.adminBadge')}
@@ -172,13 +185,11 @@ function Identity({
           )}
           {flagged && compact && <Unverified compact />}
         </div>
-        {!compact && (name || flagged) && (
+        {!compact && (
           <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-            {name && (
-              <span className="truncate" title={label}>
-                {label}
-              </span>
-            )}
+            <span className={labelClass} title={label}>
+              {label}
+            </span>
             {flagged && <Unverified compact={false} />}
           </div>
         )}
@@ -208,7 +219,7 @@ function Access({
           type="button"
           aria-expanded={open}
           aria-controls={open ? controls : undefined}
-          aria-label={t('adminAccounts.reviewOf', { label: labelOf(account) })}
+          aria-label={t('adminAccounts.reviewOf', { label: accountLabel(account, t) })}
           onClick={onToggle}
           className="ui-focus-ring rounded-md border border-border-strong bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-surface-hover"
         >

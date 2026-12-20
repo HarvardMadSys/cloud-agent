@@ -44,6 +44,14 @@ closing sidebar stays drawn, but inert, until it has shrunk away. With reduced m
 and on a phone, where the open list covers the page, the change is immediate
 (`sidebarMotion.ts`).
 
+Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
+is one remembered choice for all three, so its toggle and the account menu stay
+in the same places as the reader moves between them; in **My settings** the
+sidebar holds the settings navigation instead of the task list. The header's
+switch has an item for each area, Admin only for administrators, and lights the
+one the page is in. Its `aria-current` is `page` on the page the item links to
+and `true` elsewhere in that area (`app/(agents)/layout.tsx`).
+
 ### Deleting a conversation
 
 A row's actions are Pin, Archive and More. They appear on hover or focus, and

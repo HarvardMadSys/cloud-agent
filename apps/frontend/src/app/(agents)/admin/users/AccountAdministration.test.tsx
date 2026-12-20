@@ -146,6 +146,28 @@ describe('account decisions', () => {
     );
     await waitFor(() => expect(screen.queryByText('Teams it owns')).not.toBeInTheDocument());
   });
+  it('offers a member with no sign-in label as Unnamed user, with the id that tells them apart', async () => {
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({
+      teams: [
+        {
+          id: 'team-lab',
+          name: 'Lab',
+          revision: 2,
+          members: [
+            { user_id: '01MEMBERONE', role: 'admin', label: null },
+            { user_id: '01MEMBERTWO', role: 'member', label: null },
+          ],
+        },
+      ],
+    });
+    render(
+      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
+    );
+    const owner = await screen.findByRole('combobox', { name: 'New owner' });
+    expect(owner).toHaveTextContent('Unnamed user (01MEMBERONE) (team admin)');
+    fireEvent.click(owner);
+    expect(screen.getByRole('option', { name: 'Unnamed user (01MEMBERTWO)' })).toBeInTheDocument();
+  });
   it('reports teams deleted and environments kept by an erasure', async () => {
     vi.mocked(admin.eraseAccount).mockResolvedValue({
       account: { ...base, status: 'deleted', erased_at: 'now' },

@@ -91,10 +91,12 @@ export function SettingsSidebar({
         style={{ width: pane.width }}
         className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
       >
-        <div className="flex items-center gap-1 px-3 pb-3 pt-4">
+        {/* Spaced as the task list's first row, so the toggle stays in the
+            same place when Settings replaces the list. */}
+        <div className="flex items-center gap-1.5 px-2 pb-3 pt-2">
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm text-muted hover:bg-surface-hover hover:text-foreground"
+            className="ui-focus-ring flex min-h-[2.125rem] min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-sm text-muted hover:bg-surface-hover hover:text-foreground"
           >
             <svg
               aria-hidden="true"

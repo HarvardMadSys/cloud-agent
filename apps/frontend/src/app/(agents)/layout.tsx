@@ -26,7 +26,11 @@ import {
   useApplePlatform,
   useKeyboardShortcuts,
 } from '@/components/features/settings/keyboardShortcutPreferences';
-import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
+import {
+  isChatPath,
+  isSettingsPath,
+  SETTINGS_PATHS,
+} from '@/components/features/settings/navigation';
 import {
   matchesShortcut,
   shortcutAriaLabel,
@@ -63,6 +67,47 @@ function headerSlot(shown: boolean, moving: boolean, hiddenMargin = ''): string 
   return `flex shrink-0 items-center ${width} ${motion}`;
 }
 
+/** The parts of the app the header's switch moves between. */
+type Area = 'tasks' | 'admin' | 'settings';
+
+/**
+ * The area a route is in. Every route is in exactly one, so the switch always
+ * lights one item: a job page is in Tasks, every `/admin` page in Admin, and
+ * My settings, which the account menu opens, is an area of its own.
+ */
+function areaOf(pathname: string): Area {
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
+  if (isSettingsPath(pathname)) return 'settings';
+  return 'tasks';
+}
+
+/**
+ * One item of the switch. `aria-current` is `page` on the page the item links
+ * to and `true` elsewhere in its area: the reader is in that area, but the
+ * link leads to another page of it.
+ */
+function AreaLink({
+  href,
+  current,
+  pathname,
+  children,
+}: {
+  href: string;
+  current: boolean;
+  pathname: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={current ? NAV_ITEM_CURRENT : NAV_ITEM}
+      aria-current={current ? (pathname === href ? 'page' : 'true') : undefined}
+    >
+      {children}
+    </Link>
+  );
+}
+
 // App-mode shell (same fixed-overlay pattern as the playground): slim header +
 // repo/task sidebar + main pane. Deep links keep working — /agents/* are real
 // routes; only the marketing chrome is replaced.
@@ -82,15 +127,24 @@ function AgentsHeader({
   const { branding } = useSiteConfig();
   const t = useT();
 
-  // Which nav item is lit has to follow the route. The highlight used to be
-  // painted on `Agents` unconditionally — a leftover from when this app had one
-  // destination — so standing on the Hosts page read as "you are on Agents".
-  //
-  // Split by section rather than by exact path: a job page is still the task
-  // app, and an `/admin/*` page added later without a nav entry of its own
-  // lights neither item instead of wrongly lighting `Agents`.
-  const onAdmin = pathname.startsWith('/admin/');
-  const onTasks = !pathname.startsWith('/admin') && !isSettingsPath(pathname);
+  // Which nav item is lit follows the route's area, not its exact path: a job
+  // page is still Tasks. Settings has an item of its own, always shown, so the
+  // switch says where the reader is there too, and its items stay in place
+  // from one area to the next.
+  const area = areaOf(pathname);
+
+  // When the switch scrolls (a phone, an administrator), the current item may
+  // sit out of view. Bring it in by moving the switch only, never the page.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (!nav || !current) return;
+    const box = nav.getBoundingClientRect();
+    const item = current.getBoundingClientRect();
+    if (item.right > box.right) nav.scrollLeft += item.right - box.right;
+    else if (item.left < box.left) nav.scrollLeft -= box.left - item.left;
+  }, [area, pathname]);
 
   // One row at every width: on a phone a second row for the nav cost the
   // conversation a touch target's height. Below `md` the nav is sized first and
@@ -128,6 +182,7 @@ function AgentsHeader({
         {accountMenu ? <AccountMenu variant="header" /> : null}
       </div>
       <nav
+        ref={navRef}
         aria-label={t('nav.aria')}
         className="col-start-2 row-start-1 flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto justify-self-end rounded-lg bg-surface-muted p-0.5 text-xs font-medium ring-1 ring-inset ring-border/70"
       >
@@ -146,25 +201,20 @@ function AgentsHeader({
             {t('nav.status')}
           </a>
         )}
-        <Link
-          href="/"
-          className={onTasks ? NAV_ITEM_CURRENT : NAV_ITEM}
-          aria-current={onTasks ? 'page' : undefined}
-        >
+        <AreaLink href="/" current={area === 'tasks'} pathname={pathname}>
           {t('nav.agents')}
-        </Link>
+        </AreaLink>
         {/* Admin-only, matching the endpoints it
             calls — the guard on the page is the one that counts; hiding the
             link only keeps it out of the way of everyone else. */}
         {hasAgentPermission(state.user?.agent_access, 'agent.admin') && (
-          <Link
-            href="/admin/users"
-            className={onAdmin ? NAV_ITEM_CURRENT : NAV_ITEM}
-            aria-current={onAdmin ? 'page' : undefined}
-          >
+          <AreaLink href="/admin/users" current={area === 'admin'} pathname={pathname}>
             {t('nav.admin')}
-          </Link>
+          </AreaLink>
         )}
+        <AreaLink href={SETTINGS_PATHS.profile} current={area === 'settings'} pathname={pathname}>
+          {t('settings.title')}
+        </AreaLink>
       </nav>
     </header>
   );
@@ -323,16 +373,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  // Admin pages are wide tables, so the task list folds away on every visit
-  // there. Opening it lasts until the administrator leaves Admin and never
-  // changes the choice the task app remembers.
-  const onAdmin = pathname === '/admin' || !!pathname?.startsWith('/admin/');
-  const [adminSidebarOpen, setAdminSidebarOpen] = useState(false);
-  useEffect(() => {
-    if (!onAdmin) setAdminSidebarOpen(false);
-  }, [onAdmin]);
-  const desktopCollapsed = onAdmin ? !adminSidebarOpen : sidebarCollapsed;
-  const collapsed = mobile ? !mobileSidebarOpen : desktopCollapsed;
+  // One remembered choice for every area, Admin included, so the list's toggle
+  // and the account menu stay where they are as the reader moves between
+  // Tasks, Admin and Settings. Folding the list on Admin folds it everywhere.
+  const collapsed = mobile ? !mobileSidebarOpen : sidebarCollapsed;
   const motion = useSidebarMotion(collapsed, !mobile);
   const startMotion = motion.start;
 
@@ -378,10 +422,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       return;
     }
     startMotion(collapsed ? 'open' : 'close');
-    if (onAdmin) {
-      setAdminSidebarOpen((current) => !current);
-      return;
-    }
     setSidebarCollapsed((current) => {
       const next = !current;
       try {
@@ -391,7 +431,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       }
       return next;
     });
-  }, [mobile, mobileSidebarOpen, closeMobileSidebar, onAdmin, collapsed, startMotion]);
+  }, [mobile, mobileSidebarOpen, closeMobileSidebar, collapsed, startMotion]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;

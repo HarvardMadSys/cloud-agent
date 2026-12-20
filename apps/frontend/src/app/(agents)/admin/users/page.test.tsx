@@ -323,6 +323,58 @@ describe('rows', () => {
       }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
+  it('calls an account without a name Unnamed user, beside its email or else its id', async () => {
+    const unnamed: AccountEntry = {
+      ...named,
+      id: 'unnamed',
+      email: 'unnamed@example.test',
+      identity: {
+        ...named.identity!,
+        email: 'unnamed@example.test',
+        user_name: null,
+        label: 'unnamed@example.test',
+      },
+    };
+    // With no email, login name or phone, the server's label is the bare id.
+    const bare: AccountEntry = {
+      ...named,
+      id: '01BAREACCOUNT',
+      email: null,
+      identity: { ...named.identity!, email: null, user_name: null, label: '01BAREACCOUNT' },
+    };
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [named, unnamed, bare],
+      total: 3,
+    });
+    render(<AccountsPage />);
+    const row = (label: string) =>
+      screen.getByRole('button', { name: `Details for ${label}` }).closest('tr')!;
+    await screen.findByText('Named Person');
+    const userCell = (label: string) => row(label).querySelector<HTMLElement>('th, td')!;
+    // Compact rows hold one line, so the email or id follows on it.
+    expect(userCell('unnamed@example.test')).toHaveTextContent(
+      /^Unnamed user · unnamed@example\.test$/,
+    );
+    expect(userCell('Unnamed user (01BAREACCOUNT)')).toHaveTextContent(
+      /^Unnamed user · 01BAREACCOUNT$/,
+    );
+    expect(userCell('named@example.test')).toHaveTextContent(/^Named Person$/);
+    // Comfortable rows put it on the second line, as for a named account.
+    fireEvent.click(screen.getByRole('button', { name: 'Comfortable' }));
+    for (const [label, first, second] of [
+      ['named@example.test', 'Named Person', 'named@example.test'],
+      ['unnamed@example.test', 'Unnamed user', 'unnamed@example.test'],
+      ['Unnamed user (01BAREACCOUNT)', 'Unnamed user', '01BAREACCOUNT'],
+    ]) {
+      const [name, detail] = userCell(label).querySelector('button + div')!.children;
+      expect(name.textContent).toBe(first);
+      expect(detail.textContent).toBe(second);
+    }
+    // The id, where it is all there is, reads as an id.
+    expect(within(userCell('Unnamed user (01BAREACCOUNT)')).getByText('01BAREACCOUNT')).toHaveClass(
+      'font-mono',
+    );
+  });
   it('opens from its chevron or a click on the row, but not from a team link or a selection', async () => {
     render(<AccountsPage />);
     const chevron = await screen.findByRole('button', { name: 'Details for named@example.test' });

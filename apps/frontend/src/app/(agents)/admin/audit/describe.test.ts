@@ -262,7 +262,7 @@ describe('describeActor', () => {
       title: '01KQGM0E6VEG598F',
     });
     const gone = { ...other, actor_label: null, actor_deleted: true };
-    expect(describeActor(gone, null).label).toBe('01KQGM0E…, since deleted');
+    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since deleted');
   });
 
   it('marks access that belongs to no account, and quiets automation', () => {
@@ -300,6 +300,7 @@ describe('accounts', () => {
     target_user_id: '01M6DMPERW045CW6',
     subject_label: 'alice@example.com',
   };
+  const nameless = { ...about, subject_label: null };
 
   it('says which account an administrator decided about', () => {
     expect(describeAuditEntry(entry('agent.local_account.approve', {}, about))).toBe(
@@ -318,8 +319,12 @@ describe('accounts', () => {
     );
   });
 
-  it('names an account by its id when no name was recorded', () => {
-    expect(accountName('01M6DMPERW045CW6', null)).toBe('01M6DMPE…');
+  it('calls an account with no recorded name Unnamed user, keeping its short id', () => {
+    expect(accountName('01M6DMPERW045CW6', null)).toBe('Unnamed user (01M6DMPE…)');
+    expect(accountName('01M6DMPERW045CW6', '')).toBe('Unnamed user (01M6DMPE…)');
+    expect(describeAuditEntry(entry('agent.local_account.suspend', {}, nameless))).toBe(
+      'Suspended Unnamed user (01M6DMPE…)',
+    );
     expect(accountName(null, null)).toBe('an account');
   });
 

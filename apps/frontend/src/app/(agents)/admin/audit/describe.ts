@@ -180,11 +180,12 @@ function after(from: string, to: string): string {
 /**
  * An account as the page names it: its name when the row was written, with
  * a short id, because an erased account's name can belong to a new account.
+ * One with no name recorded is Unnamed user, never its bare id.
  */
 export function accountName(id: string | null, label: string | null, deleted = false): string {
   if (id === null) return label ?? 'an account';
   const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
-  const name = label ? `${label} (${short})` : short;
+  const name = `${label || 'Unnamed user'} (${short})`;
   return deleted ? `${name}, since deleted` : name;
 }
 

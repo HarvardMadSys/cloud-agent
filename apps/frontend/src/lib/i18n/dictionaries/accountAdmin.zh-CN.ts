@@ -46,6 +46,8 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.density.comfortable': '宽松',
   'adminAccounts.adminBadge': '管理员',
   'adminAccounts.detailsOf': '{label} 的详情',
+  'adminAccounts.unnamed': '未命名用户',
+  'adminAccounts.unnamedWithId': '未命名用户（{id}）',
   'adminAccounts.identityVerified': '身份已验证',
   'adminAccounts.emailUnverified': '邮箱未验证',
   'adminAccounts.counts': '账号数量',
