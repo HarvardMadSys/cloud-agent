@@ -50,10 +50,12 @@ function modelRetry(
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
 /**
- * The host's count of failed calls (`turn_stream.py`). Each call already
- * shows that it failed, and a turn often recovers from them.
+ * The host's count of failed calls (`turn_stream.py`): "1 tool call failed",
+ * "2 tool calls failed", or "N tool call(s) failed" in runs recorded before
+ * the host counted in real plurals. Each call already shows that it failed,
+ * and a run often recovers from them.
  */
-const TOOL_ERROR_COUNT = /^\d+ tool call\(s\) failed$/;
+const TOOL_ERROR_COUNT = /^\d+ tool call(?:s|\(s\))? failed$/;
 
 /** The event's time as a row's `at`, or nothing when it has none. */
 function recordedAt(event: AgentJobEventApi): { at?: string } {

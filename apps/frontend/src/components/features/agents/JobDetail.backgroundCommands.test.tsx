@@ -188,14 +188,14 @@ describe('a turn that ended with a command in the background', () => {
     // Only the turn being read: an earlier turn's command is that turn's.
     expect(left).not.toHaveTextContent(SERVER);
     expect(
-      within(screen.getByRole('region', { name: 'Turn 1' })).queryByRole('region', {
+      within(screen.getByRole('region', { name: 'Run 1' })).queryByRole('region', {
         name: 'Commands started in the background',
       }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(within(left).getByRole('button', { name: 'Open Terminal' }));
 
-    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
     const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });
     expect(within(views).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
       'aria-selected',

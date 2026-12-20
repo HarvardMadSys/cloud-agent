@@ -25,7 +25,7 @@ it('draws a recorded file from its hunks and says what its headers said', () => 
   );
   render(<RecordedDiffPanel selection={{ jobId: 'turn-1', file }} turnNo={1} onClose={() => {}} />);
 
-  const panel = screen.getByRole('region', { name: 'Recorded changes · Turn 1' });
+  const panel = screen.getByRole('region', { name: 'Recorded changes · Run 1' });
   expect(Array.from(panel.querySelectorAll('code > span'), (row) => row.textContent)).toEqual([
     '@@ -1 +1 @@',
     '-echo hi',

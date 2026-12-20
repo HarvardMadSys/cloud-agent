@@ -785,4 +785,4 @@ def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
     )
 
     assert tool_errors == ["exit 1"]
-    assert ("error", {"detail": "1 tool call(s) failed", "first": "exit 1"}) in control.events
+    assert ("error", {"detail": "1 tool call failed", "first": "exit 1"}) in control.events

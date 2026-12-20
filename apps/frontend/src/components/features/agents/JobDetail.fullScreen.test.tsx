@@ -229,7 +229,7 @@ describe('the workspace beside the conversation', () => {
     const scratch = { ...RUNNING, threadId: 'ajob_scratch', repo: TEMPORARY_WORKSPACE };
     render(<JobDetail job={scratch} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
 
     const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });
     expect(within(views).getByRole('tab', { name: 'Files' })).toHaveAttribute(

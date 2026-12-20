@@ -283,15 +283,20 @@ describe('ContextDashboard', () => {
     const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
     // Each count in its own number: one unpaired call is "1 call", not "1 calls".
+    // The note on what active time measures follows in the same line.
     expect(
-      within(timing).getByText('2 executions · 3 tool calls. 1 call had no result and no time.'),
+      within(timing).getByText(
+        '2 executions · 3 tool calls. 1 call had no result and no time. ' +
+          'Active time runs from each execution’s first recorded event to its last, so it is ' +
+          'shorter than the Trajectory’s Recorded execution, which runs from each turn’s start to its end.',
+      ),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
   });
 
   it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
     show();
-    const timing = card('Timing Stats');
+    const timing = card('Timing stats');
     expect(
       await within(timing).findByText(/shorter than the Trajectory’s Recorded execution/),
     ).toBeInTheDocument();

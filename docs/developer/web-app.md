@@ -279,7 +279,7 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   page's Stop applies.
 - Diagnostics show only in the **Detailed** view: a Claude Code
   `[ede_diagnostic]` reason in an error result, the host's count of a turn's
-  failed tool calls ("1 tool call(s) failed") and the
+  failed tool calls ("1 tool call failed") and the
   `shared_tool_errors_observed` milestone. A failed call stays visible on its
   own chip. When an error result also has other reasons, Chat shows those.
 - While the selected attempt runs, the line that says what the agent is doing

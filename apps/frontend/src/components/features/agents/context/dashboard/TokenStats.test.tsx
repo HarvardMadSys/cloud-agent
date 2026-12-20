@@ -80,7 +80,7 @@ function show(
       <TokenStats tokens={tokens} stats={stats} status={status} />
     </LocaleProvider>,
   );
-  return screen.getByRole('heading', { name: /Token Stats|Token 统计/ }).closest('section')!;
+  return screen.getByRole('heading', { name: /Token stats|Token 统计/ }).closest('section')!;
 }
 
 /** The legend's row for a part: its label, count and share. */
@@ -109,7 +109,7 @@ describe('TokenStats, reported', () => {
     expect(within(card).getByText('Cache hit 0%')).toBeInTheDocument();
     expect(within(card).getByText('135 tok/s')).toBeInTheDocument();
     expect(
-      within(card).getByText('Exact, as the agents reported them over 3 turns.'),
+      within(card).getByText('Exact, as the agents reported them over 3 runs.'),
     ).toBeInTheDocument();
   });
 
@@ -166,7 +166,7 @@ describe('TokenStats, reported', () => {
   it('singularizes a one-turn conversation', () => {
     const card = show(makeStats({ turns: 1 }));
     expect(
-      within(card).getByText('Exact, as the agents reported them over 1 turn.'),
+      within(card).getByText('Exact, as the agents reported them over 1 run.'),
     ).toBeInTheDocument();
   });
 
@@ -210,7 +210,7 @@ describe('TokenStats in Chinese', () => {
     const card = show(makeStats(UNREPORTED));
 
     expect(
-      await within(card).findByText('此对话的 Agent 不报告 token 数，因此不显示。'),
+      await within(card).findByText('此任务的 Agent 不报告 token 数，因此不显示。'),
     ).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: '报告' })).toHaveAttribute(
       'aria-pressed',
