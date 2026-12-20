@@ -27,6 +27,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 
 import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
 
+import { formatUtcAxisTick } from './capacity';
 import {
   type CapacityMetric,
   CHART_VIEW,
@@ -37,14 +38,13 @@ import {
   chartXForTime,
   chartYForValue,
   formatPointTooltip,
-  formatUtcAxisTick,
   gapSpans,
   highestObserved,
   historyIsAccumulating,
   nearestPointIndex,
   observedPointCount,
   svgXFromClientX,
-} from './capacity';
+} from './chartGeometry';
 
 /** A gap narrower than this is a hairline and its label would be noise. */
 const MIN_GAP_LABEL_WIDTH = 24;

@@ -1,5 +1,6 @@
 // Fixtures shared by the capacity tests: one capacity observation, the
-// container inventory it carries, and the enrolled host that reports it.
+// container inventory it carries, the enrolled host that reports it, and `AT`,
+// an instant in the hour the tests are set in.
 
 import type {
   AgentHostCapacity,
@@ -76,3 +77,6 @@ export function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     ...over,
   });
 }
+
+export const AT = (minute: number, second = 0): string =>
+  new Date(Date.UTC(2026, 8, 11, 12, minute, second)).toISOString();

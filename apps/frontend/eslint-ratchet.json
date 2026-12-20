@@ -379,17 +379,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1026
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/page.tsx"],
       "rules": {
         "max-lines": [
