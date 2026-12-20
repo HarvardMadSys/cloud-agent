@@ -610,7 +610,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'archive.retry': '重试',
   'archive.noResults': '没有找到匹配的会话',
   'archive.noResultsHint': '试试其他关键词，或调整项目和状态筛选。',
-  'archive.empty': '还没有已归档的会话',
+  'archive.empty': '还没有已归档的任务',
   'archive.emptyHint': '之后归档的会话会出现在这里，随时可以找回。',
   'archive.groupEmpty': '此项目中已没有归档会话。',
   'archive.clearFilters': '清除筛选',

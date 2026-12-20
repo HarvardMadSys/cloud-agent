@@ -645,7 +645,7 @@ export const en = {
   'archive.retry': 'Try again',
   'archive.noResults': 'No matching sessions',
   'archive.noResultsHint': 'Try a different keyword or adjust your project and status filters.',
-  'archive.empty': 'No archived sessions yet',
+  'archive.empty': 'No archived tasks yet',
   'archive.emptyHint': 'Sessions you archive will appear here, ready to revisit.',
   'archive.groupEmpty': 'No archived sessions remain in this project.',
   'archive.clearFilters': 'Clear filters',
