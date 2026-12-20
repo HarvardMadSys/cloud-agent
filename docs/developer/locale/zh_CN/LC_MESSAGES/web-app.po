@@ -634,6 +634,59 @@ msgstr ""
 " **Tasks and subagents** 窗口列出子 "
 "agent（`SubagentPane.tsx`、`JobSubagentPane.tsx`）。"
 
+#: ../developer/web-app.md:249
+msgid "The turn footer"
+msgstr "轮次底栏"
+
+#: ../developer/web-app.md:251
+msgid ""
+"Every turn ends with the same row, whether it is stored or the newest and"
+" whatever its state. Its actions are on the left, always in this order: "
+"**View changes**, **Download workspace**, **Open PR**, **Review** and "
+"**Watch PR and merge**. **View execution** is always at the right. A card"
+" that says why a turn stopped or failed, or that a first pull request is "
+"ready, sits above the row and holds no actions except the sign-in a "
+"failed turn offers."
+msgstr ""
+"每个轮次都以同一行结束，不论它是已存储的轮次还是最新的轮次，也不论处于什么状态。操作在左侧，顺序固定：**View "
+"changes**、**Download workspace**、**Open PR**、**Review** 和 **Watch PR and "
+"merge**。**View execution** 始终在右侧。说明轮次为何停止或失败、或者提示第一个拉取请求已就绪的卡片位于这一行上方；卡片里除了失败轮次提供的登录按钮，不放任何操作。"
+
+#: ../developer/web-app.md:258
+msgid ""
+"While the shown attempt runs, the row starts with **In progress** and the"
+" turn's tool-call count, which opens the calls' measurements. Once the "
+"attempt settles, the measurements move to their own box above the turn's "
+"results."
+msgstr ""
+"所显示的 attempt 运行期间，这一行以 **In progress** 和该轮的工具调用次数开头，点开次数可查看各次调用的测量数据。attempt "
+"结束后，测量数据移到轮次结果上方单独的方框里。"
+
+#: ../developer/web-app.md:262
+msgid ""
+"The Git view and the download read the conversation's workspace as it is "
+"now. An earlier turn keeps both once a newer turn starts, and a note "
+"under them says they show the workspace now. Its own recorded changes and"
+" pull request stay in its recorded results. Review and Watch PR and merge"
+" start a new turn, so only the newest turn offers them. The row's `data-"
+"block-key` is the turn's job id followed by `:footer`."
+msgstr ""
+"Git 视图和下载读取的都是对话工作区现在的状态。新的轮次开始后，较早的轮次仍保留这两个操作，下方有一行说明它们显示的是工作区现在的状态。该轮自己记录的改动和拉取请求仍在它的记录结果里。Review"
+" 和 Watch PR and merge 会开启新的轮次，所以只有最新的轮次提供它们。这一行的 `data-block-key` "
+"是该轮的任务 ID 加上 `:footer`。"
+
+#: ../developer/web-app.md:269
+msgid ""
+"Sources: "
+"[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
+" and "
+"[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/RunOutcome.tsx)."
+msgstr ""
+"源码：[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
+" 和 "
+"[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx)。"
+
 #: ../developer/web-app.md:286
 msgid "Turn screenshots and sandbox incidents"
 msgstr "轮次截图和沙箱事件"

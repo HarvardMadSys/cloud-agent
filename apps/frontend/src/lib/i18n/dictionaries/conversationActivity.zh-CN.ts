@@ -62,6 +62,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.partial': '用量不完整',
   'turnFooter.partialDetail': '只有本轮 {percent}% 的时间有用量数据，实际用量可能更高。',
   'turnFooter.hide': '收起',
+  'turnFooter.inProgress': '进行中',
   'turnFooter.toolCalls.one': '{count} 次工具调用',
   'turnFooter.toolCalls.other': '{count} 次工具调用',
   'turnFooter.processDetails': '进程详情',

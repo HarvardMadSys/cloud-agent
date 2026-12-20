@@ -10,7 +10,16 @@ import { TurnFooter } from './TurnFooter';
 import type { AgentJob } from '../types';
 
 /** Load only the selected retry's heavy tool/process rows, not every retry on each poll. */
-export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo: number }) {
+export function AttemptTurnFooter({
+  job,
+  attemptNo,
+  inProgress = false,
+}: {
+  job: AgentJob;
+  attemptNo: number;
+  /** The shown attempt is still running (see `TurnFooter`). */
+  inProgress?: boolean;
+}) {
   const t = useT();
   const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
   const enabled = attemptId !== undefined;
@@ -52,7 +61,11 @@ export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo
 
   return (
     <>
-      <TurnFooter job={selectedJob} attemptNo={attemptNo} />
+      <TurnFooter
+        job={selectedJob}
+        attemptNo={attemptNo}
+        variant={inProgress ? 'inProgress' : 'settled'}
+      />
       {enabled && !result ? (
         <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
           {t('turnFooter.loadingAttempt')}

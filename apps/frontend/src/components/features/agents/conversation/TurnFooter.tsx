@@ -558,8 +558,62 @@ function ProcessObservationTable({
   );
 }
 
-export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: number }) {
+/** The start of a running turn's footer: that it is still going. */
+function InProgress() {
   const t = useT();
+  return (
+    <span className="inline-flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
+      />
+      {t('turnFooter.inProgress')}
+    </span>
+  );
+}
+
+const BOX =
+  'rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2';
+const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400';
+
+/**
+ * How the footer is drawn: a box of its own once the attempt has settled, and
+ * a line of the turn's action row while it runs, which says so first and
+ * boxes only the details it opens.
+ */
+const FRAMES = {
+  settled: {
+    section: `mt-3 ${BOX} text-[12px]`,
+    header: HEADER,
+    lead: null,
+    toggle: 'ml-auto ',
+    details: 'mt-2 border-t border-gray-200 dark:border-white/10 pt-2',
+  },
+  inProgress: {
+    section: 'text-[12px]',
+    header: `min-h-8 ${HEADER}`,
+    lead: <InProgress />,
+    toggle: '',
+    details: `mt-1 ${BOX}`,
+  },
+};
+
+export function TurnFooter({
+  job,
+  attemptNo,
+  variant = 'settled',
+}: {
+  job: AgentJob;
+  attemptNo?: number;
+  /**
+   * `inProgress` while the shown attempt is the one still running. The footer
+   * is then a line in the turn's action row (`TurnActionRow`) that says so
+   * before what it has counted so far, rather than a box around the count.
+   */
+  variant?: keyof typeof FRAMES;
+}) {
+  const t = useT();
+  const frame = FRAMES[variant];
   const [open, setOpen] = useState(false);
   const [showPartialDetails, setShowPartialDetails] = useState(false);
   const selectedTelemetry =
@@ -597,8 +651,9 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
   );
 
   return (
-    <section className="mt-3 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2 text-[12px]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400">
+    <section className={frame.section}>
+      <div className={frame.header}>
+        {frame.lead}
         {duration ? <span className="tabular-nums">{duration}</span> : null}
         {stats.map((stat) => (
           <span key={stat.label} className="tabular-nums">
@@ -620,7 +675,8 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
-            className="ml-auto text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
+            aria-expanded={open}
+            className={`${frame.toggle}text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline`}
           >
             {open
               ? t('turnFooter.hide')
@@ -638,7 +694,7 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
         </p>
       ) : null}
       {open && hasDetails ? (
-        <div className="mt-2 border-t border-gray-200 dark:border-white/10 pt-2">
+        <div className={frame.details}>
           {timings.length > 0 ? (
             <>
               <TimeSplit
