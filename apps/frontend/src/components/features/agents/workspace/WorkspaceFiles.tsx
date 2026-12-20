@@ -17,7 +17,7 @@ import {
   type MarkdownView,
 } from './WorkspaceFileView';
 import { deletedWorkspacePaths } from './workspaceGitMetadata';
-import { WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
+import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { FileTreeToggle } from './FileTreeToggle';
 import { useSettledCount } from './useSettledCount';
 
@@ -602,6 +602,12 @@ export function WorkspaceFiles({
   const sourceKey = sourceNote(directories[directoryPath ?? ''], file, source);
   const sourceLabel = sourceKey && t(sourceKey);
   const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: job.diffFiles.length });
+  // With the tree hidden, the preview is all that replaces the empty state.
+  const refreshEmpty = useRefreshFromEmpty(
+    empty,
+    reload,
+    () => tabRefs.current[mode] ?? previewRef.current,
+  );
 
   return (
     <section
@@ -703,7 +709,7 @@ export function WorkspaceFiles({
       ) : null}
 
       {empty ? (
-        <WorkspaceFilesEmpty refreshing={root.loading} onRefresh={reload} />
+        <WorkspaceFilesEmpty refreshing={root.loading} onRefresh={refreshEmpty} />
       ) : (
         <div className="flex min-h-0 flex-1">
           {showTree ? (

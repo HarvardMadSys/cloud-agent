@@ -86,6 +86,69 @@ describe('an empty workspace', () => {
     expect(screen.getByRole('tab', { name: 'All files' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('hands keyboard focus to the file list when Refresh files finds files', async () => {
+    serve({ '': [] });
+    render(<WorkspaceFiles job={SCRATCH} active />);
+    await screen.findByText('No files yet');
+    const refresh = screen.getByRole('button', { name: 'Refresh files' });
+    refresh.focus();
+
+    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    fireEvent.click(refresh);
+
+    // The focused button left with the empty state; focus goes to the list that replaced it.
+    await screen.findByRole('button', { name: 'hello.py' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'All files' })).toHaveFocus());
+  });
+
+  it('keeps keyboard focus on Refresh files while it reads, and when it finds nothing', async () => {
+    serve({ '': [] });
+    render(<WorkspaceFiles job={SCRATCH} active />);
+    await screen.findByText('No files yet');
+    const refresh = screen.getByRole('button', { name: 'Refresh files' });
+    refresh.focus();
+    let answer = () => {};
+    vi.mocked(getAgentJobFiles).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ path: '', kind: 'directory', entries: [] });
+        }),
+    );
+
+    fireEvent.click(refresh);
+
+    // Chromium moves focus off a button once it is disabled, so a busy Refresh
+    // stays enabled, says it is unavailable, and ignores a second press.
+    await waitFor(() => expect(refresh).toHaveAttribute('aria-disabled', 'true'));
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(getAgentJobFiles).toHaveBeenCalledTimes(2);
+
+    answer();
+    await waitFor(() => expect(refresh).toHaveAttribute('aria-disabled', 'false'));
+    expect(refresh).toHaveFocus();
+    expect(screen.getByText('No files yet')).toBeVisible();
+  });
+
+  it('hands focus to the preview when Refresh files finds files and the tree is hidden', async () => {
+    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    const view = render(<WorkspaceFiles job={SCRATCH} active />);
+    await screen.findByRole('button', { name: 'hello.py' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide file tree' }));
+    // The run removes every file; the pane reads the workspace again when it ends.
+    serve({ '': [] });
+    view.rerender(<WorkspaceFiles job={{ ...SCRATCH, state: 'running' }} active />);
+    const refresh = await screen.findByRole('button', { name: 'Refresh files' });
+    refresh.focus();
+
+    serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
+    fireEvent.click(refresh);
+
+    await waitFor(() => expect(screen.getByRole('region', { name: 'File preview' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Show file tree' })).toBeVisible();
+  });
+
   it('offers no file-tree toggle while there is no tree, and offers it again with the list', async () => {
     serve({ '': [] });
     render(<WorkspaceFiles job={SCRATCH} active />);

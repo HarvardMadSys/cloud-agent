@@ -1,5 +1,7 @@
 'use client';
 
+import { useCallback, useEffect, useRef } from 'react';
+
 import { useT } from '@/components/providers';
 
 import type { WorkspaceDirectory } from '../useAgentJobs';
@@ -21,6 +23,32 @@ export function workspaceIsEmpty(
     view.selected === null &&
     view.changes === 0
   );
+}
+
+/**
+ * The empty state's Refresh files, which keeps keyboard focus in the pane. When
+ * the reload finds files, the list replaces the empty state and the focused
+ * button with it, so focus moves to `target`. It moves only if it fell to the
+ * page with the button, not if the reader has gone on elsewhere.
+ */
+export function useRefreshFromEmpty(
+  empty: boolean,
+  reload: () => void,
+  target: () => HTMLElement | null | undefined,
+): () => void {
+  const pressed = useRef(false);
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  useEffect(() => {
+    if (empty || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body)
+      targetRef.current()?.focus({ preventScroll: true });
+  }, [empty]);
+  return useCallback(() => {
+    pressed.current = true;
+    reload();
+  }, [reload]);
 }
 
 /** The Files pane of an empty workspace, laid out like the Terminal tab's empty state. */
@@ -51,11 +79,12 @@ export function WorkspaceFilesEmpty({
       <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
         {t('workspaceFiles.emptyNote')}
       </p>
+      {/* Not `disabled` while it reads: Chromium would move focus off the button. */}
       <button
         type="button"
-        onClick={onRefresh}
-        disabled={refreshing}
-        className="mt-4 inline-flex items-center rounded-md border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/5"
+        onClick={refreshing ? undefined : onRefresh}
+        aria-disabled={refreshing}
+        className="mt-4 inline-flex items-center rounded-md border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 aria-disabled:opacity-50 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/5"
       >
         {t('workspaceFiles.refresh')}
       </button>
