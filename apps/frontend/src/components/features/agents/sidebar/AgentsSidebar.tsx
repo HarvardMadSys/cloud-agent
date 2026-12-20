@@ -8,11 +8,9 @@ import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar'
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
 import { SidebarSearchButton } from './SidebarSearchButton';
-import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from '@/lib/api/agents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
-import { APIError } from '@/lib/utils/errors';
+import { say } from '@/lib/i18n/translate';
 import { useAgentReads } from '../AgentReadProvider';
-import { ArchiveDeleteDialog, SESSION_ERROR_KEYS, scratchJobIds } from './ArchiveControls';
+import { ArchiveDeleteDialog, scratchJobIds } from './ArchiveControls';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
@@ -28,6 +26,7 @@ import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
 import { useSidebarReorder } from './useSidebarReorder';
 import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
+import { conversationActions, useConversationActionState } from './conversationActions';
 import {
   currentConversation,
   useSelectedConversation,
@@ -109,12 +108,16 @@ export function AgentsSidebar({
   const sessionGeneration = useRef(0);
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
-  const [archiving, setArchiving] = useState<string | null>(null);
-  const [pinning, setPinning] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
-  const [deletingBusy, setDeletingBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<Message | null>(null);
+  const actionState = useConversationActionState();
+  const {
+    archiving,
+    pinning,
+    pendingDelete,
+    setPendingDelete,
+    deletingBusy,
+    deleteError,
+    actionError,
+  } = actionState;
   const searchState = useSearchState();
   const {
     searchOpen,
@@ -314,76 +317,21 @@ export function AgentsSidebar({
     searching,
     t,
   );
-  async function archiveConversation(key: string, jobId: string) {
-    setArchiving(key);
-    setActionError(null);
-    try {
-      await archiveAgentJob(jobId);
-      setHiddenThreads((old) => new Set(old).add(key));
-      reload();
-      reloadProjects();
-      if (activeKey === key) router.replace('/');
-    } catch (cause) {
-      setActionError(failure(cause, 'sidebar.archiveFailed'));
-    } finally {
-      setArchiving(null);
-    }
-  }
-  function requestDelete(row: SidebarConversation) {
-    setDeleteError(null);
-    setPendingDelete(row);
-  }
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    const { key } = pendingDelete;
-    setDeletingBusy(true);
-    setDeleteError(null);
-    try {
-      await deleteAgentSessions([key]);
-      setHiddenThreads((old) => new Set(old).add(key));
-      setPendingDelete(null);
-      reload();
-      reloadProjects();
-      if (activeKey === key) router.replace('/');
-    } catch (cause) {
-      const code = cause instanceof APIError ? cause.code : undefined;
-      // Own entries only: a code of `__proto__` must not find Object.prototype's.
-      const reason =
-        code && Object.hasOwn(SESSION_ERROR_KEYS, code)
-          ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
-          : undefined;
-      setDeleteError(reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed')));
-    } finally {
-      setDeletingBusy(false);
-    }
-  }
-  async function setConversationPinned(key: string, jobId: string, _repo: string, pinned: boolean) {
-    setPinning(key);
-    setActionError(null);
-    try {
-      const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
-      if (previous?.key === key) {
-        const row = {
-          ...previous,
-          job: {
-            ...previous.job,
-            pinnedAt: pinned ? (result?.pinned_at ?? new Date().toISOString()) : undefined,
-          },
-        };
-        const revision = refreshRef.current + 1;
-        pinUpdates.set(key, { row, refresh: revision });
-        knownRows.set(key, row);
-        setSelected((old) => (old?.row.key === key ? { ...old, row, refresh: revision } : old));
-      }
-      reload();
-      reloadProjects();
-    } catch (cause) {
-      setActionError(failure(cause, 'sidebar.pinFailed'));
-    } finally {
-      setPinning(null);
-    }
-  }
+  const { archiveConversation, requestDelete, confirmDelete, setConversationPinned } =
+    conversationActions(actionState, {
+      activeKey,
+      current,
+      search,
+      knownRows,
+      pinUpdates,
+      refreshRef,
+      router,
+      t,
+      reload,
+      reloadProjects,
+      setSelected,
+      setHiddenThreads,
+    });
   const actions: RowActions = {
     activeKey,
     isUnread: (row) => isReady(row) && isUnread(row),
