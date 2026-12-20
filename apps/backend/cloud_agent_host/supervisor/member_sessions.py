@@ -755,6 +755,19 @@ class MemberSessions:
         if turn is not None:
             turn.interrupt()
 
+    def stop_turn(self, thread_id: str, *, owner: str) -> bool:
+        """Interrupt the running turn of ``owner``, the attempt its Stop names; False for none.
+
+        The control plane's request, as for a mid-turn message: ``owner`` is
+        ``attempt:<id>``, so a Stop never reaches a later attempt's turn.
+        """
+        with self._state.lock:
+            turn = self._question_turn(thread_id, owner)
+        if turn is None:
+            return False
+        turn.interrupt()
+        return True
+
     def inject_input(
         self, thread_id: str, *, owner: str, message_id: str, text: str
     ) -> InputOutcome:

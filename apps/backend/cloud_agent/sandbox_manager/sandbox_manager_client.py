@@ -832,6 +832,16 @@ class SandboxManagerClient:
             timeout=30,
         )
 
+    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> dict[str, Any]:
+        """Interrupt the running turn of ``owner`` (``attempt:<id>``) on the owner's Stop.
+
+        Answers ``{"interrupted": bool}``; False when that attempt runs no
+        turn on the host. A later attempt's turn is never interrupted.
+        """
+        return await self._shared_sandbox_request(
+            "POST", thread_id, "stop-turn", json={"owner": owner}, timeout=5
+        )
+
     async def pending_shared_questions(self, thread_id: str, *, owner: str) -> dict[str, Any]:
         """Read native requests waiting on one exact activation owner."""
         return await self._shared_sandbox_request(

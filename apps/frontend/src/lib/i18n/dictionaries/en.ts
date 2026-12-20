@@ -420,7 +420,8 @@ export const en = {
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',
   'settings.shortcuts.sendNow': 'Send now (steer a running turn when available)',
-  'settings.shortcuts.stop': 'Stop a run (outside inputs; panels and menus close first)',
+  'settings.shortcuts.stop':
+    'Stop a run (outside inputs, or in an empty message box; panels and menus close first)',
   'settings.profile.title': 'Profile',
   'settings.profile.email': 'Email',
   'settings.profile.image': 'Profile Image',

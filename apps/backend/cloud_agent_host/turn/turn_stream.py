@@ -5,12 +5,15 @@ from __future__ import annotations
 import contextlib
 import queue
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import httpx
 
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.drivers import LINE
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
@@ -36,6 +39,108 @@ _POLL_INTERVAL_S = 0.5
 # report. Sandbox Manager lifecycle requests have the same 180 second request ceiling;
 # the turn stream gets the execution budget plus this drain window.
 _SHARED_TURN_INTERRUPT_DRAIN_S = 180.0
+
+
+#: How soon an interrupt the sandbox manager did not take is asked again. The
+#: CLI answers an interrupt it receives within a second, during an API retry's
+#: backoff too, so a turn still running after a Stop is one the request never
+#: reached.
+_SHARED_TURN_INTERRUPT_RETRY_S = 5.0
+
+# Log records keep the name they had while all of this was runner.py.
+logger = get_logger("cloud_agent_host.runner")
+
+
+class _TurnOutcome(NamedTuple):
+    """What the admitted turn's stream ended with (:func:`_stream_shared_agent_turn`)."""
+
+    exit_code: int
+    tail: str
+    tool_errors: list[str]
+    result_frame: dict[str, Any] | None
+    reported_failure: str | None
+
+    @property
+    def native_boundary(self) -> bool:
+        """Whether the CLI ended the turn at its own boundary, history and process intact.
+
+        Only a sandbox manager result emitted after activation cleanup proves
+        this boundary; process death, timeout and lost streams remain LOST.
+        """
+        return (
+            isinstance(self.result_frame, dict)
+            and self.result_frame.get("kind") == "result"
+            and self.result_frame.get("native_turn_settled") is True
+        )
+
+    @property
+    def settled_failure(self) -> bool:
+        """A failed turn whose native history and process the sandbox manager kept intact.
+
+        A terminal native API error can leave its history and process intact.
+        """
+        return (
+            self.exit_code != 0
+            and self.native_boundary
+            and isinstance(self.result_frame, dict)
+            and self.result_frame.get("status") == "failed"
+        )
+
+    @property
+    def settled_stop(self) -> bool:
+        """A stopped turn the CLI ended at its own boundary, history and process intact.
+
+        The driver saw the CLI's own end of the interrupted turn (Claude Code
+        writes its ``result`` after the interruption marker), so the next
+        message continues the native session like any follow-up.
+        """
+        return self.exit_code == 130 and self.native_boundary
+
+
+class _Interrupter:
+    """Interrupts the running turn, and asks again while the request does not land.
+
+    A Stop that never reaches the CLI leaves it running until the drain gives
+    up on it and the chat is lost, so a failed request is logged and, while
+    the turn is being stopped, sent again.
+    """
+
+    def __init__(self, supervisor: SandboxManagerClient, job: ClaimedJob, token: str) -> None:
+        self._supervisor = supervisor
+        self._job = job
+        self._token = token
+        self._reason = ""
+        self._retry_at: float | None = None
+
+    def send(self, reason: str) -> None:
+        """Ask the sandbox manager to interrupt the turn, once now."""
+        self._reason = reason
+        try:
+            self._supervisor.interrupt_shared(self._job.thread_id, token=self._token)
+        except Exception as exc:  # the stream decides the outcome; this only logs
+            status = (
+                exc.status_code
+                if isinstance(exc, SandboxManagerError)
+                else exc.response.status_code
+                if isinstance(exc, httpx.HTTPStatusError)
+                else None
+            )
+            logger.warning(
+                "shared_turn_interrupt_failed job_id=%s reason=%s error_type=%s status=%s",
+                getattr(self._job, "job_id", None),
+                reason,
+                type(exc).__name__,
+                status,
+                extra={"event": "shared_turn_interrupt_failed"},
+            )
+            self._retry_at = time.monotonic() + _SHARED_TURN_INTERRUPT_RETRY_S
+            return
+        self._retry_at = None
+
+    def retry_due(self, now: float) -> None:
+        """Send a failed interrupt again once its retry is due."""
+        if self._retry_at is not None and now >= self._retry_at:
+            self.send(self._reason)
 
 
 #: The top-level keys a turn summary must carry before this host will post it.
@@ -174,26 +279,25 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
         control.append_event(NormalizedEvent("lifecycle", {"phase": "turn_started"}))
         control.flush()
         frames = OutputPump(stream.frames(), name="shared-agent-stream")
+        interrupter = _Interrupter(supervisor, job, lease_token)
         while True:
             if heart.lease_lost or control.lease_lost or hint_relay.lease_lost:
-                with contextlib.suppress(Exception):
-                    supervisor.interrupt_shared(job.thread_id, token=lease_token)
+                interrupter.send("lease_lost")
                 raise LeaseLost("lease lost while the shared Agent CLI was running")
             now = time.monotonic()
             if heart.cancel_requested and forced_exit_code is None:
-                with contextlib.suppress(Exception):
-                    supervisor.interrupt_shared(job.thread_id, token=lease_token)
+                interrupter.send("stop")
                 control.append_event(NormalizedEvent("lifecycle", {"phase": "cancelled_by_owner"}))
                 forced_exit_code = 130
                 interrupt_deadline = now + _SHARED_TURN_INTERRUPT_DRAIN_S
             if forced_exit_code is None and now > deadline:
-                with contextlib.suppress(Exception):
-                    supervisor.interrupt_shared(job.thread_id, token=lease_token)
+                interrupter.send("timeout")
                 control.append_event(
                     NormalizedEvent("error", {"text": f"agent exceeded {timeout_s:.0f}s"})
                 )
                 forced_exit_code = 124
                 interrupt_deadline = now + _SHARED_TURN_INTERRUPT_DRAIN_S
+            interrupter.retry_due(now)
             if interrupt_deadline is not None and now > interrupt_deadline:
                 return outcome(forced_exit_code or 1)
             try:
@@ -275,6 +379,12 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
         exit_code = int(result_frame.get("exit_code") or 0)
         if status == "cancelled":
             exit_code = 130
+            # The control plane hands an owner's Stop to the sandbox manager
+            # itself, so the turn can end before this runner hears of it. The
+            # answer to the last upload says whether that is what happened.
+            control.flush()
+            if heart.cancel_requested:
+                control.append_event(NormalizedEvent("lifecycle", {"phase": "cancelled_by_owner"}))
         elif status != "completed" and exit_code == 0:
             exit_code = 1
         if tool_errors:

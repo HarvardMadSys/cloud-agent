@@ -22,6 +22,7 @@ import {
   type WorkspaceTab,
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
+import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
@@ -457,7 +458,9 @@ export function useJobDetailPanels({
   }, [tab]);
 
   // Escape closes this layer only. Controls that consume Escape themselves —
-  // the composer, the terminal, any dialog — keep it.
+  // the composer while it holds text, the terminal, any dialog — keep it. In
+  // the empty message box Escape would stop the run, and this layer closes
+  // first, as it does for an Escape from outside every field.
   useEffect(() => {
     if (!inspector) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -466,7 +469,8 @@ export function useJobDetailPanels({
       if (
         target?.closest(
           `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], #job-workspace-pane`,
-        )
+        ) &&
+        !isEmptyMessageBoxEscape(event)
       ) {
         return;
       }

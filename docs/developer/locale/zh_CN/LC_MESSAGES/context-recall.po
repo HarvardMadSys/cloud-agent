@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 20:13+0000\n"
+"POT-Creation-Date: 2026-12-20 00:26+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/context-recall.md:1
 msgid "Native conversation recall"
@@ -193,11 +193,12 @@ msgid ""
 "All five CLIs keep the native session after a failed turn, so a follow-up"
 " can continue it, but only when the native turn verifiably ended, "
 "activation cleanup completed, and the transport and native locator are "
-"still usable. A command rejection, dead transport, timeout or "
-"cancellation is not settlement."
-msgstr ""
-"五个 CLI "
-"在轮次失败后都会保留原生会话，让后续消息可以接着进行，但前提是原生轮次确实已结束、激活清理已完成，并且传输通道和原生定位信息仍然可用。命令被拒绝、传输中断、超时或取消都不算结束。"
+"still usable. A command rejection, dead transport or timeout is not "
+"settlement. A turn the owner stopped is settled the same way: when the "
+"CLI ends the interrupted turn with the evidence below, the job ends "
+"cancelled and the next message continues the native session. A stopped "
+"turn without that evidence loses its context."
+msgstr "五个 CLI 在轮次失败后都会保留原生会话，让后续消息可以接着进行，但前提是原生轮次确实已结束、激活清理已完成，并且传输通道和原生定位信息仍然可用。命令被拒绝、传输中断或超时都不算结束。所有者停止的轮次按同样的规则判断：CLI 以下表中的证据结束被中断的轮次时，任务以取消结束，下一条消息接着原生会话进行；拿不到这份证据的停止轮次会丢失上下文。"
 
 #: ../developer/context-recall.md
 msgid "CLI"
@@ -239,7 +240,7 @@ msgstr ""
 msgid "Bridge `settled` for the active turn at native idle"
 msgstr "原生会话空闲时，bridge 为当前轮次发出的 `settled`"
 
-#: ../developer/context-recall.md:87
+#: ../developer/context-recall.md:90
 msgid ""
 "Pi reports terminal API errors as failures, not as empty successful "
 "turns. OpenCode and Kilo collect only assistant-owned text, by message "
@@ -248,7 +249,7 @@ msgstr ""
 "Pi 把终止性的 API 错误报告为失败，而不是空的成功轮次。OpenCode 和 Kilo "
 "按消息角色只收集属于助手的文本，所以用户的文本不会出现在助手的输出里。"
 
-#: ../developer/context-recall.md:91
+#: ../developer/context-recall.md:94
 msgid ""
 "Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced "
 "defect: on a later resume, a delayed `system/api_error` can bypass an "
@@ -262,7 +263,7 @@ msgstr ""
 "`system/api_error` 可能绕过一条重试成功的助手回复。所以驱动一看到 "
 "`system/api_retry`，就结束当前轮次、保存定位信息并平稳退出进程；等历史写入完成后，下一轮在同一个容器里恢复同一个会话。如果无法确认进程已退出，轮次照样结束，下一次启动会先回收该成员的槽位。"
 
-#: ../developer/context-recall.md:99
+#: ../developer/context-recall.md:102
 msgid ""
 "Host attestation requires the sandbox's `http-agent-live-bridge=5` "
 "helper. The helper gates each turn on its live SSE subscription and "
@@ -278,17 +279,17 @@ msgstr ""
 "视图读取每轮第一个请求携带的内容，读取太慢、太大或太迟时直接放弃。请一起部署 runner、Sandbox Manager "
 "和沙箱镜像；旧的辅助程序镜像不得为新主机报告就绪。"
 
-#: ../developer/context-recall.md:107
+#: ../developer/context-recall.md:110
 msgid "Known limits"
 msgstr "已知限制"
 
-#: ../developer/context-recall.md:109
+#: ../developer/context-recall.md:112
 msgid ""
 "A successful HTTP response does not prove recall, and neither does a "
 "persisted session. Two findings lie outside this repository:"
 msgstr "HTTP 请求成功不能证明模型记得历史，会话持久化了也不能。另有两项发现不在本仓库范围内："
 
-#: ../developer/context-recall.md:112
+#: ../developer/context-recall.md:115
 msgid ""
 "Flash (`deepseek-v4-flash`) can claim that history is missing even when "
 "the outbound messages are complete. Neither reasoning effort nor newer "
@@ -298,7 +299,7 @@ msgstr ""
 "Flash（`deepseek-v4-flash`）即使在发出的消息完整时，也可能声称历史缺失。调整推理强度或换用较新的 CLI "
 "都不能稳定解决，仅凭客户端证据也无法判断问题出在推理引擎、对话模板还是模型。"
 
-#: ../developer/context-recall.md:116
+#: ../developer/context-recall.md:119
 msgid ""
 "The tested gateway snapshot drops the effort configuration and earlier "
 "thinking blocks when it translates a request. Patches outside this "
@@ -306,11 +307,11 @@ msgid ""
 "recall is fixed."
 msgstr "测试过的网关快照在转换请求时会丢掉推理强度配置和之前的思考块。本仓库之外的补丁没有在部署上验证，也不能说明 Flash 的回忆问题已解决。"
 
-#: ../developer/context-recall.md:121
+#: ../developer/context-recall.md:124
 msgid "Verification before accepting a deployment"
 msgstr "上线验收前的检查"
 
-#: ../developer/context-recall.md:123
+#: ../developer/context-recall.md:126
 msgid ""
 "Require a green **CI Gate**. It runs the pinned native CLI request-"
 "history regressions (exact user and assistant text, roles, order and "
@@ -323,7 +324,7 @@ msgstr ""
 "的请求历史回归测试（在实时后续消息、关闭与恢复、失败调用重试和内部重试中，逐一比对用户和助手的原文、角色、顺序和重复次数），以及拒绝定位信息变化的"
 " Sandbox Manager 和 runner 检查。回环测试夹具不需要推理凭据。"
 
-#: ../developer/context-recall.md:128
+#: ../developer/context-recall.md:131
 msgid ""
 "Check the exact host and API SHA, the reverse Sandbox Manager probe and a"
 " fresh heartbeat ([deployment reliability](deployment-reliability.md)). A"
@@ -333,13 +334,13 @@ msgstr ""
 "检查主机和 API 的确切 SHA、反向 Sandbox Manager 探测和最新心跳（[部署可靠性](deployment-"
 "reliability.md)）。模型调用能用，不代表目标主机版本正在处理任务。"
 
-#: ../developer/context-recall.md:131
+#: ../developer/context-recall.md:134
 msgid ""
 "Run the opt-in behavior preflight from the target checkout against the "
 "provider the deployment's owners use, with a test key you hold:"
 msgstr "在目标版本的仓库副本中，用你持有的测试密钥，针对部署的所有者所用的服务商运行可选的行为预检："
 
-#: ../developer/context-recall.md:140
+#: ../developer/context-recall.md:143
 msgid ""
 "`CLOUD_AGENT_TEST_PROXY` can name an HTTP proxy. The key stays in the "
 "test process. Each repetition sends five synthetic conversations to "
@@ -356,7 +357,7 @@ msgstr ""
 "`recall_passed` 和 "
 "`thinking_observed`。请逐条查看失败：检测器可能会拒绝一条为了纠正错误说法而引用该说法的回复。"
 
-#: ../developer/context-recall.md:148
+#: ../developer/context-recall.md:151
 msgid ""
 "In the deployed app, check a new chat, a live follow-up and an idle "
 "restore keep the same retained sandbox and native locator. If an answer "
@@ -364,13 +365,13 @@ msgid ""
 " evidence before blaming persistence."
 msgstr "在已部署的应用中，检查新对话、实时后续消息和空闲恢复是否保持同一个保留沙箱和原生定位信息。如果回答报告上下文丢失，先比对发出的请求历史和结束证据，再判断是不是持久化的问题。"
 
-#: ../developer/context-recall.md:153
+#: ../developer/context-recall.md:156
 msgid ""
 "No deployment workflow runs the preflight, and CI has no inference key. "
 "Repeat it when model routes, the model deployment or CLI pins change."
 msgstr "没有部署工作流会运行预检，CI 也没有推理密钥。模型路由、模型部署或 CLI 固定版本变化时，请重新运行。"
 
-#: ../developer/context-recall.md:156
+#: ../developer/context-recall.md:159
 msgid ""
 "Code and checks: "
 "[`shared_live_attempt.py`](../../apps/backend/cloud_agent_host/turn/shared_live_attempt.py),"

@@ -991,6 +991,17 @@ prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
+The owner's Stop reaches the turn without waiting for the runner. The cancel
+request records it, then asks the sandbox manager of the attempt's host to
+interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
+with owner `attempt:<id>`, so a later attempt's turn is never stopped). The
+runner, which learns of the Stop from its next event upload or heartbeat, also
+sends its own interrupt, and sends it again every 5 seconds while the sandbox
+manager does not take it. Either request is best effort: a host that cannot be
+reached does not fail the Stop. The pinned Claude Code ends an interrupted turn
+within a second, during a retry's backoff too, and writes its `result`, so the
+chat continues from that turn (see [context recall](context-recall.md)).
+
 An adapter declares MCP support only after both behaviors are checked against the
 pinned binary: it points the CLI at the platform relay, and it stops every other
 MCP configuration source from adding servers. A job that names connections on a

@@ -867,6 +867,41 @@ msgstr ""
 "上方的标签：新增、删除、从某个路径重命名或复制、模式变更、类型变更，或二进制。没有 hunk "
 "的文件（比如纯重命名）会说明没有可显示的行（[`diffDisplay.ts`](../../apps/frontend/src/components/features/agents/workspace/diffDisplay.ts)）。"
 
+#: ../developer/web-app.md:262
+msgid "Stopping a run"
+msgstr "停止运行"
+
+#: ../developer/web-app.md:264
+msgid ""
+"**Stop** in the header, or Escape, stops the running turn. Escape stops "
+"it from outside every field, and from the message box while the box is "
+"empty; a box holding text or a staged attachment keeps the key, and so "
+"does a key that ends an IME composition. Open layers take Escape first: a"
+" menu, a dialog, a turn preview and the step inspector each close before "
+"a later Escape stops the run, and an Escape inside the workspace pane "
+"closes the pane."
+msgstr "页头的**停止**按钮或 Escape 键会停止正在运行的轮次。焦点不在任何输入框时按 Escape 会停止运行；消息框为空时，在消息框里按也会停止。消息框里有文字或待发送的附件时，Escape 留给消息框，结束输入法组字的那次按键也留给它。已打开的层先处理 Escape：菜单、对话框、轮次预览和步骤检查器都会先关闭，再按一次 Escape 才停止运行；在工作区面板里按 Escape 会关闭面板。"
+
+#: ../developer/web-app.md:271
+msgid ""
+"The button reads **Stopping…** from the moment it is pressed until the "
+"turn has ended. The state comes from the job's `cancel_requested`, so it "
+"is the same after a reload or a visit to another chat, and a second Stop "
+"is not sent. **Run stopped** appears once the job is `cancelled`. When "
+"the agent CLI ended the interrupted turn itself, the conversation keeps "
+"its context and the message box takes a follow-up at once (see [context "
+"recall](context-recall.md))."
+msgstr "按钮从按下的那一刻起显示**正在停止…**，直到这一轮结束。这个状态来自任务的 `cancel_requested`，所以重新加载页面或从别的对话回来后也一样，也不会再发送一次停止。任务变成 `cancelled` 后才显示**运行已停止**。如果 agent CLI 自己结束了被中断的轮次，对话会保留上下文，消息框立即可以接收后续消息（见[原生对话回忆](context-recall.md)）。"
+
+#: ../developer/web-app.md:279
+msgid ""
+"Sources: "
+"[`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents"
+"/job-detail/useJobRunActions.ts) and "
+"[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents"
+"/job-detail/escapeStopsRun.ts)."
+msgstr "源码：[`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts) 和 [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts)。"
+
 #: ../developer/web-app.md:398
 msgid "Workspace pane keyboard"
 msgstr "工作区面板的键盘操作"

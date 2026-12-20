@@ -75,7 +75,10 @@ out before its lease ends.
 All five CLIs keep the native session after a failed turn, so a follow-up can
 continue it, but only when the native turn verifiably ended, activation
 cleanup completed, and the transport and native locator are still usable. A
-command rejection, dead transport, timeout or cancellation is not settlement.
+command rejection, dead transport or timeout is not settlement. A turn the
+owner stopped is settled the same way: when the CLI ends the interrupted turn
+with the evidence below, the job ends cancelled and the next message continues
+the native session. A stopped turn without that evidence loses its context.
 
 | CLI | Native settlement evidence |
 | --- | --- |

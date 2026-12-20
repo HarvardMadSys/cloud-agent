@@ -167,7 +167,6 @@ export function JobDetailHeader({
                 type="button"
                 onClick={onStop}
                 disabled={stopping}
-                aria-label={t('jobPage.stop')}
                 title={t('jobPage.stopTitle')}
                 className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 transition-colors hover:bg-gray-800 dark:hover:bg-white disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
               >
