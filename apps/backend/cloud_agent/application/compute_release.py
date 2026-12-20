@@ -287,7 +287,8 @@ class ComputeRelease:
         try:
             await provider.release_unacquired(self.reconciler._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
-            if getattr(exc, "retryable", False):
+            # An unknown outcome may have freed nothing: only a refusal moves on.
+            if getattr(exc, "retryable", False) or getattr(exc, "code", "") == "result_unknown":
                 raise
             logger.warning(
                 "Provider could not free what an acquisition set aside",

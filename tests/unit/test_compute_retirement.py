@@ -88,6 +88,11 @@ async def test_a_server_never_created_frees_what_its_acquisition_set_aside(monke
     assert h.operation["state"] == "waiting"
     h.repository.observe_allocation.assert_not_awaited()
 
+    h.provider.release_unacquired.side_effect = ProviderError("result_unknown", "lost answer")
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] != "succeeded"
+    h.repository.observe_allocation.assert_not_awaited()
+
     h.provider.release_unacquired.side_effect = ProviderError("credential_invalid", "gone")
     await h.reconciler.execute(h.operation)
     assert h.operation["state"] == "succeeded"

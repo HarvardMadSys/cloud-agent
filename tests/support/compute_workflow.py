@@ -79,6 +79,7 @@ async def rig(store, hosts, monkeypatch):
         ),
         inspect=AsyncMock(return_value=observation),
         recover_acquire=AsyncMock(),
+        release_unacquired=AsyncMock(),
         release=AsyncMock(),
     )
     registry = ComputeProviderRegistry(

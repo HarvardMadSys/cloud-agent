@@ -664,7 +664,11 @@ class ChameleonProvider(ComputeProvider):
     async def _free_on_demand_ips(
         self, session: Session, public_network_id: str | None, marker: str | None
     ) -> None:
-        """Delete every floating IP this server allocated on demand; a gone one is fine."""
+        """Delete every floating IP this server allocated on demand; a gone one is fine.
+
+        A DELETE by ID can only remove that IP, so one whose answer was lost is
+        simply tried again: the failure is retryable, never an unknown outcome.
+        """
         if not (public_network_id and marker):
             return
         for item in await self._marked_ips(session, public_network_id, marker):
@@ -673,8 +677,17 @@ class ChameleonProvider(ComputeProvider):
                     session, "network", "DELETE", f"/v2.0/floatingips/{UUID(str(item['id']))}"
                 )
             except ProviderError as exc:
-                if exc.code != "not_found":
-                    raise
+                if exc.code == "not_found":
+                    continue
+                if exc.code == "result_unknown":
+                    raise ProviderError(
+                        "temporarily_unavailable",
+                        "Chameleon did not confirm that the server's public IP was deleted; "
+                        "it is looked for and deleted again.",
+                        retryable=True,
+                        diagnostics=exc.diagnostics,
+                    ) from None
+                raise
 
     @staticmethod
     def _lease_object(data: dict[str, Any]) -> dict[str, Any]:

@@ -584,6 +584,12 @@ async def test_retiring_a_server_with_no_lease_frees_its_kept_ip(site, provider)
     requests = len(site.requests)
     await provider.release_unacquired(intent(attach))
     assert len(site.requests) == requests
+    # A delete whose answer was lost is tried again, not taken as done.
+    site.pool.append(site.floating_ip("129.114.9.51", MARKER))
+    site.lose_ip_delete_reply = True
+    with pytest.raises(ProviderError) as unanswered:
+        await provider.release_unacquired(intent(request))
+    assert (unanswered.value.code, unanswered.value.retryable) == ("temporarily_unavailable", True)
 
 
 async def test_an_unanswered_ip_delete_keeps_the_lease_refusal(site, provider):
