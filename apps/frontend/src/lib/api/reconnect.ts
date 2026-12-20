@@ -1,6 +1,6 @@
 // How a long-lived stream waits before it connects again: the owner's change
 // stream (`agentChanges.ts`), a turn's event stream (`agents/events.ts`), and
-// the turn view opening that stream again (`useAgentJobs.ts`).
+// the turn view opening that stream again (`useAgentJob.ts`).
 //
 // Every wait is drawn at random. Tabs lose their streams at the same moments:
 // a deploy that restarts the control plane drops all of them at once, and on a

@@ -11,7 +11,7 @@ import { ThreadHistoryButton } from '@/components/features/agents/conversation/T
 import { JobDetail } from '@/components/features/agents/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { showTurn } from '@/components/features/agents/conversation/turnAddress';
-import { useAgentJob } from '@/components/features/agents/useAgentJobs';
+import { useAgentJob } from '@/components/features/agents/useAgentJob';
 
 export default function AgentJobPage() {
   // Moving to another turn replaces the address within this mounted

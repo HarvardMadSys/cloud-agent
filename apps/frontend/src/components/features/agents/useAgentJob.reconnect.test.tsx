@@ -23,7 +23,7 @@ import { drawReconnectsAt } from '@/lib/api/reconnectTestSupport';
 import { APIError } from '@/lib/utils/errors';
 
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
-import { STREAM_RETRY_MAX_MS, STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
+import { STREAM_RETRY_MAX_MS, STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({

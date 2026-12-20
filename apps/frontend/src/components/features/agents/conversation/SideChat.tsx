@@ -37,7 +37,7 @@ import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
 import { BackToBottom } from './TurnNavigator';
 import type { AgentJob } from '../types';
-import { useAgentJob } from '../useAgentJobs';
+import { useAgentJob } from '../useAgentJob';
 import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';

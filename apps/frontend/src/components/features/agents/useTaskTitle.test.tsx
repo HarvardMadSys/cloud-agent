@@ -10,7 +10,7 @@ import {
   streamAgentJob,
   type AgentJobApi,
 } from '@/lib/api/agents';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({

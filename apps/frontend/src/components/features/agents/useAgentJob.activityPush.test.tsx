@@ -14,7 +14,7 @@ import {
 import { jobRow } from '@/test/agentJobs';
 
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush, setAgentPushLive } from './agentPush';
-import { useAgentJob } from './useAgentJobs';
+import { useAgentJob } from './useAgentJob';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),

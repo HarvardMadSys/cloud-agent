@@ -31,7 +31,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => `/${fixture.id}` }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'reader' } } }),
 }));
-vi.mock('@/components/features/agents/useAgentJobs', () => ({
+vi.mock('@/components/features/agents/useAgentJob', () => ({
   useAgentJob: (_jobId: string, options?: { onNewerTurn?: (jobId: string) => void }) => {
     fixture.options = options;
     return {

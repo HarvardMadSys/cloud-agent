@@ -28,7 +28,7 @@ function row(id: number, jobId = 'a'): AgentThreadEventApi {
   };
 }
 
-// Both effects in useAgentJobs depend on `ops` alone: a new identity would
+// Both effects in useAgentJob depend on `ops` alone: a new identity would
 // abort and reopen the stream, and read the conversation again, on a render.
 it('keeps the ops object across commits and a turn switch', () => {
   const { result, rerender } = renderHook(({ jobId }) => useStreamLog(jobId), {

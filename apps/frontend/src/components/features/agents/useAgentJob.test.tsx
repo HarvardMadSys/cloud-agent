@@ -25,7 +25,7 @@ import {
 } from './agentPush';
 import { buildTrajectorySteps } from './trajectory/trajectorySteps';
 import { turnContextFromJobs } from './trajectory/conversationSteps';
-import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
+import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJob';
 import { AgentReadProvider } from './AgentReadProvider';
 import { jobRow } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
