@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   agentMode,
   composerAgents,
@@ -11,6 +12,36 @@ import {
   sourceMode,
   type ComposerMode,
 } from './providedModels';
+
+/** Who makes each agent, for its line in the Agent menu. */
+const AGENT_ABOUT: Readonly<Record<string, TranslationKey>> = {
+  antigravity: 'agent.about.antigravity',
+  'claude-code': 'agent.about.claude-code',
+  codex: 'agent.about.codex',
+  grok: 'agent.about.grok',
+  kilo: 'agent.about.kilo',
+  muse: 'agent.about.muse',
+  opencode: 'agent.about.opencode',
+  pi: 'agent.about.pi',
+};
+
+/**
+ * Each agent's line in the Agent menu: who makes it and, for an agent only a
+ * plan runs, that choosing it runs on that plan. An agent with neither has none.
+ */
+function agentNotes(config: AgentConfigApi | null, agents: string[], t: Translator) {
+  const planOnly = new Set(config?.sign_in_only_runtimes);
+  const notes: Record<string, string> = {};
+  for (const agent of agents) {
+    const plan = planOnly.has(agent) ? runtimeSubscription(config, agent) : undefined;
+    const lines = [
+      Object.hasOwn(AGENT_ABOUT, agent) ? t(AGENT_ABOUT[agent]) : '',
+      plan ? t('subscription.planOnly', { account: plan.name }) : '',
+    ].filter(Boolean);
+    if (lines.length) notes[agent] = lines.join(' · ');
+  }
+  return notes;
+}
 
 /** What a kept draft says about the mode; see `NewTaskDraft`. */
 interface DraftedMode {
@@ -60,20 +91,12 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     setChosen(next);
   }
 
-  // A line for each agent only a plan runs: choosing it runs on that plan.
-  const planOnly = new Set(config?.sign_in_only_runtimes);
-  const agentNotes: Record<string, string> = {};
-  for (const agent of agents) {
-    const plan = planOnly.has(agent) ? runtimeSubscription(config, agent) : undefined;
-    if (plan) agentNotes[agent] = t('subscription.planOnly', { account: plan.name });
-  }
-
   return {
     mode,
     agents,
     /** Product names for the agent picker; the submitted runtime stays its id. */
     agentLabels: Object.fromEntries(agents.map((agent) => [agent, connectionAgentName(agent)])),
-    agentNotes,
+    agentNotes: agentNotes(config, agents, t),
     runtime,
     setRuntime,
     switchMode,

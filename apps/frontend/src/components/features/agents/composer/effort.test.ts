@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import { composerOverrides } from './ConversationComposer';
-import { effortFits, effortOffer, effortOverride, PLAN_AUTO_ONLY } from './effort';
+import {
+  effortFits,
+  effortLabel,
+  effortList,
+  effortOffer,
+  effortOverride,
+  PLAN_AUTO_ONLY,
+} from './effort';
+import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import { agentConfig } from '@/test/connectionConfig';
 
 const CONNECTION = 'mconn_test';
@@ -188,5 +196,43 @@ describe('a follow-up level against the turn it inherits from', () => {
       model_connection_id: CONNECTION,
       reasoning_effort: 'auto',
     });
+  });
+});
+
+describe('level names', () => {
+  const english: Translator = (key, vars) => translate('en', key, vars);
+  const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
+  const every = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+  it('names every level in sentence case, in each language', async () => {
+    expect(every.map((level) => effortLabel(level, english))).toEqual([
+      'None',
+      'Minimal',
+      'Low',
+      'Medium',
+      'High',
+      'Extra high',
+      'Max',
+    ]);
+    await loadDictionary('zh-CN');
+    expect(every.map((level) => effortLabel(level, chinese))).toEqual([
+      '无',
+      '极低',
+      '低',
+      '中',
+      '高',
+      '超高',
+      '最高',
+    ]);
+    expect(effortLabel('auto', chinese)).toBe('自动');
+  });
+
+  it('shows a level it has no name for as sent', () => {
+    expect(effortLabel('turbo', english)).toBe('turbo');
+  });
+
+  it('lists Auto first, as the Reasoning menu does', () => {
+    expect(effortList(['high', 'max'], english)).toBe('Auto, High, Max');
+    expect(effortList([], english)).toBe('Auto');
   });
 });

@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
-import { AUTO_EFFORT } from './effort';
+import { AUTO_EFFORT, effortLabel } from './effort';
 import { Picker } from './Picker';
 import { isProvidedId, isSubscriptionId } from './providedModels';
 
@@ -20,7 +20,9 @@ function autoOnlyNote(
 
 /**
  * The reasoning control: Auto, then the levels the model's provider declares
- * for this agent. Auto is the provider's default and is always there. When the
+ * for this agent, each named in sentence case ("High", "Extra high"). Compact,
+ * it reads "Reasoning: Auto", since a bare level does not say what it is.
+ * Auto is the provider's default and is always there. When the
  * provider declares nothing, or nothing this agent can send, Auto is all that
  * is offered and a short note says which. Levels the provider has yet to declare
  * are read again in Settings for the owner's own connection, and by the
@@ -52,23 +54,29 @@ export function EffortPicker({
 }) {
   const t = useT();
   if (!offer) return null;
-  const levels = offer.status === 'supported' ? offer.levels : [];
+  const options = [AUTO_EFFORT, ...(offer.status === 'supported' ? offer.levels : [])];
+  const chosen = value || AUTO_EFFORT;
+  // The chosen level too: an inherited one is shown by name until it is dropped.
+  const labels = Object.fromEntries(
+    [chosen, ...options].map((level) => [level, effortLabel(level, t)]),
+  );
   const note = autoOnlyNote(offer, connectionId, t);
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1" title={note || undefined}>
       <Picker
         compact={compact}
         label={label}
-        value={value || AUTO_EFFORT}
-        options={[AUTO_EFFORT, ...levels]}
-        optionLabels={{ [AUTO_EFFORT]: t('effort.auto') }}
+        prefix={compact ? t('effort.prefix') : undefined}
+        value={chosen}
+        options={options}
+        optionLabels={labels}
         onChange={(next) => onChange(next === AUTO_EFFORT ? '' : next)}
       />
       {note ? <span className="text-xs text-muted">{t('effort.autoOnly')}</span> : null}
       {note ? <span className="sr-only">{note}</span> : null}
       {dropped ? (
         <span role="status" className="text-xs text-status-warning">
-          {t('effort.dropped', { level: dropped })}
+          {t('effort.dropped', { level: effortLabel(dropped, t) })}
         </span>
       ) : null}
     </span>

@@ -176,6 +176,79 @@ function useDismissOutside(
   }, [visible, panel, trigger, setOpen]);
 }
 
+/**
+ * The button that opens the menu. Assistive technology names it by `label`
+ * and describes it by the value. On screen the value follows `lead`: the label
+ * on a wide control, or a short word such as "Reasoning:".
+ */
+function PickerTrigger({
+  id,
+  label,
+  lead,
+  shown,
+  value,
+  visible,
+  disabled,
+  classes,
+  bind,
+  onToggle,
+  onOpen,
+}: {
+  id: string;
+  label: string;
+  lead: string | undefined;
+  shown: string;
+  value: string;
+  visible: boolean;
+  disabled: boolean;
+  classes: ReturnType<typeof pickerClasses>;
+  bind: (element: HTMLButtonElement | null) => void;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      ref={bind}
+      type="button"
+      disabled={disabled}
+      value={value}
+      aria-label={label}
+      aria-describedby={`${id}-value`}
+      aria-haspopup="dialog"
+      aria-expanded={visible}
+      aria-controls={visible ? id : undefined}
+      title={`${label}: ${shown}`}
+      onClick={onToggle}
+      onKeyDown={(event) => {
+        if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+      className={classes.button}
+    >
+      {lead ? (
+        <span aria-hidden className="shrink-0 text-muted">
+          {lead}
+        </span>
+      ) : null}
+      <span id={`${id}-value`} className={classes.value}>
+        {shown}
+      </span>
+      <svg
+        aria-hidden
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        className={classes.chevron}
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
+      </svg>
+    </button>
+  );
+}
+
 /** A compact composer control with a themed, keyboard-accessible option list. */
 export function Picker({
   label,
@@ -192,6 +265,7 @@ export function Picker({
   optionGroups = {},
   groupNotes = {},
   disabledOptions = [],
+  prefix,
 }: {
   label: string;
   value: string;
@@ -225,6 +299,11 @@ export function Picker({
   groupNotes?: Record<string, string>;
   /** Options that are listed but cannot be chosen; the keyboard passes over them. */
   disabledOptions?: string[];
+  /**
+   * A short word before the value on a compact control, such as "Reasoning:",
+   * for a value that does not say what it is. A wide control shows its label.
+   */
+  prefix?: string;
 }) {
   const t = useT();
   const options = suppliedOptions.filter((option) => typeof option === 'string');
@@ -301,46 +380,22 @@ export function Picker({
 
   return (
     <>
-      <button
-        ref={(element) => {
+      <PickerTrigger
+        id={id}
+        label={label}
+        lead={!compact && variant !== 'field' ? label : prefix}
+        shown={shown}
+        value={value}
+        visible={visible}
+        disabled={disabled || !options.length}
+        classes={classes}
+        bind={(element) => {
           trigger.current = element;
           if (typeof triggerRef === 'function') triggerRef(element);
         }}
-        type="button"
-        disabled={disabled || !options.length}
-        value={value}
-        aria-label={label}
-        aria-describedby={`${id}-value`}
-        aria-haspopup="dialog"
-        aria-expanded={visible}
-        aria-controls={visible ? id : undefined}
-        title={`${label}: ${shown}`}
-        onClick={() => (visible ? close() : show())}
-        onKeyDown={(event) => {
-          if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
-            event.preventDefault();
-            show();
-          }
-        }}
-        className={classes.button}
-      >
-        {!compact && variant !== 'field' ? (
-          <span className="shrink-0 text-muted">{label}</span>
-        ) : null}
-        <span id={`${id}-value`} className={classes.value}>
-          {shown}
-        </span>
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className={classes.chevron}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-        </svg>
-      </button>
+        onToggle={() => (visible ? close() : show())}
+        onOpen={show}
+      />
       {visible &&
         createPortal(
           <div

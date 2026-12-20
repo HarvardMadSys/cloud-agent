@@ -511,7 +511,7 @@ describe('models the deployment provides', () => {
       expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('house-fast'),
     );
     // Its reasoning levels are offered as on any connection.
-    choose('Reasoning', 'high');
+    choose('Reasoning', 'High');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on the house' } });
     await runWhenReady();
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));

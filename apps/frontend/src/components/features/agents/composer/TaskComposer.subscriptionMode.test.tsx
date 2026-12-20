@@ -170,11 +170,11 @@ describe('TaskComposer own-subscription mode', () => {
   it('offers an owner’s own plan as a section of the Model menu, runs an agent on it once chosen there, and keeps the choice in the draft', async () => {
     render(<TaskComposer />);
     await chooseRepository();
-    // Every agent is in one menu; one only a plan runs says so.
+    // Every agent is in one menu, with who makes it; one only a plan runs says so.
     expect(options('Agent')).toEqual([
-      'Claude Code',
-      'Codex',
-      'Grok Build Runs only on your own Grok plan',
+      'Claude Code Anthropic’s coding agent',
+      'Codex OpenAI’s coding agent',
+      'Grok Build xAI’s coding agent · Runs only on your own Grok plan',
     ]);
     expect(modelSections()).toEqual([
       ['', 'sonnet-5'],
@@ -354,7 +354,10 @@ describe('TaskComposer own-subscription mode', () => {
     );
     render(<TaskComposer />);
     await chooseRepository();
-    expect(options('Agent')).toEqual(['Claude Code', 'Codex']);
+    expect(options('Agent')).toEqual([
+      'Claude Code Anthropic’s coding agent',
+      'Codex OpenAI’s coding agent',
+    ]);
     expect(modelSections()).toEqual([['', 'sonnet-5']]);
     expect(screen.queryByText(/your own plan|Your Claude plan/)).toBeNull();
   });

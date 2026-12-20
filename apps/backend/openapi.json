@@ -18942,6 +18942,13 @@
       "ModelStatusView": {
         "description": "One listed model as its owner sees it.\n\n``status`` is ``ready``, ``failed``, ``unsupported`` or (a backstop that a\nsaved model never shows) ``unverified``; ``runtimes`` are the agents a task\nmay run it with now, exactly what the execution gates accept. ``paths``\nand ``protocols`` are read-only diagnostics.",
         "properties": {
+          "agent_efforts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelEffortOffer"
+            },
+            "title": "Agent Efforts",
+            "type": "object"
+          },
           "category": {
             "anyOf": [
               {

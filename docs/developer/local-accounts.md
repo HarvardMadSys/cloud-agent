@@ -666,6 +666,14 @@ other is refused with `model_connection_unusable` and reason `effort_unknown`,
 model, and is checked at the level it will run; `"auto"` clears it. The
 control plane never renames, rounds or drops a level.
 
+**Settings → Models** shows the same offers. Each model's status carries them
+per agent (`agent_efforts`), and the card lists Auto and then the levels: in
+one line when every agent is offered the same, else in one line for each group
+of agents offered the same. It does not list every level any API declares,
+since no single agent may be offered all of them. The card and the composer
+name the levels in sentence case: Auto, None, Minimal, Low, Medium, High,
+Extra high and Max. The composer's control reads **Reasoning: Auto**.
+
 Auto adds nothing to the launch, and each CLI then sends its own default:
 none, except Claude Code, which sends `output_config.effort: high`. A chosen
 level goes out as `--effort` for Claude Code, `model_reasoning_effort` and the

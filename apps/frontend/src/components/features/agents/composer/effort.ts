@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { findSource, isSubscriptionId } from './providedModels';
 
 // Which reasoning levels a turn may run at.
@@ -20,6 +21,27 @@ import { findSource, isSubscriptionId } from './providedModels';
 
 /** The picker's value for Auto. The composer state holds `''` for it. */
 export const AUTO_EFFORT = 'auto';
+
+const LEVEL_LABELS: Readonly<Record<string, TranslationKey>> = {
+  [AUTO_EFFORT]: 'effort.auto',
+  none: 'effort.level.none',
+  minimal: 'effort.level.minimal',
+  low: 'effort.level.low',
+  medium: 'effort.level.medium',
+  high: 'effort.level.high',
+  xhigh: 'effort.level.xhigh',
+  max: 'effort.level.max',
+};
+
+/** A level as the owner reads it ("High", "Extra high"); a level with no name reads as sent. */
+export function effortLabel(level: string, t: Translator): string {
+  return Object.hasOwn(LEVEL_LABELS, level) ? t(LEVEL_LABELS[level]) : level;
+}
+
+/** Auto, then `levels`: what a Reasoning menu lists, in one line. */
+export function effortList(levels: readonly string[], t: Translator): string {
+  return [AUTO_EFFORT, ...levels].map((level) => effortLabel(level, t)).join(', ');
+}
 
 /** A model on the owner's own plan whose vendor documents no level. */
 export const PLAN_AUTO_ONLY: ModelEffortOfferApi = {
