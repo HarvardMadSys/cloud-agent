@@ -16,7 +16,6 @@ import { ArchiveDeleteDialog, SESSION_ERROR_KEYS, scratchJobIds } from './Archiv
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
-import { readConversationSelection } from '../conversation/threadHistory';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
@@ -29,16 +28,17 @@ import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
 import { useSidebarReorder } from './useSidebarReorder';
 import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
+import {
+  currentConversation,
+  useSelectedConversation,
+  type SelectedConversation,
+} from './useSelectedConversation';
 import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
 import { useConversationReadState } from './useConversationReadState';
-import {
-  useConversationList,
-  conversationRow,
-  type SidebarConversation,
-} from './useConversationList';
+import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
   TaskRow,
   ProjectFolder,
@@ -105,12 +105,7 @@ export function AgentsSidebar({
     pathname,
   );
 
-  const [selected, setSelected] = useState<{
-    path: string;
-    userId?: string;
-    row: SidebarConversation;
-    refresh: number;
-  } | null>(null);
+  const [selected, setSelected] = useState<SelectedConversation | null>(null);
   const sessionGeneration = useRef(0);
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
@@ -164,15 +159,15 @@ export function AgentsSidebar({
     side: 'start',
     maxViewportFraction: 0.4,
   });
-  const selectedRow =
-    selected?.path === pathname && selected.userId === userId
-      ? reconcileSidebarPins([selected.row], pinUpdates, selected.refresh)[0]
-      : undefined;
-  const loadedCurrent =
-    [...pinnedList.rows, ...list.rows].find((row) =>
-      row.jobIds.some((id) => pathname === `/${id}`),
-    ) ?? [...knownRows.values()].find((row) => row.jobIds.some((id) => pathname === `/${id}`));
-  const current = selectedRow ?? loadedCurrent;
+  const current = currentConversation({
+    selected,
+    pathname,
+    userId,
+    pinUpdates,
+    pinnedList,
+    list,
+    knownRows,
+  });
   const activeKey = current?.key ?? null;
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
   const search = useSearchResults(searchState, {
@@ -210,42 +205,18 @@ export function AgentsSidebar({
       }),
     [knownRows, pinUpdates, reload],
   );
-  useEffect(() => {
-    let cancelled = false;
-    const detailRefresh = refreshRef.current;
-    const generation = sessionGeneration.current;
-    if (!active) return;
-    setSelected(null);
-    const id = /^\/([^/]+)$/.exec(pathname)?.[1];
-    if (
-      !id ||
-      ['archived', 'integrations', 'settings', 'connected', 'admin', 'login', 'setup'].includes(id)
-    )
-      return;
-    readConversationSelection(reads, id)
-      .then(({ job, thread, latest }) => {
-        if (cancelled || generation !== sessionGeneration.current) return;
-        const row = conversationRow({
-          job: latest,
-          title: thread?.title ?? job.title ?? job.task_prompt.split('\n')[0],
-          archived: Boolean(thread?.archived_at),
-          last_activity_at: thread?.updated_at ?? latest.created_at ?? null,
-        });
-        row.jobIds = [...new Set([id, ...(thread?.jobs.map((turn) => turn.id) ?? [])])];
-        knownRows.set(row.key, row);
-        setSelected({ path: pathname, userId, row, refresh: detailRefresh });
-        updatePreferences((old) => ({
-          ...old,
-          expanded: { ...old.expanded, [row.job.repo]: true },
-        }));
-      })
-      .catch(() => {
-        /* Detail page owns errors; never guess a project. */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [active, pathname, userId, updatePreferences, knownRows, sessionRefresh, reads]);
+  useSelectedConversation({
+    active,
+    pathname,
+    userId,
+    reads,
+    knownRows,
+    refreshRef,
+    sessionGeneration,
+    sessionRefresh,
+    setSelected,
+    updatePreferences,
+  });
   // The owner's change stream says when a conversation or turn changed; the
   // clock below is the backstop for when it is not flowing.
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
