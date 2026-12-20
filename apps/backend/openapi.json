@@ -19345,7 +19345,7 @@
         "properties": {
           "description": {
             "default": "",
-            "description": "A few words about the model, shown under it in the composer's Model menu: one line of at most 60 characters once trimmed. Empty gives it none.",
+            "description": "A few words about the model, shown under it in the composer's Model menu. The stored note is at most 60 characters after whitespace is collapsed to single spaces and trimmed; the 240 in maxLength is only a cap on the raw input. Control and format characters are refused. Empty gives it none.",
             "maxLength": 240,
             "title": "Description",
             "type": "string"

@@ -8,9 +8,11 @@ import pytest
 
 from cloud_agent.domain.model_usage import CHAT, MESSAGES, RESPONSES, TokenUsage, UsageReader
 from cloud_agent.domain.operator_models import (
+    ModelNoteInvalid,
     ModelPrices,
     RelayQueryRefused,
     RelayRoute,
+    clean_model_description,
     first_usable_model,
     listed_prices,
     model_prices,
@@ -337,3 +339,13 @@ def test_the_relay_refuses_any_other_query(method, path, query, refused) -> None
     with pytest.raises(RelayQueryRefused) as raised:
         relay_query(_route(method, path), query)
     assert raised.value.parameter == refused
+
+
+@pytest.mark.parametrize("text", ["\u200b", "Fast\u202eEvil", "a\u2066b", "a\u0007b"])
+def test_a_description_with_control_or_format_characters_is_refused(text) -> None:
+    with pytest.raises(ModelNoteInvalid):
+        clean_model_description(text)
+
+
+def test_a_description_is_one_trimmed_line() -> None:
+    assert clean_model_description("  Fast,\n for  edits ") == "Fast, for edits"

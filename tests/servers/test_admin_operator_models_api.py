@@ -708,6 +708,8 @@ async def test_an_administrator_describes_and_recommends_models_in_a_few_words(a
         ({"model-9": {"description": "Fast"}}, "operator_model_note_unknown_model"),
         ({"model-1": {"description": "x" * 61}}, "invalid_model_connection"),
         ({"model-1": {"description": "Fast\u0007"}}, "invalid_model_connection"),
+        ({"model-1": {"description": "\u200b"}}, "invalid_model_connection"),
+        ({"model-1": {"description": "Fast \u202eEvil"}}, "invalid_model_connection"),
         ({"model-1": {"description": "Fast", "price": 1}}, "invalid_model_connection"),
     ],
 )

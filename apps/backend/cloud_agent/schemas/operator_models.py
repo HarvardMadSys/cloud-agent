@@ -93,9 +93,11 @@ class OperatorModelNoteInput(BaseModel):
         "",
         max_length=MAX_MODEL_DESCRIPTION_CHARS * 4,
         description=(
-            "A few words about the model, shown under it in the composer's Model menu: "
-            f"one line of at most {MAX_MODEL_DESCRIPTION_CHARS} characters once trimmed. "
-            "Empty gives it none."
+            "A few words about the model, shown under it in the composer's Model menu. "
+            f"The stored note is at most {MAX_MODEL_DESCRIPTION_CHARS} characters after "
+            "whitespace is collapsed to single spaces and trimmed; the "
+            f"{MAX_MODEL_DESCRIPTION_CHARS * 4} in maxLength is only a cap on the raw input. "
+            "Control and format characters are refused. Empty gives it none."
         ),
     )
     recommended: bool = Field(

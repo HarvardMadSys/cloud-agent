@@ -182,7 +182,9 @@ def clean_model_description(value: str) -> str:
         raise ModelNoteInvalid(
             f"A model's description is at most {MAX_MODEL_DESCRIPTION_CHARS} characters."
         )
-    if any(unicodedata.category(character) == "Cc" for character in text):
+    # Control (Cc) and format (Cf) characters: the latter, such as a zero-width
+    # space or a bidi override, show nothing or reorder what is around them.
+    if any(unicodedata.category(character) in {"Cc", "Cf"} for character in text):
         raise ModelNoteInvalid("A model's description cannot contain control characters.")
     return text
 
