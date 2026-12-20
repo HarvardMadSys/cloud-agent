@@ -17,48 +17,35 @@ import { Select } from '@/components/ui/Select';
 import {
   AUTOSCALING_PROVIDERS,
   connectionOptions,
-  defaultNodeTypes as providerNodeTypes,
-  fieldDefault,
   NumericField,
   Section,
   type AutoscalingProviderId,
 } from './autoscaling-ui';
 import {
   asDraft,
+  autoscalingView,
+  autoscalingWrite,
+  deploymentProfileChoices,
   formatDecision,
   memberSlots,
-  renewalPolicyError,
+  providerNodeTypeDefaults,
+  saveError,
   signature,
   storagePlaceholder,
   type Draft,
-  type NodeTypeDefaults,
 } from './autoscalingPolicy';
-import ChameleonLeaseSettings, { CHAMELEON_OPTIONAL_KEYS } from './ChameleonLeaseSettings';
-import { OneSshKeyNote, oneSshKey, oneSshKeyBlocker } from './OneSshKey';
-import CloudLabExperimentSettings, {
-  bindingsHaveValues,
-  parseBindings,
-} from './CloudLabExperimentSettings';
+import ChameleonLeaseSettings from './ChameleonLeaseSettings';
+import { OneSshKeyNote } from './OneSshKey';
+import CloudLabExperimentSettings from './CloudLabExperimentSettings';
 import {
   absoluteTime,
   buttonClass,
   ErrorNotice,
   Field,
   inputClass,
-  parseStringList,
   primaryClass,
   Reasons,
 } from './compute-ui';
-
-const READY_STATES = new Set(['active', 'online', 'ready']);
-const PROVISIONING_STATES = new Set([
-  'acquiring',
-  'deploying',
-  'enrolling',
-  'pending',
-  'provisioning',
-]);
-const RETIRING_STATES = new Set(['releasing', 'retiring']);
 
 function Count({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -78,15 +65,7 @@ export default function CloudLabAutoscaling({
   connections: ComputeConnection[];
   activeHost: string | null;
 }) {
-  const nodeTypeDefaults = useMemo<NodeTypeDefaults>(
-    () => ({
-      cloudlab: providerNodeTypes(catalog, 'cloudlab'),
-      chameleon: providerNodeTypes(catalog, 'chameleon'),
-    }),
-    [catalog],
-  );
-  const bindingDefault = fieldDefault(catalog, 'cloudlab', 'node_type_binding');
-  const defaultNodeTypeBinding = typeof bindingDefault === 'string' ? bindingDefault : 'phystype';
+  const nodeTypeDefaults = useMemo(() => providerNodeTypeDefaults(catalog), [catalog]);
   const [snapshot, setSnapshot] = useState<CloudLabAutoscalingSnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -217,13 +196,14 @@ export default function CloudLabAutoscaling({
   const accountConnections = connections.filter(
     (connection) => connection.provider_id === providerId,
   );
-  const profileChoices = useMemo(() => {
-    const configured = new Map(catalog.deployment_profiles.map((profile) => [profile.id, profile]));
-    for (const id of draft?.policy.deployment_profiles ?? []) {
-      if (!configured.has(id)) configured.set(id, { id, label: `${id} (not available)` });
-    }
-    return [...configured.values()];
-  }, [catalog.deployment_profiles, draft?.policy.deployment_profiles]);
+  const profileChoices = useMemo(
+    () =>
+      deploymentProfileChoices(
+        catalog.deployment_profiles,
+        draft?.policy.deployment_profiles ?? [],
+      ),
+    [catalog.deployment_profiles, draft?.policy.deployment_profiles],
+  );
 
   if (loading && !draft) {
     return <p role="status">Loading auto-scaling settings…</p>;
@@ -241,99 +221,31 @@ export default function CloudLabAutoscaling({
 
   const { policy, nodeTypes: nodeTypesDraft } = draft;
   const bindingsDraft = draft.bindings;
-  const account = connections.find((connection) => connection.id === policy.connection_id);
-  // Autoscaled servers sign in with the one SSH key every server does.
-  const ssh = oneSshKey(catalog, connections);
-  const sshBlocker = oneSshKeyBlocker(ssh);
-  const isPausing =
-    snapshot.policy.enabled &&
-    !policy.enabled &&
-    JSON.stringify({ ...policy, enabled: true }) === JSON.stringify(snapshot.policy) &&
-    bindingsDraft === JSON.stringify(snapshot.policy.configuration.bindings ?? {}, null, 2) &&
-    nodeTypesDraft ===
-      (snapshot.policy.configuration.node_types ?? nodeTypeDefaults[providerId]).join('\n');
-  const configurationStarted = Boolean(
-    policy.enabled ||
-    policy.max_hosts ||
-    policy.connection_id ||
-    policy.deployment_profiles.length ||
-    Object.entries(policy.configuration).some(
-      ([key, value]) => key !== 'bindings' && value !== '' && value !== null && value !== undefined,
-    ) ||
-    draft.nodeTypes !== nodeTypeDefaults[providerId].join('\n') ||
-    bindingsHaveValues(bindingsDraft),
-  );
-  const requiredProfiles = policy.max_hosts;
-  const configuredProfiles = new Set(catalog.deployment_profiles.map((profile) => profile.id));
-  const unavailableProfiles = policy.deployment_profiles.filter(
-    (profile) => !configuredProfiles.has(profile),
-  );
-  const availableProfileCount = policy.deployment_profiles.length - unavailableProfiles.length;
-  const configurationBlockers: string[] = [];
-  const policyBlockers: string[] = [];
-  if (policy.renewal_policy.rotation_enabled) {
-    policyBlockers.push('Lease rotation is not available for auto-scaled members yet.');
-  }
-  const renewalError = renewalPolicyError(policy.renewal_policy);
-  if (renewalError) {
-    policyBlockers.push(renewalError);
-  }
-  if (unavailableProfiles.length) {
-    configurationBlockers.push(
-      `Remove unavailable deployment profiles: ${unavailableProfiles.join(', ')}.`,
-    );
-  }
-  if (availableProfileCount < requiredProfiles) {
-    configurationBlockers.push(
-      `Select at least ${requiredProfiles} available deployment profiles for ${policy.max_hosts} Hosts.`,
-    );
-  }
-  if (configurationStarted && account?.status !== 'verified') {
-    configurationBlockers.push(`Select a verified ${providerLabel} account connection.`);
-  }
-  if (configurationStarted && sshBlocker) {
-    configurationBlockers.push(sshBlocker);
-  }
-  const saveBlockers = [...policyBlockers, ...(isPausing ? [] : configurationBlockers)];
-  const enableBlockers = [...policyBlockers, ...configurationBlockers];
-  if (policy.max_hosts < 1) enableBlockers.push('Set Maximum hosts to at least 1.');
-  if (activeHost) {
-    enableBlockers.push(
-      'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
-    );
-  }
-  if (!configurationStarted && account?.status !== 'verified') {
-    enableBlockers.push(`Select a verified ${providerLabel} account connection.`);
-  }
-  if (!configurationStarted && sshBlocker) {
-    enableBlockers.push(sshBlocker);
-  }
-  const counts = {
-    ready: snapshot.members.filter((member) => READY_STATES.has(member.state)).length,
-    provisioning: snapshot.members.filter((member) => PROVISIONING_STATES.has(member.state)).length,
-    retiring: snapshot.members.filter((member) => RETIRING_STATES.has(member.state)).length,
-  };
-  const slots = snapshot.runtime.slot_status.reduce(
-    (total, status) => total + (status.applied_slots ?? 0),
-    0,
-  );
-  const blockedReasons = snapshot.runtime.slot_status
-    .filter((status) => status.blocker_code)
-    .map((status) => ({
-      code: status.blocker_code!,
-      message: `Slot update for ${status.host ?? status.allocation_id} is blocked (${status.blocker_code}).`,
-    }));
-  if (snapshot.runtime.blocker_message) {
-    blockedReasons.unshift({
-      code: snapshot.runtime.blocker_code ?? 'autoscaling_blocked',
-      message: snapshot.runtime.blocker_message,
-    });
-  }
+  const {
+    ssh,
+    isPausing,
+    configurationStarted,
+    requiredProfiles,
+    renewalError,
+    saveBlockers,
+    enableBlockers,
+    counts,
+    slots,
+    blockedReasons,
+    providerLocked,
+    nodeTypeBinding,
+  } = autoscalingView({
+    snapshot,
+    draft,
+    providerId,
+    providerLabel,
+    catalog,
+    connections,
+    activeHost,
+    nodeTypeDefaults,
+  });
   const dirty = signature(draft) !== baseline.current;
-  // Released members stay listed; any other member keeps the provider it was created with.
-  const providerLocked = snapshot.members.some((member) => member.state !== 'released');
   const profileSet = new Set(policy.deployment_profiles);
-  const nodeTypeBinding = policy.configuration.node_type_binding ?? defaultNodeTypeBinding;
 
   async function submit() {
     if (savingRef.current) return;
@@ -344,46 +256,19 @@ export default function CloudLabAutoscaling({
     setError(null);
     setConflict(false);
     try {
-      if (policy.min_hosts > policy.max_hosts) {
-        throw new Error('Minimum hosts cannot be greater than maximum hosts.');
-      }
-      if (saveBlockers.length) throw new Error(saveBlockers[0]);
-      if (policy.enabled && enableBlockers.length) throw new Error(enableBlockers[0]);
-      const chameleon = providerId === 'chameleon';
-      const parsed = chameleon ? {} : parseBindings(bindingsDraft);
-      const { revision, ...writePolicy } = policy;
-      let configuration: CloudLabAutoscalingPolicy['configuration'] = {};
-      if (configurationStarted) {
-        const cleanedConfiguration = { ...writePolicy.configuration };
-        const optional = chameleon
-          ? CHAMELEON_OPTIONAL_KEYS
-          : (['project', 'group', 'profile_project', 'profile_name', 'ssh_username'] as const);
-        for (const key of optional) {
-          if (cleanedConfiguration[key] === '') delete cleanedConfiguration[key];
-        }
-        configuration = {
-          ...cleanedConfiguration,
-          node_types: parseStringList(nodeTypesDraft),
-          host_key_source: 'registration',
-          ...(chameleon ? {} : { bindings: parsed, node_type_binding: nodeTypeBinding }),
-        };
-      }
-      let requestPolicy = writePolicy;
-      if (!isPausing) {
-        requestPolicy = {
-          ...writePolicy,
-          sandbox_storage_path: writePolicy.sandbox_storage_path?.trim() || null,
-          renewal_policy: {
-            ...writePolicy.renewal_policy,
-            rotation_enabled: false,
-          },
-          configuration,
-        };
-      }
-      const next = await updateCloudLabAutoscaling({
-        expected_revision: revision,
-        policy: requestPolicy,
-      });
+      const refused = saveError(policy, saveBlockers, enableBlockers);
+      if (refused !== null) throw new Error(refused);
+      const next = await updateCloudLabAutoscaling(
+        autoscalingWrite({
+          policy,
+          nodeTypesDraft,
+          bindingsDraft,
+          providerId,
+          configurationStarted,
+          isPausing,
+          nodeTypeBinding,
+        }),
+      );
       if (!mounted.current) return;
       acceptSnapshot(next, true);
       setSaved(true);
