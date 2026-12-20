@@ -214,3 +214,13 @@ async def test_a_refused_first_create_stays_an_ordinary_refusal():
     assert all(
         request.method == "POST" or "profiles" in request.url.path for request in portal.requests
     )
+
+
+@pytest.mark.asyncio
+async def test_a_create_named_after_a_skipped_type_is_found_without_the_skip_list():
+    # After a type was skipped a create carries the type's place in its name;
+    # the recovering intent is rebuilt without the skip list.
+    portal = Portal(experiment(name="ca-5d0c5bde7f-01"))
+    resolution = await adapter(portal).recover_acquire(intent())
+    assert resolution.outcome == "pending"
+    assert resolution.receipt.resource.config["name"] == "ca-5d0c5bde7f-01"

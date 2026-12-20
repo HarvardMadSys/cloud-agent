@@ -968,7 +968,7 @@ class CloudLabProvider(ComputeProvider):
                 if (
                     exc.code == "request_rejected"
                     and intent.submissions > 1
-                    and await self._experiments_named(config, request, intent)
+                    and await self._experiments_named(config, intent)
                 ):
                     # The name is taken: an earlier, unanswered create went
                     # through after all. Its node holds an older registration
@@ -1041,7 +1041,7 @@ class CloudLabProvider(ComputeProvider):
         if request is None or request.mode != "provision":
             return AcquisitionResolution(outcome="unknown")
         config = CloudLabConfig.model_validate(validated)
-        matches = await self._experiments_named(config, request, intent)
+        matches = await self._experiments_named(config, intent)
         if len(matches) > 1 or (matches and intent.submissions > 1):
             raise ProviderError(
                 "result_unknown",
@@ -1074,13 +1074,15 @@ class CloudLabProvider(ComputeProvider):
         return AcquisitionResolution(outcome="not_created")
 
     async def _experiments_named(
-        self, config: CloudLabConfig, request: AcquireRequest, intent: OperationIntent
+        self, config: CloudLabConfig, intent: OperationIntent
     ) -> list[dict[str, Any]]:
         """The project's experiments this acquisition may have created."""
         name = config.name or "ca-" + intent.allocation_id.replace("-", "")[:13]
-        names = {
-            _attempt_name(name, config.node_types, node_type, request.skip_node_types)
-            for node_type in [None, *config.node_types]
+        # Every name a submission may have carried: recovery does not know
+        # which types the acquisition had skipped when the create was sent.
+        names = {name} | {
+            _attempt_name(name, config.node_types, node_type, (node_type,))
+            for node_type in config.node_types
         }
         context = _diagnostic_context(
             config, operation_id=intent.operation_id, allocation_id=intent.allocation_id

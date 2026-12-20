@@ -184,8 +184,8 @@ class ComputeAcquisition:
             )
             if resolution.outcome == "not_created":
                 await self._submitting(operation)
-                receipt = self._answered(
-                    provider, await self.submit_acquisition(operation, allocation)
+                receipt = await self._answered(
+                    operation, provider, await self.submit_acquisition(operation, allocation)
                 )
             elif resolution.receipt is not None:
                 receipt = resolution.receipt
@@ -198,7 +198,9 @@ class ComputeAcquisition:
             observation = await self.receipt_observation(operation, allocation, receipt)
         else:
             await self._submitting(operation)
-            receipt = self._answered(provider, await self.submit_acquisition(operation, allocation))
+            receipt = await self._answered(
+                operation, provider, await self.submit_acquisition(operation, allocation)
+            )
             observation = await self.receipt_observation(operation, allocation, receipt)
         if observation is None:
             raise ProviderError(
@@ -703,31 +705,29 @@ class ComputeAcquisition:
         )
 
     async def _submitting(self, operation: dict[str, Any]) -> None:
-        """Record, before a create is sent, when it went and how many were sent.
-
-        Until the provider answers, the create may have happened: nothing may
-        cancel the acquisition as if it never reached the provider.
-        """
+        """Record, before a create is sent, when it went and how many were sent."""
         count = int((operation.get("result") or {}).get("submissions") or 0) + 1
         await self.reconciler._checkpoint(
-            operation,
-            "acquiring",
-            {"submitted_at": _now().isoformat(), "submissions": count, "external_pending": True},
+            operation, "acquiring", {"submitted_at": _now().isoformat(), "submissions": count}
         )
 
-    @staticmethod
-    def _answered(provider: ComputeProvider, receipt: ProviderReceipt) -> ProviderReceipt:
+    async def _answered(
+        self, operation: dict[str, Any], provider: ComputeProvider, receipt: ProviderReceipt
+    ) -> ProviderReceipt:
         """A create the provider did not answer waits to be identified, if it can be.
 
         Such a provider's recovery finds the create by its name, or sends it
         again once it is known never to have happened, so the operation waits
-        instead of stopping as ``unknown`` for an administrator.
+        instead of stopping as ``unknown`` for an administrator. The create may
+        have happened, so the wait holds the server as ``unknown`` did: nothing
+        may cancel it as if it never reached the provider.
         """
         if (
             receipt.outcome == "unknown"
             and receipt.resource is None
             and provider.capabilities().recovers_unanswered_create
         ):
+            await self.reconciler._checkpoint(operation, "acquiring", {"external_pending": True})
             raise _create_unconfirmed(receipt.diagnostics)
         return receipt
 
