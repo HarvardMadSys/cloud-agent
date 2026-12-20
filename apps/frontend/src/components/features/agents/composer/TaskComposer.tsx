@@ -47,7 +47,7 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
-import { ComposerModeNotices, SubscriptionModeOffer } from './SubscriptionMode';
+import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
@@ -176,9 +176,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
   // Models on a connection, or the owner's own plan with an agent's vendor.
-  const modes = useComposerMode(config, draft, taskBox);
+  const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
-  const composerModel = useComposerModel(draft, runtime, mode);
+  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
   const { draftFields, requestFields, adoptModels, missingModel, picker, modelControl } =
     composerModel;
   const { model, connectionId } = composerModel.choice;
@@ -238,9 +238,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             ? TEMPORARY_WORKSPACE
             : '',
       );
-      setRuntime((current) =>
-        current && cfg.runtimes.includes(current) ? current : (cfg.runtimes[0] ?? ''),
-      );
+      // None kept: the mode's first agent (`useComposerMode`).
+      setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
     [adoptModels, setRuntime],
   );
@@ -811,6 +810,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               value={runtime}
               options={modes.agents}
               optionLabels={modes.agentLabels}
+              optionNotes={modes.agentNotes}
               onChange={setRuntime}
             />
             <Picker
@@ -822,6 +822,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               placeholder={t('composer.chooseModelPlaceholder')}
               triggerRef={modelControl.attach}
             />
+            <PlanBadge config={config} modes={modes} onLeft={modelControl.focus} />
             <EffortPicker
               label={t('composer.reasoning')}
               value={effort}
@@ -837,6 +838,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               onRun={() => void run()}
             />
           </div>
+          <PlanHint config={config} modes={modes} />
         </div>
       </div>
 
@@ -866,9 +868,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
         {t('composer.keyboardHint')}
       </p>
-
-      {/* Few owners bring their own plan: the way in is one quiet line. */}
-      <SubscriptionModeOffer modes={modes} hidden={locked} />
 
       {userId ? (
         <UserHomeInsights

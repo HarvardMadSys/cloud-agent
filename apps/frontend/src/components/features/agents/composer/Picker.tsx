@@ -21,8 +21,8 @@ import {
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
   MENU_SURFACE,
-  menuOptionClass,
 } from '@/components/ui/menuStyles';
+import { PickerOptions } from './PickerOptions';
 
 /** The menu's shared keyboard contract, kept out of the component's own branching. */
 function pickerKeyDown(
@@ -189,6 +189,8 @@ export function Picker({
   disabled = false,
   optionLabels = {},
   optionNotes = {},
+  optionGroups = {},
+  groupNotes = {},
   disabledOptions = [],
 }: {
   label: string;
@@ -212,8 +214,15 @@ export function Picker({
   variant?: 'compact' | 'field';
   disabled?: boolean;
   optionLabels?: Record<string, string>;
-  /** A second, quieter line under an option's label. */
+  /** A second, quieter line under an option's label, which describes it. */
   optionNotes?: Record<string, string>;
+  /**
+   * The group each option belongs to, by its heading. Options of one group
+   * are listed together under it; an option in none has no heading.
+   */
+  optionGroups?: Record<string, string>;
+  /** A line under a group's heading, by that heading. */
+  groupNotes?: Record<string, string>;
   /** Options that are listed but cannot be chosen; the keyboard passes over them. */
   disabledOptions?: string[];
 }) {
@@ -232,7 +241,9 @@ export function Picker({
   const searchable = options.length > 7;
   const needle = query.trim().toLocaleLowerCase();
   const matches = options.filter((option) =>
-    (optionLabels[option] ?? option).toLocaleLowerCase().includes(needle),
+    `${optionLabels[option] ?? option}\n${optionGroups[option] ?? ''}`
+      .toLocaleLowerCase()
+      .includes(needle),
   );
   // What can be chosen: the highlight and the keyboard move over these alone.
   const enabled = matches.filter((option) => !disabledOptions.includes(option));
@@ -391,47 +402,19 @@ export function Picker({
               aria-activedescendant={searchable ? undefined : activeId}
               className={MENU_SCROLL}
             >
-              {matches.map((option, index) => {
-                const unavailable = disabledOptions.includes(option);
-                return (
-                  <div
-                    key={option}
-                    id={`${id}-option-${index}`}
-                    role="option"
-                    aria-selected={option === value}
-                    aria-disabled={unavailable || undefined}
-                    onPointerMove={() => {
-                      if (!unavailable) setActive(option);
-                    }}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => choose(option)}
-                    className={menuOptionClass(option === value, option === current, unavailable)}
-                  >
-                    <span className="min-w-0 flex-1 break-words">
-                      {optionLabels[option] ?? option}
-                      {/* A space, so the two lines read as two phrases when read as one name. */}
-                      {optionNotes[option] ? ' ' : null}
-                      {optionNotes[option] ? (
-                        <span className="block text-[11px] leading-4 text-muted">
-                          {optionNotes[option]}
-                        </span>
-                      ) : null}
-                    </span>
-                    {option === value ? (
-                      <svg
-                        aria-hidden
-                        viewBox="0 0 20 20"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.8}
-                        className="h-4 w-4 shrink-0"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
-                      </svg>
-                    ) : null}
-                  </div>
-                );
-              })}
+              <PickerOptions
+                id={id}
+                options={matches}
+                value={value}
+                current={current}
+                disabledOptions={disabledOptions}
+                optionLabels={optionLabels}
+                optionNotes={optionNotes}
+                optionGroups={optionGroups}
+                groupNotes={groupNotes}
+                onHover={setActive}
+                onChoose={choose}
+              />
               {!matches.length ? (
                 <p role="status" className={MENU_EMPTY}>
                   {t('picker.noResults')}

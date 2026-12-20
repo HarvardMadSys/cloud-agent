@@ -350,6 +350,34 @@ describe('agents on the owner’s own subscriptions', () => {
     );
   });
 
+  it('puts the owner’s own plan in a section of the new-task menu, and nothing else', () => {
+    const picker = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t, {
+      grouped: true,
+    });
+    const sonnet = choiceKey({ model: 'sonnet', connectionId: C });
+    const planSonnet = choiceKey({ model: 'sonnet', connectionId: SUB });
+    expect(picker.options).toEqual([sonnet, 'opus', planSonnet]);
+    // The connection stays in the one list with no heading. Under its heading
+    // a plan's model goes by its id: the heading, and the badge beside the
+    // control once it is chosen, say which plan.
+    expect(picker.optionGroups).toEqual({
+      opus: 'Your Claude plan',
+      [planSonnet]: 'Your Claude plan',
+    });
+    expect(picker.groupNotes).toEqual({
+      'Your Claude plan': 'Sign in from the chat’s Terminal tab once it starts.',
+    });
+    expect(picker.optionLabels).toEqual({
+      [sonnet]: 'sonnet · Gamma',
+      opus: 'opus',
+      [planSonnet]: 'sonnet',
+    });
+    // Ungrouped, every picker reads as before.
+    const flat = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t);
+    expect(flat).not.toHaveProperty('optionGroups');
+    expect(flat.optionLabels.opus).toBe('opus · your Claude plan');
+  });
+
   it('offers a conversation’s turns only the kind of source it runs on', () => {
     const listed = (inherited: { model: string; connectionId: string }) => {
       const picker = turnModelPicker(mixed, 'claude-code', inherited, () => {}, t, inherited)!;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
-import { findSource } from './providedModels';
+import { findSource, isSubscriptionId } from './providedModels';
 
 // Which reasoning levels a turn may run at.
 //
@@ -12,13 +12,26 @@ import { findSource } from './providedModels';
 // level from a model's name or offers a fixed list. Auto -- no level, the
 // provider's default -- is always offered and is the default; a provider that
 // declares nothing offers Auto alone, and the composer says why.
+//
+// On the owner's own plan, the server lists levels only for a model whose
+// vendor documents them, and leaves every other model out of `model_efforts`:
+// such a model runs at Auto only, the agent choosing its own level. The
+// control stays, offering Auto alone and saying so (`PLAN_AUTO_ONLY`).
 
 /** The picker's value for Auto. The composer state holds `''` for it. */
 export const AUTO_EFFORT = 'auto';
 
+/** A model on the owner's own plan whose vendor documents no level. */
+export const PLAN_AUTO_ONLY: ModelEffortOfferApi = {
+  status: 'unsupported',
+  levels: [],
+  reason: 'subscription_auto_only',
+};
+
 /**
  * What the server offers one agent for one model on one source, the owner's
- * own connection or a provided one; `null` when it cannot run it.
+ * own connection, a provided one or their own plan; `null` when it cannot
+ * run it.
  */
 export function effortOffer(
   config: AgentConfigApi | null,
@@ -29,7 +42,8 @@ export function effortOffer(
   if (!config || !model || !connectionId) return null;
   const connection = findSource(config, connectionId);
   if (!connection?.model_runtimes?.[model]?.includes(runtime)) return null;
-  return connection.model_efforts[model]?.[runtime] ?? null;
+  const offer = connection.model_efforts[model]?.[runtime];
+  return offer ?? (isSubscriptionId(connectionId) ? PLAN_AUTO_ONLY : null);
 }
 
 /** Whether `effort` (`''` is Auto) can run on `offer`. */

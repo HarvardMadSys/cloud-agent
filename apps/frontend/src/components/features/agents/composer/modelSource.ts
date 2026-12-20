@@ -184,13 +184,45 @@ interface ModelPickerProps {
   options: string[];
   optionLabels: Record<string, string>;
   onChange: (key: string) => void;
+  /** With `grouped`: the owner's own plan's models, under the plan's heading. */
+  optionGroups?: Record<string, string>;
+  /** With `grouped`: what choosing a model under that heading means. */
+  groupNotes?: Record<string, string>;
+}
+
+/**
+ * A grouped menu's section for the owner's own plan. The model connections
+ * stay one list with no heading, since where those run is the platform's
+ * concern; a plan is not, as the owner signs in to it. Under the plan's
+ * heading a model goes by its id alone: the heading says what its label would.
+ */
+function planSection(
+  config: AgentConfigApi | null,
+  byKey: Map<string, ModelChoice>,
+  optionLabels: Record<string, string>,
+  t: Translator,
+) {
+  const optionGroups: Record<string, string> = {};
+  const groupNotes: Record<string, string> = {};
+  for (const [key, choice] of byKey) {
+    const source = isSubscriptionId(choice.connectionId)
+      ? findSource(config, choice.connectionId)
+      : undefined;
+    if (!source) continue;
+    const group = t('subscription.plan', { account: source.name });
+    optionGroups[key] = group;
+    groupNotes[group] = t('subscription.planNote');
+    if (optionLabels[key] === choiceLabel(config, choice, t)) optionLabels[key] = choice.model;
+  }
+  return { optionGroups, groupNotes };
 }
 
 /**
  * The props a `Picker` needs for these choices (`listedChoices`). `kept` is
  * shown first when it is not listed — the turn a follow-up inherits, or a
  * personal pick that can no longer run — so the control never shows one thing
- * while another runs.
+ * while another runs. `grouped` lists the owner's own plan's models in a
+ * section of their own (`planSection`).
  */
 export function modelPicker(
   config: AgentConfigApi | null,
@@ -198,7 +230,11 @@ export function modelPicker(
   current: ModelChoice,
   onChange: (choice: ModelChoice) => void,
   t: Translator,
-  { kept = current, runtime }: { kept?: ModelChoice; runtime?: string } = {},
+  {
+    kept = current,
+    runtime,
+    grouped = false,
+  }: { kept?: ModelChoice; runtime?: string; grouped?: boolean } = {},
 ): ModelPickerProps {
   const missing = kept.model && !listed.some((choice) => sameChoice(choice, kept));
   const choices = missing ? [kept, ...listed] : listed;
@@ -229,6 +265,7 @@ export function modelPicker(
       const next = byKey.get(key);
       if (next) onChange(next);
     },
+    ...(grouped ? planSection(config, byKey, optionLabels, t) : {}),
   };
 }
 

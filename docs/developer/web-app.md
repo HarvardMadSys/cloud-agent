@@ -371,9 +371,14 @@ run on. Deployment-provided models come first, by name; the owner's personal
 connections fold beneath them and open for a link with
 `#settings-connections`. In the composer, provided models and then the
 owner's enabled connections form one flat list. An owner's own connection
-overrides a provided model of the same name. A follow-up keeps its parent's
-model and connection together, and marks the selection unavailable rather
-than switch to another source with the same model name.
+overrides a provided model of the same name. Where the deployment lets the
+agent run on its owner's own subscription, New task's Model menu lists that
+plan's models after them, in a section of its own; choosing one runs the agent
+on the plan, and a badge beside the control then names the plan with the way
+back ([Bring your own subscription](operations.md#bring-your-own-subscription)).
+A follow-up keeps its parent's model and connection together, and marks the
+selection unavailable rather than switch to another source with the same model
+name.
 
 When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
@@ -390,6 +395,7 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
 and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 

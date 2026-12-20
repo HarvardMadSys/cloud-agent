@@ -4,7 +4,19 @@ import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
 import { AUTO_EFFORT } from './effort';
 import { Picker } from './Picker';
-import { isProvidedId } from './providedModels';
+import { isProvidedId, isSubscriptionId } from './providedModels';
+
+/** Why only Auto is offered, for the source the model runs on; `''` when levels are. */
+function autoOnlyNote(
+  offer: ModelEffortOfferApi,
+  connectionId: string | null,
+  t: ReturnType<typeof useT>,
+): string {
+  if (offer.status === 'supported') return '';
+  if (isSubscriptionId(connectionId)) return t('effort.subscription');
+  if (offer.status === 'unsupported') return t('effort.unsupported');
+  return t(isProvidedId(connectionId) ? 'effort.unknownProvided' : 'effort.unknown');
+}
 
 /**
  * The reasoning control: Auto, then the levels the model's provider declares
@@ -13,9 +25,11 @@ import { isProvidedId } from './providedModels';
  * is offered and a short note says which. Levels the provider has yet to declare
  * are read again in Settings for the owner's own connection, and by the
  * administrator for a model the deployment provides, so the note names whichever
- * `connectionId` is. A level the owner had picked that the newly chosen model
- * does not offer is named once (`dropped`). Nothing renders while there is no
- * runnable model to ask about.
+ * `connectionId` is. On the owner's own plan, a model whose vendor documents no
+ * level runs at Auto alone, the agent choosing its level, and the note says
+ * that. A level the owner had picked that the newly chosen model does not
+ * offer is named once (`dropped`). Nothing renders while there is no runnable
+ * model to ask about.
  */
 export function EffortPicker({
   label,
@@ -39,12 +53,7 @@ export function EffortPicker({
   const t = useT();
   if (!offer) return null;
   const levels = offer.status === 'supported' ? offer.levels : [];
-  const note =
-    offer.status === 'unknown'
-      ? t(isProvidedId(connectionId) ? 'effort.unknownProvided' : 'effort.unknown')
-      : offer.status === 'unsupported'
-        ? t('effort.unsupported')
-        : '';
+  const note = autoOnlyNote(offer, connectionId, t);
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1" title={note || undefined}>
       <Picker
