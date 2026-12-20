@@ -10,10 +10,10 @@ import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // A connection card's actions keep focus while they work. Their answer draws
 // the card anew, and a confirmation that closes goes with its buttons: focus
-// is then on the same action of the card as drawn. Once a card is deleted,
-// focus is on the next card's first action, else the one before's, else Add
-// connection. A browser takes focus from a disabled button, and from one
-// removed.
+// is then on the same action of the card as drawn, or on More for Delete,
+// which is in its menu. Once a card is deleted, focus is on the next card's
+// first action, else the one before's, else Add connection. A browser takes
+// focus from a disabled button, and from one removed.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -120,7 +120,8 @@ it('keeps focus on Refresh reasoning levels while it works, and on the card draw
   const refreshing = held<api.RefreshedConnection>();
   vi.mocked(api.refreshModelConnectionEfforts).mockReturnValueOnce(refreshing.promise);
   show(first);
-  const refresh = await screen.findByRole('button', { name: 'Refresh reasoning levels' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
+  const refresh = screen.getByRole('button', { name: 'Refresh reasoning levels' });
   press(refresh);
   expect(refresh).toHaveTextContent('Refreshing…');
   staysWhileItWorks(refresh, api.refreshModelConnectionEfforts);
@@ -132,14 +133,22 @@ it('keeps focus on Refresh reasoning levels while it works, and on the card draw
 it('moves focus once a card is deleted: to the next card’s first action, else the one before’s, else Add connection', async () => {
   show(connection('a', 'Provider A'), connection('b', 'Provider B'), connection('c', 'Provider C'));
   await screen.findByRole('article', { name: 'Provider B' });
-  const remove = within(card('Provider B')).getByRole('button', { name: 'Delete' });
-  press(remove);
+  const more = within(card('Provider B')).getByRole('button', {
+    name: 'More actions for Provider B',
+  });
+  const chooseDelete = (name: string) => {
+    press(within(card(name)).getByRole('button', { name: `More actions for ${name}` }));
+    press(within(card(name)).getByRole('menuitem', { name: 'Delete' }));
+  };
+  chooseDelete('Provider B');
+  // Choosing gives focus back to More, as closing a menu does.
+  expect(more).toHaveFocus();
   press(within(card('Provider B')).getByRole('button', { name: 'Cancel' }));
-  expect(remove).toHaveFocus();
+  expect(more).toHaveFocus();
 
   const deleting = held<void>();
   vi.mocked(api.deleteModelConnection).mockReturnValueOnce(deleting.promise);
-  press(remove);
+  chooseDelete('Provider B');
   const confirm = within(card('Provider B')).getByRole('button', { name: 'Confirm' });
   press(confirm);
   staysWhileItWorks(confirm, api.deleteModelConnection);
@@ -148,7 +157,7 @@ it('moves focus once a card is deleted: to the next card’s first action, else 
   expect(within(card('Provider C')).getByRole('button', { name: 'Edit' })).toHaveFocus();
 
   const deleted = async (name: string) => {
-    press(within(card(name)).getByRole('button', { name: 'Delete' }));
+    chooseDelete(name);
     press(within(card(name)).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(screen.queryByRole('article', { name })).toBeNull());
   };

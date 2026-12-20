@@ -616,13 +616,14 @@ key and the same address rules as verification, within the save's deadline
 and without spending a check. The two listings share one 70-second deadline,
 which each meets on its own: one still answering when it passes is unread,
 and the other's read stands. A listing that fails leaves its APIs unknown and
-never fails the save. **Refresh reasoning levels** on a connection in
-**Settings → Models** (`POST /v1/agent/model-connections/{id}/refresh-efforts`)
-reads them again for its verified models with the saved key, spending one of
-the owner's hourly checks. It writes only the levels, answers 409 if the
-connection changed meanwhile, and closes no process. A listing it cannot read,
-or that answers with something that is not a model list, keeps what was last
-read from it. When that listing was read before, the answer's
+never fails the save. **Refresh reasoning levels**, under a connection's
+**Details** in **Settings → Models**
+(`POST /v1/agent/model-connections/{id}/refresh-efforts`), reads them again
+for its verified models with the saved key, spending one of the owner's
+hourly checks. It writes only the levels, answers 409 if the connection
+changed meanwhile, and closes no process. A listing it cannot read, or that
+answers with something that is not a model list, keeps what was last read
+from it. When that listing was read before, the answer's
 `kept_previous_efforts` is true and the card says that what was last read from
 that list was kept; when the list it did read changed the levels, the card
 first says they were updated.
@@ -667,9 +668,9 @@ model, and is checked at the level it will run; `"auto"` clears it. The
 control plane never renames, rounds or drops a level.
 
 **Settings → Models** shows the same offers. Each model's status carries them
-per agent (`agent_efforts`), and the card lists Auto and then the levels: in
-one line when every agent is offered the same, else in one line for each group
-of agents offered the same. It does not list every level any API declares,
+per agent (`agent_efforts`), and the connection card's **Details** list Auto
+and then the levels: in one line when every agent is offered the same, else in
+one line for each group of agents offered the same. It does not list every level any API declares,
 since no single agent may be offered all of them. The card and the composer
 name the levels in sentence case: Auto, None, Minimal, Low, Medium, High,
 Extra high and Max. The composer's control reads **Reasoning: Auto**.

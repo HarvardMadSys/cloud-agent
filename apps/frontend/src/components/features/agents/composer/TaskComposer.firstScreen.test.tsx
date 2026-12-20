@@ -311,7 +311,7 @@ describe('around the task box', () => {
     expect(await taskBox()).toHaveValue('Fix the flaky test');
   });
 
-  it('counts new models in one line under the task box that links to Settings › Models', async () => {
+  it('counts new models in one line under the task box that opens a list of them', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_models: true }));
     vi.mocked(listKeptModels).mockResolvedValue([
       {
@@ -324,8 +324,9 @@ describe('around the task box', () => {
     render(<TaskComposer />);
     const box = await taskBox();
 
-    const line = await screen.findByRole('link', { name: /^2 new models available/ });
-    expect(line).toHaveAttribute('href', '/settings/models#settings-connections');
+    const line = await screen.findByRole('button', { name: /^2 new models available/ });
+    expect(line).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(line).toHaveAttribute('aria-expanded', 'false');
     expect(line).toHaveTextContent('2 new models available · Review');
     // Below the box and its controls, and no panel above it.
     const run = screen.getByRole('button', { name: /^Run/ });

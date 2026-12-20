@@ -131,7 +131,8 @@ it('an edit answered after the connection was deleted cannot resurrect it', asyn
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await waitFor(() =>
     expect(screen.queryByRole('article', { name: 'My provider' })).not.toBeInTheDocument(),
@@ -274,7 +275,8 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
     await Promise.all([edit.promise, disable.promise]);
   });
   await waitFor(() => expect(api.listModelConnections).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await waitFor(() =>
     expect(screen.queryByRole('article', { name: 'My provider' })).not.toBeInTheDocument(),

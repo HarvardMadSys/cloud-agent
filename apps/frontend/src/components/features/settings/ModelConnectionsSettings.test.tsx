@@ -121,6 +121,24 @@ function region() {
   return screen.getByRole('region', { name: /Personal model connections|个人模型连接/ });
 }
 
+/** Opens the card's Details, where its reasoning levels and their refresh are. */
+async function details(name: RegExp = /^(Details|详情)$/) {
+  const toggle = await within(region()).findByRole('button', { name });
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+  return within(region()).getByRole('group', { name });
+}
+
+/** Refresh reasoning levels, under the card's Details. */
+async function refreshButton(name = 'Refresh reasoning levels') {
+  return within(await details()).getByRole('button', { name });
+}
+
+/** Chooses Delete from the card's More menu, which opens its confirmation. */
+function chooseDelete(card: HTMLElement = region()) {
+  fireEvent.click(within(card).getByRole('button', { name: /^More actions for / }));
+  fireEvent.click(within(card).getByRole('menuitem', { name: 'Delete' }));
+}
+
 function fillNew(models: string[]) {
   fireEvent.change(screen.getByLabelText('Connection name'), {
     target: { value: 'Second provider' },
@@ -459,7 +477,7 @@ describe('a saved connection', () => {
       expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: false }),
     );
     await screen.findByRole('button', { name: 'Enable' });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    chooseDelete();
     expect(screen.getByText(/does not revoke the key at your provider/)).toBeVisible();
     expect(api.deleteModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
@@ -467,26 +485,30 @@ describe('a saved connection', () => {
     expect(await screen.findByText('No personal connections yet.')).toBeVisible();
   });
 
-  it('sets Delete apart in the error colour, and only its confirmation is destructive', async () => {
+  it('sets Delete apart in the More menu in the error colour, and only its confirmation is destructive', async () => {
     renderSettings();
     const card = await screen.findByRole('article', { name: connection.name });
-    const remove = within(card).getByRole('button', { name: 'Delete' });
-    const others = ['Edit', 'Disable', 'Refresh reasoning levels'].map((name) =>
-      within(card).getByRole('button', { name }),
-    );
+    // Edit and Disable stay on the card; Delete is behind More, and
+    // Refresh reasoning levels behind Details.
+    const more = within(card).getByRole('button', { name: `More actions for ${connection.name}` });
+    const others = ['Edit', 'Disable'].map((name) => within(card).getByRole('button', { name }));
+    expect(more).toHaveAttribute('aria-haspopup', 'menu');
+    expect(more.parentElement).toBe(others[0].parentElement);
+    expect(within(card).queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Refresh reasoning levels' })).toBeNull();
+    fireEvent.click(more);
+    const remove = within(card).getByRole('menuitem', { name: 'Delete' });
     expect(remove).toHaveClass('text-status-error');
-    for (const other of others) {
-      expect(other).not.toHaveClass('text-status-error');
-      // Not in a group of their own: Delete's is drawn apart from theirs.
-      expect(other.parentElement).not.toBe(remove.parentElement);
-    }
+    for (const other of others) expect(other).not.toHaveClass('text-status-error');
+    fireEvent.keyDown(remove, { key: 'Escape' });
+    expect(within(card).queryByRole('menuitem')).toBeNull();
 
     fireEvent.click(within(card).getByRole('button', { name: 'Disable' }));
     expect(within(card).getByRole('button', { name: 'Confirm' })).not.toHaveClass(
       'ui-button-danger',
     );
     fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(remove);
+    chooseDelete(card);
     expect(within(card).getByRole('group', { name: 'Confirm' })).toHaveClass(
       'border-status-error/40',
     );
@@ -536,7 +558,8 @@ describe('a saved connection', () => {
     expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Enable' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeEnabled();
   });
 });
 
@@ -608,9 +631,7 @@ describe('reasoning levels', () => {
       updated_at: refreshedAt,
     });
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     expect(await within(region()).findByText('Reasoning levels: Auto, High, Max')).toBeVisible();
     expect(within(region()).getByRole('status')).toHaveTextContent(
       'Reasoning levels updated from the provider.',
@@ -646,15 +667,20 @@ describe('reasoning levels', () => {
     );
     renderSettings();
     const card = await screen.findByRole('article', { name: connection.name });
-    const lines = [...card.querySelectorAll('li p')].map((line) => line.textContent);
-    expect(lines).toEqual([
+    // The card lists each model and its agents; the levels are under Details.
+    expect([...card.querySelectorAll('li p')].map((line) => line.textContent)).toEqual([
       'shared-model',
       `Works with ${AGENT_NAMES}`,
+      'another-model',
+      `Works with ${AGENT_NAMES}`,
+    ]);
+    const lines = [...(await details()).querySelectorAll('li p')].map((line) => line.textContent);
+    expect(lines).toEqual([
+      'shared-model',
       'Reasoning levels with Claude Code: Auto, High, Max',
       'Reasoning levels with Codex, Kilo Code, OpenCode: Auto, None, Low, High',
       'Reasoning levels with pi: Auto, Low, High',
       'another-model',
-      `Works with ${AGENT_NAMES}`,
       'The provider declares no reasoning levels; tasks run at Auto.',
     ]);
   });
@@ -685,15 +711,12 @@ describe('reasoning levels', () => {
       connectionList([{ ...connection, model_status: [someLevels, noLevels] }]),
     );
     renderSettings();
-    const card = await screen.findByRole('article', { name: connection.name });
-    const lines = [...card.querySelectorAll('li p')].map((line) => line.textContent);
+    const lines = [...(await details()).querySelectorAll('li p')].map((line) => line.textContent);
     expect(lines).toEqual([
       'shared-model',
-      `Works with ${AGENT_NAMES}`,
       'Reasoning levels with Claude Code: Auto, High, Max',
       'Reasoning levels with Codex, Kilo Code, OpenCode, pi: Auto only',
       'another-model',
-      `Works with ${AGENT_NAMES}`,
       'Reasoning levels: Auto only',
     ]);
   });
@@ -703,6 +726,7 @@ describe('reasoning levels', () => {
       connectionList([{ ...connection, model_status: [declared] }]),
     );
     renderSettings('zh-CN');
+    await details();
     expect(await screen.findByText('推理强度：自动, 高, 最高')).toBeVisible();
   });
 
@@ -714,9 +738,7 @@ describe('reasoning levels', () => {
       }),
     );
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     // Waiting, not disabled: a disabled button would lose focus. A second press reads nothing.
     const refreshing = within(region()).getByRole('button', { name: 'Refreshing…' });
     expect(refreshing).toHaveAttribute('aria-disabled', 'true');
@@ -752,10 +774,7 @@ describe('reasoning levels', () => {
       updated_at: 'renamed',
     });
     renderSettings();
-    const refresh = async () =>
-      fireEvent.click(
-        await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-      );
+    const refresh = async () => fireEvent.click(await refreshButton());
     const same = 'Checked again: the provider declares the same reasoning levels.';
 
     await refresh();
@@ -817,9 +836,7 @@ describe('reasoning levels', () => {
   it('says the levels were updated when a refresh also kept a list it could not read', async () => {
     refreshNarrowedKept();
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     const status = await within(region()).findByRole('status');
     expect(status).toHaveTextContent(
       'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
@@ -861,9 +878,7 @@ describe('reasoning levels', () => {
       kept_previous_efforts: true,
     });
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     const status = await within(region()).findByRole('status');
     expect(status).toHaveTextContent(
       "One of the provider's model lists could not be read; what was last read from it was kept.",
@@ -893,9 +908,7 @@ describe('reasoning levels', () => {
     );
     vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       "Could not read the provider's model list. Nothing was changed; try again later.",
     );
@@ -913,9 +926,7 @@ describe('reasoning levels', () => {
   it('says to update the key when the provider refused it, not to try again later', async () => {
     vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     const alert = await within(region()).findByRole('alert');
     expect(alert).toHaveTextContent(
       "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
@@ -926,9 +937,7 @@ describe('reasoning levels', () => {
   it('says when trying again cannot help, not to try again later', async () => {
     vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
     renderSettings();
-    fireEvent.click(
-      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(await refreshButton());
     const alert = await within(region()).findByRole('alert');
     expect(alert).toHaveTextContent(
       "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
@@ -944,7 +953,7 @@ describe('reasoning levels', () => {
     it('says the levels were updated and a list it could not read was kept', async () => {
       refreshNarrowedKept();
       renderSettings('zh-CN');
-      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      fireEvent.click(await refreshButton('刷新推理强度'));
       expect(await within(region()).findByRole('status')).toHaveTextContent(
         '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
       );

@@ -3351,8 +3351,9 @@ connection that can add it, with an **Add** button. Adding one verifies that
 model with the connection's saved key, as saving the connection does. It uses
 one of the owner's hourly checks, and the provider may bill the few requests.
 Nothing is added, and no model runs, until the owner clicks. The new-task
-composer counts these models in one line under the task box, which links to
-**Settings → Models**.
+composer counts these models in one line under the task box. The line opens a
+list of them, each with an **Add** and the same note on what adding costs, and
+links to **Settings → Models**, where they are marked **New**.
 
 Reading the offer runs no model, spends no check and writes nothing. It lists
 the provider's models twice with the saved key, with and without the secret,

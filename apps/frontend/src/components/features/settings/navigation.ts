@@ -23,6 +23,16 @@ export const MODEL_CONNECTIONS_ANCHOR = '#settings-connections';
 export const MODEL_CONNECTIONS_HREF = `${SETTINGS_PATHS.models}${MODEL_CONNECTIONS_ANCHOR}`;
 
 /**
+ * The anchor of the new models on the Models page: it opens the connections
+ * section, and once the offers are read the page scrolls to the first
+ * connection's offered models (`useNewModelsLanding`).
+ */
+export const NEW_MODELS_ANCHOR = '#settings-new-models';
+
+/** Where the composer's new-models line sends the owner to add them in Settings. */
+export const NEW_MODELS_HREF = `${SETTINGS_PATHS.models}${NEW_MODELS_ANCHOR}`;
+
+/**
  * What such a link says to a Models page that is already drawn. Followed
  * there, it changes the fragment and nothing else: the page does not remount,
  * and the router's `pushState` fires no `hashchange`, so the address alone

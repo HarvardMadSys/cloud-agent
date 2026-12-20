@@ -76,6 +76,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.enable': '启用',
   'connections.disable': '停用',
   'connections.delete': '删除',
+  'connections.more': '「{name}」的更多操作',
+  'connections.details': '详情',
   'connections.confirmDelete':
     '删除 {name}？使用此连接的任务需要选择其他模型连接。任务已用过的密钥会加密保留在对应工作区的历史中，用于继续扫描其输出。此操作不会在服务商处撤销密钥。',
   'connections.confirmDisable':
@@ -132,12 +134,17 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.kept.chipOne': '有 1 个新模型可用',
   'connections.kept.chip': '有 {count} 个新模型可用',
   'connections.kept.review': '查看',
+  'connections.kept.listTitle': '新模型',
+  'connections.kept.settings': '打开“设置 → 模型”',
+  'connections.kept.new': '新',
   'connections.kept.title': '「{name}」还可以添加这些模型',
   'connections.kept.hint':
     '这些模型是服务商专门给本服务保留的。添加前会先用这个连接的密钥验证一下，计入每小时检查次数；这几次请求服务商可能会计费。',
   'connections.kept.full': '这个连接的模型已经加满了，先删掉一个才能再添加。',
   'connections.kept.add': '添加 {model}',
   'connections.kept.adding': '正在添加 {model}…',
+  'connections.kept.addShort': '添加',
+  'connections.kept.addingShort': '正在添加…',
   'connections.kept.verifying': '正在用你的密钥验证 {model}，可能需要一分钟左右。',
   'connections.kept.unusable': '{model} 没有通过任何 Agent 的验证，所以没有添加。',
   'connections.kept.limited': '过去一小时内验证次数过多，没有添加任何模型，请稍后再试。',

@@ -77,7 +77,7 @@ async function arrive(page: Page) {
   await expect(box).toBeVisible();
   await expect(box).toHaveAttribute('placeholder', /^Describe a task, e\.g\. /);
   // Drawn once the offer is read: the last thing that could push the box down.
-  await expect(page.getByRole('link', { name: /^3 new models available/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^3 new models available/ })).toBeVisible();
   return box;
 }
 
@@ -100,7 +100,7 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   const composer = (await page.locator('.ui-composer').boundingBox())!;
   expect(composer.y + composer.height).toBeLessThanOrEqual(FIRST_SCREEN.height);
   // The new models are one line below the box, and the keys hint stays beside it.
-  const line = (await page.getByRole('link', { name: /^3 new models available/ }).boundingBox())!;
+  const line = (await page.getByRole('button', { name: /^3 new models available/ }).boundingBox())!;
   expect(line.y).toBeGreaterThan(composer.y + composer.height);
   expect(line.height).toBeLessThan(48);
   await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeInViewport();

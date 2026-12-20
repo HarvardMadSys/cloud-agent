@@ -12,7 +12,9 @@ import {
 } from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
 
-import { DISMISSED_KEPT_MODELS, KeptModelsNotice } from './KeptModelsNotice';
+import { DISMISSED_KEPT_MODELS } from '@/components/features/settings/newModels';
+
+import { KeptModelsNotice } from './KeptModelsNotice';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
 
 vi.mock('@/lib/api/modelConnections', () => ({
@@ -40,9 +42,9 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
-/** The line's link, by what it says. */
+/** The line's button, by what it says. */
 const review = (count: string) =>
-  screen.findByRole('link', { name: new RegExp(`^${count} available\\s+Review$`) });
+  screen.findByRole('button', { name: new RegExp(`^${count} available\\s+Review$`) });
 
 beforeEach(() => {
   localStorage.clear();
@@ -53,12 +55,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('KeptModelsNotice', () => {
-  it('counts the new models in one line that sends the owner to Settings › Models to add them', async () => {
+  it('counts the new models in one line that opens a list of them', async () => {
     const { container } = render(<KeptModelsNotice config={config()} />);
 
-    const link = await review('2 new models');
-    expect(link).toHaveAttribute('href', '/settings/models#settings-connections');
-    // One line: no Add here, and what adding costs is said where models are added.
+    const line = await review('2 new models');
+    expect(line).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    // One line until it is opened: no Add, and what adding costs is said in the list.
     expect(container.querySelectorAll('p')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent('hourly checks');
@@ -87,7 +90,7 @@ describe('KeptModelsNotice', () => {
     await review('2 new models');
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
 
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /new models? available/ })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(DISMISSED_KEPT_MODELS) ?? '[]')).toEqual([
       'kept-b',
       'kept-c',

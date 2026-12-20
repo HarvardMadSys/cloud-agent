@@ -13,7 +13,12 @@ import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import { ChevronIcon } from './icons';
-import { MODEL_CONNECTIONS_ANCHOR, MODEL_CONNECTIONS_REQUESTED } from './navigation';
+import {
+  MODEL_CONNECTIONS_ANCHOR,
+  MODEL_CONNECTIONS_REQUESTED,
+  NEW_MODELS_ANCHOR,
+} from './navigation';
+import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useKeptModels } from './useKeptModels';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 
@@ -62,11 +67,12 @@ function useCardOffers(list: ModelConnectionList | null, available: boolean) {
 
 /**
  * Whether the section's body shows, and whether it has been drawn at all. A
- * folded section opens from its heading, and when the address names it or a
- * link asks for it: that is how "set up your own connection" lands on the
- * form's side of the fold, on a page it navigates to and on one already
- * drawn. Once drawn the body stays, hidden while folded, so folding loses
- * neither a half-filled form nor a save still on its way.
+ * folded section opens from its heading, and when the address names it, or
+ * the new models in it, or a link asks for it: that is how "set up your own
+ * connection" lands on the form's side of the fold, on a page it navigates
+ * to and on one already drawn. Once drawn the body stays, hidden while
+ * folded, so folding loses neither a half-filled form nor a save still on
+ * its way.
  */
 function useFold(folded: boolean) {
   const [open, setOpen] = useState(!folded);
@@ -79,7 +85,7 @@ function useFold(folded: boolean) {
       section.current?.scrollIntoView?.({ block: 'start' });
     };
     const named = () => {
-      if (window.location.hash === MODEL_CONNECTIONS_ANCHOR) reveal();
+      if ([MODEL_CONNECTIONS_ANCHOR, NEW_MODELS_ANCHOR].includes(window.location.hash)) reveal();
     };
     named();
     window.addEventListener('hashchange', named);
@@ -138,7 +144,10 @@ function Connections() {
     ];
     const target = refocus
       .map((name) =>
-        controls.find((control) => control.dataset.focus === name && !control.disabled),
+        controls.find(
+          (control) =>
+            control.dataset.focus === name && !control.disabled && !control.closest('[hidden]'),
+        ),
       )
       .find(Boolean);
     (target ?? addButton.current)?.focus();
@@ -147,6 +156,13 @@ function Connections() {
   // what it said about the one before; a refresh's answer is such a version,
   // so what the refresh found is kept here, by connection.
   const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
+  // So is whether a card's Details is open: a refresh is made from there.
+  const [details, setDetails] = useState<Record<string, boolean>>({});
+  // New is what the composer's line counts: offered, and not set aside in
+  // this browser with its Not now.
+  const [setAside] = useState(setAsideModels);
+  const isNew = (model: string) => !setAside.includes(model);
+  useNewModelsLanding(cards);
   // Answers about one connection apply only when nothing else touched it
   // meanwhile; otherwise the list is re-read once they all settle.
   const ops = useRef(new ConnectionOps());
@@ -274,6 +290,9 @@ function Connections() {
             operate={operate}
             refreshed={refreshed[connection.id]}
             offer={offerOf(connection)}
+            isNew={isNew}
+            details={Boolean(details[connection.id])}
+            onDetails={(open) => setDetails((current) => ({ ...current, [connection.id]: open }))}
             editRef={(button) => {
               if (button) editButtons.current.set(connection.id, button);
               else editButtons.current.delete(connection.id);

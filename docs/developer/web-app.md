@@ -638,28 +638,54 @@ A follow-up keeps its parent's model and connection together, and marks the
 selection unavailable rather than switch to another source with the same model
 name.
 
+A connection card shows **Edit** and **Disable** (or **Enable**) beside its
+name. **Delete** is in the card's **More** menu, in the error colour, and
+opens the card's confirmation; nothing is sent before **Confirm**. Under its
+models, the card's **Details**, closed until opened, lists each model's
+reasoning levels for each agent and holds **Refresh reasoning levels**. The
+page keeps whether a card's Details is open while it draws the card anew for
+each version of the connection, a refresh's answer included.
+
 When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
 the owner's connection cards offer each one none of the owner's connections
-lists, with an **Add** button. The new-task composer counts them in one line
-under the task box, *3 new models available · Review*, which links to
-`/settings/models#settings-connections`; its **Not now** sets the models it
-counted aside in that browser. The Models page asks
-`GET /v1/agent/model-connections/kept-models` only while one of the owner's
-enabled connections is `relayed`, which every answer about a connection
-carries, so a save that makes one eligible counts at once. The composer asks
-only while `/v1/agent/config` says `kept_models`, and not while the owner runs
-on their own subscription. **Add** sends `{model}` to
+lists, each on a row with an **Add** button and, above them, what adding one
+costs. The new-task composer counts the new ones in one line under the task
+box, *3 new models available · Review*. A model is new when it is offered and
+the browser has not set it aside with the line's **Not now**; the line counts
+these, and the cards mark them **New**. The line opens a list of them, a
+dialog that is not modal: each model with an **Add** that does what the card's
+does, what adding costs, and **Open Settings → Models**, which links to
+`/settings/models#settings-new-models`. The list takes focus on its first
+**Add**; Escape closes it and gives focus back to the line, and a press or
+focus outside closes it. Once a model is added, the next **Add** takes focus,
+and once the last is added the line goes and the task box takes focus. The
+Models page opens the connections section for that address, and once the
+offers are read scrolls to the first card's offered models with a new one,
+unless the owner has scrolled, pressed a key or clicked since. The Models page
+asks `GET /v1/agent/model-connections/kept-models` only while one of the
+owner's enabled connections is `relayed`, which every answer about a
+connection carries, so a save that makes one eligible counts at once. The
+composer asks only while `/v1/agent/config` says `kept_models`, and not while
+the owner runs on their own subscription. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
 
+[`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
+list's layout and keyboard use at 884 x 685 and 404 x 685, the landing in
+Settings, and a card's More menu and Details in Chromium.
+
 Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
+[`ModelConnectionCard.tsx`](../../apps/frontend/src/components/features/settings/ModelConnectionCard.tsx),
+[`ConnectionMoreMenu.tsx`](../../apps/frontend/src/components/features/settings/ConnectionMoreMenu.tsx),
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
-[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
-and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
+[`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),
+[`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx)
+and [`NewModelsPopover.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsPopover.tsx).
 
 ### Automatic prompt optimization
 

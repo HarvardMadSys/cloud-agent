@@ -31,6 +31,7 @@ const variants = [
     save: 'Verify and save',
     disable: 'Disable',
     enable: 'Enable',
+    more: 'More actions for My provider',
     remove: 'Delete',
     confirm: 'Confirm',
     run: 'Run',
@@ -49,6 +50,7 @@ const variants = [
     save: '验证并保存',
     disable: '停用',
     enable: '启用',
+    more: '「My provider」的更多操作',
     remove: '删除',
     confirm: '确认',
     run: '运行',
@@ -188,7 +190,8 @@ for (const text of variants) {
     );
     await card.getByRole('button', { name: text.enable, exact: true }).click();
     await expect(run).toBeEnabled();
-    await card.getByRole('button', { name: text.remove, exact: true }).click();
+    await card.getByRole('button', { name: text.more, exact: true }).click();
+    await card.getByRole('menuitem', { name: text.remove, exact: true }).click();
     await card.getByRole('button', { name: text.confirm, exact: true }).click();
     await expect(run).toBeDisabled();
     await expect(setup).toBeVisible();
