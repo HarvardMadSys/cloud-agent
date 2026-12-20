@@ -85,10 +85,11 @@ export function RunSettings({
   useLayoutEffect(() => {
     // A hidden panel cannot take focus, so wait until it is placed.
     if (!open || !placed) return;
+    // A Model picker with nothing to choose is disabled; focus the first control instead.
+    const model = focusTarget.current === 'model' ? '[data-run-setting="model"] ' : '';
     const target =
-      focusTarget.current === 'model'
-        ? panel.current?.querySelector<HTMLElement>('[data-run-setting="model"] button')
-        : panel.current?.querySelector<HTMLElement>('button:not(:disabled)');
+      panel.current?.querySelector<HTMLElement>(`${model}button:not(:disabled)`) ??
+      panel.current?.querySelector<HTMLElement>('button:not(:disabled)');
     target?.focus();
   }, [open, placed]);
 
@@ -127,7 +128,7 @@ export function RunSettings({
           event.preventDefault();
           onOpenChange(true);
         }}
-        className={`ui-focus-ring inline-flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${
+        className={`ui-focus-ring inline-flex min-h-8 min-w-0 max-w-max grow basis-16 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${
           open ? 'border-border bg-surface-hover' : 'border-transparent'
         }`}
       >

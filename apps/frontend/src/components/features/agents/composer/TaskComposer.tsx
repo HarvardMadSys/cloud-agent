@@ -769,7 +769,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               />
             )}
           </div>
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <ComposerPlusMenu
               disabled={busy}
               onOpen={goalCommand.dismiss}
