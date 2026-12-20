@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 
 import type { AgentJob } from '../types';
+import { activityLabel } from './relativeTime';
 
 type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
 
@@ -50,27 +51,68 @@ function stroke(path: string, className: string) {
   );
 }
 
-/** The shape for each state at rest; the spinner has its own element. */
+/** A ring with something inside it, drawn thinner so the inside stays legible. */
+function ring(inside: React.ReactNode, className = 'text-muted') {
+  return (
+    <svg className={`h-3 w-3 ${className}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <circle cx="6" cy="6" r="4.75" stroke="currentColor" strokeWidth={1.3} />
+      {inside}
+    </svg>
+  );
+}
+
+/**
+ * The shape for each state at rest; the spinner has its own element. None is
+ * a plain dot or square: the row's unread mark is a dot, and a grey square
+ * for a stopped run read as one.
+ */
 const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
   done: stroke('M2.5 6.5 5 9l4.5-5.5', 'text-muted'),
   failed: stroke('m3.5 3.5 5 5m0-5-5 5', 'text-status-error'),
-  signIn: <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-status-warning" />,
-  stopped: <span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-muted/70" />,
-  queued: <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted/60" />,
-  idle: <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full border border-muted/60" />,
+  // An exclamation mark in an amber ring: the agent waits for its owner to
+  // sign in to their plan, which is the next step, not a failure.
+  signIn: ring(
+    <path d="M6 3.5v3M6 8.4v.1" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" />,
+    'text-status-warning',
+  ),
+  // A stop button: a square inside a ring.
+  stopped: ring(<rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />),
+  // A clock: waiting for a host to start the turn.
+  queued: ring(
+    <path
+      d="M6 3.6V6l1.6 1.1"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />,
+  ),
+  idle: stroke('M3.5 6h5', 'text-muted/70'),
 };
 
 /**
  * The state icon at the start of a sidebar row: a spinner while running, a
- * dot while queued, a check when done, a square when stopped, a red cross
- * when failed and an amber dot while waiting for a sign-in. Each carries its
- * name as a label and a tooltip; `id` lets the row's link take it as its
- * description.
+ * clock while queued, a check when done, a stop button when stopped, a red
+ * cross when failed, an amber exclamation mark while waiting for a sign-in
+ * and a dash when idle. Its label, also its tooltip, names
+ * the state and when the conversation last moved ("Stopped · 14h ago"); `id`
+ * lets the row's link take it as its description.
  */
-export function ConversationStatusIcon({ job, id }: { job: StatusJob; id?: string }) {
+export function ConversationStatusIcon({
+  job,
+  since,
+  id,
+}: {
+  job: StatusJob;
+  /** When the conversation last moved; the label leaves the time out when unknown. */
+  since?: string | null;
+  id?: string;
+}) {
   const t = useT();
   const status = rowStatus(job);
-  const label = t(ROW_STATUS_KEYS[status]);
+  const state = t(ROW_STATUS_KEYS[status]);
+  const time = activityLabel(since, Date.now(), t, 'ago');
+  const label = time ? t('sidebar.statusAt', { state, time }) : state;
   if (status === 'running') {
     return (
       <span

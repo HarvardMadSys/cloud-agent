@@ -8,7 +8,8 @@ import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
-import { TaskRowMenu } from './TaskRowMenu';
+import { PinIcon, TaskRowMenu } from './TaskRowMenu';
+import { useRowLongPress } from './useRowLongPress';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -41,8 +42,10 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
   ) : null;
 }
 /**
- * Mouse actions reveal on hover; touch actions stay visible and easy to reach.
- * They are Pin, Archive and More; permanent deletion is in More's menu, never
+ * Mouse actions reveal on hover: Pin, Archive and More. In the narrow drawer
+ * and on a touch screen More alone shows, always and touch-sized, so the
+ * title keeps the row's width; its menu holds Pin and Archive there, and a
+ * long press on the row opens it. Permanent deletion is in More's menu, never
  * a row's own button. A disabled action is dimmed only where it shows: a bare
  * `disabled:opacity-60` outranks `opacity-0`, and drew a hidden action over
  * the row's title and time (an archived row's Archive, or Pin and Archive
@@ -50,10 +53,12 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
  */
 const ROW_ACTION =
   'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60';
+/** Pin and Archive leave the row where More alone shows. */
+const COMPACT_HIDDEN = 'max-md:hidden [@media(pointer:coarse)]:hidden';
 /**
  * At rest an unpinned desktop row gives the timestamp its own flex item, so
  * only reserve space for actions on hover or focus. Keep the narrower padding
- * scoped to fine pointers because touch actions are always visible.
+ * scoped to fine pointers because More always shows on touch.
  */
 const DESKTOP_REST_PADDING =
   'md:[@media(pointer:fine)]:pr-2 md:[@media(pointer:fine)]:group-hover:pr-24 md:[@media(pointer:fine)]:group-focus-within:pr-24';
@@ -103,6 +108,13 @@ export function TaskRow({
   const inProgress = conversationState === 'running' || conversationState === 'queued';
   const review = useSessionReview(job);
   const statusId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuDisabled = archiving === key || pinning === key;
+  const pinDisabled = menuDisabled || deleting === key;
+  const archiveDisabled = row.archived || pinDisabled;
+  const press = useRowLongPress(() => {
+    if (!menuDisabled) setMenuOpen(true);
+  });
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
@@ -111,6 +123,8 @@ export function TaskRow({
   // sitting in this corner, so it goes without.
   const activity = job.pinnedAt ? null : activityLabel(row.lastActivityAt, Date.now(), t);
   const endPadding = rowEndPadding(Boolean(job.pinnedAt));
+  const pin = () => onSetPinned(key, job.id, job.repo, !job.pinnedAt);
+  const archive = () => onArchive(key, job.id, jobIds);
   return (
     <div className="group relative" {...reorderProps}>
       <DropIndicator position={reorderProps?.['data-drop-position']} />
@@ -120,7 +134,10 @@ export function TaskRow({
         // it would fetch only the route tree: no data and none of the page's
         // JavaScript, for a request to the web server per row in view.
         prefetch={false}
-        onClick={() => onRead(row)}
+        {...press.handlers}
+        onClick={(event) => {
+          if (!press.claimClick(event)) onRead(row);
+        }}
         aria-label={
           flat
             ? `${job.title} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
@@ -130,7 +147,7 @@ export function TaskRow({
         aria-describedby={review ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
-        className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-lg py-1 pl-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-36 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:pr-36 ${endPadding} ${
+        className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-lg py-1 pl-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${endPadding} ${
           isActive
             ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80'
             : 'text-muted hover:bg-surface-hover hover:text-foreground'
@@ -145,7 +162,7 @@ export function TaskRow({
               !
             </span>
           ) : (
-            <ConversationStatusIcon job={job} id={statusId} />
+            <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">
@@ -184,36 +201,23 @@ export function TaskRow({
         aria-pressed={Boolean(job.pinnedAt)}
         aria-busy={pinning === key}
         title={job.pinnedAt ? t('sidebar.unpinTask') : t('sidebar.pinTask')}
-        disabled={pinning === key || archiving === key || deleting === key}
-        onClick={() => onSetPinned(key, job.id, job.repo, !job.pinnedAt)}
-        className={`${ROW_ACTION} right-[60px] max-md:right-[92px] [@media(pointer:coarse)]:right-[92px] ${
+        disabled={pinDisabled}
+        onClick={pin}
+        className={`${ROW_ACTION} right-[60px] ${COMPACT_HIDDEN} ${
           job.pinnedAt
             ? 'opacity-100 disabled:opacity-60'
             : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
         } ${pinning === key ? 'motion-safe:animate-pulse' : ''}`}
       >
-        <svg
-          className="h-3.5 w-3.5"
-          viewBox="0 0 24 24"
-          fill={job.pinnedAt ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        >
-          <path
-            d="m15 4 5 5-3.5 1.5-4 4L13 19l-1 1-3.5-4.5-4.5-3.5 1-1 4.5.5 4-4L15 4ZM5 19l4-4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <PinIcon filled={Boolean(job.pinnedAt)} />
       </button>
       <button
         type="button"
         aria-label={t('sidebar.archive', { title: job.title })}
         title={t('sidebar.archiveTask')}
-        disabled={row.archived || archiving === key || pinning === key || deleting === key}
-        onClick={() => onArchive(key, job.id, jobIds)}
-        className={`${ROW_ACTION} right-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-md:right-12 [@media(pointer:coarse)]:right-12`}
+        disabled={archiveDisabled}
+        onClick={archive}
+        className={`${ROW_ACTION} right-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 ${COMPACT_HIDDEN}`}
       >
         <svg
           className="h-4 w-4"
@@ -234,7 +238,14 @@ export function TaskRow({
         title={job.title}
         // Not held while its confirmation is open: that is modal, and focus
         // goes back here when it closes, which a disabled button cannot take.
-        disabled={archiving === key || pinning === key}
+        disabled={menuDisabled}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        pinned={Boolean(job.pinnedAt)}
+        pinDisabled={pinDisabled}
+        onPin={pin}
+        archiveDisabled={archiveDisabled}
+        onArchive={archive}
         onDelete={() => onDelete(row)}
         className={`${ROW_ACTION} right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`}
       />

@@ -21,10 +21,13 @@ receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
 Each row starts with an icon for the conversation's state: a spinner while it
-runs, a dot while it is queued, a check when its latest turn is done, a square
-when it was stopped and a red cross when it failed. The icon has a tooltip,
-and screen readers read the state as the row link's description
-(`ConversationStatusIcon.tsx`).
+runs, a clock while it is queued, a check when its latest turn is done, a stop
+button (a square in a ring) when it was stopped, a red cross when it failed
+and a dash when it is idle. No state is drawn as a plain dot or square, which
+would read as the unread dot. The icon's label names the state and when the
+conversation last moved, such as "Stopped · 14h ago". It shows as a tooltip
+when a mouse rests on the icon, and screen readers read it as the row link's
+description (`ConversationStatusIcon.tsx`).
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
 **Fold the task list when a run starts** (**My settings → Task list**, off by
@@ -54,8 +57,11 @@ and `true` elsewhere in that area (`app/(agents)/layout.tsx`).
 
 ### Deleting a conversation
 
-A row's actions are Pin, Archive and More. They appear on hover or focus, and
-always on a touch screen. Permanent deletion is only in More's menu, never a
+A row's actions are Pin, Archive and More. With a mouse they appear on hover
+or focus, in place of the row's time. On a touch screen and in the narrow
+drawer (below 768px) only More shows, always, so the title keeps the rest of
+the row; its menu then also holds Pin (or Unpin) and Archive, and a long press
+on the row opens it. Permanent deletion is only in More's menu, never a
 button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
