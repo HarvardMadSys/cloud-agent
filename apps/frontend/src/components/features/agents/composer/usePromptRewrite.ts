@@ -55,6 +55,8 @@ export function usePromptRewrite(source: RewriteSource) {
   const firstAnswer = useRef<HTMLTextAreaElement>(null);
   const restoreFocus = useRef(false);
   const active = pending || questions.length > 0;
+  const shown = useRef({ pending, questions, answers, error, appliedPrompt });
+  shown.current = { pending, questions, answers, error, appliedPrompt };
 
   const reportActivity = useCallback((next: boolean) => {
     if (reportedActivity.current === next) return;
@@ -66,10 +68,14 @@ export function usePromptRewrite(source: RewriteSource) {
     generation.current += 1;
     controller.current?.abort();
     controller.current = null;
-    setPending(false);
-    setQuestions([]);
-    setAnswers([]);
-    setError(null);
+    // Clear only what is set. Every keystroke runs this, and an update here
+    // would draw the composer a second time after each one (see
+    // `useComposerDraftValue`).
+    const now = shown.current;
+    if (now.pending) setPending(false);
+    if (now.questions.length) setQuestions([]);
+    if (now.answers.length) setAnswers([]);
+    if (now.error) setError(null);
     reportActivity(false);
   }, [reportActivity]);
 
@@ -77,7 +83,8 @@ export function usePromptRewrite(source: RewriteSource) {
   // with an older response.
   useEffect(() => {
     reset();
-    setAppliedPrompt((previous) => (previous === value ? previous : null));
+    const applied = shown.current.appliedPrompt;
+    if (applied !== null && applied !== value) setAppliedPrompt(null);
   }, [value, model, connectionId, hidden, reset]);
 
   useEffect(

@@ -3,10 +3,12 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
   type Dispatch,
+  type MutableRefObject,
   type SetStateAction,
 } from 'react';
 
@@ -144,10 +146,58 @@ export function useComposerDraft(options: ComposerDraftOptions) {
   return { value, setValue, capture, acknowledge };
 }
 
-/** The draft's current text, for the component that draws it. */
+/**
+ * The draft's current text, for the component that draws it.
+ *
+ * Each keystroke draws that component once, and nothing it runs after a
+ * keystroke may set state again unless something changed. React counts a
+ * commit that leaves another update waiting as a nested update and, after 50
+ * in a row, refuses the next update with error #185 ("Maximum update depth
+ * exceeded"). The React that Next.js ships with the app counts default
+ * priority updates too, so effects that set state on every keystroke made
+ * such a chain while a turn streamed, and the keystroke React refused
+ * vanished from the box.
+ */
 export function useComposerDraftValue(draft: ComposerDraftStore): string {
   // Each change replaces the snapshot, so a new one is exactly a change.
   return useSyncExternalStore(draft.subscribe, draft.capture, draft.capture).value;
+}
+
+/**
+ * A ref that binds a text box to the draft, with the box holding the text
+ * while the owner types; `forward` also receives the box.
+ *
+ * The box is not given a controlled `value`. After each input event React sets
+ * a controlled box back to the value it last drew, so a keystroke it did not
+ * draw was erased and the next one typed after it. Here the box keeps what was
+ * typed and its `onChange` writes it to the draft. Only a change made elsewhere,
+ * such as a send, a rewrite, a command, or a draft restored or cleared, is
+ * written into the box, when the draft changes.
+ */
+export function useDraftTextBox(
+  draft: ComposerDraftStore,
+  forward?: MutableRefObject<HTMLTextAreaElement | null>,
+): (element: HTMLTextAreaElement | null) => void {
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  const show = useCallback(() => {
+    const element = box.current;
+    const { value } = draft.capture();
+    // Typing leaves the two equal, so this never touches a box being typed
+    // in, or text an input method is still composing.
+    if (element && element.value !== value) element.value = value;
+  }, [draft]);
+  useLayoutEffect(() => {
+    show();
+    return draft.subscribe(show);
+  }, [draft, show]);
+  return useCallback(
+    (element: HTMLTextAreaElement | null) => {
+      box.current = element;
+      if (forward) forward.current = element;
+      show();
+    },
+    [forward, show],
+  );
 }
 
 /**
