@@ -129,12 +129,12 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   render(<AgentsSidebar />);
   await screen.findByText('Task a');
   chooseDelete('Task a');
-  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this session?' });
-  expect(within(dialog).getByText(/view or restore this session,/)).toBeVisible();
-  expect(within(dialog).getByText('Session: Task a')).toBeVisible();
+  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
+  expect(within(dialog).getByText(/view or restore this task,/)).toBeVisible();
+  expect(within(dialog).getByText('Task: Task a')).toBeVisible();
   // Nothing is sent before the owner confirms.
   expect(api.deleteSessions).not.toHaveBeenCalled();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(api.deleteSessions).toHaveBeenCalledWith(['thread-a']);
   await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
@@ -145,7 +145,7 @@ it('sends nothing when the confirmation is cancelled, and gives focus back to Mo
   render(<AgentsSidebar />);
   await screen.findByText('Task a');
   const more = chooseDelete('Task a');
-  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this session?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -162,7 +162,7 @@ it('keeps the confirmation open with the reason when deletion is refused', async
   await screen.findByText('Task a');
   chooseDelete('Task a');
   const dialog = await screen.findByRole('dialog');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
   expect(await within(dialog).findByRole('alert')).toHaveTextContent('being forked');
   expect(screen.getByText('Task a')).toBeInTheDocument();
 });
@@ -185,7 +185,7 @@ it('keeps the arrow keys in a search result’s menu, away from the result list'
   fireEvent.keyDown(remove, { key: 'ArrowDown' });
   expect(remove).toHaveFocus();
   fireEvent.click(remove);
-  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this session?' });
-  expect(within(dialog).getByText('Session: Task a')).toBeVisible();
+  const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
+  expect(within(dialog).getByText('Task: Task a')).toBeVisible();
   expect(api.deleteSessions).not.toHaveBeenCalled();
 });

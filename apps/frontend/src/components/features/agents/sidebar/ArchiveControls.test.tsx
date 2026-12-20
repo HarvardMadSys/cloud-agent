@@ -12,7 +12,7 @@ function dialog(count: number, { skipped = 0, titles = [] as string[] } = {}) {
     <ArchiveDeleteDialog
       count={count}
       skipped={skipped}
-      scope="Session: Task a"
+      scope="Task: Task a"
       titles={titles}
       busy={false}
       limitExceeded={false}
@@ -32,31 +32,31 @@ afterEach(() => {
 describe('ArchiveDeleteDialog', () => {
   it('speaks of the one session it deletes, and of several in the plural', () => {
     render(dialog(1));
-    const one = screen.getByRole('dialog', { name: 'Permanently delete this session?' });
-    expect(one).toHaveTextContent('restore this session,');
-    expect(one).not.toHaveTextContent('these sessions');
+    const one = screen.getByRole('dialog', { name: 'Permanently delete this task?' });
+    expect(one).toHaveTextContent('restore this task,');
+    expect(one).not.toHaveTextContent('these tasks');
     cleanup();
     render(dialog(2));
-    const two = screen.getByRole('dialog', { name: 'Permanently delete 2 sessions?' });
-    expect(two).toHaveTextContent('restore these sessions,');
+    const two = screen.getByRole('dialog', { name: 'Permanently delete 2 tasks?' });
+    expect(two).toHaveTextContent('restore these tasks,');
   });
 
   it('says so in Chinese too', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(<LocaleProvider>{dialog(1)}</LocaleProvider>);
-    const one = await screen.findByRole('dialog', { name: '永久删除这个会话？' });
-    expect(one).toHaveTextContent('恢复这个会话，');
-    expect(one).not.toHaveTextContent('这些会话');
+    const one = await screen.findByRole('dialog', { name: '永久删除这个任务？' });
+    expect(one).toHaveTextContent('恢复这个任务，');
+    expect(one).not.toHaveTextContent('这些任务');
   });
 
   it('counts one session preparing a fork, and one more unlisted, in the singular', () => {
     const listed = ['Task a', 'Task b'];
     render(dialog(3, { skipped: 1, titles: listed }));
-    expect(screen.getByText('1 session preparing a fork is excluded.')).toBeInTheDocument();
-    expect(screen.getByText('And 1 more session')).toBeInTheDocument();
+    expect(screen.getByText('1 task preparing a fork is excluded.')).toBeInTheDocument();
+    expect(screen.getByText('And 1 more task')).toBeInTheDocument();
     cleanup();
     render(dialog(4, { skipped: 2, titles: listed }));
-    expect(screen.getByText('2 sessions preparing a fork are excluded.')).toBeInTheDocument();
-    expect(screen.getByText('And 2 more sessions')).toBeInTheDocument();
+    expect(screen.getByText('2 tasks preparing a fork are excluded.')).toBeInTheDocument();
+    expect(screen.getByText('And 2 more tasks')).toBeInTheDocument();
   });
 });

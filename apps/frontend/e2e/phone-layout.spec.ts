@@ -116,7 +116,7 @@ test.describe('on a phone', () => {
     expect(menu.x).toBeGreaterThanOrEqual(0);
     expect(menu.x + menu.width).toBeLessThanOrEqual(320);
     await remove.tap();
-    const dialog = page.getByRole('dialog', { name: 'Permanently delete this session?' });
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(dialog).toBeHidden();
@@ -217,7 +217,7 @@ test('a desktop row’s More menu opens over the page and is used from the keybo
   await page.keyboard.press('ArrowDown');
   await expect(remove).toBeFocused();
   await remove.click();
-  const dialog = page.getByRole('dialog', { name: 'Permanently delete this session?' });
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
