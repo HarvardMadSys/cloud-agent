@@ -11,8 +11,9 @@ import { NEW_TASK_PROMPT_ID } from '../firstRun';
 import { KeptModelsNotice } from './KeptModelsNotice';
 
 // Not now takes the whole line away, and a browser gives the focus it had to
-// the page: the new-task box takes it. Adding a model, and where focus goes
-// after an Add, is Settings → Models' (`ModelConnectionCard.focus.test.tsx`).
+// the page: the new-task box takes it. Where focus goes in the list the line
+// opens is `NewModelsPopover.test.tsx`'s; in Settings → Models it is
+// `ModelConnectionCard.focus.test.tsx`'s.
 
 vi.mock('@/lib/api/modelConnections', () => ({
   listKeptModels: vi.fn(),
@@ -52,7 +53,7 @@ it('gives focus to the new-task box once Not now sets the models aside and the l
   const notNow = await screen.findByRole('button', { name: 'Not now' });
   act(() => notNow.focus());
   fireEvent.click(notNow);
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
   expect(screen.getByRole('textbox', { name: 'New task' })).toHaveFocus();
 });
 
@@ -63,6 +64,6 @@ it('leaves focus where it is when the line did not have it', async () => {
   act(() => elsewhere.focus());
   // A click that does not move focus, as Safari's on a button does not.
   fireEvent.click(notNow);
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
   expect(elsewhere).toHaveFocus();
 });

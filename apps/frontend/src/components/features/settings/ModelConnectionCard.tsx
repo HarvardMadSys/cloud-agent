@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type Ref } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { useT } from '@/components/providers';
 import {
   addConnectionModel,
@@ -16,9 +16,11 @@ import {
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
-import { ModelStatusList } from './ModelStatusList';
+import { ConnectionMoreMenu } from './ConnectionMoreMenu';
+import { ModelEffortList, ModelStatusList } from './ModelStatusList';
 import { nearby, OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
+import { ChevronIcon } from './icons';
 
 // While an action on the card runs, its buttons are marked aria-disabled, not
 // disabled: a browser takes focus from a disabled button, and one of them was
@@ -26,17 +28,18 @@ import type { Operate } from './connectionOps';
 const buttonClass =
   'ui-button ui-button-secondary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 /**
- * Delete cannot be undone, so it is drawn apart from the card's other actions
- * and in the error colour, and so is the Confirm that sends it. Not
- * `ui-button-secondary`: its hover turns the text back to the ordinary colour.
+ * Delete cannot be undone, so it is in the More menu, in the error colour
+ * (`ConnectionMoreMenu`), and so is the Confirm that sends it.
  */
-const deleteClass =
-  'ui-button min-h-11 border border-status-error/40 bg-surface-raised text-status-error shadow-xs hover:bg-status-error/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-surface-raised';
 const confirmDeleteClass =
   'ui-button ui-button-danger min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-/** The card's actions in order. A control's `data-focus` is `<connection id>:<control>`. */
-const ACTIONS = ['edit', 'toggle', 'refresh', 'delete'];
+/**
+ * The card's actions in order, as always shown. A control's `data-focus` is
+ * `<connection id>:<control>`; Refresh reasoning levels is `refresh`, under
+ * Details.
+ */
+const ACTIONS = ['edit', 'toggle', 'more'];
 const focusName = (id: string, control: string) => `${id}:${control}`;
 /** An offered model's Add, as a control of the card. */
 const addControl = (model: string) => `add:${model}`;
@@ -111,11 +114,13 @@ function CardOffer({
   shown,
   add,
   disabled,
+  isNew,
 }: {
   offer?: KeptModelOffer;
   shown: boolean;
   add: (model: string) => Promise<ModelConnection | undefined>;
   disabled: boolean;
+  isNew?: (model: string) => boolean;
 }) {
   if (!offer || !shown) return null;
   return (
@@ -123,8 +128,56 @@ function CardOffer({
       offer={offer}
       add={add}
       disabled={disabled}
+      isNew={isNew}
       focusName={(model) => focusName(offer.connection_id, addControl(model))}
     />
+  );
+}
+
+/**
+ * What most owners need not read, behind Details and closed until opened:
+ * each model's reasoning levels for each agent, and `refresh`, which reads
+ * them again. The page keeps whether it is open, since it draws the card
+ * anew for each version of the connection, a refresh's answer included.
+ */
+function CardDetails({
+  statuses,
+  open,
+  onToggle,
+  refresh,
+}: {
+  statuses: ModelConnection['model_status'];
+  open: boolean;
+  onToggle: () => void;
+  refresh: ReactNode;
+}) {
+  const t = useT();
+  const id = useId();
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        id={`${id}-toggle`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+        className="ui-focus-ring -mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted hover:bg-surface-hover hover:text-foreground"
+      >
+        <ChevronIcon
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
+        />
+        {t('connections.details')}
+      </button>
+      {/* Drawn only while open, so a closed card lists each model once. */}
+      <div id={id} role="group" aria-labelledby={`${id}-toggle`} hidden={!open}>
+        {open ? (
+          <>
+            <ModelEffortList statuses={statuses} />
+            <div className="mt-2">{refresh}</div>
+          </>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -134,6 +187,9 @@ export function ModelConnectionCard({
   operate,
   refreshed,
   offer,
+  isNew,
+  details,
+  onDetails,
   editRef,
   onEdit,
   onChange,
@@ -148,6 +204,11 @@ export function ModelConnectionCard({
   refreshed?: Refreshed | null;
   /** Models the provider keeps for this service that this connection could add. */
   offer?: KeptModelOffer;
+  /** Whether an offered model is new (`newModels`), which marks it New. */
+  isNew?: (model: string) => boolean;
+  /** Whether Details is open, kept by the page through each new drawing of the card. */
+  details: boolean;
+  onDetails: (open: boolean) => void;
   /** Edit, which the page gives focus back to when the form it opened closes. */
   editRef?: Ref<HTMLButtonElement>;
   onEdit: () => void;
@@ -238,8 +299,22 @@ export function ModelConnectionCard({
   function cancel() {
     if (busy) return;
     setConfirm(null);
-    onRefocus(confirm === 'delete' ? 'delete' : 'toggle');
+    onRefocus(confirm === 'delete' ? 'more' : 'toggle');
   }
+
+  const refresh = (
+    <button
+      type="button"
+      data-focus={focusName(connection.id, 'refresh')}
+      className={buttonClass}
+      disabled={!available}
+      aria-disabled={busy}
+      title={t('connections.refreshEffortsHint')}
+      onClick={() => void run(refreshEfforts, refreshFailure)}
+    >
+      {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
+    </button>
+  );
 
   return (
     <article className="min-w-0 rounded-xl border border-border p-4" aria-label={connection.name}>
@@ -283,38 +358,27 @@ export function ModelConnectionCard({
           >
             {t(connection.enabled ? 'connections.disable' : 'connections.enable')}
           </button>
-          <button
-            type="button"
-            data-focus={focusName(connection.id, 'refresh')}
-            className={buttonClass}
-            disabled={!available}
-            aria-disabled={busy}
-            title={t('connections.refreshEffortsHint')}
-            onClick={() => void run(refreshEfforts, refreshFailure)}
-          >
-            {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
-          </button>
-          <div className="sm:ml-1 sm:border-l sm:border-border sm:pl-3">
-            <button
-              type="button"
-              data-focus={focusName(connection.id, 'delete')}
-              className={deleteClass}
-              aria-disabled={busy}
-              onClick={() => {
-                if (!busy) setConfirm('delete');
-              }}
-            >
-              {t('connections.delete')}
-            </button>
-          </div>
+          <ConnectionMoreMenu
+            name={connection.name}
+            focus={focusName(connection.id, 'more')}
+            busy={busy}
+            onDelete={() => setConfirm('delete')}
+          />
         </div>
       </div>
-      <ModelStatusList statuses={connection.model_status} />
+      <ModelStatusList statuses={connection.model_status} efforts={false} />
       <CardOffer
         offer={offer}
         shown={available && connection.enabled}
         add={addOffered}
         disabled={busy}
+        isNew={isNew}
+      />
+      <CardDetails
+        statuses={connection.model_status}
+        open={details}
+        onToggle={() => onDetails(!details)}
+        refresh={refresh}
       />
       {confirm ? (
         <div

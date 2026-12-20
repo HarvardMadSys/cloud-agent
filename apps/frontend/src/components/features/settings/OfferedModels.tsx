@@ -46,25 +46,86 @@ export function nearby(models: readonly string[], model: string): string[] {
   return [...models.slice(at + 1), ...models.slice(0, Math.max(at, 0)).reverse()];
 }
 
+/** One offered model: its id, New where it is one, and the button that adds it. */
+function OfferedRow({
+  model,
+  fresh,
+  adding,
+  disabled,
+  focus,
+  onAdd,
+}: {
+  model: string;
+  fresh: boolean;
+  /** The model being added, if any. */
+  adding: string | null;
+  disabled: boolean;
+  focus?: string;
+  onAdd: () => void;
+}) {
+  const t = useT();
+  const busy = adding === model;
+  return (
+    <li className="flex min-w-0 items-center gap-2 py-1.5">
+      <span className="min-w-0 break-all font-mono text-[13px]">{model}</span>
+      {fresh ? (
+        <span className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+          {t('connections.kept.new')}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        data-focus={focus}
+        // The row shows the model; the button's name says which it adds.
+        aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
+        className="ui-button ui-button-secondary ml-auto min-h-11 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        disabled={disabled}
+        // Waiting, not disabled, while one is added: a browser takes focus
+        // from a disabled button, and one of these was just pressed. A press
+        // then adds nothing.
+        aria-disabled={adding !== null}
+        onClick={onAdd}
+      >
+        {t(busy ? 'connections.kept.addingShort' : 'connections.kept.addShort')}
+      </button>
+    </li>
+  );
+}
+
 /**
  * The models one connection could add from what its provider keeps for this
- * service, each with a button that adds it. Adding verifies that one model
- * with the connection's saved key, which uses one hourly check and can take a
- * minute; nothing is added without the click. `add` answers the connection as
- * saved, or nothing when the answer was overtaken by another change.
+ * service, each on a row with a button that adds it, and what adding costs.
+ * Adding verifies that one model with the connection's saved key, which uses
+ * one hourly check and can take a minute; nothing is added without the click.
+ * `add` answers the connection as saved, or nothing when the answer was
+ * overtaken by another change. The group is marked for the Models page's
+ * landing (`useNewModelsLanding`), as new where it holds a new model.
  */
 export function OfferedModels({
   offer,
   add,
   onAdded,
   disabled = false,
+  heading,
+  isNew,
+  className = 'mt-3',
   focusName,
 }: {
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
   onAdded?: (connection: ModelConnection | undefined, model: string) => void;
   disabled?: boolean;
-  /** Names each model's Add (`data-focus`), for focus to go to once the card is drawn anew. */
+  /**
+   * The group's title. Left out, it says the models are also available on
+   * the connection, as under a connection's own models in Settings → Models.
+   * `null` shows none, for a list whose own title says what these are; the
+   * connection's name still names the group for assistive technology.
+   */
+  heading?: string | null;
+  /** Whether a model is new (`newModels`), which marks it New. */
+  isNew?: (model: string) => boolean;
+  className?: string;
+  /** Names each model's Add (`data-focus`), for focus to go to once it is drawn anew. */
   focusName?: (model: string) => string;
 }) {
   const t = useT();
@@ -96,30 +157,30 @@ export function OfferedModels({
     }
   }
 
-  const title = t('connections.kept.title', { name: offer.connection_name });
+  const title =
+    heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
   return (
-    <div role="group" aria-label={title} className="mt-3 min-w-0 space-y-2">
-      <p className="text-sm font-medium">{title}</p>
+    <div
+      role="group"
+      aria-label={title ?? offer.connection_name}
+      data-offered-models={models.some((model) => isNew?.(model)) ? 'new' : ''}
+      className={`${className} min-w-0 space-y-2`}
+    >
+      {title ? <p className="text-sm font-medium">{title}</p> : null}
       <p className="text-xs leading-5 text-muted">
         {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
       </p>
-      <ul className="flex flex-wrap gap-2">
+      <ul className="divide-y divide-border">
         {models.map((model) => (
-          <li key={model} className="min-w-0">
-            <button
-              type="button"
-              data-focus={focusName?.(model)}
-              className="ui-button ui-button-secondary min-h-11 max-w-full whitespace-normal break-all aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              disabled={disabled || full}
-              // Waiting, not disabled, while one is added: a browser takes focus
-              // from a disabled button, and one of these was just pressed. A
-              // press then adds nothing.
-              aria-disabled={adding !== null}
-              onClick={() => void addOne(model)}
-            >
-              {t(adding === model ? 'connections.kept.adding' : 'connections.kept.add', { model })}
-            </button>
-          </li>
+          <OfferedRow
+            key={model}
+            model={model}
+            fresh={Boolean(isNew?.(model))}
+            adding={adding}
+            disabled={disabled || full}
+            focus={focusName?.(model)}
+            onAdd={() => void addOne(model)}
+          />
         ))}
       </ul>
       {adding ? (

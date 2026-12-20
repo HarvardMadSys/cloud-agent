@@ -84,6 +84,8 @@ export const modelConnectionsEn = {
   'connections.enable': 'Enable',
   'connections.disable': 'Disable',
   'connections.delete': 'Delete',
+  'connections.more': 'More actions for {name}',
+  'connections.details': 'Details',
   'connections.confirmDelete':
     'Delete {name}? Tasks using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
   'connections.confirmDisable':
@@ -150,10 +152,14 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
-  // The one line under the new-task composer; the models wait in Settings → Models.
+  // The one line under the new-task composer, which opens a list of the new
+  // models with an Add for each; Settings → Models offers them too.
   'connections.kept.chipOne': '1 new model available',
   'connections.kept.chip': '{count} new models available',
   'connections.kept.review': 'Review',
+  'connections.kept.listTitle': 'New models',
+  'connections.kept.settings': 'Open Settings → Models',
+  'connections.kept.new': 'New',
   'connections.kept.title': 'Also available on {name}',
   'connections.kept.hint':
     'Your provider keeps these models for this service. Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
@@ -161,6 +167,8 @@ export const modelConnectionsEn = {
     'This connection lists as many models as it can. Remove one to add another.',
   'connections.kept.add': 'Add {model}',
   'connections.kept.adding': 'Adding {model}…',
+  'connections.kept.addShort': 'Add',
+  'connections.kept.addingShort': 'Adding…',
   'connections.kept.verifying': 'Checking {model} with your key. This can take a minute.',
   'connections.kept.unusable': '{model} could not be verified for any agent, so it was not added.',
   'connections.kept.limited':

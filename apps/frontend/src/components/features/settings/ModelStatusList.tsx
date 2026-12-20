@@ -73,18 +73,22 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
  * Each saved model, the agents it works with and the reasoning levels each is
  * offered, the same the composer offers. Every saved model was verified before
  * it was saved; which APIs the provider offers, and how each agent reaches it,
- * are the platform's concern and are not shown here.
+ * are the platform's concern and are not shown here. Without `efforts` the
+ * levels are left out, for a page that shows them on request
+ * (`ModelEffortList`).
  */
 export function ModelStatusList({
   statuses,
   detail,
   notUsable,
+  efforts = true,
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
   detail?: (model: string) => string | null;
   /** What a model no agent can use says, in place of the owner's own advice. */
   notUsable?: string;
+  efforts?: boolean;
 }) {
   const t = useT();
   return (
@@ -97,16 +101,45 @@ export function ModelStatusList({
               ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
               : (notUsable ?? t('connections.notUsable'))}
           </p>
-          {effortLines(status, t).map((line) => (
-            <p key={line} className="text-xs text-muted">
-              {line}
-            </p>
-          ))}
+          {efforts ? <EffortLines status={status} /> : null}
           {detail?.(status.model) ? (
             <p className="text-xs text-muted">{detail(status.model)}</p>
           ) : null}
         </li>
       ))}
+    </ul>
+  );
+}
+
+function EffortLines({ status }: { status: ModelStatus }) {
+  const t = useT();
+  return (
+    <>
+      {effortLines(status, t).map((line) => (
+        <p key={line} className="text-xs text-muted">
+          {line}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Each model's reasoning levels alone, as `ModelStatusList` gives them: for a
+ * page that lists the models and shows their levels on request. A model no
+ * agent can use is offered none, and is left out.
+ */
+export function ModelEffortList({ statuses }: { statuses: ModelStatus[] }) {
+  return (
+    <ul className="divide-y divide-border">
+      {statuses
+        .filter((status) => status.runtimes.length > 0)
+        .map((status) => (
+          <li key={status.model} className="py-2">
+            <p className="break-all font-mono text-[13px]">{status.model}</p>
+            <EffortLines status={status} />
+          </li>
+        ))}
     </ul>
   );
 }
