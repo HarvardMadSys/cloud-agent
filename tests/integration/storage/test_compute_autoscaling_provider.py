@@ -56,7 +56,8 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
     saved = await repo.update_cloudlab_autoscaling(
         expected_revision=0,
         policy=_policy(),
-        profile_snapshots={"route-a": {"id": "route-a"}},
+        # A path the profile carries was chosen for another machine.
+        profile_snapshots={"route-a": {"id": "route-a", "sandbox_storage_path": "/mydata"}},
         requested_by="admin",
     )
     assert saved["policy"]["provider_id"] == "chameleon"

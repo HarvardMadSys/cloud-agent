@@ -556,12 +556,13 @@ class AutoscalingMixin(ComputeRepositoryBase):
             if reservation is None:
                 raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE)
             profile = load_json(reservation["profile_snapshot"]) or {}
-            # The policy's path wins, then the profile's; else a node its
-            # provider prepares keeps sandboxes at the path it prepared.
+            # The policy's path wins. Else a node its provider prepares keeps
+            # sandboxes at the path it prepared, as in Add server: a path the
+            # profile carries was chosen for another machine.
             storage_path = (
                 policy.get("sandbox_storage_path")
-                or profile.get("sandbox_storage_path")
                 or provisioned_storage_path(policy.get("provider_id", "cloudlab"))
+                or profile.get("sandbox_storage_path")
             )
             if storage_path is not None:
                 profile["sandbox_storage_path"] = storage_path

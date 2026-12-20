@@ -168,7 +168,7 @@ _STORAGE_MOUNT = (
     "set -e\n"
     f"d={CHAMELEON_SANDBOX_STORAGE_PATH}\n"
     'mkdir -p "$d"\n'
-    'if ! grep -qsx "$d $d none bind 0 0" /etc/fstab; then\n'
+    'if ! grep -qFsx "$d $d none bind 0 0" /etc/fstab; then\n'
     '  if [ -s /etc/fstab ] && [ -n "$(tail -c 1 /etc/fstab)" ]; then echo >> /etc/fstab; fi\n'
     '  echo "$d $d none bind 0 0" >> /etc/fstab\n'
     "fi\n"
