@@ -95,7 +95,7 @@ function PickerOption({
         {/* A space, so the two lines read as two phrases in the row's text. */}
         {note ? ' ' : null}
         {note ? (
-          <span id={`${rowId}-note`} className="block text-[11px] leading-4 text-muted">
+          <span id={`${rowId}-note`} className="block text-[12px] leading-4 text-muted">
             {note}
           </span>
         ) : null}
@@ -105,7 +105,7 @@ function PickerOption({
       {tag ? (
         <span
           id={`${rowId}-tag`}
-          className="shrink-0 rounded-full bg-accent-subtle px-1.5 py-px text-[11px] font-medium leading-4 text-accent"
+          className="shrink-0 rounded-full bg-accent-subtle px-1.5 py-px text-[12px] font-medium leading-4 text-accent"
         >
           {tag}
         </span>
@@ -148,7 +148,7 @@ export function PickerOptions(props: OptionsProps) {
               <p
                 id={`${headingId}-note`}
                 role="presentation"
-                className="px-2.5 pb-1 text-[11px] leading-4 text-muted"
+                className="px-2.5 pb-1 text-[12px] leading-4 text-muted"
               >
                 {note}
               </p>

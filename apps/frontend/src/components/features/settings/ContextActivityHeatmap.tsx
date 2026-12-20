@@ -104,7 +104,7 @@ export function ContextActivityHeatmap({
           <div key={week.start} className="flex shrink-0 flex-col gap-1">
             {/* As wide as a cell: a month's name runs over the next columns. */}
             <span aria-hidden="true" className="relative h-3 w-3.5">
-              <span className="absolute left-0 top-0 whitespace-nowrap text-[10px] leading-3 text-muted">
+              <span className="absolute left-0 top-0 whitespace-nowrap text-[12px] leading-3 text-muted">
                 {monthLabel(week, view.weeks[index - 1], view.weeks[index + 1], locale)}
               </span>
             </span>
@@ -121,7 +121,7 @@ export function ContextActivityHeatmap({
         ))}
       </div>
       {tip ? <CellTip tip={tip} /> : null}
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
         <span className="flex items-center gap-1" aria-hidden="true">
           {t('contextInsights.heatmap.less')}
           {LEVEL_CLASS.map((className) => (
@@ -141,7 +141,7 @@ export function ContextActivityHeatmap({
               type="button"
               disabled={view.page >= view.pages - 1}
               onClick={() => setPage(view.page + 1)}
-              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[11px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[12px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             >
               {t('contextInsights.heatmap.earlier')}
             </button>
@@ -149,7 +149,7 @@ export function ContextActivityHeatmap({
               type="button"
               disabled={view.page === 0}
               onClick={() => setPage(view.page - 1)}
-              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[11px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[12px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             >
               {t('contextInsights.heatmap.later')}
             </button>
@@ -177,7 +177,7 @@ function WeekdayLabels() {
   const { locale } = useLocale();
   const format = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
   return (
-    <div aria-hidden="true" className="flex shrink-0 flex-col gap-1 pr-1 text-[10px] text-muted">
+    <div aria-hidden="true" className="flex shrink-0 flex-col gap-1 pr-1 text-[12px] text-muted">
       <span className="h-3" />
       {WEEK_OF.map((day, index) => (
         <span key={day} className={`${CELL} flex items-center whitespace-nowrap leading-none`}>
@@ -275,7 +275,7 @@ function CellTip({ tip }: { tip: Tip }) {
     <span
       role="tooltip"
       style={{ left: tip.left, top: tip.top, transform: 'translate(-50%, -100%)' }}
-      className="pointer-events-none fixed z-30 mb-1.5 w-max max-w-[14rem] rounded-lg bg-foreground px-2.5 py-1.5 text-left text-[11px] leading-tight text-surface shadow-lg"
+      className="pointer-events-none fixed z-30 mb-1.5 w-max max-w-[14rem] rounded-lg bg-foreground px-2.5 py-1.5 text-left text-[12px] leading-tight text-surface shadow-lg"
     >
       <span className="block font-medium">{date}</span>
       <span className="block tabular-nums">{amount}</span>

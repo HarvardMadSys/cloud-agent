@@ -94,7 +94,7 @@ export function AdvancedSettings({
           {count} {count === 1 ? 'setting' : 'settings'}
         </span>
         {pending && (
-          <span className="ml-auto rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">
+          <span className="ml-auto rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent">
             Unsaved changes
           </span>
         )}

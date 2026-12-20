@@ -104,9 +104,7 @@ export function Donut({
           {centerTop}
         </b>
         {centerSub !== undefined ? (
-          <span className="text-muted" style={{ fontSize: Math.max(9, Math.round(SIZE * 0.1)) }}>
-            {centerSub}
-          </span>
+          <span className="text-[12px] text-muted">{centerSub}</span>
         ) : null}
       </div>
     </div>

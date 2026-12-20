@@ -68,7 +68,7 @@ export function SandboxAsleepNote({ job, id }: { job: AgentJob; id: string }) {
   const t = useT();
   if (job.archivedAt || !sandboxAsleep(job)) return null;
   return (
-    <p id={id} className="mb-2 px-1 text-[11px] leading-4 text-muted">
+    <p id={id} className="mb-2 px-1 text-[12px] leading-4 text-muted">
       {t('composer.sandboxAsleep')}
     </p>
   );

@@ -78,7 +78,7 @@ function waiting(account: AccountEntry): boolean {
 function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${PILLS[tone].pill}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${PILLS[tone].pill}`}
     >
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${PILLS[tone].dot}`} />
       {children}
@@ -179,7 +179,7 @@ function Identity({
             </span>
           )}
           {account.is_admin && (
-            <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-surface">
+            <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
               {t('adminAccounts.adminBadge')}
             </span>
           )}
@@ -221,7 +221,7 @@ function Access({
           aria-controls={open ? controls : undefined}
           aria-label={t('adminAccounts.reviewOf', { label: accountLabel(account, t) })}
           onClick={onToggle}
-          className="ui-focus-ring rounded-md border border-border-strong bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-surface-hover"
+          className="ui-focus-ring rounded-md border border-border-strong bg-surface px-2 py-0.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-surface-hover"
         >
           {t('adminAccounts.review')}
         </button>
@@ -364,13 +364,13 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
     <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
       {facts.map(([label, value]) => (
         <div key={label} className="min-w-0">
-          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
+          <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
           <dd className="mt-0.5 break-words text-foreground">{value}</dd>
         </div>
       ))}
       {notes.map(([label, value]) => (
         <div key={label} className="min-w-0 sm:col-span-2 lg:col-span-3">
-          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
+          <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
           <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">{value}</dd>
         </div>
       ))}
@@ -395,7 +395,7 @@ export function UserTable({
 }) {
   const t = useT();
   const head =
-    'whitespace-nowrap px-2.5 py-2 text-left text-[11px] font-medium uppercase tracking-wide';
+    'whitespace-nowrap px-2.5 py-2 text-left text-[12px] font-medium uppercase tracking-wide';
   return (
     // `container-type` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be

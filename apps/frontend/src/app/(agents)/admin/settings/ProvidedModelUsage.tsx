@@ -24,7 +24,7 @@ function CountCell({ value, note }: { value: number; note?: string }) {
       {countText(value)}
       {/* A space, so the two lines read as two phrases when read as one. */}
       {note ? ' ' : null}
-      {note ? <span className="block text-[11px] leading-4 text-muted">{note}</span> : null}
+      {note ? <span className="block text-[12px] leading-4 text-muted">{note}</span> : null}
     </td>
   );
 }

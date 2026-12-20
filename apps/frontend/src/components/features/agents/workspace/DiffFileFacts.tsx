@@ -32,7 +32,7 @@ export function DiffFileFacts({ facts, empty }: { facts: DiffFileFact[]; empty: 
   const binary = facts.some((fact) => fact.kind === 'binary');
   return (
     <div
-      className={`flex flex-wrap items-center gap-1.5 px-4 py-2 text-[11px] ${empty ? '' : 'border-b border-border'}`}
+      className={`flex flex-wrap items-center gap-1.5 px-4 py-2 text-[12px] ${empty ? '' : 'border-b border-border'}`}
     >
       {facts.map((fact) => (
         <span

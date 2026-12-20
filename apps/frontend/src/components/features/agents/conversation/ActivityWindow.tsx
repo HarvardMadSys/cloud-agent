@@ -72,7 +72,7 @@ export function ActivityWindow({
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             {t('activityWindow.title')}
           </h2>
-          <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="mt-0.5 text-[12px] text-gray-500 dark:text-gray-400">
             {t('turnNavigation.turn', { turn: turnNo })}
             {attemptNo > 0 ? ` · ${t('turnNavigation.attempt', { attempt: attemptNo })}` : ''}
           </p>
@@ -149,7 +149,7 @@ export function ActivityWindow({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 {t('activityWindow.subagents')}
               </h3>
-              <span className="text-[11px] tabular-nums text-muted">
+              <span className="text-[12px] tabular-nums text-muted">
                 {overview.subagents.length}
               </span>
             </div>
@@ -171,7 +171,7 @@ export function ActivityWindow({
                     }`}
                   >
                     {open ? (
-                      <span className="absolute right-3 top-3 text-[11px] font-medium text-crimson dark:text-crimson-light">
+                      <span className="absolute right-3 top-3 text-[12px] font-medium text-crimson dark:text-crimson-light">
                         {t('activityWindow.current')}
                       </span>
                     ) : (
@@ -198,7 +198,7 @@ export function ActivityWindow({
                     {agent.reply ? (
                       <DelegationReplyDetails reply={agent.reply} />
                     ) : agent.activity.states.length === 0 ? (
-                      <p className="text-[11px] text-muted">
+                      <p className="text-[12px] text-muted">
                         {t('activityWindow.stateNotRecorded')}
                       </p>
                     ) : null}

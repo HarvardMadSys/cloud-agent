@@ -9,7 +9,7 @@ export function AdminPageHeader({
 }) {
   return (
     <header>
-      <h1 lang="en" className="text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+      <h1 lang="en" className="text-[12px] font-semibold uppercase tracking-[0.12em] text-accent">
         Admin
       </h1>
       <p className="mt-0.5 text-xl font-semibold tracking-[-0.015em] text-foreground">{section}</p>

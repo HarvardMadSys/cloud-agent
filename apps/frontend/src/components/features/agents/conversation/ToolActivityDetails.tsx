@@ -77,7 +77,7 @@ export function Status({ value }: { value?: string }) {
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
           : 'bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400';
   return (
-    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${tone}`}>
+    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[12px] ${tone}`}>
       {value
         ? Object.hasOwn(STATUS_LABELS, value)
           ? t(STATUS_LABELS[value])
@@ -117,7 +117,7 @@ export function ToolActivityDetails({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-gray-700 dark:text-gray-200">{title}</h3>
           {tasks.length ? (
-            <span className="text-[11px] tabular-nums text-muted">
+            <span className="text-[12px] tabular-nums text-muted">
               {t('toolActivity.tasksDone', { completed, total: tasks.length })}
             </span>
           ) : null}
@@ -144,7 +144,7 @@ export function ToolActivityDetails({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     {task.id ? (
-                      <span className="min-w-0 break-all font-mono text-[10px] text-muted">
+                      <span className="min-w-0 break-all font-mono text-[12px] text-muted">
                         #{task.id}
                       </span>
                     ) : null}
@@ -240,7 +240,7 @@ export function ToolActivityDetails({
           {states.map((state) => (
             <li key={state.id} className="min-w-0 space-y-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="min-w-0 break-all font-mono text-[11px] text-gray-500 dark:text-gray-400">
+                <span className="min-w-0 break-all font-mono text-[12px] text-gray-500 dark:text-gray-400">
                   {state.id}
                 </span>
                 <Status value={state.status} />
@@ -268,7 +268,7 @@ const LONG_REPLY_CHARACTERS = 600;
 const LONG_REPLY_LINES = 8;
 
 function ReplyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[11px] text-muted">{children}</p>;
+  return <p className="text-[12px] text-muted">{children}</p>;
 }
 
 /** What a delegating call returned to the main agent, read only from its recorded result. */
@@ -295,7 +295,7 @@ export function DelegationReplyDetails({
   const { text } = reply;
   if (!text && reply.state !== 'received') {
     return (
-      <p className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] text-gray-500 dark:text-gray-400">
         {status ? <Status value={status} /> : null}
         {t(
           reply.state === 'failed'
@@ -311,7 +311,7 @@ export function DelegationReplyDetails({
   return (
     <section aria-label={t('toolActivity.reply')} className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+        <h4 className="text-[12px] font-medium text-gray-500 dark:text-gray-400">
           {t('toolActivity.returned')}
         </h4>
         {status ? <Status value={status} /> : null}
@@ -335,7 +335,7 @@ export function DelegationReplyDetails({
         <ReplyNote>{t('toolActivity.noText')}</ReplyNote>
       )}
       {reply.truncated ? (
-        <p role="note" className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
           {t('toolActivity.truncated')}
         </p>
       ) : null}
@@ -345,7 +345,7 @@ export function DelegationReplyDetails({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="rounded text-[11px] font-medium text-gray-500 hover:text-gray-800 focus-visible:outline-crimson dark:text-gray-400 dark:hover:text-gray-100"
+          className="rounded text-[12px] font-medium text-gray-500 hover:text-gray-800 focus-visible:outline-crimson dark:text-gray-400 dark:hover:text-gray-100"
         >
           {t(expanded ? 'toolActivity.showLess' : 'toolActivity.showFull')}
         </button>

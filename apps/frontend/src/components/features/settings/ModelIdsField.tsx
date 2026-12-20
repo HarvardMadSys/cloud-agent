@@ -46,7 +46,7 @@ function ModelChip({
         </span>
         {result ? (
           <span
-            className={`block text-[11px] ${
+            className={`block text-[12px] ${
               refused ? 'text-amber-800 dark:text-amber-300' : 'text-status-success'
             }`}
           >

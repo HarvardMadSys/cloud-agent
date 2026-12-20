@@ -27,7 +27,7 @@ function ServerMark({ label }: { label: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-[11px] font-semibold uppercase text-muted"
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-[12px] font-semibold uppercase text-muted"
     >
       {label.trim().slice(0, 1) || '?'}
     </span>
@@ -108,7 +108,7 @@ export function McpSubmenu({
                     {choice.connection.label}
                   </span>
                   <span
-                    className={`block truncate text-[11.5px] ${
+                    className={`block truncate text-[12px] ${
                       choice.error ? 'text-status-warning' : 'text-muted'
                     }`}
                   >
@@ -122,7 +122,7 @@ export function McpSubmenu({
                   {choice.error || choice.blocked ? (
                     <Link
                       href="/settings/plugins"
-                      className="ui-focus-ring block w-fit text-[11.5px] text-muted underline"
+                      className="ui-focus-ring block w-fit text-[12px] text-muted underline"
                     >
                       {t('attach.mcpManage')}
                     </Link>

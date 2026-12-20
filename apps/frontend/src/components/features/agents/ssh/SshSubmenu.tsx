@@ -89,7 +89,7 @@ export function SshSubmenu({
                     {choice.name}
                   </span>
                   <span
-                    className={`block truncate text-[11.5px] ${
+                    className={`block truncate text-[12px] ${
                       choice.blocked ? 'text-status-warning' : 'text-muted'
                     }`}
                   >

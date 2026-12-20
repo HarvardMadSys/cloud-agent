@@ -228,7 +228,7 @@ export function JobComposer({
                     is told what is missing — beside the box the token is still
                     sitting in. */}
         {goalHint ? (
-          <p className="mb-2 text-[11px] text-gray-500 dark:text-gray-400" role="status">
+          <p className="mb-2 text-[12px] text-gray-500 dark:text-gray-400" role="status">
             {goalHint}
           </p>
         ) : null}
@@ -393,7 +393,7 @@ export function JobComposer({
                   focusDraft={() => followUpBox.current?.focus()}
                 />
                 {/* Standing help for the next message; the box is described by it. */}
-                <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
+                <p id={`${noteId}-note`} className="px-3 pt-1 text-[12px] leading-4 text-muted">
                   {runtimeNote(job, t)}
                   {modelPicker ? '' : ` · ${inheritedLabel}`}
                   {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
@@ -464,7 +464,7 @@ export function JobComposer({
               <p
                 id={`${noteId}-queued`}
                 hidden={!queued}
-                className="px-4 pb-2.5 text-[11px] leading-4 text-muted"
+                className="px-4 pb-2.5 text-[12px] leading-4 text-muted"
               >
                 {queued}
               </p>
@@ -472,7 +472,7 @@ export function JobComposer({
               <p
                 role="status"
                 hidden={!inheritedUnavailable}
-                className="px-4 pb-2.5 text-[11px] leading-4 text-status-error"
+                className="px-4 pb-2.5 text-[12px] leading-4 text-status-error"
               >
                 {t('modelSource.inheritedUnavailable', { label: inheritedLabel })}
               </p>

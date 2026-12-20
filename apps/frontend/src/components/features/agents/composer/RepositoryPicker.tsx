@@ -234,7 +234,7 @@ export function RepositoryPicker({
       <TemporaryMark className="h-3.5 w-3.5 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{temporaryLabel}</span>
-        <span className="block truncate text-[11px] text-muted">
+        <span className="block truncate text-[12px] text-muted">
           {t('temporaryWorkspace.optionHint')}
         </span>
       </span>

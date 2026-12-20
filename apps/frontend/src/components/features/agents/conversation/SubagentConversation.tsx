@@ -92,7 +92,7 @@ export function SubagentConversation({
           {t('subagent.back')}
         </button>
         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
+          <span className="inline-flex items-center gap-1 text-[12px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
             <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
             {t('subagent.badge')}
           </span>
@@ -101,7 +101,7 @@ export function SubagentConversation({
           </h2>
           {status ? <Status value={status} /> : null}
           {duration ? (
-            <span className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400">
+            <span className="text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
               {duration}
             </span>
           ) : null}
@@ -117,7 +117,7 @@ export function SubagentConversation({
 
       {activity.prompt ? (
         <div aria-label={t('subagent.instructions')}>
-          <p className="ml-auto w-fit max-w-[88%] text-[11px] text-muted">
+          <p className="ml-auto w-fit max-w-[88%] text-[12px] text-muted">
             {t('subagent.fromMain')}
           </p>
           <UserMessage text={activity.prompt} />

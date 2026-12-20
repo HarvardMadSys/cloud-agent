@@ -31,7 +31,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi | null }) {
   return (
     <div className="min-w-0 shrink-0">
       <h4
-        className="mb-1.5 flex items-center gap-1 border-b border-border pb-1 text-[11px] font-semibold text-foreground"
+        className="mb-1.5 flex items-center gap-1 border-b border-border pb-1 text-[12px] font-semibold text-foreground"
         title={t('executions.rail.summaryTip')}
       >
         {t('executions.rail.summary')}
@@ -61,7 +61,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi | null }) {
         />
       </dl>
       {summary.durations_missing > 0 ? (
-        <p className="mt-1 text-[10px] text-muted">
+        <p className="mt-1 text-[12px] text-muted">
           {t('executions.duration.none')}: {summary.durations_missing.toLocaleString(locale)}
         </p>
       ) : null}
@@ -92,7 +92,7 @@ function Fact({
   return (
     <div className="min-w-0 rounded-md bg-surface-muted px-1.5 py-1" title={title}>
       <dd className={`truncate text-sm font-bold leading-tight tabular-nums ${colour}`}>{value}</dd>
-      <dt className="mt-0.5 truncate text-[10px] text-muted">{label}</dt>
+      <dt className="mt-0.5 truncate text-[12px] text-muted">{label}</dt>
     </div>
   );
 }
@@ -116,7 +116,7 @@ export function Programs({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mb-1.5 flex flex-none items-center justify-between gap-2 border-b border-border pb-1">
         <h4
-          className="min-w-0 truncate text-[11px] font-semibold text-foreground"
+          className="min-w-0 truncate text-[12px] font-semibold text-foreground"
           title={t('executions.rail.programsScope')}
         >
           {t('executions.rail.programs', { count: page.programs.length.toLocaleString(locale) })}
@@ -128,7 +128,7 @@ export function Programs({
             onChange={(event) => onFilterText(event.target.value)}
             placeholder={t('executions.programSearch')}
             aria-label={t('executions.programSearchLabel')}
-            className="ui-input min-h-6 w-24 shrink-0 px-1.5 text-[10px]"
+            className="ui-input min-h-6 w-24 shrink-0 px-1.5 text-[12px]"
           />
         ) : null}
       </div>
@@ -150,7 +150,7 @@ export function Programs({
                 { name: program.name },
               )}
               onClick={() => onSelect(program.name)}
-              className={`ui-focus-ring relative flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[11px] leading-snug ${
+              className={`ui-focus-ring relative flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] leading-snug ${
                 page.program === program.name
                   ? 'bg-accent/10 text-foreground'
                   : 'odd:bg-surface-muted/60 hover:bg-surface-hover'
@@ -162,7 +162,7 @@ export function Programs({
               <span className="shrink-0 tabular-nums text-muted">
                 ×{program.count.toLocaleString(locale)}
               </span>
-              <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-muted">
+              <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-muted">
                 {formatShare(program.share)}
               </span>
               {/* A thin track inside the row: the share is visible without
@@ -177,7 +177,7 @@ export function Programs({
         ))}
       </ul>
       {programs.length === 0 ? (
-        <p className="mt-2 text-[11px] text-muted">{t('executions.noMatch')}</p>
+        <p className="mt-2 text-[12px] text-muted">{t('executions.noMatch')}</p>
       ) : null}
     </div>
   );
@@ -237,7 +237,7 @@ export function Attention({
   if (rows.length === 0) return null;
   return (
     <div className="min-w-0 shrink-0">
-      <h4 className="mb-1 flex items-center gap-1 border-b border-border pb-1 text-[11px] font-semibold text-foreground">
+      <h4 className="mb-1 flex items-center gap-1 border-b border-border pb-1 text-[12px] font-semibold text-foreground">
         {t('executions.rail.attention')}
       </h4>
       <ul className="grid gap-px">
@@ -247,9 +247,9 @@ export function Attention({
               type="button"
               onClick={row.onClick}
               disabled={!row.onClick}
-              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[11px] enabled:hover:bg-surface-hover disabled:cursor-default"
+              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] enabled:hover:bg-surface-hover disabled:cursor-default"
             >
-              <span className="w-12 shrink-0 text-[10px] text-muted">{row.label}</span>
+              <span className="w-20 shrink-0 text-[12px] text-muted">{row.label}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">{row.value}</span>
               <span className="shrink-0 tabular-nums text-muted">{row.count}</span>
             </button>
@@ -276,7 +276,7 @@ export function Coverage({ page, shown }: { page: ThreadCommandsApi; shown: numb
     ? ` ${t('executions.page.more', { count: String(remaining) })}`
     : '';
   return (
-    <div className="mt-1 flex flex-none flex-wrap gap-x-2 gap-y-0.5 text-[10px] leading-tight text-muted">
+    <div className="mt-1 flex flex-none flex-wrap gap-x-2 gap-y-0.5 text-[12px] leading-tight text-muted">
       <p>
         {coverage.truncated
           ? t('executions.coverage', { covered, total })

@@ -420,7 +420,7 @@ export function Picker({
             <div className="flex shrink-0 items-center justify-between gap-3 px-3.5 pb-1 pt-3">
               <span className={MENU_LABEL}>{label}</span>
               {searchable ? (
-                <span className="text-[11px] tabular-nums text-muted" aria-hidden>
+                <span className="text-[12px] tabular-nums text-muted" aria-hidden>
                   {options.length}
                 </span>
               ) : null}

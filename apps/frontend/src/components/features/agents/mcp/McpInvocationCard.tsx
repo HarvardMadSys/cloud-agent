@@ -126,7 +126,7 @@ function HeldCallArguments({ invocation }: { invocation: McpInvocationApi }) {
   const { arguments: args } = invocation;
   return (
     <>
-      <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-800 dark:text-amber-300">
+      <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-amber-800 dark:text-amber-300">
         Arguments
       </p>
       {args && Object.keys(args).length ? (

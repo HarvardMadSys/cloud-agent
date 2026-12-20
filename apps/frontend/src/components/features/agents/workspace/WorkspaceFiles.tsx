@@ -216,7 +216,7 @@ function StatusMark({ status }: { status?: FileStatus | null }) {
   return (
     <span
       title={status}
-      className={`shrink-0 text-[10px] font-semibold uppercase ${statusClass(status)}`}
+      className={`shrink-0 text-[12px] font-semibold uppercase ${statusClass(status)}`}
     >
       {status.charAt(0)}
     </span>
@@ -248,7 +248,7 @@ function TreeLevel({
 
   if (state?.error) {
     return (
-      <div style={indent} className="space-y-1 py-1 pr-2 text-[11px]">
+      <div style={indent} className="space-y-1 py-1 pr-2 text-[12px]">
         <p role="alert" className="text-red-600 dark:text-red-400">
           {state.error}
         </p>
@@ -265,7 +265,7 @@ function TreeLevel({
   }
   if (!state?.entries) {
     return state?.loading ? (
-      <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
+      <p style={indent} className="py-1 pr-2 text-[12px] text-muted">
         {t('common.loading')}
       </p>
     ) : null;
@@ -273,14 +273,14 @@ function TreeLevel({
   // The host leaves out entries past its limit and names that are not UTF-8,
   // and says so; without this a partial folder reads as the whole of it.
   const incomplete = state.truncated ? (
-    <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
+    <p style={indent} className="py-1 pr-2 text-[12px] text-muted">
       {t('workspaceFiles.listingIncomplete')}
     </p>
   ) : null;
   if (state.entries.length === 0) {
     return (
       incomplete ?? (
-        <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
+        <p style={indent} className="py-1 pr-2 text-[12px] text-muted">
           {t('workspaceFiles.emptyFolder')}
         </p>
       )
@@ -351,7 +351,7 @@ function ChangedList({
   }));
 
   if (rows.length === 0) {
-    return <p className="px-3 py-4 text-[11px] text-muted">{t('workspaceFiles.noChanges')}</p>;
+    return <p className="px-3 py-4 text-[12px] text-muted">{t('workspaceFiles.noChanges')}</p>;
   }
 
   return (
@@ -375,13 +375,13 @@ function ChangedList({
           <span className="min-w-0 flex-1">
             <span className="block break-all">{basename(row.path)}</span>
             {dirname(row.path) ? (
-              <span className="mt-0.5 block break-all text-[11px] text-muted">
+              <span className="mt-0.5 block break-all text-[12px] text-muted">
                 {dirname(row.path)}
               </span>
             ) : null}
           </span>
           {row.stat ? (
-            <span aria-hidden="true" className="shrink-0 font-mono text-[10px] text-muted">
+            <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-muted">
               <span className="text-emerald-600 dark:text-emerald-400">+{row.stat.add}</span>{' '}
               <span className="text-red-500 dark:text-red-400">−{row.stat.del}</span>
             </span>
@@ -644,7 +644,7 @@ export function WorkspaceFiles({
               {basename(selected)}
             </span>
             {dirname(selected) ? (
-              <span className="mt-0.5 block break-all text-[11px] text-muted">
+              <span className="mt-0.5 block break-all text-[12px] text-muted">
                 {dirname(selected)}
               </span>
             ) : null}
@@ -656,7 +656,7 @@ export function WorkspaceFiles({
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px] text-muted ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[12px] text-muted ring-1 ring-gray-200 dark:ring-white/10">
             {sourceLabel}
           </span>
         ) : null}
@@ -665,7 +665,7 @@ export function WorkspaceFiles({
             type="button"
             disabled={copying}
             onClick={() => void copy(selected, 'path')}
-            className="ml-auto shrink-0 rounded px-2 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
+            className="ml-auto shrink-0 rounded px-2 py-1 text-[12px] font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
           >
             {t('workspaceFiles.copyPath')}
           </button>
@@ -702,7 +702,7 @@ export function WorkspaceFiles({
       {copyNotice ? (
         <p
           role={copyNotice.error ? 'alert' : 'status'}
-          className={`shrink-0 px-3 py-1 text-[11px] ${copyNotice.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}
+          className={`shrink-0 px-3 py-1 text-[12px] ${copyNotice.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}
         >
           {copyNotice.text}
         </p>
@@ -757,7 +757,7 @@ export function WorkspaceFiles({
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
                       {key === 'changes' && job.diffFiles.length ? (
-                        <span className="ml-1 text-[10px] text-muted">{job.diffFiles.length}</span>
+                        <span className="ml-1 text-[12px] text-muted">{job.diffFiles.length}</span>
                       ) : null}
                     </button>
                   ))}
@@ -785,7 +785,7 @@ export function WorkspaceFiles({
                 </button>
               </div>
               {directoryPath && mode === 'files' ? (
-                <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[11px] dark:border-white/10">
+                <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[12px] dark:border-white/10">
                   <button
                     type="button"
                     onClick={showRootDirectory}

@@ -27,7 +27,7 @@ export function OutgoingMessage({ message }: { message: OutgoingMessageView | nu
           region's text when it changes, not one that appears already filled. */}
       <p
         role="status"
-        className={sending ? '-mt-2 mb-3 text-right text-[11px] text-muted' : 'sr-only'}
+        className={sending ? '-mt-2 mb-3 text-right text-[12px] text-muted' : 'sr-only'}
       >
         {sending ? t('transcript.sending') : ''}
       </p>

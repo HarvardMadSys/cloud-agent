@@ -47,11 +47,11 @@ function ToolCallList({
             <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
               {stepLabel(t, tool)}
             </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">
+            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-gray-500 dark:text-gray-400">
               {tool.detail}
             </span>
             {tool.status === 'failed' ? (
-              <span className="shrink-0 text-[11px] text-rose-600 dark:text-rose-400">
+              <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
                 {t('stepDetails.state.failed')}
               </span>
             ) : null}
@@ -109,7 +109,7 @@ export function AssistantStepDetails({
             <ToolCallList tools={tools} onSelectStep={onSelectStep} />
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-muted">{t('stepDetails.storedNote')}</p>
+        <p className="text-[12px] text-muted">{t('stepDetails.storedNote')}</p>
       </TabPanel>
     );
   }
@@ -135,7 +135,7 @@ export function AssistantStepDetails({
                 t,
               )
             }
-            className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+            className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
           >
             {t('stepDetails.copyAll')}
           </button>
@@ -150,7 +150,7 @@ export function AssistantStepDetails({
             />
           ))}
         </div>
-        <p className="text-[11px] text-muted">{t('stepDetails.rawNote')}</p>
+        <p className="text-[12px] text-muted">{t('stepDetails.rawNote')}</p>
       </TabPanel>
     );
   }
@@ -198,7 +198,7 @@ export function AssistantStepDetails({
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (
-          <p className="text-[11px] text-muted">
+          <p className="text-[12px] text-muted">
             {t(
               thinkingBlocks === 1
                 ? 'stepDetails.thinkingBlocks.one'

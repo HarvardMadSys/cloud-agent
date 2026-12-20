@@ -52,7 +52,7 @@ export function SubagentSwitch({
       onClick={subagent.open}
       aria-label={t('activityWindow.switch', { title: description ?? activityTitle(t, title) })}
       title={t('activityWindow.switchTitle')}
-      className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
+      className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[12px] font-medium text-crimson hover:underline dark:text-crimson-light"
     >
       {compact ? null : t('subagent.switch')}
       <Chevron />

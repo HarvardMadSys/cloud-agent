@@ -116,7 +116,7 @@ export default function CapacityPanel({
               from it by a suffix. What is left is the case where no enrollment
               reports anything at all, which is the one fact the empty charts
               below cannot state for themselves. */}
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
             {sources.length > 1 ? (
               <span className="inline-flex items-center gap-1.5">
                 <label htmlFor={switcherId} className="text-gray-500 dark:text-gray-400">
@@ -126,7 +126,7 @@ export default function CapacityPanel({
                   id={switcherId}
                   value={source ?? ''}
                   onValueChange={onSourceChange}
-                  className="rounded-md border border-border-strong bg-surface px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                  className="rounded-md border border-border-strong bg-surface px-1.5 py-0.5 text-[12px] font-medium text-foreground"
                   options={sources.map((option) => ({ value: option, label: option }))}
                 />
               </span>
@@ -193,7 +193,7 @@ export default function CapacityPanel({
             className="mt-4 h-32 animate-pulse rounded-lg bg-gray-200/60 dark:bg-white/5"
             aria-hidden
           />
-          <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400" aria-live="polite">
+          <p className="mt-2 text-[12px] text-gray-500 dark:text-gray-400" aria-live="polite">
             Loading history…
           </p>
         </>
@@ -230,7 +230,7 @@ export default function CapacityPanel({
             />
           </div>
           {loading && (
-            <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">Refreshing history…</p>
+            <p className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">Refreshing history…</p>
           )}
         </>
       )}
@@ -253,12 +253,12 @@ export default function CapacityPanel({
           </p>
         </div>
         {sandboxes.explanation !== null && (
-          <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
             {sandboxes.explanation}
           </p>
         )}
         {panelReasons.length > 0 && (
-          <ul className="mt-1.5 space-y-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+          <ul className="mt-1.5 space-y-0.5 text-[12px] text-amber-700 dark:text-amber-300">
             {panelReasons.map((reason) => (
               <li key={reason}>{reasonLabel(reason)}</li>
             ))}
@@ -269,7 +269,7 @@ export default function CapacityPanel({
           // space-separated words on one line, a namespace, a count and a
           // timestamp could not be told apart, and two enrollments read as one
           // sentence.
-          <ul className="mt-2 divide-y divide-gray-200/70 rounded-lg border border-gray-200 bg-white/70 text-[11px] dark:divide-white/5 dark:border-white/10 dark:bg-white/[0.03]">
+          <ul className="mt-2 divide-y divide-gray-200/70 rounded-lg border border-gray-200 bg-white/70 text-[12px] dark:divide-white/5 dark:border-white/10 dark:bg-white/[0.03]">
             {sandboxes.perSource.map((line) => (
               <li
                 key={line.host}
@@ -282,7 +282,7 @@ export default function CapacityPanel({
                 <span className="ml-auto tabular-nums text-gray-700 dark:text-gray-300">
                   {line.counts}
                 </span>
-                <span className="w-36 text-right tabular-nums text-gray-500 dark:text-gray-400">
+                <span className="w-40 text-right tabular-nums text-gray-500 dark:text-gray-400">
                   {line.sampledAt === null ? '' : formatUtcTimestamp(line.sampledAt)}
                 </span>
                 {line.status !== 'available' && (

@@ -14,7 +14,7 @@ const LINK_CLASS = 'hover:underline focus-visible:underline';
 export function DeploymentFooter() {
   const t = useT();
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 border-t border-border bg-surface-muted px-3 py-1 text-[11px] text-muted">
+    <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 border-t border-border bg-surface-muted px-3 py-1 text-[12px] text-muted">
       <FooterCredit linkClassName={LINK_CLASS} />
       <SiteLinks linkClassName={LINK_CLASS} />
       <span>

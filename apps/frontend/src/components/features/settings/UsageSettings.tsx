@@ -291,7 +291,7 @@ function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: 
             )
           ) : null}
           {first?.archived ? (
-            <span className="rounded border border-border px-1.5 text-[11px] text-muted">
+            <span className="rounded border border-border px-1.5 text-[12px] text-muted">
               {t('settings.usage.archived')}
             </span>
           ) : null}

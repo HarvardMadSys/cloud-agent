@@ -33,7 +33,7 @@ export const MENU_SCROLL = 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-
 
 /** A group label inside a menu. */
 export const MENU_HEADING =
-  'px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted';
+  'px-2.5 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-muted';
 
 /** A panel label at the top of a menu, such as the picker's name. */
 export const MENU_LABEL = 'px-3.5 pb-1 pt-3 text-xs font-medium text-muted';

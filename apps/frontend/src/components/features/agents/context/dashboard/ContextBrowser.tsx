@@ -183,7 +183,7 @@ function Carried({
   const baseKeys = baseEntries ? new Set(baseEntries.map(itemKey)) : null;
   return (
     <>
-      <p className="mt-1 text-[11px] tabular-nums text-muted">
+      <p className="mt-1 text-[12px] tabular-nums text-muted">
         {t('dashboard.browser.totals', {
           observed: formatTokens(observed),
           estimate: formatTokens(rebuilt.estimated_tokens),
@@ -384,12 +384,12 @@ function CategoryRow({
         <div className="border-t border-border px-2 pb-2">
           <EntryControls query={query} onQuery={onQuery} order={order} onOrder={onOrder} />
           {added > 0 ? (
-            <p className="mt-1 text-[11px] text-muted">
+            <p className="mt-1 text-[12px] text-muted">
               {t('dashboard.browser.added', { count: added })}
             </p>
           ) : null}
           {shown.length === 0 ? (
-            <p className="mt-1 text-[11px] text-muted">{t('dashboard.browser.noMatch')}</p>
+            <p className="mt-1 text-[12px] text-muted">{t('dashboard.browser.noMatch')}</p>
           ) : null}
           <ul className="mt-1 divide-y divide-border rounded border border-border">
             {shown.map((entry) => (

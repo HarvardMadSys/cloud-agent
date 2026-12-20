@@ -210,9 +210,7 @@ function EventRow({
   // What the platform added at claim is no step of the trajectory: its turn opens.
   const step = event.source.startsWith('platform_') ? null : event.event_id;
   return (
-    <li
-      className={`flex flex-wrap items-start gap-2 px-3 py-2 ${event.superseded ? 'opacity-70' : ''}`}
-    >
+    <li className="flex flex-wrap items-start gap-2 px-3 py-2">
       <span
         aria-hidden="true"
         className={`mt-1 h-2 w-2 shrink-0 rounded-full ${KIND_MARK[event.kind]}`}

@@ -327,7 +327,7 @@ function ConversationRow({
             {title}
           </Link>
           {row.archived ? (
-            <span className="rounded border border-border px-1.5 text-[11px] text-muted">
+            <span className="rounded border border-border px-1.5 text-[12px] text-muted">
               {t('settings.usage.archived')}
             </span>
           ) : null}
@@ -409,7 +409,7 @@ function RowComposition({ row }: { row: ConversationContext }) {
       <div className="w-24 shrink-0">
         <Bar parts={recordedSlices(composition)} label={label} />
       </div>
-      <span className="mt-2 text-[11px] tabular-nums text-muted">{label}</span>
+      <span className="mt-2 text-[12px] tabular-nums text-muted">{label}</span>
     </div>
   );
 }

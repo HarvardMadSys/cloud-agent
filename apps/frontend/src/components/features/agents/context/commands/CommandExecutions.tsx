@@ -314,7 +314,7 @@ export function CommandExecutions({
             aria-expanded={railOpen}
             aria-controls="command-executions-rail"
             onClick={() => setRailOpen((open) => !open)}
-            className="ui-focus-ring ml-auto min-h-7 shrink-0 rounded-md border border-border px-2 text-[11px] text-muted hover:text-foreground lg:hidden"
+            className="ui-focus-ring ml-auto min-h-7 shrink-0 rounded-md border border-border px-2 text-[12px] text-muted hover:text-foreground lg:hidden"
           >
             {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
           </button>
@@ -343,7 +343,7 @@ export function CommandExecutions({
                 onChange={(event) => setText(event.target.value)}
                 placeholder={t('executions.search')}
                 aria-label={t('executions.searchLabel')}
-                className="ui-input min-h-7 min-w-0 flex-1 px-2 text-[11px]"
+                className="ui-input min-h-7 min-w-0 flex-1 px-2 text-[12px]"
               />
               <div className="flex shrink-0 gap-1" role="group" aria-label={t('executions.sort')}>
                 {COMMAND_SORTS.map((sort) => (
@@ -361,7 +361,7 @@ export function CommandExecutions({
               <button
                 type="button"
                 onClick={() => selectProgram(null)}
-                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[11px] text-accent hover:underline"
+                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] text-accent hover:underline"
               >
                 {t('executions.rail.programTipOn', { name: query.program })}
               </button>
@@ -403,7 +403,7 @@ function Chip({
       aria-pressed={active}
       title={title}
       onClick={onClick}
-      className={`ui-focus-ring min-h-8 rounded-full border px-2.5 text-[11px] tabular-nums ${
+      className={`ui-focus-ring min-h-8 rounded-full border px-2.5 text-[12px] tabular-nums ${
         active
           ? 'border-accent bg-accent/10 text-foreground'
           : 'border-border text-muted hover:text-foreground'
@@ -444,13 +444,13 @@ function CommandList({
     // A failure with no words of its own says the heading's sentence: say it once.
     const detail = say(t, error);
     return (
-      <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[11px]">
+      <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px]">
         <p className="text-foreground">{heading}</p>
         {detail === heading ? null : <p className="mt-0.5 text-muted">{detail}</p>}
         <button
           type="button"
           onClick={onRetry}
-          className="ui-button ui-button-secondary mt-1.5 min-h-7 px-2 text-[11px]"
+          className="ui-button ui-button-secondary mt-1.5 min-h-7 px-2 text-[12px]"
         >
           {t('executions.retry')}
         </button>
@@ -461,7 +461,7 @@ function CommandList({
     return (
       <p
         role="status"
-        className="mt-2 rounded-md border border-border px-2 py-1.5 text-[11px] text-muted"
+        className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-muted"
       >
         {t('executions.details.loading')}
       </p>
@@ -469,7 +469,7 @@ function CommandList({
   }
   if (page.executions.length === 0) {
     return (
-      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[11px] text-muted">
+      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-muted">
         {t(page.summary.total === 0 ? 'executions.empty' : 'executions.noMatch')}
       </p>
     );
@@ -494,7 +494,7 @@ function CommandList({
             type="button"
             onClick={onShowMore}
             disabled={loading}
-            className="ui-focus-ring min-h-7 w-full rounded-md border border-border text-[11px] text-muted hover:text-foreground"
+            className="ui-focus-ring min-h-7 w-full rounded-md border border-border text-[12px] text-muted hover:text-foreground"
           >
             {t('executions.page.showMore')}
           </button>

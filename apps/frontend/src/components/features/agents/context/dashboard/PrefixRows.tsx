@@ -16,7 +16,7 @@ function NotRecordedRow({ category }: { category: string }) {
   const { t } = useLocale();
   return (
     <li
-      className="flex items-center justify-between gap-2 px-2 py-1.5 opacity-70"
+      className="flex items-center justify-between gap-2 px-2 py-1.5"
       title={t('dashboard.notRecordedTip')}
     >
       <span className="flex items-center gap-1.5">
@@ -24,7 +24,7 @@ function NotRecordedRow({ category }: { category: string }) {
           aria-hidden="true"
           className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
         />
-        <span className="text-foreground">{t(labelOf(category))}</span>
+        <span className="text-muted">{t(labelOf(category))}</span>
       </span>
       <span className="text-muted">{t('dashboard.notRecorded')}</span>
     </li>
@@ -72,11 +72,11 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
       </button>
       {open ? (
         <div className="border-t border-border px-2 pb-2">
-          <p className="mt-1 text-[11px] text-muted">{t('dashboard.browser.prefix.toolList')}</p>
+          <p className="mt-1 text-[12px] text-muted">{t('dashboard.browser.prefix.toolList')}</p>
           <ul className="mt-1 space-y-0.5">
             {prefix.tools.map((tool, index) => (
               <li key={`${tool.label}-${index}`} className="flex justify-between gap-2">
-                <span className="min-w-0 truncate font-mono text-[11px] text-foreground">
+                <span className="min-w-0 truncate font-mono text-[12px] text-foreground">
                   {tool.label}
                 </span>
                 <span className="shrink-0 tabular-nums text-muted">
@@ -86,7 +86,7 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
             ))}
           </ul>
           {prefix.tools_omitted > 0 ? (
-            <p className="mt-1 text-[11px] text-muted">
+            <p className="mt-1 text-[12px] text-muted">
               {t('dashboard.browser.prefix.omitted', { count: prefix.tools_omitted })}
             </p>
           ) : null}
@@ -125,7 +125,7 @@ export function PrefixRows({ prefix }: { prefix: MeasuredPrefixApi | null | unde
       </li>
       <ToolSchemasRow prefix={prefix} />
       {prefix.other_prefixes > 0 ? (
-        <li className="px-2 py-1 text-[11px] text-muted">
+        <li className="px-2 py-1 text-[12px] text-muted">
           {t('dashboard.browser.prefix.others', { count: prefix.other_prefixes })}
         </li>
       ) : null}

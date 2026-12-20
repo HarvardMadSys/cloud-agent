@@ -50,7 +50,7 @@ function firstLines(text: string, limit: number): { text: string; cut: boolean }
 function PreviewLimit() {
   const t = useT();
   return (
-    <p className="px-4 py-3 text-[11px] text-muted">
+    <p className="px-4 py-3 text-[12px] text-muted">
       {t('workspaceFiles.previewLimited', { count: MAX_PREVIEW_LINES.toLocaleString() })}
     </p>
   );
@@ -237,7 +237,7 @@ function FileMeta({
   const t = useT();
   const contents = !file.binary && !file.truncated ? file.content : null;
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[11px] text-muted dark:border-white/5">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-muted dark:border-white/5">
       <span>{formatFileSize(file.size)}</span>
       {file.status ? (
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>

@@ -369,6 +369,21 @@ describe('FileActivity', () => {
     expect(screen.queryByText(/by a delegated agent/)).not.toBeInTheDocument();
   });
 
+  // A faded row took its muted words under AA (2.9:1 at 70%), so a superseded
+  // operation is marked as a command row marks one: ↻, with why in the title.
+  it('marks a superseded operation without fading it', async () => {
+    mockedOperations.mockResolvedValue({
+      ...page(),
+      operations: [{ ...page().operations[0], superseded: true }],
+    });
+    renderSection();
+    await screen.findByText('app.ts');
+    fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
+    const detail = await screen.findByTitle(/from an attempt a retry replaced/);
+    expect(detail).toHaveTextContent('↻');
+    expect(detail.closest('li')).not.toHaveClass('opacity-70');
+  });
+
   it('groups one multi-file patch by its section inside the file', async () => {
     mockedOperations.mockResolvedValue({
       ...page(),

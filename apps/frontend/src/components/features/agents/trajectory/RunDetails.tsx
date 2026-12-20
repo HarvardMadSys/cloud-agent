@@ -386,10 +386,10 @@ export function RunDetails({
     }
     return (
       <TabPanel idPrefix={idPrefix} tab="usage">
-        <h4 className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
           {t('runDetails.usageTitle', { number: turnNo })}
         </h4>
-        {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
+        {error ? <p className="text-[12px] text-red-600 dark:text-red-400">{error}</p> : null}
         <UsageSourceRow usage={usage} />
         <DetailSection title={t('runDetails.reported')}>
           <DetailRows>
@@ -403,7 +403,7 @@ export function RunDetails({
               {recordedCount(usage.runtime.cache_read_tokens, t)}
             </DetailRow>
           </DetailRows>
-          <p className="text-[11px] text-muted">{t('runDetails.usageNote')}</p>
+          <p className="text-[12px] text-muted">{t('runDetails.usageNote')}</p>
         </DetailSection>
       </TabPanel>
     );
@@ -442,7 +442,7 @@ export function RunDetails({
             </DetailSection>
           ))
         )}
-        <p className="text-[11px] text-muted">{t('runDetails.exportNote', { number: turnNo })}</p>
+        <p className="text-[12px] text-muted">{t('runDetails.exportNote', { number: turnNo })}</p>
       </TabPanel>
     );
   }
@@ -488,7 +488,7 @@ export function RunDetails({
         {restartable ? (
           <div className="mt-4">
             {restartError ? (
-              <p className="text-[11px] text-red-600 dark:text-red-400">{say(t, restartError)}</p>
+              <p className="text-[12px] text-red-600 dark:text-red-400">{say(t, restartError)}</p>
             ) : null}
             <button
               type="button"
@@ -549,13 +549,13 @@ export function RunDetails({
         >
           {t('runDetails.openDiff')}
         </button>
-        <p className="text-[11px] text-muted">{t('runDetails.diffNote')}</p>
+        <p className="text-[12px] text-muted">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
+            className="text-[12px] font-medium text-crimson hover:underline dark:text-crimson-light"
           >
             {t('runDetails.openDraftPr')}
           </a>

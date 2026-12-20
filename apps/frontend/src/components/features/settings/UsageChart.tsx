@@ -86,7 +86,7 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
       </div>
       <div aria-hidden="true" className="relative mt-3 h-36 border-b border-border">
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
-        <span className="absolute left-0 top-1 text-[11px] tabular-nums text-muted">
+        <span className="absolute left-0 top-1 text-[12px] tabular-nums text-muted">
           {formatDayValue(metric, peak)}
         </span>
         <div className={`flex h-full items-end pt-6 ${days.length > 60 ? 'gap-px' : 'gap-[2px]'}`}>
@@ -116,7 +116,7 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
           })}
         </div>
       </div>
-      <div aria-hidden="true" className="relative mt-1.5 h-4 text-[11px] tabular-nums text-muted">
+      <div aria-hidden="true" className="relative mt-1.5 h-4 text-[12px] tabular-nums text-muted">
         {days.map((day, index) =>
           ticks.has(index) ? (
             <span

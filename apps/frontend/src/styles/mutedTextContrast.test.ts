@@ -37,6 +37,18 @@ import config from '../../tailwind.config';
  * config's `gray` under its own name, an opacity fades the gray onto the
  * ground, and Tailwind 3's `placeholder-gray-400` is a placeholder color too.
  * A stylesheet's `@apply` is a class list like any other.
+ *
+ * The muted ink itself sits on more than the page: the sidebar and the
+ * composer's footer are `surface-muted`, a card is `surface-raised`, and a
+ * hovered row is `surface-hover`. It reads at AA on each, in both themes, with
+ * little to spare on the light hover ground (4.6:1), so any opacity on it
+ * drops it under AA somewhere: the sidebar's timestamps at 80% were 3.4:1.
+ * `text-muted` therefore takes no opacity.
+ *
+ * Secondary text is also no smaller than 12px. Under that, only the badges and
+ * glyphs `SMALL` names may go, each sized to the box it sits in, and the home
+ * page's pictures of the product, which draw the app at a reduced scale and
+ * are hidden from assistive technology.
  */
 
 const SRC = resolve(__dirname, '..');
@@ -287,15 +299,152 @@ function sources(dir: string): string[] {
 const isDecorative = (path: string, classes: string[]) =>
   DECORATIVE.some((mark) => mark.path === path && mark.classes === classes.join(' '));
 
-/** Where in `src` a class list that `match`es is, as `path:line`, but for decoration. */
-function offenders(match: (classes: string[]) => boolean): string[] {
+/**
+ * Where in `src` a class list that `match`es is, as `path:line`, but for those
+ * `exempt` names: by default, decoration.
+ */
+function offenders(
+  match: (classes: string[]) => boolean,
+  exempt: (path: string, classes: string[]) => boolean = isDecorative,
+): string[] {
   return sources(SRC).flatMap((path) => {
     const name = relative(SRC, path);
-    const found = (classes: string[]) => match(classes) && !isDecorative(name, classes);
+    const found = (classes: string[]) => match(classes) && !exempt(name, classes);
     const source = readFileSync(path, 'utf8');
     const lines = path.endsWith('.css') ? appliedLines(source, found) : classLines(source, found);
     return lines.map((line) => `${name}:${line}`);
   });
+}
+
+/** A class's utility once its variants and `!` are gone, split as Tailwind splits it. */
+function utilityOf(name: string): string {
+  const parts = name.match(/(?:\[[^\]]*\]|[^:])+/g) ?? [];
+  return (parts.pop() ?? '').replace(/^!/, '');
+}
+
+/** The muted ink at an opacity, as a color or a placeholder color, in any variant. */
+const FADED_MUTED = /^(?:placeholder-|text-)muted\/(?:\d+|\[[^\]]+\])$/;
+
+/** Whether `classes` fade the muted ink. */
+const fadesMuted = (classes: string[]) => classes.some((name) => FADED_MUTED.test(utilityOf(name)));
+
+/** The grounds the muted ink is set on in `theme`, by name. */
+function mutedGrounds(theme: Theme): Record<string, Rgb> {
+  const grounds: Record<string, Rgb> = {};
+  for (const name of ['surface', 'surface-raised', 'surface-muted', 'surface-hover']) {
+    grounds[name] = themeColor(theme, name);
+  }
+  // The composer's footer: 60% of the muted surface over the composer's own.
+  grounds['surface-muted/60'] = over(grounds['surface-muted'], 0.6, grounds.surface);
+  return grounds;
+}
+
+/** Text smaller than this is too small to read as secondary text. */
+const LEAST_TEXT_PX = 12;
+
+/**
+ * The size in px a class sets text in, if it sets one in px or rem, with or
+ * without a line height after `/`; `em` is relative.
+ */
+function textPx(name: string): number | null {
+  const [, value, unit] =
+    /^text-\[(\d*\.?\d+)(px|rem)\](?:\/(?:\d+|\[[^\]]+\]))?$/.exec(utilityOf(name)) ?? [];
+  if (value === undefined) return null;
+  return Number(value) * (unit === 'rem' ? 16 : 1);
+}
+
+/** Whether `classes` set text under the least size, in any variant. */
+const underLeastSize = (classes: string[]) =>
+  classes.some((name) => (textPx(name) ?? LEAST_TEXT_PX) < LEAST_TEXT_PX);
+
+/**
+ * The text that may stay under 12px: a glyph or a key in a box sized for it,
+ * each named by its file and the classes that place it. The review mark, the
+ * chevrons, the Esc key and the actor badges read at AA on their fills in both
+ * themes. The to-do check (3.8:1 on white) and the count's dot are graphics
+ * for a state, which need 3:1, and the dot takes its count's color.
+ */
+const SMALL = [
+  {
+    path: 'components/features/agents/sidebar/SidebarRows.tsx',
+    classes: 'h-3.5 w-3.5 rounded-full text-[10px] font-bold text-status-warning',
+    mark: "a sidebar row's review mark, a ! in a 14px circle, hidden from assistive technology",
+  },
+  {
+    path: 'components/features/agents/conversation/ToolActivityDetails.tsx',
+    classes: 'h-4 w-4 shrink-0 rounded-full border text-[10px]',
+    mark: "a to-do item's status, a check or a dot in a 16px circle, hidden from assistive technology",
+  },
+  {
+    path: 'components/features/agents/context/FileActivityRows.tsx',
+    classes: 'w-3 shrink-0 text-[10px] text-muted transition-transform',
+    mark: "a file row's disclosure chevron, hidden from assistive technology",
+  },
+  {
+    path: 'components/features/agents/context/FileActivityRows.tsx',
+    classes: 'text-[7px]',
+    mark: "the colored dot beside a file's operation count, whose words only a screen reader gets",
+  },
+  {
+    path: 'components/features/agents/job-detail/JobDetailHeader.tsx',
+    classes: 'rounded bg-white/15 px-1 text-[10px] dark:bg-gray-900/15',
+    mark: "the Stop button's Esc key, hidden from assistive technology",
+  },
+  {
+    path: 'components/features/agents/trajectory/TrajectoryView.tsx',
+    classes: 'h-[19px] rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide',
+    mark: "a trajectory step's actor badge, in the 76px slot every step aligns on",
+  },
+  {
+    path: 'app/(agents)/admin/measurements/page.tsx',
+    classes: 'text-[10px] text-muted transition-transform',
+    mark: "a measurement row's disclosure triangle, hidden from assistive technology",
+  },
+];
+
+/**
+ * The home page's pictures of the product: the app drawn at a reduced scale,
+ * hidden from assistive technology. Their stylesheet is named whole. In
+ * `LandingSections.tsx` each class list a picture draws small text with is
+ * named, so text added anywhere else in that file is held to 12px.
+ */
+const PICTURE_STYLES = ['components/features/landing/ProductDemo.module.css'];
+const PICTURE_TEXT = {
+  path: 'components/features/landing/LandingSections.tsx',
+  classes: [
+    'shrink-0 whitespace-nowrap font-mono text-[10.5px] not-italic',
+    'flex justify-between gap-3 font-mono text-[11.5px] text-muted',
+    'flex justify-between font-mono text-[11px] uppercase text-muted',
+    'flex justify-between font-mono text-[11px] uppercase text-accent',
+    'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-accent/40 px-2 text-[11.5px] font-medium text-accent',
+    'text-[11px] font-medium text-accent',
+    'mt-1 text-[11px] font-medium text-accent',
+    'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2 text-[11px] text-muted',
+    'text-balance text-[11px] leading-snug text-muted',
+    'min-w-0 truncate font-mono text-[11.5px]',
+    'font-mono text-[11px] text-muted',
+  ],
+};
+
+/** Whether `classes`, in the file at `path` in `src`, are text `SMALL` or a picture allows. */
+const smallAllowed = (path: string, classes: string[]) =>
+  PICTURE_STYLES.includes(path) ||
+  (path === PICTURE_TEXT.path && PICTURE_TEXT.classes.includes(classes.join(' '))) ||
+  SMALL.some(
+    (small) =>
+      small.path === path && small.classes.split(' ').every((name) => classes.includes(name)),
+  );
+
+/** The line of each `font-size` under the least size in the stylesheet `css`, in px or rem. */
+function smallFontSizeLines(css: string): number[] {
+  const lines: number[] = [];
+  postcss.parse(css).walkDecls('font-size', (declaration) => {
+    const [, value, unit] = /^(\d*\.?\d+)(px|rem)$/.exec(declaration.value.trim()) ?? [];
+    if (value === undefined) return;
+    const px = Number(value) * (unit === 'rem' ? 16 : 1);
+    if (px < LEAST_TEXT_PX) lines.push(declaration.source?.start?.line ?? 0);
+  });
+  return lines;
 }
 
 describe('muted text contrast', () => {
@@ -471,6 +620,43 @@ describe('muted text contrast', () => {
     }
   });
 
+  it('reads the muted ink at AA on every surface it is set on, in both themes', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const muted = themeColor(theme, 'muted');
+      for (const [name, ground] of Object.entries(mutedGrounds(theme))) {
+        expect(contrast(muted, ground), `${theme}, on ${name}`).toBeGreaterThanOrEqual(AA);
+      }
+    }
+  });
+
+  it('sets the muted ink at full strength, since any opacity takes it under AA', () => {
+    expect(offenders(fadesMuted)).toEqual([]);
+    // The sidebar's timestamps as they were: 3.4:1 on the sidebar.
+    const light = themeColor('light', 'muted');
+    const sidebar = themeColor('light', 'surface-muted');
+    expect(contrast(over(light, 0.8, sidebar), sidebar)).toBeLessThan(AA);
+    // So is the least fade on the light hover ground.
+    const hover = themeColor('light', 'surface-hover');
+    expect(contrast(over(light, 0.95, hover), hover)).toBeLessThan(AA);
+  });
+
+  it('finds the muted ink faded however the class spells it', () => {
+    for (const name of [
+      'text-muted/80',
+      'text-muted/[0.8]',
+      '!text-muted/70',
+      'dark:text-muted/90',
+      'md:text-muted/[85%]',
+      'placeholder:text-muted/60',
+      'placeholder-muted/60',
+    ]) {
+      expect(classLines(`'${name}'`, fadesMuted), name).toEqual([1]);
+    }
+    // At full strength, or as a border or a fill, it is no faded ink.
+    expect(classLines("'text-muted border-muted/60 bg-muted/10'", fadesMuted)).toEqual([]);
+    expect(classLines("'hover:text-muted placeholder:text-muted'", fadesMuted)).toEqual([]);
+  });
+
   it('finds the pair in one class list spread over lines', () => {
     const call = [
       'const muted = cn(',
@@ -520,5 +706,67 @@ describe('muted text contrast', () => {
       "const dark = 'dark:text-gray-500';",
     ];
     expect(pairedLines(quoted.join('\n'))).toEqual([]);
+  });
+});
+
+describe('secondary text size', () => {
+  it('sets no text under 12px but the glyphs and pictures it names', () => {
+    expect(offenders(underLeastSize, smallAllowed)).toEqual([]);
+  });
+
+  it('sets no font-size under 12px in a stylesheet but the pictures it names', () => {
+    const found = sources(SRC)
+      .filter((path) => path.endsWith('.css') && !PICTURE_STYLES.includes(relative(SRC, path)))
+      .flatMap((path) =>
+        smallFontSizeLines(readFileSync(path, 'utf8')).map(
+          (line) => `${relative(SRC, path)}:${line}`,
+        ),
+      );
+    expect(found).toEqual([]);
+  });
+
+  it('reads a size in px or rem in any variant, and leaves em and named sizes alone', () => {
+    for (const name of [
+      'text-[11px]',
+      'text-[10.5px]',
+      '!text-[11px]',
+      'md:text-[10px]',
+      'group-hover:text-[11px]',
+      'text-[0.6875rem]',
+      'text-[11px]/4',
+      'text-[11px]/[14px]',
+    ]) {
+      expect(classLines(`'${name}'`, underLeastSize), name).toEqual([1]);
+    }
+    for (const name of [
+      'text-[12px]',
+      'text-xs',
+      'text-[0.75rem]',
+      'text-[0.85em]',
+      'text-[13px]',
+      'text-[12px]/4',
+    ]) {
+      expect(classLines(`'${name}'`, underLeastSize), name).toEqual([]);
+    }
+    expect(appliedLines('.label { @apply text-[11px] uppercase; }', underLeastSize)).toEqual([1]);
+    expect(smallFontSizeLines('.a { font-size: 11px; }\n.b { font-size: 0.9em; }')).toEqual([1]);
+    expect(smallFontSizeLines('.a { font-size: 12px; }\n.b { font-size: 0.75rem; }')).toEqual([]);
+  });
+
+  it('allows only the glyphs it names, each still in place and under 12px', () => {
+    for (const { path, classes, mark } of SMALL) {
+      const source = readFileSync(join(SRC, path), 'utf8');
+      const named = classes.split(' ');
+      const lines = classLines(source, (found) => named.every((name) => found.includes(name)));
+      expect(lines, mark).toHaveLength(1);
+      expect(underLeastSize(named), mark).toBe(true);
+    }
+    for (const path of PICTURE_STYLES) expect(statSync(join(SRC, path)).isFile(), path).toBe(true);
+    const pictures = readFileSync(join(SRC, PICTURE_TEXT.path), 'utf8');
+    for (const classes of PICTURE_TEXT.classes) {
+      const lines = classLines(pictures, (found) => found.join(' ') === classes);
+      expect(lines, classes).toHaveLength(1);
+      expect(underLeastSize(classes.split(' ')), classes).toBe(true);
+    }
   });
 });

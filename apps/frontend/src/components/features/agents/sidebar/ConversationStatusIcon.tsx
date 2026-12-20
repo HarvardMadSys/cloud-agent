@@ -87,7 +87,7 @@ const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
       strokeLinejoin="round"
     />,
   ),
-  idle: stroke('M3.5 6h5', 'text-muted/70'),
+  idle: stroke('M3.5 6h5', 'text-muted'),
 };
 
 /**

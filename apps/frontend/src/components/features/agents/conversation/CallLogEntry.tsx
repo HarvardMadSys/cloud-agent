@@ -69,8 +69,8 @@ function StopNoticeResult({ output, detailed }: { output: string[]; detailed: bo
       <p className={`${RESULT_GUTTER} text-xs text-muted`}>{t('transcript.noOutputBeforeStop')}</p>
       {detailed ? (
         <div className="space-y-0.5 pl-6">
-          <p className="text-[11px] text-muted">{t('transcript.agentNotice')}</p>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">
+          <p className="text-[12px] text-muted">{t('transcript.agentNotice')}</p>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
             {output.join('\n')}
           </pre>
         </div>
@@ -118,7 +118,7 @@ function CallResult({ event, detailed }: { event: ToolUseEvent; detailed: boolea
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="ui-focus-ring ml-6 rounded font-mono text-[11px] text-muted hover:text-foreground"
+          className="ui-focus-ring ml-6 rounded font-mono text-[12px] text-muted hover:text-foreground"
         >
           {open
             ? t('transcript.resultFewerLines')
@@ -151,12 +151,12 @@ export function CallLogEntry({
           {t('transcript.callNumber', { tool: event.tool, number })}
         </span>
         {subject ? (
-          <span title={subject} className="min-w-0 truncate font-mono text-[11px] text-muted">
+          <span title={subject} className="min-w-0 truncate font-mono text-[12px] text-muted">
             ({subject})
           </span>
         ) : null}
         {event.diffStat ? (
-          <span className="shrink-0 font-mono text-[11px] text-muted">{event.diffStat}</span>
+          <span className="shrink-0 font-mono text-[12px] text-muted">{event.diffStat}</span>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           {duration ? <span className="tabular-nums text-muted">{duration}</span> : null}
@@ -168,7 +168,7 @@ export function CallLogEntry({
       <div className="ml-[3px] mt-1 min-w-0 space-y-1 border-l border-gray-200 pl-3 dark:border-gray-700">
         <span className="sr-only">{t('transcript.call')}</span>
         <pre
-          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted`}
+          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-muted`}
         >
           {inputText(event)}
         </pre>

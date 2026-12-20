@@ -454,7 +454,7 @@ function ToolTimingTable({
         </table>
       </div>
       {truncated ? (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('turnFooter.truncated')}</p>
+        <p className="text-[12px] text-gray-500 dark:text-gray-400">{t('turnFooter.truncated')}</p>
       ) : null}
     </div>
   );
@@ -472,7 +472,7 @@ function ProcessObservationTable({
     <div className="mt-3">
       {processes.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12px]">
             <thead>
               <tr className="text-left text-gray-500 dark:text-gray-400">
                 <th className="py-1 font-medium">{t('turnFooter.col.program')}</th>
@@ -529,7 +529,7 @@ function ProcessObservationTable({
         </div>
       ) : null}
       {!complete ? (
-        <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+        <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
           {t('turnFooter.processesIncomplete')}
         </p>
       ) : null}

@@ -18,7 +18,7 @@ function MemberCard({ member }: { member: TeamMember }) {
         {member.name}
       </h3>
       {badge && (
-        <span className="mt-3 max-w-full break-words rounded-full bg-accent/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
+        <span className="mt-3 max-w-full break-words rounded-full bg-accent/10 px-3 py-1 text-[12px] font-medium uppercase tracking-[0.06em] text-accent">
           {badge}
         </span>
       )}

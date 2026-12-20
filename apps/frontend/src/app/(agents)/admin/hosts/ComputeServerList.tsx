@@ -108,7 +108,7 @@ function ServerRow({
             {name}
           </button>
           {selected && (
-            <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+            <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-[12px] font-medium text-accent">
               Current target
             </span>
           )}

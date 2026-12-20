@@ -354,7 +354,7 @@ export default function SandboxArchiveSettingsCard({
         archive request they make. An AWS access key is stored encrypted for the control plane.
         Leave it blank to use the control plane&apos;s workload identity.
       </p>
-      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
         {rolloutText}
         {pendingText}
       </p>

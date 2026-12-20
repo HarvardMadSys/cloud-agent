@@ -327,12 +327,12 @@ export function EntryRow({
             · {t('contextRequest.entry.turn', { turn: entry.turn_no })}
           </span>
           {entry.truncated ? (
-            <span className="ml-1 rounded border border-border px-1 text-[10px] text-muted">
+            <span className="ml-1 rounded border border-border px-1 text-[12px] text-muted">
               {t('contextRequest.entry.clipped')}
             </span>
           ) : null}
           {isNew ? (
-            <span className="ml-1 rounded bg-accent-subtle px-1 text-[10px] text-accent">
+            <span className="ml-1 rounded bg-accent-subtle px-1 text-[12px] text-accent">
               {t('dashboard.browser.new')}
             </span>
           ) : null}
@@ -401,11 +401,11 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const last = pages[pages.length - 1];
   return (
     <div className="mt-1">
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[11px] text-foreground">
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
         {text}
       </pre>
       {last ? (
-        <p className="mt-0.5 text-[11px] text-muted">
+        <p className="mt-0.5 text-[12px] text-muted">
           {t('contextRequest.entry.of', {
             shown: text.length.toLocaleString(locale),
             total: last.total_chars.toLocaleString(locale),

@@ -279,14 +279,14 @@ export function McpCatalogBrowser({
                   <McpServerIcon name={entry.name} label={entry.label} iconUrl={entry.icon_url} />
                   <span>{entry.label}</span>
                 </span>
-                <span className="mt-1 block break-all text-[11px] text-gray-500 dark:text-gray-400">
+                <span className="mt-1 block break-all text-[12px] text-gray-500 dark:text-gray-400">
                   {entry.name}
                 </span>
                 <span className="mt-2 line-clamp-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
                   {entry.description}
                 </span>
                 {!entry.configurations.length ? (
-                  <span className="mt-2 block text-[11px] text-gray-500 dark:text-gray-400">
+                  <span className="mt-2 block text-[12px] text-gray-500 dark:text-gray-400">
                     Additional setup required
                   </span>
                 ) : null}

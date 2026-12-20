@@ -42,7 +42,7 @@ function ToolNames({ harness }: { harness: HarnessInventory }) {
       {harness.tools.map((name) => (
         <li
           key={name}
-          className="rounded border border-gray-200 px-1.5 py-0.5 font-mono text-[11px] text-gray-700 dark:border-white/10 dark:text-gray-300"
+          className="rounded border border-gray-200 px-1.5 py-0.5 font-mono text-[12px] text-gray-700 dark:border-white/10 dark:text-gray-300"
         >
           {name}
         </li>
@@ -74,7 +74,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
         {harness.toolsTruncated ? (
           <p
             role="note"
-            className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+            className="rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
           >
             {t(
               harness.tools.length === 1
@@ -95,7 +95,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </DetailRows>
           </DetailSection>
         ) : null}
-        <p className="text-[11px] text-muted">{t('stepDetails.toolsNote')}</p>
+        <p className="text-[12px] text-muted">{t('stepDetails.toolsNote')}</p>
       </TabPanel>
     );
   }
@@ -115,7 +115,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <Reported value={harness.permissionMode} />
         </DetailRow>
       </DetailRows>
-      <p className="text-[11px] text-muted">{t('stepDetails.permissionNote')}</p>
+      <p className="text-[12px] text-muted">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );
 }

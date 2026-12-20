@@ -951,7 +951,7 @@ function BreakdownBody({
         <summary className="cursor-pointer select-none text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
           Raw record
         </summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-white p-3 font-mono text-[11px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
+        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-white p-3 font-mono text-[12px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
           {JSON.stringify(detail, null, 2)}
         </pre>
       </details>
