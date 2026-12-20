@@ -143,10 +143,244 @@ function accepted(event: ToolUseEvent): boolean {
   );
 }
 
+/**
+ * An accepted call and the result it recorded. The result is left out while
+ * the call waits for it and when it was not recorded.
+ */
+interface RecordedCall {
+  event: ToolUseEvent;
+  /** The call's position in the turn's events, which keys its rows when it has no recorded ID. */
+  index: number;
+  /** The tool's own name in lower case, without an MCP server's prefix. */
+  key: string;
+  output: string | undefined;
+  structuredOutput: unknown;
+}
+
+/** The primary agent's task list as the calls read so far leave it. */
+interface TaskList {
+  taskActivity?: TaskActivity;
+  tasks: Map<string, ActivityTask>;
+}
+
+function recordedCall(event: ToolUseEvent, index: number): RecordedCall {
+  const output =
+    event.resultState === 'waiting' || event.resultState === 'not_recorded'
+      ? undefined
+      : event.output?.join('\n');
+  const structuredOutput =
+    event.resultState === 'waiting' || event.resultState === 'not_recorded'
+      ? undefined
+      : event.structuredOutput;
+  const key = toolKey(event);
+  return { event, index, key, output, structuredOutput };
+}
+
+/** Add the row of a subagent launch that failed or was cancelled. */
+function recordFailedLaunch(
+  subagents: Map<string, OverviewSubagent>,
+  activity: ToolActivity,
+  event: ToolUseEvent,
+  index: number,
+): void {
+  // A launch that failed or was interrupted is still delegated work. It
+  // claims no agent identity or state, so it cannot change another row.
+  if (activity.kind === 'delegation' && isLaunch(event) && event.resultState !== 'unknown') {
+    const id = JSON.stringify([
+      event.attemptNo ?? null,
+      'call',
+      event.activityKey ?? event.sourceEventId ?? index,
+    ]);
+    subagents.set(id, {
+      key: id,
+      activity: { ...activity, targets: [], states: [] },
+      sourceEvent: event,
+      reply: replyOf(event) ?? {
+        state: event.resultState === 'cancelled' ? 'cancelled' : 'failed',
+      },
+    });
+  }
+}
+
+/** Replace the task list with the whole list a plan or todo call recorded. */
+function applyTaskSnapshot(list: TaskList, activity: TaskActivity, call: RecordedCall): void {
+  const { event, output, structuredOutput } = call;
+  const { tasks } = list;
+  const snapshot =
+    taskSnapshot(structuredOutput) ?? taskSnapshot(output) ?? taskSnapshot(event.input);
+  if (!snapshot) return;
+  tasks.clear();
+  for (const [rowIndex, task] of recordedTasks(snapshot).entries()) {
+    if (task.status !== 'deleted') tasks.set(taskKey(task, event, rowIndex), task);
+  }
+  const currentTasks = [...tasks.values()];
+  list.taskActivity = undefined;
+  if (currentTasks.length) {
+    list.taskActivity = {
+      ...activity,
+      title: activity.title === 'Plan' ? 'Plan' : 'Tasks',
+      tasks: currentTasks,
+    };
+  }
+}
+
+/** The task rows a create, update or get call recorded: its request's, then its result's. */
+function taskCallRows(call: RecordedCall): Record<string, unknown>[] {
+  const { event, key, output, structuredOutput } = call;
+  const inputRows = taskRows(event.input);
+  const outputRows = taskRows(structuredOutput);
+  if (!outputRows.length) outputRows.push(...taskRows(output));
+  // Claude's native TaskCreate returns a text acknowledgement, not JSON.
+  // Use its explicit ID only when it acknowledges this request's subject.
+  if (key === 'taskcreate' && inputRows.length === 1 && !outputRows.length && output) {
+    const created = /^Task #([1-9]\d*) created successfully: ([\s\S]+)$/.exec(
+      taskResultText(output).trim(),
+    );
+    const requested = recordedTasks({ tasks: inputRows })[0];
+    if (created && !requested.id && created[2].trim() === requested.subject.trim()) {
+      outputRows.push({ id: created[1] });
+    }
+  }
+  // Link the create request's details to the ID supplied by its result.
+  if (
+    key === 'taskcreate' &&
+    inputRows.length === 1 &&
+    outputRows.length === 1 &&
+    !recordedTasks({ tasks: inputRows })[0].id &&
+    recordedTasks({ tasks: outputRows })[0].id
+  ) {
+    outputRows[0] = { ...inputRows[0], ...outputRows[0] };
+    inputRows.length = 0;
+  }
+  return [...inputRows, ...outputRows];
+}
+
+/** One call's rows as one patch per task, under the key the task list uses. */
+function taskPatches(
+  rows: Record<string, unknown>[],
+  call: RecordedCall,
+): Map<string, Record<string, unknown>> {
+  const { event, index, key } = call;
+  // Result acknowledgements often repeat only the ID. Merge one call's
+  // patches before applying so an omitted result status cannot undo deletion.
+  const patches = new Map<string, Record<string, unknown>>();
+  for (const [rowIndex, raw] of rows.entries()) {
+    const task = recordedTasks({ tasks: [raw] })[0];
+    if (key !== 'taskcreate' && !task.id) continue;
+    const callKey = JSON.stringify([
+      event.attemptNo ?? null,
+      'call',
+      event.sourceEventId ?? index,
+      rowIndex,
+    ]);
+    const id = task.id ? taskKey(task, event, rowIndex) : callKey;
+    patches.set(id, { ...patches.get(id), ...raw });
+  }
+  return patches;
+}
+
+/** Apply a create, update or get call to the task list, task by task. */
+function applyTaskPatches(list: TaskList, call: RecordedCall): void {
+  const { tasks } = list;
+  const rows = taskCallRows(call);
+  if (!rows.length) return;
+  const patches = taskPatches(rows, call);
+  if (!patches.size) return;
+  for (const [id, raw] of patches) {
+    const task = recordedTasks({ tasks: [raw] })[0];
+    if (task.status === 'deleted') tasks.delete(id);
+    else tasks.set(id, mergeTask(tasks.get(id), raw));
+  }
+  const currentTasks = [...tasks.values()];
+  list.taskActivity = currentTasks.length
+    ? { ...list.taskActivity, kind: 'tasks', title: 'Tasks', tasks: currentTasks }
+    : undefined;
+}
+
+/** An agent's activity with one call's details over what earlier calls recorded. */
+function mergedDelegation(
+  activity: DelegationActivity,
+  previous: OverviewSubagent | undefined,
+  firstLaunch: boolean | undefined,
+  states: DelegationActivity['states'],
+  target: string | undefined,
+): DelegationActivity {
+  const agentStates = new Map(previous?.activity.states.map((state) => [state.id, state]));
+  for (const state of states) {
+    if (state.id === target) agentStates.set(state.id, state);
+  }
+  const merged: DelegationActivity = {
+    ...(previous?.activity ?? activity),
+    ...(firstLaunch ? { title: activity.title } : {}),
+    targets: target ? [target] : [],
+    states: [...agentStates.values()],
+  };
+  for (const field of ['description', 'agentType', 'model', 'prompt', 'background'] as const) {
+    if (activity[field] !== undefined) Object.assign(merged, { [field]: activity[field] });
+  }
+  if (activity.prompt !== undefined) merged.promptLabel = activity.promptLabel;
+  return merged;
+}
+
+/** Merge a delegating call into the row of one agent it names, or into the call's own row. */
+function recordDelegation(
+  subagents: Map<string, OverviewSubagent>,
+  activity: DelegationActivity,
+  call: RecordedCall,
+  states: DelegationActivity['states'],
+  target: string | undefined,
+): void {
+  const { event, index } = call;
+  const id = JSON.stringify([
+    event.attemptNo ?? null,
+    target ? 'agent' : 'call',
+    target ?? event.activityKey ?? event.sourceEventId ?? index,
+  ]);
+  const previous = subagents.get(id);
+  const firstLaunch = isLaunch(event) && previous && !isLaunch(previous.sourceEvent);
+  const merged = mergedDelegation(activity, previous, firstLaunch, states, target);
+  const reply = replyOf(event) ?? previous?.reply;
+  subagents.set(id, {
+    key: id,
+    activity: merged,
+    sourceEvent: firstLaunch ? event : (previous?.sourceEvent ?? event),
+    ...(previous ? { lastEvent: event } : {}),
+    ...(reply ? { reply } : {}),
+  });
+}
+
+/** Add an accepted delegating call to the row of each agent it names, or to its own row. */
+function applyDelegation(
+  subagents: Map<string, OverviewSubagent>,
+  activity: DelegationActivity,
+  call: RecordedCall,
+): void {
+  const { output } = call;
+  const states = [...activity.states, ...recordedAgentStates(output)].filter((state) =>
+    Boolean(state.id.trim()),
+  );
+  const targets = [
+    ...new Set([
+      ...activity.targets,
+      ...recordedAgentTargets(output),
+      ...states.map((state) => state.id),
+    ]),
+  ];
+  const hasDetails =
+    activity.description !== undefined ||
+    activity.agentType !== undefined ||
+    activity.model !== undefined ||
+    activity.prompt !== undefined ||
+    activity.background !== undefined;
+  if (!targets.length && !states.length && !hasDetails) return;
+  for (const target of targets.length ? targets : [undefined]) {
+    recordDelegation(subagents, activity, call, states, target);
+  }
+}
+
 /** Read only recorded task/agent data from the caller's selected turn and attempt. */
 export function buildActivityOverview(events: AgentEvent[]): ActivityOverview {
-  let taskActivity: TaskActivity | undefined;
-  const tasks = new Map<string, ActivityTask>();
+  const taskList: TaskList = { tasks: new Map() };
   const subagents = new Map<string, OverviewSubagent>();
 
   for (const [index, event] of events.entries()) {
@@ -154,164 +388,24 @@ export function buildActivityOverview(events: AgentEvent[]): ActivityOverview {
     const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
     if (!activity) continue;
     if (!accepted(event)) {
-      // A launch that failed or was interrupted is still delegated work. It
-      // claims no agent identity or state, so it cannot change another row.
-      if (activity.kind === 'delegation' && isLaunch(event) && event.resultState !== 'unknown') {
-        const id = JSON.stringify([
-          event.attemptNo ?? null,
-          'call',
-          event.activityKey ?? event.sourceEventId ?? index,
-        ]);
-        subagents.set(id, {
-          key: id,
-          activity: { ...activity, targets: [], states: [] },
-          sourceEvent: event,
-          reply: replyOf(event) ?? {
-            state: event.resultState === 'cancelled' ? 'cancelled' : 'failed',
-          },
-        });
-      }
+      recordFailedLaunch(subagents, activity, event, index);
       continue;
     }
-    const output =
-      event.resultState === 'waiting' || event.resultState === 'not_recorded'
-        ? undefined
-        : event.output?.join('\n');
-    const structuredOutput =
-      event.resultState === 'waiting' || event.resultState === 'not_recorded'
-        ? undefined
-        : event.structuredOutput;
-    const key = toolKey(event);
+    const call = recordedCall(event, index);
 
     if (activity.kind === 'tasks') {
       // Child checklists describe delegated work, not the primary agent's plan.
       if (event.parentToolUseId) continue;
-      const full = !['taskcreate', 'taskupdate', 'taskget'].includes(key);
-      if (full) {
-        const snapshot =
-          taskSnapshot(structuredOutput) ?? taskSnapshot(output) ?? taskSnapshot(event.input);
-        if (!snapshot) continue;
-        tasks.clear();
-        for (const [rowIndex, task] of recordedTasks(snapshot).entries()) {
-          if (task.status !== 'deleted') tasks.set(taskKey(task, event, rowIndex), task);
-        }
-        const currentTasks = [...tasks.values()];
-        taskActivity = undefined;
-        if (currentTasks.length) {
-          taskActivity = {
-            ...activity,
-            title: activity.title === 'Plan' ? 'Plan' : 'Tasks',
-            tasks: currentTasks,
-          };
-        }
-        continue;
-      }
-
-      const inputRows = taskRows(event.input);
-      const outputRows = taskRows(structuredOutput);
-      if (!outputRows.length) outputRows.push(...taskRows(output));
-      // Claude's native TaskCreate returns a text acknowledgement, not JSON.
-      // Use its explicit ID only when it acknowledges this request's subject.
-      if (key === 'taskcreate' && inputRows.length === 1 && !outputRows.length && output) {
-        const created = /^Task #([1-9]\d*) created successfully: ([\s\S]+)$/.exec(
-          taskResultText(output).trim(),
-        );
-        const requested = recordedTasks({ tasks: inputRows })[0];
-        if (created && !requested.id && created[2].trim() === requested.subject.trim()) {
-          outputRows.push({ id: created[1] });
-        }
-      }
-      // Link the create request's details to the ID supplied by its result.
-      if (
-        key === 'taskcreate' &&
-        inputRows.length === 1 &&
-        outputRows.length === 1 &&
-        !recordedTasks({ tasks: inputRows })[0].id &&
-        recordedTasks({ tasks: outputRows })[0].id
-      ) {
-        outputRows[0] = { ...inputRows[0], ...outputRows[0] };
-        inputRows.length = 0;
-      }
-      const rows = [...inputRows, ...outputRows];
-      if (!rows.length) continue;
-      // Result acknowledgements often repeat only the ID. Merge one call's
-      // patches before applying so an omitted result status cannot undo deletion.
-      const patches = new Map<string, Record<string, unknown>>();
-      for (const [rowIndex, raw] of rows.entries()) {
-        const task = recordedTasks({ tasks: [raw] })[0];
-        if (key !== 'taskcreate' && !task.id) continue;
-        const callKey = JSON.stringify([
-          event.attemptNo ?? null,
-          'call',
-          event.sourceEventId ?? index,
-          rowIndex,
-        ]);
-        const id = task.id ? taskKey(task, event, rowIndex) : callKey;
-        patches.set(id, { ...patches.get(id), ...raw });
-      }
-      if (!patches.size) continue;
-      for (const [id, raw] of patches) {
-        const task = recordedTasks({ tasks: [raw] })[0];
-        if (task.status === 'deleted') tasks.delete(id);
-        else tasks.set(id, mergeTask(tasks.get(id), raw));
-      }
-      const currentTasks = [...tasks.values()];
-      taskActivity = currentTasks.length
-        ? { ...taskActivity, kind: 'tasks', title: 'Tasks', tasks: currentTasks }
-        : undefined;
+      const full = !['taskcreate', 'taskupdate', 'taskget'].includes(call.key);
+      if (full) applyTaskSnapshot(taskList, activity, call);
+      else applyTaskPatches(taskList, call);
       continue;
     }
 
-    const states = [...activity.states, ...recordedAgentStates(output)].filter((state) =>
-      Boolean(state.id.trim()),
-    );
-    const targets = [
-      ...new Set([
-        ...activity.targets,
-        ...recordedAgentTargets(output),
-        ...states.map((state) => state.id),
-      ]),
-    ];
-    const hasDetails =
-      activity.description !== undefined ||
-      activity.agentType !== undefined ||
-      activity.model !== undefined ||
-      activity.prompt !== undefined ||
-      activity.background !== undefined;
-    if (!targets.length && !states.length && !hasDetails) continue;
-    for (const target of targets.length ? targets : [undefined]) {
-      const id = JSON.stringify([
-        event.attemptNo ?? null,
-        target ? 'agent' : 'call',
-        target ?? event.activityKey ?? event.sourceEventId ?? index,
-      ]);
-      const previous = subagents.get(id);
-      const firstLaunch = isLaunch(event) && previous && !isLaunch(previous.sourceEvent);
-      const agentStates = new Map(previous?.activity.states.map((state) => [state.id, state]));
-      for (const state of states) {
-        if (state.id === target) agentStates.set(state.id, state);
-      }
-      const merged: DelegationActivity = {
-        ...(previous?.activity ?? activity),
-        ...(firstLaunch ? { title: activity.title } : {}),
-        targets: target ? [target] : [],
-        states: [...agentStates.values()],
-      };
-      for (const field of ['description', 'agentType', 'model', 'prompt', 'background'] as const) {
-        if (activity[field] !== undefined) Object.assign(merged, { [field]: activity[field] });
-      }
-      if (activity.prompt !== undefined) merged.promptLabel = activity.promptLabel;
-      const reply = replyOf(event) ?? previous?.reply;
-      subagents.set(id, {
-        key: id,
-        activity: merged,
-        sourceEvent: firstLaunch ? event : (previous?.sourceEvent ?? event),
-        ...(previous ? { lastEvent: event } : {}),
-        ...(reply ? { reply } : {}),
-      });
-    }
+    applyDelegation(subagents, activity, call);
   }
 
+  const { taskActivity } = taskList;
   return { ...(taskActivity ? { taskActivity } : {}), subagents: [...subagents.values()] };
 }
 

@@ -356,12 +356,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/activityOverview.ts"],
-      "rules": {
-        "complexity": ["error", 81]
-      }
-    },
-    {
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
         "complexity": ["error", 114]
