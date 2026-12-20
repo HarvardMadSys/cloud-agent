@@ -27,13 +27,8 @@ import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
 import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
-import {
-  moveBeside,
-  withGroupOrder,
-  withNewProjects,
-  withNewTasks,
-  withViewOption,
-} from './sidebarManualOrder';
+import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
+import { useSidebarReorder } from './useSidebarReorder';
 import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
@@ -51,7 +46,6 @@ import {
   reconcileSidebarPins,
   type SidebarPinUpdate,
   type RowActions,
-  type SidebarReorderProps,
 } from './SidebarRows';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
 export function AgentsSidebar({
@@ -368,119 +362,12 @@ export function AgentsSidebar({
       ? manualOrder(baseFolders, preferences.projects, (p) => p.repo)
       : baseFolders;
   const defaultRepo = activeRepo ?? folders[0]?.repo;
-  const drag = useRef<{ group: string; id: string } | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-  const pointerAllowsDrag = useRef(true);
-  const [dropTarget, setDropTarget] = useState<{
-    group: string;
-    id: string;
-    position: 'before' | 'after';
-  } | null>(null);
-  function reorder(group: string, ids: string[], source: string, target: string, after = false) {
-    const next = moveBeside(ids, source, target, after);
-    updatePreferences((old) => withGroupOrder(old, group, ids, next));
-    setAnnouncement(t('sidebar.moved'));
-  }
-  function reorderProps(group: string, ids: string[], id: string): SidebarReorderProps {
-    if (preferences.order !== 'manual' || searching) return {};
-    const canDrop = () =>
-      drag.current?.group === group && drag.current.id !== id && ids.includes(drag.current.id);
-    const positionAt = (element: HTMLElement, y: number): 'before' | 'after' => {
-      const rect = element.getBoundingClientRect();
-      return y > rect.top + rect.height / 2 ? 'after' : 'before';
-    };
-    return {
-      draggable: true,
-      title: t('sidebar.reorderHint'),
-      'data-drop-position':
-        dropTarget?.group === group && dropTarget.id === id ? dropTarget.position : undefined,
-      onPointerDownCapture: (event) => {
-        pointerAllowsDrag.current = !(event.target as Element).closest(
-          'button:not([data-reorder-project]), [data-row-action]',
-        );
-      },
-      onDragStart: (event) => {
-        if (
-          !pointerAllowsDrag.current ||
-          (event.target as Element).closest('button:not([data-reorder-project]), [data-row-action]')
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        drag.current = { group, id };
-        setDropTarget(null);
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.clearData?.();
-        event.dataTransfer.setData('text/plain', id);
-        event.stopPropagation();
-      },
-      onDragEnd: () => {
-        drag.current = null;
-        setDropTarget(null);
-        pointerAllowsDrag.current = true;
-      },
-      onDragOver: (event) => {
-        if (!canDrop()) {
-          setDropTarget(null);
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        const position = positionAt(event.currentTarget, event.clientY);
-        setDropTarget((old) =>
-          old?.group === group && old.id === id && old.position === position
-            ? old
-            : { group, id, position },
-        );
-      },
-      onDragLeave: (event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDropTarget((old) => (old?.group === group && old.id === id ? null : old));
-        }
-      },
-      onDrop: (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (canDrop())
-          reorder(
-            group,
-            ids,
-            drag.current!.id,
-            id,
-            positionAt(event.currentTarget, event.clientY) === 'after',
-          );
-        drag.current = null;
-        setDropTarget(null);
-        pointerAllowsDrag.current = true;
-      },
-      onKeyDown: (event) => {
-        if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const index = ids.indexOf(id),
-          target = ids[index + (event.key === 'ArrowDown' ? 1 : -1)];
-        if (target) reorder(group, ids, id, target, event.key === 'ArrowDown');
-      },
-    };
-  }
-  function orderedRows(rows: SidebarConversation[], group = `repo:${rows[0]?.job.repo}`) {
-    if (preferences.order !== 'manual') return rows;
-    const result = manualOrder(rows, preferences.tasks[group] ?? [], (row) => row.key);
-    return result;
-  }
-  function taskReorder(
-    rows: SidebarConversation[],
-    row: SidebarConversation,
-    group = `repo:${row.job.repo}`,
-  ) {
-    return reorderProps(
-      group,
-      rows.map((peer) => peer.key),
-      row.key,
-    );
-  }
+  const { announcement, reorderProps, orderedRows, taskReorder } = useSidebarReorder(
+    preferences,
+    updatePreferences,
+    searching,
+    t,
+  );
   async function archiveConversation(key: string, jobId: string) {
     setArchiving(key);
     setActionError(null);

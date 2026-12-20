@@ -416,17 +416,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 886
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "max-lines": [
