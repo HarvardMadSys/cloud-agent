@@ -1,0 +1,131 @@
+"""One slow provider answer does not stop a server's new sandboxes.
+
+CloudLab's portal sometimes takes longer than a minute to answer. Each such
+read recorded an error that stopped new sandboxes on the server at once and
+showed "Resource observation needs refresh." on its card, although the last
+good read was seconds old and the next read came on its own. A read that timed
+out or was rate limited now counts as no read: the last good one stands until
+it is five minutes old, as it would if no read had been tried.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
+from cloud_agent.ports.external.compute_provider import ProviderCapabilities
+from cloud_agent.storage._sql.compute_admission import compute_admission
+
+NOW = datetime(2026, 12, 20, 5, 0, tzinfo=UTC)
+FRESH = NOW - timedelta(seconds=150)
+AGED = NOW - timedelta(seconds=OBSERVATION_FRESH_SECONDS + 1)
+
+
+@pytest.mark.parametrize(
+    ("error", "blocks"),
+    [
+        (None, False),
+        ("temporarily_unavailable", False),
+        ("rate_limited", False),
+        ("credential_invalid", True),
+        ("result_unknown", True),
+        ("not_found", True),
+    ],
+)
+def test_only_a_missed_answer_is_transient(error, blocks):
+    assert observation_error_blocks(error) is blocks
+
+
+def _admission(error: str | None, observed_at: datetime) -> tuple[bool, bool]:
+    return compute_admission(
+        {
+            "id": "allocation-a",
+            "held": False,
+            "all_held": False,
+            "policy": {},
+            "database_now": NOW,
+            "desired_state": "present",
+            "scope_complete": True,
+            "observed_state": "ready",
+            "release_committed_at": None,
+            "observation_error": error,
+            "lease_managed": True,
+            "expiration_known": True,
+            "observed_at": observed_at,
+            "expires_at": NOW + timedelta(days=7),
+        }
+    )
+
+
+def test_a_timed_out_read_keeps_new_sandboxes_until_the_last_read_ages_out():
+    assert _admission(None, FRESH) == (True, True)
+    assert _admission("temporarily_unavailable", FRESH) == (True, True)
+    assert _admission("rate_limited", FRESH) == (True, True)
+    # A provider that stays silent still stops them, by the same age rule as
+    # a server nobody read at all; existing chats keep running.
+    assert _admission("temporarily_unavailable", AGED) == (False, True)
+    assert _admission(None, AGED) == (False, True)
+
+
+def test_any_other_read_failure_still_stops_new_sandboxes_at_once():
+    assert _admission("credential_invalid", FRESH) == (False, True)
+    assert _admission("result_unknown", FRESH) == (False, True)
+
+
+def _card(provider_id: str = "cloudlab", **row: object) -> list[dict[str, str]]:
+    capabilities = ProviderCapabilities(acquisition_modes=("attach",))
+    entry = SimpleNamespace(
+        label="CloudLab", provider=SimpleNamespace(capabilities=lambda: capabilities)
+    )
+    queries = ServerQueries(
+        repository=SimpleNamespace(),
+        registry=SimpleNamespace(entries={"cloudlab": entry, "existing_ssh": entry}),
+        secrets=SimpleNamespace(configured=True),
+        observation_seconds=120,
+    )
+    view = queries.allocation_view(
+        {
+            "id": "allocation-a",
+            "name": "cloudlab-fast25",
+            "provider_id": provider_id,
+            "revision": 1,
+            "external_id": "experiment-a",
+            "observed_state": "ready",
+            "observed_at": FRESH,
+            "observation_error": None,
+            **row,
+        },
+        now=NOW,
+    )
+    return [r for r in view["blocked_reasons"] if r["code"] == "observation_stale"]
+
+
+def test_the_card_stays_quiet_while_a_missed_answer_changes_nothing():
+    assert _card() == []
+    assert _card(observation_error="temporarily_unavailable") == []
+
+
+def test_the_card_names_who_is_not_answering_and_that_reads_continue():
+    assert _card(observation_error="temporarily_unavailable", observed_at=AGED) == [
+        {
+            "code": "observation_stale",
+            "message": "CloudLab is not answering. Cloud Agent keeps retrying, and new "
+            "sandboxes wait until it answers.",
+        }
+    ]
+    [ssh] = _card("existing_ssh", observation_error="temporarily_unavailable", observed_at=AGED)
+    assert ssh["message"].startswith("This server is not answering.")
+
+
+def test_the_card_reports_any_other_failure_at_once():
+    [reason] = _card(observation_error="credential_invalid")
+    assert reason["message"] == (
+        "The last status read from CloudLab failed. Cloud Agent keeps retrying, and new "
+        "sandboxes wait until a read succeeds."
+    )
+    # A server whose machine is gone has nothing left to read.
+    assert _card(observation_error="credential_invalid", observed_state="terminated") == []
