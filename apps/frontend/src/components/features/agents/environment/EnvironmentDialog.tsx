@@ -24,12 +24,12 @@ import type {
   VariableEdit,
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
-import { pollWhileVisible } from '@/lib/visiblePolling';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
 import { OwnerSelect } from './OwnerSelect';
 import { RestoreVersion } from './RestoreVersion';
+import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -50,12 +50,6 @@ const SCRIPTS = [
   ['start_script', 'environment.startScript', 'environment.startHelp'],
   ['verify_script', 'environment.verifyScript', 'environment.verifyHelp'],
 ] as const;
-
-/** A run read each second, one read at a time, while it works or still holds its host. */
-const runToWatch = (run: EnvironmentRun | null) =>
-  run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
-    ? run.id
-    : null;
 
 /**
  * Edit one environment, or the owner's global variables when `initial.repo`
@@ -161,18 +155,7 @@ export function EnvironmentDialog({
       active = false;
     };
   }, [tab, history, value.id, global]);
-  const watchedRun = runToWatch(run);
-  useEffect(() => {
-    if (!watchedRun) return;
-    return pollWhileVisible(async (signal) => {
-      const next = await getEnvironmentRun(watchedRun, signal).catch((cause) => {
-        if (!signal.aborted) setError(failure(cause, 'common.failed'));
-        return null;
-      });
-      if (next && !signal.aborted) setRun(next);
-      return 1000;
-    }, 1000);
-  }, [watchedRun]);
+  useEnvironmentTestRun(run, setRun, setError);
 
   function change(next: EnvironmentConfig) {
     setValue(next);
