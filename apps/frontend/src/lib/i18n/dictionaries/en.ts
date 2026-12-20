@@ -746,6 +746,10 @@ export const en = {
   'attach.mcpNoMatch': 'No server matches.',
   'attach.mcpTools': '{count} tools',
   'attach.mcpAdd': 'Add MCP',
+  'attach.mcpPermissions': 'Tool permissions',
+  'attach.mcpPermissionsHint':
+    'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',
+  'attach.mcpPermissionsClose': 'Close',
   'attach.mcpRetry': 'Try again',
   'attach.mcpManage': 'Manage connection',
   'attach.mcpDisabled': 'turned off',

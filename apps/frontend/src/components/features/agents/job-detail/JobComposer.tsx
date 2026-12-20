@@ -28,6 +28,7 @@ import { hasLiveWork } from '../goal/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
 import { useGoalCommand, type GoalCommandControls } from '../goal/useGoalCommand';
 import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
+import { useMcpPermissionsDialog } from '../mcp/McpPermissionsDialog';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { AgentJob } from '../types';
 import { useComposerDraftValue, type ComposerDraftStore } from '../composer/useComposerDraft';
@@ -191,6 +192,7 @@ export function JobComposer({
     onContext: openContext,
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const permissions = useMcpPermissionsDialog(job);
   const [dropping, setDropping] = useState(false);
   const options = useComposerOptions(rewriting);
   const noteId = useId();
@@ -406,6 +408,7 @@ export function JobComposer({
                     mcp.reload();
                   }}
                   mcpBlockedReason={mcpBlockedReason}
+                  onMcpPermissions={permissions.open}
                   disabled={contextLost || submitting}
                 />
                 <ComposerOptionsButton options={options} />
@@ -471,6 +474,7 @@ export function JobComposer({
             </form>
           )}
         </div>
+        {permissions.dialog}
         {skillsOpen ? (
           <Suspense
             fallback={

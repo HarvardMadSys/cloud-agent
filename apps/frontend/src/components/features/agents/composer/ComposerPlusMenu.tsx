@@ -159,6 +159,15 @@ function mcpRowClass(blocked: boolean): string {
   return blocked ? menuRowClass({ disabled: true }) : COMPOSER_MENU_ROW;
 }
 
+/** ``action`` run after the menu closes, or nothing when there is no action. */
+function afterClosing(action: (() => void) | undefined, closeMenu: () => void) {
+  if (!action) return undefined;
+  return () => {
+    closeMenu();
+    action();
+  };
+}
+
 export function ComposerPlusMenu({
   onFiles,
   onOpenSkills,
@@ -167,6 +176,7 @@ export function ComposerPlusMenu({
   onOpenGoal,
   mcp,
   mcpBlockedReason,
+  onMcpPermissions,
   ssh,
   onOpenPlugins,
   pluginSummary,
@@ -191,6 +201,8 @@ export function ComposerPlusMenu({
     toggle: (connection: McpChoice['connection'], on: boolean) => void;
   };
   mcpBlockedReason?: string;
+  /** Opens the conversation's per-tool permissions; absent hides the action. */
+  onMcpPermissions?: () => void;
   /** The owner's SSH servers this chat can reach; absent hides the row. */
   ssh?: ComposerSsh;
   onOpenPlugins?: () => void;
@@ -383,6 +395,7 @@ export function ComposerPlusMenu({
                 error={mcp.error}
                 onRetry={mcp.reload}
                 onToggle={(choice, on) => mcp.toggle(choice.connection, on)}
+                onPermissions={afterClosing(onMcpPermissions, () => close(false))}
               />
             </>
           ) : (

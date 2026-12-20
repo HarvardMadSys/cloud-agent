@@ -366,9 +366,10 @@ and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewr
 
 Agents run in dangerous mode. Every agent CLI runs without its own permission
 prompts, and an MCP call runs without asking the owner: there is no Approvals
-inbox and nothing waits for a decision. A conversation's Tools panel offers
-**Allow** or **Deny** for each capability; a rule saved as `confirm` before
-this change runs like **Allow**. The relay side is in
+inbox and nothing waits for a decision. **Tool permissions**, in the
+composer's MCP servers menu, offers **Allow** or **Deny** for each capability
+in that conversation; a rule saved as `confirm` before this change runs like
+**Allow**. The relay side is in
 [MCP servers](operations.md#authorization-and-routing).
 
 ## Memory, avatars and home suggestions
