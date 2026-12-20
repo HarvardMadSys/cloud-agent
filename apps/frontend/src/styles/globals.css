@@ -131,6 +131,12 @@
     @apply outline outline-2 outline-offset-2 outline-focus;
   }
 
+  /* A control a click focused keeps no ring when a key is pressed afterwards;
+     keyboard focus is never marked (pointerFocus.ts). */
+  [data-pointer-focus]:focus-visible {
+    outline: none;
+  }
+
   .ui-button,
   .ui-icon-button {
     @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-150;

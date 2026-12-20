@@ -11,6 +11,7 @@ import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
 import { homeSuggestionsEn } from './homeSuggestions';
+import { taskListEn } from './taskList';
 
 /**
  * The source dictionary.
@@ -529,6 +530,7 @@ export const en = {
     'Could not enable notifications. Check your browser settings and try again.',
   ...usageEn,
   ...notificationsEn,
+  ...taskListEn,
 
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived sessions',
@@ -565,7 +567,7 @@ export const en = {
   'turnNavigation.attempt': 'Attempt {attempt}',
   'turnNavigation.jump': 'Go to turn {turn}',
   'turnNavigation.backToBottom': 'Back to bottom',
-  'turnNavigation.newContent': 'New content',
+  'turnNavigation.newContent': 'New content below',
   'turnNavigation.unavailable': 'That turn could not be located.',
   'turnNavigation.state.queued': 'Queued',
   'turnNavigation.state.running': 'Running',
@@ -578,6 +580,8 @@ export const en = {
   'conversation.state.running': 'Running',
   'conversation.state.idle': 'Idle',
   'conversation.state.failed': 'Failed',
+  'conversation.state.done': 'Done',
+  'conversation.state.stopped': 'Stopped',
   'conversation.executionHistory': 'Execution history ({count})',
   'conversation.viewingExecution': 'Viewing execution {number}',
   'conversation.executionHistoryHint': 'Select a past execution to view its recorded activity.',

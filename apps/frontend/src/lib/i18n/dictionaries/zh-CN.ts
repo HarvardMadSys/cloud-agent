@@ -11,6 +11,7 @@ import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
 import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
+import { taskListZhCN } from './taskList.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -497,6 +498,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.notifications.error': '无法启用通知。请检查浏览器设置后重试。',
   ...usageZhCN,
   ...notificationsZhCN,
+  ...taskListZhCN,
 
   'sessionArchive.badge': '已归档',
   'sessionArchive.back': '已归档会话',
@@ -530,7 +532,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'turnNavigation.attempt': '第 {attempt} 次运行',
   'turnNavigation.jump': '跳转到第 {turn} 轮',
   'turnNavigation.backToBottom': '回到底部',
-  'turnNavigation.newContent': '有新内容',
+  'turnNavigation.newContent': '下方有新内容',
   'turnNavigation.unavailable': '该轮内容暂不可定位。',
   'turnNavigation.state.queued': '排队中',
   'turnNavigation.state.running': '运行中',
@@ -543,6 +545,8 @@ export const zhCN: Record<TranslationKey, string> = {
   'conversation.state.running': '运行中',
   'conversation.state.idle': '空闲',
   'conversation.state.failed': '失败',
+  'conversation.state.done': '已完成',
+  'conversation.state.stopped': '已停止',
   'conversation.executionHistory': '执行记录（{count}）',
   'conversation.viewingExecution': '正在查看第 {number} 次执行',
   'conversation.executionHistoryHint': '选择一次历史执行，查看当时的活动记录。',

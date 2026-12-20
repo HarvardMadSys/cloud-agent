@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { useEffect, useState, type HTMLAttributes } from 'react';
+import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { projectLabel, projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS } from './conversationState';
+import { ConversationStatusIcon } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -101,8 +101,8 @@ export function TaskRow({
   const isActive = key === activeKey;
   const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
-  const stateLabel = t(CONVERSATION_STATE_KEYS[conversationState]);
   const review = useSessionReview(job);
+  const statusId = useId();
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
@@ -127,6 +127,7 @@ export function TaskRow({
             : job.title
         }
         aria-current={isActive ? 'page' : undefined}
+        aria-describedby={review ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
         className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-lg py-1 pl-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-36 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:pr-36 ${endPadding} ${
@@ -144,19 +145,7 @@ export function TaskRow({
               !
             </span>
           ) : (
-            <span
-              aria-label={stateLabel}
-              title={stateLabel}
-              className={
-                conversationState === 'running'
-                  ? 'h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none'
-                  : conversationState === 'queued'
-                    ? 'h-1.5 w-1.5 rounded-full bg-muted/60'
-                    : conversationState === 'failed'
-                      ? 'h-1.5 w-1.5 rounded-full bg-status-error'
-                      : 'h-1.5 w-1.5 rounded-full border border-muted/60'
-              }
-            />
+            <ConversationStatusIcon job={job} id={statusId} />
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">

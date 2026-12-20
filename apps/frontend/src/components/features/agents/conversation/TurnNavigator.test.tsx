@@ -195,4 +195,14 @@ describe('BackToBottom', () => {
     fireEvent.click(button);
     expect(onReturn).toHaveBeenCalledTimes(1);
   });
+
+  it('names its dot: new content below', () => {
+    const { rerender } = render(<BackToBottom hasNewContent={false} onReturn={vi.fn()} />);
+    expect(screen.queryByTitle('New content below')).not.toBeInTheDocument();
+    rerender(<BackToBottom hasNewContent onReturn={vi.fn()} />);
+    expect(
+      screen.getByRole('button', { name: 'Back to bottom · New content below' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTitle('New content below')).toHaveClass('bg-crimson');
+  });
 });

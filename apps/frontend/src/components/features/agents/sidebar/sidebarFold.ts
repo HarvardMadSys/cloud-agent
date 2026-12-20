@@ -1,17 +1,20 @@
 'use client';
 
-// The task list folds away when a sandbox starts, so the run it starts has
+// The task list can fold away when a sandbox starts, so the run it starts has
 // the page's width. The agents layout owns the list; a page showing a run asks
-// it to fold, and the layout decides whether it can.
+// it to fold, and the layout decides whether it may: only when the owner has
+// turned folding on (`sidebarFoldPreference.ts`), and not from under a reader
+// using the list.
 
 import { createContext, useContext, useEffect } from 'react';
 
 import type { AgentJob } from '../types';
 
 /**
- * Folds the task list for one sandbox start, named by `start`. Each start
- * folds it at most once, so a reader who opens the list again keeps it open.
- * Outside the agents layout there is no list, and nothing happens.
+ * Asks the layout to fold the task list for one sandbox start, named by
+ * `start`. Each start folds it at most once, so a reader who opens the list
+ * again keeps it open. Outside the agents layout there is no list, and
+ * nothing happens.
  */
 export const SidebarFold = createContext<(start: string) => void>(() => undefined);
 
@@ -36,7 +39,7 @@ export function sandboxStart(job: AgentJob | null | undefined): string | undefin
   return started ? JSON.stringify([job.id, attempt ?? null]) : undefined;
 }
 
-/** Folds the task list when the run this page shows starts its sandbox. */
+/** Asks for the fold when the run this page shows starts its sandbox. */
 export function useFoldSidebarWhenSandboxStarts(job: AgentJob | null | undefined): void {
   const fold = useContext(SidebarFold);
   const start = sandboxStart(job);
