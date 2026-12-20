@@ -83,6 +83,7 @@ export const taskPageEn = {
   'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
   'transcript.resultMoreLines': '… +{count} lines',
   'transcript.resultFewerLines': 'Show fewer lines',
+  'transcript.sending': 'Sending…',
   'transcript.sendFailed': 'Could not send the message.',
   'transcript.copy': 'Copy',
   'transcript.copyMessage': 'Copy message',

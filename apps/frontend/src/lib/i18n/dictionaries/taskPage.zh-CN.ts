@@ -76,6 +76,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.waitingResult': '仍在运行。调用结束后，结果会显示在这里。',
   'transcript.resultMoreLines': '… 还有 {count} 行',
   'transcript.resultFewerLines': '收起多余的行',
+  'transcript.sending': '正在发送…',
   'transcript.sendFailed': '无法发送这条消息。',
   'transcript.copy': '复制',
   'transcript.copyMessage': '复制消息',
