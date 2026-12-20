@@ -1,26 +1,21 @@
 // Project recorded Codex item identities and recognize runtime-only notices.
 // Callers must retain the original records for Raw/export.
+import { asRecord } from './payload';
 import type { StoredEvent } from './trajectorySteps';
-
-export function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 /** The Codex app-server notification a `raw` record stores; null for any other record. */
 export function rawNotification(event: StoredEvent): Record<string, unknown> | null {
   if (event.event_type !== 'raw') return null;
-  const payload = record(event.payload);
+  const payload = asRecord(event.payload);
   if (payload.protocol !== 'codex-app-server') return null;
-  const value = record(payload.notification);
+  const value = asRecord(payload.notification);
   return typeof value.method === 'string' && value.method && value.id === undefined ? value : null;
 }
 
 export function notificationHasError(notification: Record<string, unknown>): boolean {
-  const params = record(notification.params);
-  const item = record(params.item);
-  const status = record(params.status).type ?? params.status ?? item.status;
+  const params = asRecord(notification.params);
+  const item = asRecord(params.item);
+  const status = asRecord(params.status).type ?? params.status ?? item.status;
   return Boolean(
     notification.method === 'error' ||
     notification.error ||
@@ -61,7 +56,7 @@ const COLLAB_TOOL_NAMES: Record<string, string> = {
 
 export function isRuntimeNotification(notification: Record<string, unknown>): boolean {
   if (notificationHasError(notification)) return false;
-  const item = record(record(notification.params).item);
+  const item = asRecord(asRecord(notification.params).item);
   if (PROGRESS_METHODS.has(String(notification.method))) return true;
   return (
     (notification.method === 'item/started' || notification.method === 'item/updated') &&
@@ -89,7 +84,7 @@ interface ReplyPreviewPiece {
  */
 export function replyPreviewPiece(event: StoredEvent): ReplyPreviewPiece | null {
   if (event.event_type !== 'raw') return null;
-  const payload = record(event.payload);
+  const payload = asRecord(event.payload);
   if (
     payload.protocol !== 'reply-preview' ||
     typeof payload.preview_id !== 'string' ||
@@ -153,7 +148,7 @@ function observeLog(state: ProjectionState, events: readonly StoredEvent[]): boo
   let consistent = true;
   for (const event of events) {
     const notification = rawNotification(event);
-    const item = record(record(notification?.params).item);
+    const item = asRecord(asRecord(notification?.params).item);
     if (
       item.type === 'collabAgentToolCall' &&
       typeof item.id === 'string' &&
@@ -198,7 +193,7 @@ function projectEvent(state: ProjectionState, event: StoredEvent): StoredEvent {
 }
 
 function planUpdate(event: StoredEvent, notification: Record<string, unknown>): StoredEvent | null {
-  const params = record(notification.params);
+  const params = asRecord(notification.params);
   if (
     notification.method !== 'turn/plan/updated' ||
     notificationHasError(notification) ||
@@ -206,7 +201,7 @@ function planUpdate(event: StoredEvent, notification: Record<string, unknown>): 
     !params.turnId ||
     !Array.isArray(params.plan) ||
     !params.plan.every((entry) => {
-      const step = record(entry);
+      const step = asRecord(entry);
       return (
         typeof step.step === 'string' &&
         ['pending', 'inProgress', 'completed'].includes(String(step.status))
@@ -219,13 +214,13 @@ function planUpdate(event: StoredEvent, notification: Record<string, unknown>): 
     ...event,
     event_type: 'tool_use',
     payload: {
-      ...record(event.payload),
+      ...asRecord(event.payload),
       id: `codex-plan:${params.turnId}:${event.id}`,
       name: 'update_plan',
       input: {
         explanation: params.explanation,
         plan: params.plan.map((entry) => {
-          const step = record(entry);
+          const step = asRecord(entry);
           return {
             step: step.step,
             status: step.status === 'inProgress' ? 'in_progress' : step.status,
@@ -261,7 +256,7 @@ function collabCall(
   event: StoredEvent,
   notification: Record<string, unknown>,
 ): StoredEvent | null {
-  const item = record(record(notification.params).item);
+  const item = asRecord(asRecord(notification.params).item);
   if (!isCollabCall(item, notification.method)) return null;
   // Native update snapshots repeat a call identity. Only its first recorded
   // start becomes a call; later snapshots remain inspectable runtime records.
@@ -278,7 +273,7 @@ function collabCall(
     ...event,
     event_type: 'tool_use',
     payload: {
-      ...record(event.payload),
+      ...asRecord(event.payload),
       id: item.id,
       name: COLLAB_TOOL_NAMES[item.tool],
       input: state.collabSnapshots.get(key) ?? item,
@@ -293,7 +288,7 @@ function collabCompletion(
   notification: Record<string, unknown>,
   item: Record<string, unknown> & { id: string; tool: string },
 ): StoredEvent {
-  const payload = record(event.payload);
+  const payload = asRecord(event.payload);
   if (!started) {
     // Backfilled history can begin with a completion. That snapshot
     // records the call's arguments and outcome; show those without
@@ -333,9 +328,9 @@ function collabCompletion(
 
 function itemNotification(event: StoredEvent, notification: Record<string, unknown>): StoredEvent {
   if (notificationHasError(notification)) return event;
-  const payload = record(event.payload);
-  const params = record(notification.params);
-  const item = record(params.item);
+  const payload = asRecord(event.payload);
+  const params = asRecord(notification.params);
+  const item = asRecord(params.item);
   const method = notification.method;
   const id =
     typeof item.id === 'string' ? item.id : typeof params.itemId === 'string' ? params.itemId : '';
@@ -381,7 +376,7 @@ function userInput(item: Record<string, unknown>): ItemRead {
     type: 'input',
     text: content
       .map((block) => {
-        const value = record(block);
+        const value = asRecord(block);
         return value.type === 'text' && typeof value.text === 'string' ? value.text : '';
       })
       .filter(Boolean)

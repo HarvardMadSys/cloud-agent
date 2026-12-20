@@ -1,17 +1,15 @@
 import { isValidElement, type ReactNode } from 'react';
+import { isRecord } from '../trajectory/payload';
 
 /** A plain record, such as a tool chip's `{ event, blockKey }`, compared field by field. */
 function sameRecord(left: unknown, right: unknown): boolean {
   if (left === right) return true;
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  if (Array.isArray(left) || Array.isArray(right) || isValidElement(left) || isValidElement(right))
-    return false;
-  const one = left as Record<string, unknown>;
-  const other = right as Record<string, unknown>;
-  const keys = Object.keys(one);
+  if (!isRecord(left) || !isRecord(right)) return false;
+  if (isValidElement(left) || isValidElement(right)) return false;
+  const keys = Object.keys(left);
   return (
-    keys.length === Object.keys(other).length &&
-    keys.every((key) => Object.hasOwn(other, key) && one[key] === other[key])
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
   );
 }
 

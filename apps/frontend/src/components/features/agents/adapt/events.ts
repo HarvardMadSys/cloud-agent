@@ -3,11 +3,12 @@
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent } from '../types';
+import { isTruncatedPayload } from '../trajectory/payload';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
 import { ownerFailureMessage } from './jobState';
 import { sandboxIncidentMessage } from './sandboxIncidentNotice';
 
-export function asText(payload: Record<string, unknown> | null, ...keys: string[]): string {
+export function firstText(payload: Record<string, unknown> | null, ...keys: string[]): string {
   for (const key of keys) {
     const value = payload?.[key];
     if (typeof value === 'string' && value) return value;
@@ -106,10 +107,6 @@ function commandText(value: unknown): string {
 /** Stands in for a paired result that carried no text; it is not the tool's output. */
 export const EMPTY_TOOL_OUTPUT = 'Command completed with no output.';
 
-function markedTruncated(payload: Record<string, unknown>): boolean {
-  return payload.truncated === true || typeof payload.truncation_notice === 'string';
-}
-
 function toolOutput(payload: Record<string, unknown>): string[] | undefined {
   const output =
     readableValue(payload.output) ||
@@ -145,19 +142,19 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   const sourceEventId = event.id;
   // The delegated agent that produced this event: Claude's delegating call,
   // or the Codex thread a subagent runs in.
-  const owner = asText(payload, 'parent_tool_use_id', 'agent_thread_id');
+  const owner = firstText(payload, 'parent_tool_use_id', 'agent_thread_id');
 
   // Recorded reasoning has its own row, separate from the assistant's output.
   if (type === 'thinking')
-    return owner ? null : { kind: 'thinking', text: asText(payload, 'text'), sourceEventId };
+    return owner ? null : { kind: 'thinking', text: firstText(payload, 'text'), sourceEventId };
   if (type === 'message') {
     // A delegated agent's answer belongs to its delegation's result, and is
     // separately inspectable in Trajectory. It is not the main reply.
     if (owner) return null;
-    const previewId = asText(payload, 'preview_id');
+    const previewId = firstText(payload, 'preview_id');
     return {
       kind: 'message',
-      text: asText(payload, 'text'),
+      text: firstText(payload, 'text'),
       sourceEventId,
       ...(previewId ? { previewId } : {}),
     };
@@ -168,12 +165,12 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   // A message the owner sent into the running turn reads where it arrived,
   // between what the agent did before it and what it did after.
   if (type === 'user_message') {
-    return { kind: 'user_message', text: asText(payload, 'text'), sourceEventId };
+    return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
   }
 
   if (type === 'tool_use') {
-    const name = asText(payload, 'name', 'tool') || 'Bash';
-    const mcpServer = asText(payload, 'mcp_server');
+    const name = firstText(payload, 'name', 'tool') || 'Bash';
+    const mcpServer = firstText(payload, 'mcp_server');
     const exitCode = payload.exit_code;
     const output = toolOutput(payload);
     const outputIsError =
@@ -185,19 +182,19 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
       kind: 'tool_use',
       tool: name,
       ...(mcpServer ? { mcpServer } : {}),
-      id: asText(payload, 'id') || undefined,
+      id: firstText(payload, 'id') || undefined,
       ...(Object.hasOwn(payload, 'input') ? { input: payload.input } : {}),
       ...(owner ? { parentToolUseId: owner } : {}),
       ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
       ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
       ...(event.created_at ? { at: event.created_at } : {}),
-      detail: asText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
+      detail: firstText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
       ...(output ? { output } : {}),
       ...(Object.hasOwn(payload, 'structured_output')
         ? { structuredOutput: payload.structured_output }
         : {}),
       ...(outputIsError ? { outputIsError: true } : {}),
-      ...(output && markedTruncated(payload) ? { outputTruncated: true } : {}),
+      ...(output && isTruncatedPayload(payload) ? { outputTruncated: true } : {}),
       sourceEventId,
     };
   }
@@ -209,22 +206,22 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
         readableValue(payload.content) ||
         readableValue(payload.output) ||
         readableValue(payload.aggregated_output) ||
-        asText(payload, 'text', 'detail'),
-      toolUseId: asText(payload, 'tool_use_id') || undefined,
+        firstText(payload, 'text', 'detail'),
+      toolUseId: firstText(payload, 'tool_use_id') || undefined,
       ...(Object.hasOwn(payload, 'structured_output')
         ? { structuredOutput: payload.structured_output }
         : {}),
       ...(owner ? { parentToolUseId: owner } : {}),
       ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
       isError: payload.is_error === true,
-      ...(markedTruncated(payload) ? { truncated: true } : {}),
+      ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
       ...(event.created_at ? { at: event.created_at } : {}),
       sourceEventId,
     };
   }
 
   if (type === 'error') {
-    return errorRow(asText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
+    return errorRow(firstText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
   }
 
   if (type === 'attempt_superseded') {
@@ -233,7 +230,7 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   if (type === 'lifecycle') {
     // A subagent finishing its own turn is not this conversation's milestone.
     if (owner) return null;
-    const phase = asText(payload, 'phase', 'text') || 'lifecycle';
+    const phase = firstText(payload, 'phase', 'text') || 'lifecycle';
     if (phase === 'api_retry') return modelRetry(payload, event);
     // When it happened, so the sandbox setup row can say how long it took.
     const at = recordedAt(event);

@@ -22,6 +22,7 @@ import {
   isRuntimeNotification,
   projectProtocolEvents,
 } from './trajectoryProtocol';
+import { asRecord, asText, isTruncatedPayload } from './payload';
 
 /** A stored event, with or without the conversation labels a thread read adds. */
 export type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
@@ -195,23 +196,6 @@ const CONTENT_KEYS = ['content_tokens', 'text_tokens'];
 
 const RESULT_TEXT_KEYS = ['content', 'output', 'aggregated_output', 'text'] as const;
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function asText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value === null || value === undefined) return '';
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '';
-  }
-}
-
 /** First recorded finite, non-negative count among a runtime's spellings. */
 function firstCount(record: Record<string, unknown>, keys: string[]): number | null {
   for (const key of keys) {
@@ -299,10 +283,6 @@ function callIdOf(event: StoredEvent): string {
 function resultCallIdOf(event: AgentThreadEventApi | AgentJobEventApi): string {
   const payload = asRecord(event.payload);
   return event.event_type === 'tool_result' ? asText(payload.tool_use_id) : '';
-}
-
-export function isTruncatedPayload(payload: Record<string, unknown>): boolean {
-  return payload.truncated === true || typeof payload.truncation_notice === 'string';
 }
 
 function assistantKeyOf(event: StoredEvent, usageId: string): string {

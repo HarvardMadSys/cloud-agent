@@ -23,7 +23,8 @@ import {
   recordedAt,
 } from './StepDetailParts';
 import { formatDuration } from '@/lib/metricFormat';
-import { isTruncatedPayload, type TrajectoryStep } from './trajectorySteps';
+import { isTruncatedPayload } from './payload';
+import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';

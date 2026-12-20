@@ -11,6 +11,7 @@
 // here is folded, deduplicated, or hidden.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { asRecord, asText } from './payload';
 
 /** The lanes the minimap groups events into, coarse on purpose. */
 export type TrajectoryLane = 'input' | 'model' | 'tools' | 'other';
@@ -65,23 +66,6 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
   error: 'runtime',
   raw: 'runtime',
 };
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function asText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value === null || value === undefined) return '';
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '';
-  }
-}
 
 /** A single line, trimmed and bounded — rows are one line high. */
 export function preview(value: unknown, limit = 160): string {

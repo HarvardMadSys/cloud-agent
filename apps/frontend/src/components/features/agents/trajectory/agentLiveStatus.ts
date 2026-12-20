@@ -1,7 +1,8 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayEvent } from '../adapt/events';
 import type { AgentEvent } from '../types';
-import { projectProtocolEvents, rawNotification, record } from './trajectoryProtocol';
+import { asRecord } from './payload';
+import { projectProtocolEvents, rawNotification } from './trajectoryProtocol';
 
 /** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
 export type LiveNote = 'Running tool call' | 'Waiting for LLM response' | 'Receiving LLM response';
@@ -139,7 +140,7 @@ function readOutput(payload: Record<string, unknown>, pendingTools: PendingTools
 }
 
 function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activity: Activity) {
-  const payload = record(event.payload);
+  const payload = asRecord(event.payload);
   if (event.event_type === 'tool_use') {
     readCall(event, payload, pendingTools);
     activity.response = 'waiting';

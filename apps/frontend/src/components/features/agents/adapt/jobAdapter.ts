@@ -16,13 +16,14 @@ import type {
 } from '@/lib/api/agents';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
+import { isRecord } from '../trajectory/payload';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
 import { parsePatch } from './diff';
-import { asText } from './events';
+import { firstText } from './events';
 import {
   failureCauseOf,
   ownerFailureMessage,
@@ -53,8 +54,8 @@ import {
 function sandboxLabel(started: AgentJobEventApi | undefined): string {
   if (!started) return '';
 
-  const backend = asText(started.payload, 'sandbox_backend');
-  const runtime = asText(started.payload, 'sandbox_runtime');
+  const backend = firstText(started.payload, 'sandbox_backend');
+  const runtime = firstText(started.payload, 'sandbox_runtime');
   return sandboxDisplayLabel(backend, runtime);
 }
 
@@ -232,15 +233,11 @@ function sameValue(left: unknown, right: unknown): boolean {
       left.every((item, index) => sameValue(item, right[index]))
     );
   }
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const leftRecord = left as Record<string, unknown>;
-  const rightRecord = right as Record<string, unknown>;
-  const keys = Object.keys(leftRecord);
+  if (!isRecord(left) || !isRecord(right)) return false;
+  const keys = Object.keys(left);
   return (
-    keys.length === Object.keys(rightRecord).length &&
-    keys.every(
-      (key) => Object.hasOwn(rightRecord, key) && sameValue(leftRecord[key], rightRecord[key]),
-    )
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]))
   );
 }
 
