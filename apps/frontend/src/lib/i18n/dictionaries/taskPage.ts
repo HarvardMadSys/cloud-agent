@@ -81,6 +81,8 @@ export const taskPageEn = {
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
   'transcript.waitingResult': 'Waiting for the tool result…',
+  'transcript.resultMoreLines': '… +{count} lines',
+  'transcript.resultFewerLines': 'Show fewer lines',
   'transcript.sendFailed': 'Could not send the message.',
   'transcript.copy': 'Copy',
   'transcript.copyMessage': 'Copy message',

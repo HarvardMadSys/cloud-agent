@@ -11,10 +11,9 @@ import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { startsSubagent } from './activityOverview';
 import { Chevron, ToolIcon } from './activityIcons';
 import { SubagentSwitch } from './SubagentSwitch';
+import { CallLogEntry } from './CallLogEntry';
 import {
-  CallOutcomeMark,
   ToolCallChip,
-  callDuration,
   toolResultLabel,
   type InspectTranscriptEvent,
   type ToolUseEvent,
@@ -162,57 +161,6 @@ function RichToolActivityView({
 // its list for every streamed event, and most of its rows are as they were.
 export const RichToolActivity = memo(RichToolActivityView);
 
-/** One call's recorded input and result, as the run's details show them. */
-function CallDetails({ event, number }: { event: ToolUseEvent; number: number }) {
-  const t = useT();
-  const call =
-    event.input === undefined
-      ? event.detail
-      : typeof event.input === 'string'
-        ? event.input
-        : JSON.stringify(event.input, null, 2);
-  const duration = callDuration(event);
-  return (
-    <section className="space-y-2 border-b border-gray-200 pb-3 last:border-b-0 last:pb-0 dark:border-gray-700">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-gray-700 dark:text-gray-300">
-        <ToolIcon kind={toolKind(event)} />
-        <span>{t('transcript.callNumber', { tool: event.tool, number })}</span>
-        {duration ? (
-          <span className="font-normal tabular-nums text-gray-500 dark:text-gray-400">
-            {duration}
-          </span>
-        ) : null}
-        {/* Without output, the result below says how the call ended. */}
-        {event.output !== undefined ? (
-          <span className="font-normal">
-            <CallOutcomeMark event={event} />
-          </span>
-        ) : null}
-      </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.call')}</p>
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-100 px-3 py-2.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-900 dark:text-gray-300">
-        {call}
-      </pre>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.result')}</p>
-      {event.output !== undefined ? (
-        <pre
-          className={`max-h-72 overflow-auto whitespace-pre-wrap rounded-md px-3 py-2.5 font-mono text-xs leading-relaxed ${
-            event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'
-          }`}
-        >
-          {event.output.join('\n') || t('transcript.noOutputText')}
-        </pre>
-      ) : (
-        <p className="text-xs text-muted">
-          {event.resultState && event.resultState !== 'waiting'
-            ? toolResultLabel(event, t)
-            : t('transcript.waitingResult')}
-        </p>
-      )}
-    </section>
-  );
-}
-
 function ToolActivityBody({
   tools,
   presentation,
@@ -265,11 +213,11 @@ function ToolActivityBody({
       <div
         id={detailsId}
         hidden={!expanded}
-        className="mt-1 space-y-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
+        className="mt-1 divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white px-3 py-1 dark:divide-gray-800 dark:border-gray-700 dark:bg-gray-900/60"
       >
         {expanded &&
           tools.map(({ event, blockKey }, index) => (
-            <CallDetails key={blockKey ?? index} event={event} number={index + 1} />
+            <CallLogEntry key={blockKey ?? index} event={event} number={index + 1} />
           ))}
       </div>
     </div>
