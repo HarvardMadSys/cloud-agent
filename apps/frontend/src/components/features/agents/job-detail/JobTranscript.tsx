@@ -25,6 +25,7 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
+import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
@@ -130,7 +131,8 @@ const StoredTurn = memo(StoredTurnView);
  * card and the footer every turn has. While the shown attempt runs, its
  * measurements say so in the footer, where its actions will be; once it
  * settles they sit above its results. A queued turn already says it is
- * waiting to start.
+ * waiting to start. What the reader opened in the measurements is kept here,
+ * so it stays open when they move.
  */
 function CurrentTurnEnd({
   job,
@@ -151,8 +153,14 @@ function CurrentTurnEnd({
   onOpenTerminal: () => void;
 }) {
   const inProgress = selectedAttemptIsCurrent && job.state === 'running';
+  const disclosure = useFooterDisclosure(`${job.id}:${attemptNo}`);
   const measurements = (
-    <AttemptTurnFooter job={job} attemptNo={attemptNo} inProgress={inProgress} />
+    <AttemptTurnFooter
+      job={job}
+      attemptNo={attemptNo}
+      inProgress={inProgress}
+      disclosure={disclosure}
+    />
   );
   return (
     <>

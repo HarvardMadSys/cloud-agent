@@ -304,6 +304,26 @@ describe('the footer every turn ends with', () => {
     expect(within(footerOf('newest-turn')).queryByText('In progress')).not.toBeInTheDocument();
   });
 
+  it('keeps the opened measurements open, and the focus on Hide, when the turn settles', async () => {
+    const { rerender } = render(
+      <JobDetail
+        {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
+      />,
+    );
+    const count = await within(footerOf('newest-turn')).findByRole('button', {
+      name: '3 tool calls',
+    });
+    count.focus();
+    fireEvent.click(count);
+    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+
+    rerender(<JobDetail {...conversation({}, { calls: 3 })} />);
+    // Settled, the measurements have their own box above the turn's results.
+    expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
+    expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+  });
+
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
     render(
       <JobDetail

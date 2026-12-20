@@ -14,7 +14,7 @@
 //      execution with platform event-processing delay until per-call
 //      boundaries land.
 
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -25,6 +25,7 @@ import type {
   ToolCallResources,
   TurnResources,
 } from '../types';
+import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
 /** One tool call's derived window, paired from the event stream. */
 interface ToolTiming {
@@ -616,6 +617,7 @@ export function TurnFooter({
   job,
   attemptNo,
   variant = 'settled',
+  disclosure,
 }: {
   job: AgentJob;
   attemptNo?: number;
@@ -626,11 +628,11 @@ export function TurnFooter({
    * count.
    */
   variant?: keyof typeof FRAMES;
+  /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
+  disclosure?: FooterDisclosure;
 }) {
   const t = useT();
   const frame = FRAMES[variant];
-  const [open, setOpen] = useState(false);
-  const [showPartialDetails, setShowPartialDetails] = useState(false);
   const selectedTelemetry =
     attemptNo !== undefined && attemptNo > 0
       ? job.attempts.find((attempt) => attempt.no === attemptNo)?.telemetry
@@ -649,6 +651,8 @@ export function TurnFooter({
   );
   const hasDetails = timings.length > 0 || hasProcessObservation;
   const partial = partialCoverage(resources, stats.length);
+  const controls = useFooterControls(disclosure, hasDetails, partial);
+  const { details: open, partial: showPartialDetails } = controls.opened;
   // A running attempt says so before it has anything to count.
   if (!frame.lead && !duration && stats.length === 0 && !hasDetails) return null;
   const calls = t(
@@ -659,7 +663,7 @@ export function TurnFooter({
   );
 
   return (
-    <section className={frame.section}>
+    <section className={frame.section} {...controls.handlers}>
       <div className={frame.header}>
         {frame.lead}
         {duration ? <span className="tabular-nums">{duration}</span> : null}
@@ -671,8 +675,9 @@ export function TurnFooter({
         ))}
         {partial ? (
           <button
+            ref={controls.partial}
             type="button"
-            onClick={() => setShowPartialDetails((value) => !value)}
+            onClick={() => controls.toggle('partial')}
             aria-expanded={showPartialDetails}
             className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
           >
@@ -681,8 +686,9 @@ export function TurnFooter({
         ) : null}
         {hasDetails ? (
           <button
+            ref={controls.details}
             type="button"
-            onClick={() => setOpen((value) => !value)}
+            onClick={() => controls.toggle('details')}
             aria-expanded={open}
             className={`${frame.toggle}text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline`}
           >
