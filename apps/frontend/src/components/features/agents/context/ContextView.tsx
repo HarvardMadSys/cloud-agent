@@ -22,6 +22,7 @@ import { ContextEvents } from './ContextEvents';
 import { ContextOverview } from './ContextOverview';
 import { FileActivity } from './FileActivity';
 import { ContextDashboard } from './dashboard/ContextDashboard';
+import { useThreadStats } from '../conversation/useThreadStats';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
   ThreadContextProvider,
@@ -86,6 +87,8 @@ function stateCode(state: string | null | undefined): number {
 
 function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   const { key, view, missing, error, retry } = useThreadContextData(true);
+  // The tokens the agents reported, summed: the same totals as each turn's usage line.
+  const stats = useThreadStats(job);
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
 
@@ -109,6 +112,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
         jobId={job.id}
         conversationKey={key}
         view={view}
+        stats={stats}
         nowMs={nowMs}
         selected={point?.index ?? null}
         onSelect={setSelected}

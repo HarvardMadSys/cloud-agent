@@ -724,8 +724,9 @@ It shows no disk usage and no cost.
 ## Usage
 
 The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
-usage footer (`/v1/agent/jobs/{id}/usage`) and the admin run detail all show the
-tokens each turn's agent reported about its own model calls
+usage footer (`/v1/agent/jobs/{id}/usage`), Token Stats in a conversation's
+Context tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run detail all
+show the tokens each turn's agent reported about its own model calls
 (`source: "runtime_reported"`; the per-job read's `runtime.source` is
 `"runtime"`). They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that

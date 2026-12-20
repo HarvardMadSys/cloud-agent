@@ -45,6 +45,7 @@ export const trajectoryEn = {
   'trajectory.lane.model': 'Model',
   'trajectory.lane.tools': 'Tools',
   'trajectory.lane.other': 'Other',
+  'trajectory.laneSteps': 'Steps on this lane: {count}',
   'trajectory.search': 'Search steps',
   'trajectory.source': 'Show steps from',
   'trajectory.allAgents': 'All agents',

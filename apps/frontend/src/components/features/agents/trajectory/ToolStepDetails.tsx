@@ -22,7 +22,7 @@ import {
   ValueBlock,
   recordedAt,
 } from './StepDetailParts';
-import { formatDuration } from '../conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import { isTruncatedPayload, type TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';

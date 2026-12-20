@@ -152,11 +152,6 @@ const OWN_FILL: Record<Theme, RegExp> = {
  */
 const DECORATIVE = [
   {
-    path: 'components/features/agents/conversation/ThreadStatsBar.tsx',
-    classes: 'text-gray-300 dark:text-gray-600',
-    mark: 'the bar between two of the thread stats',
-  },
-  {
     path: 'components/features/agents/sidebar/ArchivedTasksView.tsx',
     classes: 'mx-auto mb-4 h-7 w-7 text-gray-300 dark:text-gray-600',
     mark: "the empty archive's icon, above the heading that says so",

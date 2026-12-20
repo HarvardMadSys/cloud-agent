@@ -135,7 +135,7 @@ it('lists every kind with its count and filters to one kind', () => {
   const rows = rowsOf();
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent('Trigger: Automatic');
-  expect(rows[0]).toHaveTextContent('The CLI reported 90K → 9,000 tokens');
+  expect(rows[0]).toHaveTextContent('The CLI reported 90k → 9k tokens');
   // No trigger reported: said so, not guessed.
   expect(rows[1]).toHaveTextContent('Trigger not reported');
   // A compaction whose CLI gave no sizes says so; no size is made up.
@@ -329,11 +329,11 @@ describe('compactions in the events', () => {
     expect(within(filters).getByRole('button', { name: /All 2/ })).toBeInTheDocument();
     const [manual, unknown] = rowsOf();
     expect(manual).toHaveTextContent('Trigger: Manual');
-    expect(manual).toHaveTextContent('The CLI reported 90K tokens before');
-    expect(manual).toHaveTextContent('Requests observed around it: 91K → 12K');
+    expect(manual).toHaveTextContent('The CLI reported 90k tokens before');
+    expect(manual).toHaveTextContent('Requests observed around it: 91k → 12k');
     expect(unknown).toHaveTextContent('Trigger not reported');
     expect(unknown).toHaveTextContent('The CLI reported no sizes.');
-    expect(unknown).toHaveTextContent('Requests observed around it: 91K → —');
+    expect(unknown).toHaveTextContent('Requests observed around it: 91k → —');
     expect(unknown).toHaveTextContent('whether it finished is not known');
 
     fireEvent.click(within(manual).getByRole('button', { name: 'Show in trend' }));
@@ -361,7 +361,7 @@ describe('compactions in the events', () => {
     const list = screen.getByRole('list', { name: '上下文事件' });
     const row = within(list)
       .getAllByRole('listitem')
-      .find((item) => item.textContent?.includes('91K → 12K'))!;
+      .find((item) => item.textContent?.includes('91k → 12k'))!;
     expect(row).toHaveTextContent('触发方式：自动');
     expect(within(row).getByRole('button', { name: '在趋势中查看' })).toBeInTheDocument();
   });

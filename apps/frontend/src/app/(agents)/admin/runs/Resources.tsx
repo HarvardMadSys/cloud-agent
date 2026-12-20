@@ -2,11 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import {
-  formatBytes,
-  formatCpu,
-  formatDuration,
-} from '@/components/features/agents/conversation/TurnFooter';
+import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';

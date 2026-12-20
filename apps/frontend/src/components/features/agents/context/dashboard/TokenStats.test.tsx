@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { TokenStats } from './TokenStats';
+
+function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
+  return {
+    thread_id: 'athr_1',
+    turns: 3,
+    tool_calls: 56,
+    failed_tool_calls: 0,
+    wall_seconds: 798,
+    model_seconds: 778,
+    tool_seconds: 19.7,
+    first_output_seconds: 96,
+    input_tokens: 5_800_000,
+    output_tokens: 89_700,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    uncached_input_tokens: 5_800_000,
+    cache_hit_ratio: 0,
+    output_tokens_per_second: 135,
+    tokens_source: 'runtime',
+    timing_source: 'message_events',
+    ...overrides,
+  };
+}
+
+const UNREPORTED: Partial<AgentThreadStatsApi> = {
+  input_tokens: null,
+  output_tokens: null,
+  cache_read_tokens: null,
+  cache_write_tokens: null,
+  uncached_input_tokens: null,
+  cache_hit_ratio: null,
+  output_tokens_per_second: null,
+  tokens_source: 'unavailable',
+};
+
+const TOKENS = {
+  basis: 'chars_cjk_v1',
+  recorded: [
+    { key: 'user', tokens: 9_907, items: 2 },
+    { key: 'tool_results', tokens: 49_493, items: 3 },
+  ],
+  recorded_total: 59_400,
+  not_recorded: ['system_prompt'],
+  turns_read: 3,
+  turns: 3,
+  truncated: false,
+  provider: {
+    requests: 12,
+    input_tokens: 59_400,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    output_tokens: 900,
+    output_unreported: 0,
+    subagent_requests: 0,
+    subagent_input_tokens: 0,
+    subagent_output_tokens: 0,
+    cache_hit: 0,
+  },
+  reported_by: 'provider',
+} as SessionTokensApi;
+
+function show(stats: AgentThreadStatsApi | null, tokens: SessionTokensApi | null = TOKENS) {
+  render(
+    <LocaleProvider>
+      <TokenStats tokens={tokens} stats={stats} />
+    </LocaleProvider>,
+  );
+  return screen.getByRole('heading', { name: /Token Stats|Token 统计/ }).closest('section')!;
+}
+
+/** The legend's row for a part: its label, count and share. */
+function row(card: HTMLElement, label: string): string {
+  return within(card).getByText(label).closest('li')!.textContent ?? '';
+}
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+describe('TokenStats, reported', () => {
+  it('states the conversation’s reported totals, rates and all, by default', () => {
+    const card = show(makeStats());
+
+    expect(within(card).getByRole('button', { name: 'Reported' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(card).getByText('5.9M')).toBeInTheDocument();
+    expect(row(card, 'Input, not cached')).toContain('5.8M');
+    expect(row(card, 'Output (with reasoning)')).toContain('89.7k');
+    // A measured zero is a fact and is shown as one.
+    expect(row(card, 'Cache read')).toContain('0');
+    expect(within(card).getByText('Cache hit 0%')).toBeInTheDocument();
+    expect(within(card).getByText('135 tok/s')).toBeInTheDocument();
+    expect(
+      within(card).getByText('Exact, as the agents reported them over 3 turns.'),
+    ).toBeInTheDocument();
+  });
+
+  it('splits the input by cache, the same numbers each turn’s usage line adds up', () => {
+    const card = show(
+      makeStats({
+        input_tokens: 10_500,
+        uncached_input_tokens: 1_000,
+        cache_read_tokens: 9_000,
+        cache_write_tokens: 500,
+        cache_hit_ratio: 9_000 / 10_500,
+      }),
+    );
+
+    expect(row(card, 'Input, not cached')).toContain('1k');
+    expect(row(card, 'Cache read')).toContain('9k');
+    expect(row(card, 'Cache write')).toContain('500');
+    expect(within(card).getByText('Cache hit 86%')).toBeInTheDocument();
+  });
+
+  it('falls back to the raw input when the server could not split it', () => {
+    const card = show(makeStats({ uncached_input_tokens: null, cache_hit_ratio: null }));
+
+    expect(row(card, 'Input')).toContain('5.8M');
+    expect(within(card).queryByText('Cache read')).not.toBeInTheDocument();
+    // Without a split there is no cache hit to state, not a 0% one.
+    expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();
+  });
+
+  it('shows a measured zero speed instead of treating it as missing', () => {
+    const card = show(makeStats({ output_tokens_per_second: 0 }));
+    expect(within(card).getByText('0 tok/s')).toBeInTheDocument();
+  });
+
+  it('leaves the speed out when it was not measured', () => {
+    const card = show(makeStats({ output_tokens_per_second: null }));
+    expect(within(card).queryByText(/tok\/s/)).not.toBeInTheDocument();
+  });
+
+  it('says a count an agent did not report was not reported, never 0', () => {
+    const card = show(makeStats({ output_tokens: null }));
+    expect(row(card, 'Output (with reasoning)')).toContain('Not reported');
+  });
+
+  it('draws nothing for tokens a runtime does not report, and says so', () => {
+    const card = show(makeStats(UNREPORTED));
+
+    expect(within(card).getByText('—')).toBeInTheDocument();
+    expect(within(card).getByText(/does not report token counts/)).toBeInTheDocument();
+    expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();
+    expect(within(card).queryByText(/^0$/)).not.toBeInTheDocument();
+  });
+
+  it('singularizes a one-turn conversation', () => {
+    const card = show(makeStats({ turns: 1 }));
+    expect(
+      within(card).getByText('Exact, as the agents reported them over 1 turn.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing was recorded before the totals are read', () => {
+    const card = show(null);
+    expect(within(card).getByText('Nothing recorded yet.')).toBeInTheDocument();
+  });
+});
+
+describe('TokenStats, estimated', () => {
+  it('marks every estimate with ≈, in the reported counts’ format', () => {
+    const card = show(makeStats());
+    fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
+
+    expect(within(card).getByText('≈59.4k')).toBeInTheDocument();
+    expect(row(card, 'User messages')).toContain('≈9.9k');
+    expect(within(card).getByText('estimated')).toBeInTheDocument();
+  });
+});
+
+describe('TokenStats in Chinese', () => {
+  it('states the reported totals in Chinese, numbers unchanged', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const card = show(makeStats(UNREPORTED));
+
+    expect(
+      await within(card).findByText('此对话的 Agent 不报告 token 数，因此不显示。'),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: '报告' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});

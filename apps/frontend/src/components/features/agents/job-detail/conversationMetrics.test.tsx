@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getAgentTrajectoryTimings, type AgentJobApi } from '@/lib/api/agents';
+import { TrajectoryTimeBreakdown } from '../trajectory/TrajectoryTimeBreakdown';
+import type { TrajectoryStep } from '../trajectory/trajectorySteps';
+import type { AgentJob } from '../types';
+import {
+  ConversationMetricsProvider,
+  STEP_COUNT_SETTLE_MS,
+  STEP_COUNT_WINDOW_MS,
+  useConversationMetrics,
+  useStepCount,
+} from './conversationMetrics';
+
+vi.mock('@/lib/api/agents', () => ({
+  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
+  getAgentTrajectoryTimings: vi.fn(),
+}));
+
+function step(key: string, diagnostic = false): TrajectoryStep {
+  return { key, diagnostic } as TrajectoryStep;
+}
+
+/** Three execution steps and one runtime record, which the trajectory does not list. */
+const STEPS = [step('a'), step('b'), step('records', true), step('c')];
+
+function turn(id: string, turnNo: number, durationMs: number): AgentJobApi {
+  return {
+    id,
+    turn_no: turnNo,
+    state: 'succeeded',
+    revision: 1,
+    current_attempt_id: turnNo,
+    telemetry_attempt_id: turnNo,
+    duration_ms: durationMs,
+    attempt_telemetry: [
+      {
+        attempt_id: turnNo,
+        attempt_no: 1,
+        duration_ms: durationMs,
+        continuity_mode: null,
+        context_status: null,
+      },
+    ],
+    resources: null,
+  } as AgentJobApi;
+}
+
+const SETTLED = { state: 'done', conversationState: 'idle' } as AgentJob;
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+describe('useStepCount', () => {
+  function Count({ getSteps, live }: { getSteps: () => TrajectoryStep[]; live: boolean }) {
+    const count = useStepCount(getSteps, live);
+    return <p>{count === null ? 'not counted' : `${count} steps`}</p>;
+  }
+
+  async function tick(ms = 0) {
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+  });
+
+  it('counts the steps the trajectory lists, leaving runtime records out', async () => {
+    render(<Count getSteps={() => STEPS} live={false} />);
+    expect(screen.getByText('not counted')).toBeInTheDocument();
+
+    await tick();
+    expect(screen.getByText('3 steps')).toBeInTheDocument();
+  });
+
+  it('counts a running turn once a window, no more and no less, while events keep arriving', async () => {
+    const counts: number[] = [];
+    let steps = [step('a')];
+    const getter = () => {
+      const current = steps;
+      return () => {
+        counts.push(Date.now());
+        return current;
+      };
+    };
+    const { rerender } = render(<Count getSteps={getter()} live />);
+    // A steady flow: a new step every half second for a minute.
+    for (let at = 500; at <= 60_000; at += 500) {
+      await tick(500);
+      steps = [...steps, step(`s${at}`)];
+      rerender(<Count getSteps={getter()} live />);
+    }
+
+    // Throttled, not debounced: the flow never pauses, and it is still
+    // counted every window rather than once it stops.
+    expect(counts).toEqual([
+      STEP_COUNT_SETTLE_MS,
+      STEP_COUNT_SETTLE_MS + STEP_COUNT_WINDOW_MS,
+      STEP_COUNT_SETTLE_MS + 2 * STEP_COUNT_WINDOW_MS,
+      STEP_COUNT_SETTLE_MS + 3 * STEP_COUNT_WINDOW_MS,
+    ]);
+    // Each count reads the newest steps, not the ones that asked for it: the
+    // last, at 47 s, sees the step and the 93 that arrived until 46.5 s.
+    expect(screen.getByText('94 steps')).toBeInTheDocument();
+  });
+
+  it('counts the final steps the moment the turn ends, without waiting for the window', async () => {
+    const { rerender } = render(<Count getSteps={() => [step('a')]} live />);
+    await tick(STEP_COUNT_SETTLE_MS);
+    expect(screen.getByText('1 steps')).toBeInTheDocument();
+
+    rerender(<Count getSteps={() => STEPS} live />);
+    await tick(1_000);
+    expect(screen.getByText('1 steps')).toBeInTheDocument();
+
+    rerender(<Count getSteps={() => STEPS} live={false} />);
+    await tick();
+    expect(screen.getByText('3 steps')).toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer behind on unmount', async () => {
+    const getSteps = vi.fn(() => STEPS);
+    const { unmount } = render(<Count getSteps={getSteps} live />);
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(10 * STEP_COUNT_WINDOW_MS);
+    expect(getSteps).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConversationMetricsProvider', () => {
+  function Line() {
+    const metrics = useConversationMetrics();
+    return <p>{metrics ? `${metrics.elapsed ?? 'no time'} | ${metrics.steps ?? '-'}` : 'none'}</p>;
+  }
+
+  it('gives nothing outside a conversation page', () => {
+    render(<Line />);
+    expect(screen.getByText('none')).toBeInTheDocument();
+  });
+
+  it('gives the elapsed time the trajectory writes, and the steps it lists', async () => {
+    const jobs = [turn('job-1', 1, 100_000), turn('job-2', 2, 124_000)];
+    vi.mocked(getAgentTrajectoryTimings).mockResolvedValue({
+      jobs: jobs.map((job) => ({
+        job_id: job.id,
+        attempts: [
+          {
+            ...job.attempt_telemetry[0],
+            tool_time_ms: 1_000,
+            tool_calls_truncated: false,
+            tool_timing_exact: true,
+          },
+        ],
+      })),
+    });
+
+    render(
+      <ConversationMetricsProvider job={SETTLED} jobs={jobs} getSteps={() => STEPS}>
+        <Line />
+        <TrajectoryTimeBreakdown jobs={jobs} />
+      </ConversationMetricsProvider>,
+    );
+
+    expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
+    // The same number as the Trajectory tab's "Recorded execution".
+    await waitFor(() =>
+      expect(
+        screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+      ).toHaveTextContent('3m 44s'),
+    );
+  });
+
+  it('marks the elapsed time as a floor while a turn has none yet', async () => {
+    const running = { ...turn('job-2', 2, 0), state: 'running', duration_ms: null };
+    running.attempt_telemetry = [{ ...running.attempt_telemetry[0], duration_ms: null }];
+    const jobs = [turn('job-1', 1, 180_000), running as AgentJobApi];
+    vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(new Error('offline'));
+
+    render(
+      <ConversationMetricsProvider
+        job={{ state: 'running', conversationState: 'running' } as AgentJob}
+        jobs={jobs}
+        getSteps={() => STEPS}
+      >
+        <Line />
+      </ConversationMetricsProvider>,
+    );
+
+    expect(await screen.findByText(/^≥ 3m \| /)).toBeInTheDocument();
+  });
+});

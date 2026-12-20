@@ -499,6 +499,8 @@ export function useJobDetailPanels({
   return {
     /** The turn the panels were opened for. */
     job,
+    /** The conversation's turn rows. */
+    threadJobs,
     workspaceShortcut: shortcuts.workspace,
     workspaceScope,
     tab,

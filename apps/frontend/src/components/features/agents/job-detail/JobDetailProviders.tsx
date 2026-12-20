@@ -3,24 +3,35 @@
 import type { ReactNode } from 'react';
 import { WorkspaceLinkProvider } from '@/components/ui/Markdown';
 import { ThreadContextProvider } from '../context/threadContextData';
+import { ConversationMetricsProvider } from './conversationMetrics';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
  * What the conversation page hands everything inside it: transcript links
- * open workspace files, and one read of the conversation's context serves
- * the main Context view, which `/context` opens.
+ * open workspace files, one read of the conversation's context serves the
+ * main Context view, which `/context` opens, and the line under the composer
+ * gets the conversation's elapsed time and step count.
  */
 export function JobDetailProviders({
   panels,
   children,
 }: {
-  panels: Pick<JobDetailPanels, 'job' | 'openWorkspaceFile' | 'openContextView'>;
+  panels: Pick<
+    JobDetailPanels,
+    'job' | 'openWorkspaceFile' | 'openContextView' | 'threadJobs' | 'getTrajectorySteps'
+  >;
   children: ReactNode;
 }) {
   return (
     <WorkspaceLinkProvider onOpenFile={panels.openWorkspaceFile}>
       <ThreadContextProvider job={panels.job} onOpen={panels.openContextView}>
-        {children}
+        <ConversationMetricsProvider
+          job={panels.job}
+          jobs={panels.threadJobs}
+          getSteps={panels.getTrajectorySteps}
+        >
+          {children}
+        </ConversationMetricsProvider>
       </ThreadContextProvider>
     </WorkspaceLinkProvider>
   );

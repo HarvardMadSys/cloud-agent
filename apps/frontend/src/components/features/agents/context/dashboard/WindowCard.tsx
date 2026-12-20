@@ -17,7 +17,8 @@
 
 import { useLocale } from '@/components/providers';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
-import { compactCount, relativeTime } from '@/components/features/settings/usagePresent';
+import { relativeTime } from '@/components/features/settings/usagePresent';
+import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import { DashCard, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 
@@ -82,7 +83,7 @@ export function WindowCard({
     point.model,
   ];
   const size = window
-    ? ` / ${compactCount(window)} ${t('dashboard.window.tokens')}`
+    ? ` / ${formatTokens(window)} ${t('dashboard.window.tokens')}`
     : ` ${t('dashboard.window.tokens')}`;
   return (
     <DashCard
@@ -90,7 +91,7 @@ export function WindowCard({
       aside={<span className="text-[11px] text-muted">{meta.filter(Boolean).join(' · ')}</span>}
     >
       <p className="tabular-nums text-foreground" title={t('dashboard.window.observedNote')}>
-        <b className="text-lg">{compactCount(observed)}</b>
+        <b className="text-lg">{formatTokens(observed)}</b>
         <span className="text-xs text-muted">{size}</span>
         {usedPct !== null ? (
           <span className="ml-2 text-sm font-semibold">{`${usedPct.toFixed(1)}%`}</span>
@@ -111,10 +112,10 @@ function ObservedTrack({ observed, window }: { observed: number; window: number 
   let note = t('dashboard.window.noWindow');
   if (window) {
     label = t('dashboard.window.observedAria', {
-      used: compactCount(observed),
-      window: compactCount(window),
+      used: formatTokens(observed),
+      window: formatTokens(window),
     });
-    note = t('dashboard.window.free', { free: compactCount(Math.max(0, window - observed)) });
+    note = t('dashboard.window.free', { free: formatTokens(Math.max(0, window - observed)) });
   }
   return (
     <div className="mt-2">
@@ -162,8 +163,8 @@ function RecordedTrack({ coverage, observed }: { coverage: Coverage | null; obse
   }
   const uncovered = coverage.uncoveredPct > 0;
   const summary = t(coverage.exceeds ? 'dashboard.window.exceeds' : 'dashboard.window.estimate', {
-    estimate: compactCount(coverage.estimate),
-    observed: compactCount(observed),
+    estimate: formatTokens(coverage.estimate),
+    observed: formatTokens(observed),
   });
   return (
     <div className="mt-2">
@@ -197,7 +198,7 @@ function RecordedTrack({ coverage, observed }: { coverage: Coverage | null; obse
             />
             {t(labelOf(part.key))}
             <span className="tabular-nums text-foreground">
-              ≈{compactCount(part.tokens)}
+              {formatTokenEstimate(part.tokens)}
               <span className="ml-1 text-muted">{shareText(part.tokens, coverage.estimate)}</span>
             </span>
           </li>

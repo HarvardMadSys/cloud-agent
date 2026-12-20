@@ -25,26 +25,32 @@ export const contextDashboardEn = {
 
   'dashboard.tokens.title': 'Token Stats',
   'dashboard.tokens.basis': 'What the ring counts',
-  'dashboard.tokens.recorded': 'Recorded',
+  'dashboard.tokens.recorded': 'Estimated',
   'dashboard.tokens.recordedTip':
     'Stored text by category, each item once, and the system prompt and tool schemas the latest turn’s requests sent, estimated from characters.',
   'dashboard.tokens.provider': 'Reported',
   'dashboard.tokens.providerTip':
-    'Every request’s input and output as the providers reported them, summed: text the conversation kept counts again in each request.',
-  'dashboard.tokens.recordedSub': 'recorded',
+    'The input and output the agents reported for every turn, summed: the same counts as each turn’s usage line. Text the conversation kept counts again in each request.',
+  'dashboard.tokens.recordedSub': 'estimated',
   'dashboard.tokens.providerSub': 'reported',
   'dashboard.tokens.items': '{count} items',
   'dashboard.tokens.recordedNote':
     'Estimate from stored text; {read} of {turns} turns read. Not a bill and not what a request sent.',
-  'dashboard.tokens.providerNote': 'Exact, as reported for {requests} requests.',
-  'dashboard.tokens.subagents': 'Subagents: {count} requests, {tokens} input, not in the ring.',
+  'dashboard.tokens.providerNote.one': 'Exact, as the agents reported them over {count} turn.',
+  'dashboard.tokens.providerNote.other': 'Exact, as the agents reported them over {count} turns.',
+  'dashboard.tokens.unreported':
+    'This conversation’s agent does not report token counts, so none are shown.',
+  'dashboard.tokens.notReported': 'Not reported',
   'dashboard.tokens.truncated': 'Some stored records were clipped, so the estimate is low.',
+  'dashboard.tokens.input': 'Input',
   'dashboard.tokens.uncached': 'Input, not cached',
   'dashboard.tokens.cacheRead': 'Cache read',
   'dashboard.tokens.cacheWrite': 'Cache write',
   'dashboard.tokens.output': 'Output (with reasoning)',
   'dashboard.tokens.cacheHit': 'Cache hit {pct}',
-  'dashboard.tokens.cacheHitTip': 'Cache reads over all reported input.',
+  'dashboard.tokens.cacheHitTip': 'Cache reads over all reported input, summed over every turn.',
+  'dashboard.tokens.speed': '{rate} tok/s',
+  'dashboard.tokens.speedTip': 'Output tokens per second of model time.',
   'dashboard.tokens.none': 'Nothing recorded yet.',
 
   'dashboard.timing.title': 'Timing Stats',
@@ -63,6 +69,8 @@ export const contextDashboardEn = {
   'dashboard.timing.stripBounded': 'The longest stretches are drawn; short ones are left out.',
   'dashboard.timing.counts': '{executions} executions · {tools} tool calls.',
   'dashboard.timing.unpaired': '{count} calls had no result and no time.',
+  'dashboard.timing.activeNote':
+    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the elapsed time under the composer, which runs from each turn’s start to its end.',
   'dashboard.timing.empty': 'No timed events yet.',
 
   'dashboard.window.title': 'Context window',

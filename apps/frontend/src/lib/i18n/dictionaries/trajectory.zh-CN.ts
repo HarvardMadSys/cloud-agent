@@ -36,6 +36,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.lane.model': '模型',
   'trajectory.lane.tools': '工具',
   'trajectory.lane.other': '其他',
+  'trajectory.laneSteps': '这一行的步骤数：{count}',
   'trajectory.search': '搜索步骤',
   'trajectory.source': '步骤来源',
   'trajectory.allAgents': '全部 Agent',

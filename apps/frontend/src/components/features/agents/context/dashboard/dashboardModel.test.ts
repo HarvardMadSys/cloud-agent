@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ContextPointApi, SessionTokensApi, ThreadTimingApi } from '@/lib/api/agents';
+import type { AgentThreadStatsApi, ContextPointApi, ThreadTimingApi } from '@/lib/api/agents';
 import { translate, type TranslationKey } from '@/lib/i18n/translate';
 import { basePoint, itemKey } from './ContextBrowser';
 import { TOP_PAIR_PX, TWO_COLUMNS_PX, layoutFor } from './ContextDashboard';
 import { shareText } from './DashCard';
 import { centerFont, donutArcs } from './Donut';
 import { timingRows } from './TimingStats';
-import { providerValues } from './TokenStats';
+import { reportedValues } from './TokenStats';
 import { coverageOf } from './WindowCard';
 import { bandAt, stripBands, stripGradient } from './timingModel';
 import { FOLDED_KEY, dnaRanges, withFolded } from './useDnaBands';
@@ -361,22 +361,73 @@ describe('timingRows', () => {
   });
 });
 
-describe('providerValues', () => {
+describe('reportedValues', () => {
+  const stats = (overrides: Partial<AgentThreadStatsApi>): AgentThreadStatsApi => ({
+    thread_id: 't',
+    turns: 2,
+    tool_calls: 0,
+    failed_tool_calls: 0,
+    wall_seconds: 0,
+    model_seconds: 0,
+    tool_seconds: 0,
+    first_output_seconds: null,
+    input_tokens: 1000,
+    output_tokens: 50,
+    cache_read_tokens: 700,
+    cache_write_tokens: 100,
+    uncached_input_tokens: 200,
+    cache_hit_ratio: 0.7,
+    output_tokens_per_second: null,
+    tokens_source: 'runtime',
+    timing_source: 'events',
+    ...overrides,
+  });
+
   it('splits input into cache reads, writes and the uncached rest', () => {
-    const tokens = {
-      provider: {
-        input_tokens: 1000,
-        cache_read_tokens: 700,
-        cache_write_tokens: 100,
-        output_tokens: 50,
-      },
-    } as SessionTokensApi;
-    expect(providerValues(tokens)).toEqual({
+    const reported = reportedValues(stats({}));
+    expect(reported?.parts.map(([key]) => key)).toEqual([
+      'uncached',
+      'cache_read',
+      'cache_write',
+      'output',
+    ]);
+    expect(reported?.values).toEqual({
       uncached: 200,
       cache_read: 700,
       cache_write: 100,
       output: 50,
     });
+  });
+
+  it('takes a missing cache write as none, as the split already did', () => {
+    expect(reportedValues(stats({ cache_write_tokens: null }))?.values.cache_write).toBe(0);
+  });
+
+  it('shows the raw input when the counters cannot be split by cache', () => {
+    const reported = reportedValues(
+      stats({ uncached_input_tokens: null, cache_read_tokens: null, cache_hit_ratio: null }),
+    );
+    expect(reported?.parts.map(([key]) => key)).toEqual(['input', 'output']);
+    expect(reported?.values).toEqual({ input: 1000, output: 50 });
+  });
+
+  it('keeps a count the agent did not report as null, never 0', () => {
+    expect(reportedValues(stats({ output_tokens: null }))?.values.output).toBeNull();
+  });
+
+  it('has nothing to draw when the agent reports no counts', () => {
+    expect(
+      reportedValues(
+        stats({
+          tokens_source: 'unavailable',
+          input_tokens: null,
+          output_tokens: null,
+          cache_read_tokens: null,
+          cache_write_tokens: null,
+          uncached_input_tokens: null,
+        }),
+      ),
+    ).toBeNull();
   });
 });
 
