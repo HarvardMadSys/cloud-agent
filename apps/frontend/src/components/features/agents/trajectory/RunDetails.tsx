@@ -7,7 +7,7 @@
 // a specific turn and reads that job only: its own status, its own attempts,
 // its own ledger snapshot.
 
-import { apiRepo, projectKey } from '@/lib/temporaryWorkspace';
+import { apiRepo } from '@/lib/temporaryWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSignedInAccount, useT } from '@/components/providers';
@@ -37,13 +37,11 @@ import {
   recordedAt,
   recordedCount,
 } from './StepDetailParts';
-import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { formatDuration } from '@/lib/metricFormat';
 import { usageSourceKey } from '../composer/providedModels';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
-import { failureCauseOf, isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
-import { hasLostContext, ownerRunNote } from '../conversationJob';
+import { elapsedLabel, runFacts } from './runFacts';
 
 import type { RunTab } from './trajectoryInspectorTabs';
 
@@ -53,15 +51,6 @@ const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   succeeded: 'turnNavigation.state.needsReview',
   failed: 'turnNavigation.state.failed',
   cancelled: 'turnNavigation.state.cancelled',
-};
-
-const FALLBACK_STATE: Record<AgentJob['state'], AgentJobApiState> = {
-  queued: 'queued',
-  running: 'running',
-  done: 'succeeded',
-  needs_review: 'succeeded',
-  failed: 'failed',
-  cancelled: 'cancelled',
 };
 
 /**
@@ -163,15 +152,6 @@ function useJobUsage(jobId: string): {
   return { usage, loaded, error: error ? say(t, error) : null };
 }
 
-function elapsedLabel(started: string | null, finished: string | null, t: Translator): string {
-  const from = started ? Date.parse(started) : NaN;
-  const to = finished ? Date.parse(finished) : NaN;
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
-    return t('stepDetails.notRecorded');
-  }
-  return formatDuration(to - from) ?? t('stepDetails.notRecorded');
-}
-
 /**
  * The number each of a turn's attempts has within the turn, by its id, as far
  * as the page knows it. Events name their attempt by its id, which counts
@@ -236,26 +216,6 @@ function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0]
   );
 }
 
-/** What to do about a turn that failed, by why it failed. */
-function failedGuidance(
-  detail: string | null | undefined,
-  cause: AgentJob['failureCause'],
-):
-  | 'runDetails.repositoryLimit'
-  | 'runDetails.siteMisconfigured'
-  | 'runDetails.signInRequired'
-  | 'runDetails.followUp' {
-  if (isRepositoryTooLarge(detail) || cause === 'repository_too_large') {
-    return 'runDetails.repositoryLimit';
-  }
-  if (/^Site misconfigured:/i.test(detail ?? '') || cause === 'site_misconfigured') {
-    return 'runDetails.siteMisconfigured';
-  }
-  return (failureCauseOf(detail) ?? cause) === 'subscription_sign_in_required'
-    ? 'runDetails.signInRequired'
-    : 'runDetails.followUp';
-}
-
 export function RunDetails({
   jobId,
   turnNo,
@@ -303,49 +263,25 @@ export function RunDetails({
   // When it is this turn, it stands in for a missing row, and numbers the
   // attempts the row does not list.
   const loadedTurn = fallback?.id === jobId ? fallback : null;
-  const turnFallback = job ? null : loadedTurn;
-  const state = job?.state ?? (turnFallback ? FALLBACK_STATE[turnFallback.state] : null);
-  const startedAt = job ? (job.started_at ?? null) : (turnFallback?.startedAt ?? null);
-  const finishedAt = job ? (job.finished_at ?? null) : (turnFallback?.finishedAt ?? null);
+  const {
+    turnFallback,
+    state,
+    startedAt,
+    finishedAt,
+    openUrl,
+    failureNote,
+    guidance,
+    repo,
+    prompt,
+    model,
+    restartable,
+  } = runFacts(job, loadedTurn, t);
   const attemptRows = job?.attempt_telemetry ?? [];
   const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
-  // The row is the API's own, not the adapter's projection: it is a link only
-  // if it is a web address.
-  const openUrl = recordedResultUrl(job ? job.published_pr_url : turnFallback?.prUrl);
-  const contextLost = job
-    ? job.native_state === 'lost' || job.context_status === 'lost'
-    : Boolean(turnFallback && hasLostContext(turnFallback));
-  const failedOrStopped = state === 'failed' || state === 'cancelled';
-  const failureNote = failedOrStopped
-    ? job?.detail
-      ? ownerFailureMessage(job.detail)
-      : turnFallback
-        ? ownerRunNote(turnFallback)
-        : state === 'failed'
-          ? t('runDetails.failureMissing')
-          : undefined
-    : undefined;
-  const guidance = contextLost
-    ? t('runDetails.contextLost')
-    : state === 'failed'
-      ? t(failedGuidance(job?.detail, turnFallback?.failureCause))
-      : state === 'cancelled'
-        ? t('runDetails.stoppedFollowUp')
-        : null;
 
-  // "Restart in a new session" re-issues the same task (repo + prompt) as a
-  // fresh job/thread, so it is offered only for a failed run and only when the
-  // turn exposed enough to recreate it. A cancelled run is deliberately not
-  // offered: its follow-up continues from saved intermediate changes instead.
-  // A project key, so a temporary workspace (no repository) restarts as one.
-  const repo = job ? projectKey(job.repo) : turnFallback?.repo;
-  const prompt = (job?.task_prompt ?? turnFallback?.prompt ?? '').trim();
-  const model = job?.model ?? turnFallback?.model;
   // The button stays while a restart is on its way, says so and refuses a
   // second one, so focus stays on it then and after a failure. It is marked
   // aria-disabled rather than disabled, which a browser may take focus from.
-  const restartable = state === 'failed' && Boolean(repo && prompt && model);
-
   async function restartInNewSession() {
     if (restarting || !repo || !prompt || !model) return;
     setRestarting(true);
