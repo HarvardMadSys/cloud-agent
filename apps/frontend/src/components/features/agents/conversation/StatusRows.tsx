@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import type { AgentEvent } from '../types';
 import {
@@ -16,7 +17,6 @@ import {
   type LifecycleEvent,
   type SetupState,
 } from './transcriptStatus';
-import { formatDuration } from './TurnFooter';
 
 type ModelRetryEvent = Extract<AgentEvent, { kind: 'model_retry' }>;
 
