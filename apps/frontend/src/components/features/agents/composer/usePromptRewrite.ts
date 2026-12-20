@@ -20,14 +20,14 @@ export interface RewriteSource {
   /** Set while the draft is sent: what a rewrite still had to offer is dropped. */
   sending: boolean;
   hidden: boolean;
-  /** Puts text in the draft: the optimized prompt, or the draft it replaced. */
+  /** Puts text in the draft: the improved prompt, or the draft it replaced. */
   onApply: (prompt: string) => void;
   onActiveChange?: (active: boolean) => void;
   /** Moves focus to the draft after a choice has replaced or kept it. */
   focusDraft?: () => void;
 }
 
-/** An optimized prompt and the draft it was made from. */
+/** An improved prompt and the draft it was made from. */
 interface Swap {
   prompt: string;
   original: string;
@@ -49,7 +49,7 @@ function waitingHere(container: HTMLElement | null): boolean {
 
 /**
  * One draft's rewrite: the request in flight, the questions it asked, the
- * answers typed so far, and the optimized prompt offered beside the draft.
+ * answers typed so far, and the improved prompt offered beside the draft.
  *
  * The draft changes only when its owner chooses Use this, so Run and Send
  * keep sending the draft as it is. An edit, a send, or a change of model or
@@ -175,7 +175,7 @@ export function usePromptRewrite(source: RewriteSource) {
 
   function accept() {
     if (!proposal) return;
-    // Optimizing an optimized prompt again still reverts to the owner's own
+    // Improving an improved prompt again still reverts to the owner's own
     // draft, not to the first result.
     const original = swap?.prompt === proposal.original ? swap.original : proposal.original;
     setSwap({ prompt: proposal.prompt, original });

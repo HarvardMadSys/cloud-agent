@@ -2,7 +2,7 @@
 
 // The parts of the product window that show what the hero leads with: the
 // new-task screen with its owner's portrait and a suggestion for the next
-// request, Automatic prompt optimization in the composer, and a prompt that keeps the
+// request, Improve prompt in the composer, and a prompt that keeps the
 // rewrite's sections. Like the rest of the window, they are drawn for the
 // likeness and hidden from assistive technology; the page says the same.
 
@@ -88,8 +88,9 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
 }
 
 /**
- * The composer's Automatic prompt optimization, under the text as in the app: it wakes once
- * there is text, and says what it did once done, in the app's words.
+ * The composer's Improve prompt, under the text as in the app: it wakes once
+ * there is text, shows its progress inside the button, and says what it did
+ * once done, in the app's words.
  */
 export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; ready: boolean }) {
   const t = useT();
@@ -101,21 +102,23 @@ export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; read
           data-ready={ready}
           data-pressed={state === 'pressed'}
         >
-          <svg
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
-          </svg>
-          {t('landing.learnPromptRewrite')}
-        </span>
-        <span className={styles.rewriteBusy}>
-          <i className={styles.rewriteSpin} />
-          {t('landing.demo.rewriting')}
+          <span className={styles.rewriteIdle}>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
+            </svg>
+            {t('landing.learnPromptRewrite')}
+          </span>
+          <span className={styles.rewriteBusy}>
+            <i className={styles.rewriteSpin} />
+            {t('landing.demo.rewriting')}
+          </span>
         </span>
       </span>
       <span className={styles.rewriteApplied}>{t('landing.demo.rewriteApplied')}</span>

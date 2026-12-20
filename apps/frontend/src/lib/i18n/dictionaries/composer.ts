@@ -30,22 +30,22 @@ export const composerEn = {
   'composer.todosPending': '{count} pending',
   'composer.todosCompleted': '{count} completed',
   'composer.todosCount': '{count} total',
-  // Why the service would not optimize a prompt, by its codes
+  // Why the service would not improve a prompt, by its codes
   // (`lib/api/promptRewrite.ts`): in English, as the service says it.
-  'rewrite.refused.running': 'An optimization of yours is still running. Wait for it or cancel it.',
-  'rewrite.refused.limit': 'Too many optimizations in the last hour. Try again later.',
+  'rewrite.refused.running':
+    'Another prompt of yours is still being improved. Wait for it or cancel it.',
+  'rewrite.refused.limit': 'Too many prompt improvements in the last hour. Try again later.',
   'rewrite.refused.quota':
     "The model's quota or request limit was reached. Please try again later.",
-  'rewrite.refused.unavailable':
-    'Prompt optimization is temporarily unavailable. Please try again.',
+  'rewrite.refused.unavailable': 'Improve prompt is temporarily unavailable. Please try again.',
   'rewrite.refused.model':
-    'The selected model cannot be used for prompt optimization. Choose another model.',
+    'The selected model cannot be used to improve prompts. Choose another model.',
   'rewrite.refused.starting': 'The selected model is starting up. Please try again shortly.',
   'rewrite.refused.incomplete':
-    'The model did not return a complete optimized prompt. Please try again.',
+    'The model did not return a complete improved prompt. Please try again.',
   'rewrite.refused.request': 'Check the draft, the model and the answers.',
-  // The optimized prompt, offered beside the draft it would replace
-  'rewrite.previewTitle': 'Optimized prompt',
+  // The improved prompt, offered beside the draft it would replace
+  'rewrite.previewTitle': 'Improved prompt',
   'rewrite.previewHint': 'Your draft is unchanged until you choose Use this.',
   'rewrite.use': 'Use this',
   'rewrite.keep': 'Keep mine',

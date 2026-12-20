@@ -7,8 +7,12 @@ key, and what the provider or the draft said never reaches a refusal.
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import inspect
 import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +20,8 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from cloud_agent.api import prompt_rewrite as rewrite_api
+from cloud_agent.application import prompt_rewrite as rewrite_service
 from cloud_agent.application.model_connections import (
     model_connection_cipher,
     operator_connection_cipher,
@@ -38,6 +44,7 @@ _MODEL = "model-a"
 _BASE = "https://api.example.com/v1"
 _REWRITTEN = {"kind": "prompt", "prompt": "Build a weekly revenue dashboard with tests."}
 _QUESTIONS = {"kind": "questions", "questions": ["Who uses it?", "Which metrics matter?"]}
+_DICTIONARIES = Path(__file__).resolve().parents[2] / "apps/frontend/src/lib/i18n/dictionaries"
 
 
 @pytest.fixture(autouse=True)
@@ -410,3 +417,28 @@ async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():
 def test_the_request_is_strict_and_bounded(patch):
     with pytest.raises(ValidationError):
         _body(**patch)
+
+
+def test_the_web_app_says_each_refusal_in_the_services_own_words():
+    """The English page says a refusal it knows by code as the service does.
+
+    The web app keeps one sentence per refusal code (``rewrite.refused.*``, in
+    English "as the service says it") so that it can translate it. A sentence
+    changed on one side only would read differently by language and by page.
+    """
+    mirrored = {
+        key: sentence
+        for path in _DICTIONARIES.glob("*.ts")
+        if "zh-CN" not in path.name
+        for key, _, sentence in re.findall(
+            r"'(rewrite\.refused\.\w+)':\s*(['\"])(.+?)\2,", path.read_text(), re.DOTALL
+        )
+    }
+    said = {
+        node.value
+        for module in (rewrite_service, rewrite_api)
+        for node in ast.walk(ast.parse(inspect.getsource(module)))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    assert len(mirrored) == 8
+    assert {key: sentence for key, sentence in mirrored.items() if sentence not in said} == {}

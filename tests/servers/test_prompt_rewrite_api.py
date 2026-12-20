@@ -85,7 +85,7 @@ async def test_no_session_and_no_agent_access_rewrite_nothing(app, owner, status
 
 async def test_a_refusal_keeps_its_type_and_status(app):
     app.state.service.side_effect = PromptRewriteError(
-        "Too many optimizations in the last hour. Try again later.",
+        "Too many prompt improvements in the last hour. Try again later.",
         status_code=429,
         error_type="rewrite_limit",
     )
@@ -96,7 +96,7 @@ async def test_a_refusal_keeps_its_type_and_status(app):
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["detail"]["error"] == {
         "type": "rewrite_limit",
-        "message": "Too many optimizations in the last hour. Try again later.",
+        "message": "Too many prompt improvements in the last hour. Try again later.",
     }
 
 

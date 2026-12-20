@@ -230,9 +230,7 @@ for (const text of variants) {
     await expect(page.getByText(text.disabled, { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: text.setup, exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: text.run, exact: true })).toBeDisabled();
-    await expect(
-      page.getByRole('button', { name: /Automatic prompt optimization|自动优化提示词/ }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Improve prompt|改进提示词/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       text.width,
     );

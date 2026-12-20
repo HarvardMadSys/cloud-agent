@@ -9,7 +9,7 @@
 // The examples show what the hero leads with, in one repository, as the page's
 // two feature sections do: the first saves a rule as a memory (auto-memory).
 // The second (agentability) starts from a short draft while the new-task
-// screen's suggestion beside the owner's portrait is lit, has Automatic prompt optimization
+// screen's suggestion beside the owner's portrait is lit, has Improve prompt
 // turn it into a full prompt with the success check that suggestion asks for,
 // and follows the saved rule without being asked, on another agent.
 
@@ -72,9 +72,9 @@ export interface DemoExample {
   id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
-  /** What is sent: what was typed, or what Automatic prompt optimization made of `draft`. */
+  /** What is sent: what was typed, or what Improve prompt made of `draft`. */
   prompt: string;
-  /** A short draft typed first, which Automatic prompt optimization turns into `prompt`. */
+  /** A short draft typed first, which Improve prompt turns into `prompt`. */
   draft?: string;
   /** The prompt follows the new-task screen's suggestion, which lights up while it is asked. */
   followsSuggestion?: boolean;
@@ -262,7 +262,7 @@ export interface DemoFrame {
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
   /**
-   * Automatic prompt optimization: pressed, optimizing, then the draft replaced by
+   * Improve prompt: pressed, improving, then the draft replaced by
    * the full prompt.
    */
   rewrite: 'idle' | 'pressed' | 'busy' | 'done';
@@ -316,7 +316,7 @@ function typing(text: string): Beat[] {
   }));
 }
 
-/** Automatic prompt optimization replaces the draft with the full prompt; nothing is sent yet. */
+/** Improve prompt replaces the draft with the full prompt; nothing is sent yet. */
 function rewriteDraft(example: DemoExample): Beat[] {
   return [
     { wait: 520, patch: { rewrite: 'pressed' } },

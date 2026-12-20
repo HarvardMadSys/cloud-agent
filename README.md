@@ -70,7 +70,7 @@ Nothing is stored, and memory settings do not affect them.
 
 You write a short request. The agent receives a complete one.
 
-![A short draft is optimized into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
+![Improve prompt turns a short draft into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
 
 - **Your memories are added for you.** When a task starts on Claude Code,
   Codex, pi, OpenCode, or Kilo, the control plane puts the repository's
@@ -78,20 +78,20 @@ You write a short request. The agent receives a complete one.
   recently edited go first, up to 12,000 characters. Your request always wins
   over a memory. See
   [Automatic memory management](#automatic-memory-management).
-- **Automatic prompt optimization turns a draft into a full prompt.** It
-  sends the draft to your selected model. The result states the objective,
+- **Improve prompt turns a draft into a full prompt.** It sends the draft
+  to your selected model. The result states the objective,
   requirements, deliverable, and success criteria. It invents no facts. Turn
   on **Ask clarification questions first**, and the model asks two to four
   questions and uses your answers. The result appears beside your draft, and
   you choose to use it or keep your draft; Revert brings your draft back.
   Nothing reaches an agent until you press Run or Send.
 
-An optimization is one call on your selected model connection. Your provider
-bills it, or it counts toward your use of a model the deployment provides. The
-draft is not stored or logged. Each account may start 30 optimizations an
-hour, counted per control-plane process, and runs one at a time. A task on
-your own subscription has no model connection, so it offers no prompt
-optimization.
+Improve prompt makes one call on your selected model connection. Your
+provider bills it, or it counts toward your use of a model the deployment
+provides. The draft is not stored or logged. Each account may start 30 prompt
+improvements an hour, counted per control-plane process, and runs one at a
+time. A task on your own subscription has no model connection, so it does not
+offer Improve prompt.
 
 ## Automatic memory management
 

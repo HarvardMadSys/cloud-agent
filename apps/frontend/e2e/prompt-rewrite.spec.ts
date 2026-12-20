@@ -1,11 +1,12 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
-// Automatic prompt optimization in the new-task composer: the draft goes to the selected
+// Improve prompt in the new-task composer: the draft goes to the selected
 // model on its own connection, the answer is offered beside the draft until the
 // owner uses it, and nothing is created or sent to an agent by it. Run stays
-// enabled throughout and sends the draft in the box.
+// enabled throughout and sends the draft in the box. While a request runs, the
+// button shows its progress itself and nothing around it moves.
 
 const connection = `mconn_${'e'.repeat(32)}`;
 const model = 'fixture-model';
@@ -73,7 +74,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   await page.goto('/?repo=fixture%2Frepository');
   const draft = page.locator('#new-task-prompt');
   const run = page.getByRole('button', { name: 'Run', exact: true });
-  const rewrite = page.getByRole('button', { name: 'Automatic prompt optimization' });
+  const rewrite = page.getByRole('button', { name: 'Improve prompt' });
   // Behind Prompt options, as on the task page: the first screen asks nothing of it.
   await expect(rewrite).toBeHidden();
   await page.getByRole('button', { name: 'Prompt options' }).click();
@@ -88,7 +89,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   await expect(run).toBeEnabled();
   await page.getByRole('button', { name: 'Generate prompt' }).click();
 
-  const preview = page.getByRole('region', { name: 'Optimized prompt' });
+  const preview = page.getByRole('region', { name: 'Improved prompt' });
   await expect(preview).toHaveText(rewritten);
   await expect(preview).toBeFocused();
   await expect(draft).toHaveValue('add export');
@@ -97,7 +98,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   await page.getByRole('button', { name: 'Use this' }).click();
   await expect(draft).toHaveValue(rewritten);
   await expect(draft).toBeFocused();
-  await expect(page.getByText('Prompt optimized. Review it before sending.')).toBeVisible();
+  await expect(page.getByText('Prompt improved. Review it before sending.')).toBeVisible();
   await page.getByRole('button', { name: 'Revert' }).click();
   await expect(draft).toHaveValue('add export');
   await expect(page.getByRole('button', { name: 'Revert' })).toHaveCount(0);
@@ -120,7 +121,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   );
 });
 
-test('Run sends the draft as it is while an optimization runs, and the late result is dropped', async ({
+test('Run sends the draft as it is while a request runs, and the late result is dropped', async ({
   page,
 }) => {
   let answer!: () => void;
@@ -136,15 +137,71 @@ test('Run sends the draft as it is while an optimization runs, and the late resu
   const run = page.getByRole('button', { name: 'Run', exact: true });
   await draft.fill('add export');
   await page.getByRole('button', { name: 'Prompt options' }).click();
-  await page.getByRole('button', { name: 'Automatic prompt optimization' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Optimizing…' })).toBeVisible();
+  await page.getByRole('button', { name: 'Improve prompt' }).click();
+  await expect(page.getByRole('button', { name: 'Improving…' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Improving…' })).toHaveCount(1);
   await expect(run).toBeEnabled();
 
   await run.click();
   await expect.poll(() => submitted.length).toBe(1);
   expect(submitted[0]).toMatchObject({ task_prompt: 'add export' });
   answer();
-  await expect(page.getByRole('status').filter({ hasText: 'Optimizing…' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Optimized prompt' })).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Improving…' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Improved prompt' })).toHaveCount(0);
   await expect(draft).toHaveValue('add export');
 });
+
+/** Where the controls around Improve prompt are, and where Run is below them. */
+async function layout(page: Page, trigger: Locator) {
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox();
+    expect(found).not.toBeNull();
+    return found!;
+  };
+  return {
+    trigger: await box(trigger),
+    clarify: await box(page.getByRole('checkbox', { name: 'Ask clarification questions first' })),
+    run: await box(page.getByRole('button', { name: 'Run', exact: true })),
+  };
+}
+
+for (const clarify of [false, true]) {
+  const working = clarify ? 'Preparing questions…' : 'Improving…';
+  test(`shows ${working} inside the button, and nothing around it moves`, async ({ page }) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/agent/prompts/rewrite', async (route) => {
+      await answered;
+      // Cancel aborted the request, so the browser may no longer take an answer.
+      await route.fulfill({ json: { kind: 'prompt', prompt: rewritten } }).catch(() => {});
+    });
+    await page.goto('/?repo=fixture%2Frepository');
+    await page.locator('#new-task-prompt').fill('add export');
+    await page.getByRole('button', { name: 'Prompt options' }).click();
+    if (clarify) {
+      await page.getByRole('checkbox', { name: 'Ask clarification questions first' }).check();
+    }
+    const trigger = page.getByRole('button', { name: 'Improve prompt' });
+    await expect(trigger).toBeEnabled();
+    const before = await layout(page, trigger);
+
+    await trigger.click();
+    const busy = page.getByRole('button', { name: working });
+    await expect(busy).toBeDisabled();
+    await expect(busy).toHaveAttribute('aria-busy', 'true');
+    // The words a screen reader hears are not drawn a second time.
+    const status = page.getByRole('status').filter({ hasText: working });
+    await expect(status).toHaveCount(1);
+    await expect(status).toHaveCSS('position', 'absolute');
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeVisible();
+    // The button keeps its width, the checkbox its place, and Run below its
+    // height, even with Cancel added to the row.
+    expect(await layout(page, busy)).toEqual(before);
+
+    await cancel.click();
+    await expect(trigger).toBeEnabled();
+    expect(await layout(page, trigger)).toEqual(before);
+    answer();
+  });
+}

@@ -108,7 +108,7 @@ describe('the home page demo script', () => {
   it('shows auto-memory first, then agentability, one feature per example', () => {
     expect(EXAMPLES.map((example) => example.id)).toEqual(['memory', 'agentability']);
     // Agentability is the example that follows the portrait's suggestion, with
-    // Automatic prompt optimization, as the page's Agentability section pairs them.
+    // Improve prompt, as the page's Agentability section pairs them.
     expect(EXAMPLES.find((example) => example.followsSuggestion)?.id).toBe('agentability');
     expect(EXAMPLES.filter((example) => example.draft).map((example) => example.id)).toEqual([
       'agentability',
