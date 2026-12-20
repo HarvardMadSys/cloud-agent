@@ -716,7 +716,7 @@ export const en = {
   'temporaryWorkspace.name': 'Start from scratch',
   'temporaryWorkspace.option': 'Start from scratch',
   'temporaryWorkspace.optionHint':
-    'Start without a repository. Files stay in this conversation’s cloud workspace and are not automatically published.',
+    'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.',
   'temporaryWorkspace.notice':
     'Files stay in this task’s workspace and are not saved to GitHub. Download them before deleting the task.',
   'temporaryWorkspace.connect': 'Connect GitHub to use a repository',

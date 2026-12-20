@@ -630,7 +630,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'temporaryWorkspace.name': '从空白开始',
   'temporaryWorkspace.option': '从空白开始',
   'temporaryWorkspace.optionHint':
-    '不关联仓库，直接开始任务。文件保存在当前云端工作区，不会自动发布。',
+    '不关联仓库，直接开始任务。文件保存在这个任务的工作区，不会同步到 GitHub。',
   'temporaryWorkspace.notice':
     '文件保存在这个任务的工作区，不会同步到 GitHub。删除任务前，请先下载这些文件。',
   'temporaryWorkspace.connect': '连接 GitHub 以使用仓库',
