@@ -18,7 +18,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.continueRepository':
     '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
   'composer.continueScratch':
-    '此任务无法再接收消息。新任务会沿用它的 Agent 和模型，在新的临时工作区中运行，不包括这段对话和这些文件。',
+    '此任务无法再接收消息。新任务同样在空白项目中，沿用它的 Agent 和模型，但不包括这段对话和这些文件。',
   'composer.continueInNewTask': '在新任务中继续',
   'composer.runtimeRestores': '恢复所有已保存的更改 · {runtime}',
   'composer.runtimeInherits': '继续使用 {runtime}',

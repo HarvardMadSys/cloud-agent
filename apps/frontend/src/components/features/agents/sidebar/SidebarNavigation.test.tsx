@@ -689,7 +689,7 @@ describe('sidebar navigation interactions', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
       target: { value: 'anything' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'owner/empty' }));
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
     expect(screen.getByTitle('owner/empty')).toHaveAttribute('aria-expanded', 'true');
@@ -700,7 +700,7 @@ describe('sidebar navigation interactions', () => {
     view.unmount();
     render(<AgentsSidebar />);
     expect(await screen.findByTitle('owner/empty')).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'owner/empty · Already added' }));
     expect(screen.getAllByTitle('owner/empty')).toHaveLength(1);
     const preferences = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);

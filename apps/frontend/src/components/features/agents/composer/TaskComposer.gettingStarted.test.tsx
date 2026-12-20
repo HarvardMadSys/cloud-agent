@@ -135,8 +135,8 @@ describe('the Getting started checklist under the new-task box', () => {
     newTaskPage();
     const section = await checklistAtRepositoryStep();
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-    const picker = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+    const picker = await screen.findByRole('dialog', { name: 'Project' });
     fireEvent.click(within(picker).getByRole('button', { name: 'Create repository' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Repository name' }), {
       target: { value: 'new-repo' },
@@ -145,7 +145,7 @@ describe('the Getting started checklist under the new-task box', () => {
     fireEvent.submit(dialog.querySelector('form')!);
 
     expect(
-      await screen.findByRole('button', { name: 'Repository: owner/new-repo' }),
+      await screen.findByRole('button', { name: 'Project: owner/new-repo' }),
     ).toBeInTheDocument();
     await expectRepositoryTicked(section);
   });
@@ -158,8 +158,8 @@ describe('the Getting started checklist under the new-task box', () => {
     newTaskPage();
     const section = await checklistAtRepositoryStep();
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-    const picker = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+    const picker = await screen.findByRole('dialog', { name: 'Project' });
     await act(async () => {
       fireEvent.click(within(picker).getByRole('button', { name: 'Refresh' }));
     });

@@ -5,7 +5,7 @@
 // Everything here is applied by the server over the whole range before the
 // list is ranked and paged, so a search finds conversations that were never
 // loaded into the page. Projects are the conversations' repositories; a
-// conversation without one is in the explicit "No repository" bucket.
+// conversation without one is in the Scratch bucket.
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';

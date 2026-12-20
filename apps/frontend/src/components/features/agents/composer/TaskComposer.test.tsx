@@ -252,7 +252,7 @@ async function skillsMenuItem() {
 
 // Given a name, waits for it: a repository the link asked for lands a render later.
 function repositoryButton(shown?: string) {
-  return screen.findByRole('button', { name: shown ? `Repository: ${shown}` : /^Repository:/ });
+  return screen.findByRole('button', { name: shown ? `Project: ${shown}` : /^Project:/ });
 }
 
 function repositoryOptions(dialog: HTMLElement) {
@@ -262,7 +262,7 @@ function repositoryOptions(dialog: HTMLElement) {
     .map((button) => button.getAttribute('aria-label'));
 }
 
-const TEMPORARY_OPTION = 'Start from scratch';
+const TEMPORARY_OPTION = 'Scratch';
 const TEMPORARY_HINT =
   'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.';
 const DELETE_WARNING = /Download them (first|before)/;
@@ -293,7 +293,7 @@ async function runWhenReady() {
 // first — through the control a person would use.
 async function chooseRepository(name = 'owner/repository') {
   fireEvent.click(await repositoryButton());
-  const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+  const dialog = await screen.findByRole('dialog', { name: 'Project' });
   fireEvent.click(within(dialog).getByRole('button', { name }));
   await screen.findByLabelText('Branch');
 }
@@ -398,11 +398,11 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer />);
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Start from scratch');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     await openAttachMenu();
     fireEvent.click(await screen.findByRole('menuitem', { name: /Environment/ }));
     const dialog = screen.getByRole('dialog', { name: 'Environment' });
-    expect(dialog).toHaveTextContent('Start from scratch');
+    expect(within(dialog).getByText('Scratch')).toBeInTheDocument();
     expect(dialog).toHaveTextContent('cannot use a repository environment');
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Add variable' })).not.toBeInTheDocument();
@@ -430,7 +430,7 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer initialRepo=":temporary" />);
-    expect(await repositoryButton('Start from scratch')).toBeInTheDocument();
+    expect(await repositoryButton('Scratch')).toBeInTheDocument();
     await openAttachMenu();
     fireEvent.click(await screen.findByRole('menuitem', { name: /Environment/ }));
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -614,7 +614,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Start from scratch');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     // No branch to pin, and no repository to ask for one.
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
     expect(listRepoBranches).not.toHaveBeenCalled();
@@ -655,7 +655,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
     fireEvent.click(await repositoryButton());
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     fireEvent.click(within(dialog).getByRole('button', { name: TEMPORARY_OPTION }));
     await waitFor(async () =>
       expect(await repositoryButton()).toHaveAccessibleDescription(TEMPORARY_HINT),
@@ -698,9 +698,9 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Start from scratch');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     fireEvent.click(await repositoryButton());
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(repositoryOptions(dialog)).toEqual([TEMPORARY_OPTION]);
     expect(
       within(dialog).getByRole('button', { name: 'Connect GitHub to use a repository' }),
@@ -759,7 +759,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(
       screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
     ).not.toBeInTheDocument();
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Start from scratch');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     const box = screen.getByRole('textbox');
     fireEvent.change(box, { target: { value: 'Tidy the README' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
@@ -794,7 +794,7 @@ describe('TaskComposer source-control onboarding', () => {
       fireEvent.change(task, { target: { value: 'Build a small app' } });
       if (entry === 'repository picker') {
         fireEvent.click(await repositoryButton());
-        const picker = await screen.findByRole('dialog', { name: 'Repository' });
+        const picker = await screen.findByRole('dialog', { name: 'Project' });
         fireEvent.click(within(picker).getByRole('button', { name: 'Create repository' }));
       } else {
         fireEvent.click(screen.getByRole('button', { name: 'Create repository' }));
@@ -806,7 +806,7 @@ describe('TaskComposer source-control onboarding', () => {
       });
       fireEvent.submit(dialog.querySelector('form')!);
       expect(
-        await screen.findByRole('button', { name: 'Repository: owner/new-repo' }),
+        await screen.findByRole('button', { name: 'Project: owner/new-repo' }),
       ).toBeInTheDocument();
       expect(task).toHaveValue('Build a small app');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -844,9 +844,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(
-      await screen.findByRole('button', { name: 'Repository: owner/new' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Project: owner/new' })).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Fix the flaky test');
     expect(composerControl('Agent')).toHaveValue('codex');
     expect(composerControl('Model')).toHaveValue('model-b');
@@ -871,7 +869,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Select repository');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Select project');
     expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
@@ -882,7 +880,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Start from scratch');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     expect(
       screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
     ).not.toBeInTheDocument();
@@ -894,7 +892,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     // The one place a task can run, and no repository to manage.
     fireEvent.click(await repositoryButton());
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(repositoryOptions(dialog)).toEqual([TEMPORARY_OPTION]);
     expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
     expect(
@@ -986,9 +984,7 @@ describe('TaskComposer source-control onboarding', () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
 
-      expect(
-        screen.getByRole('button', { name: 'Repository: owner/requested' }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Project: owner/requested' })).toBeInTheDocument();
       expect(screen.queryByText(/is not available to you/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -1002,14 +998,14 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
 
     // Nothing is chosen for the owner, and nothing runs until they choose.
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Select repository');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Select project');
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix the flaky test' } });
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
     expect(listRepoBranches).not.toHaveBeenCalled();
 
     await chooseRepository();
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: owner/repository');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: owner/repository');
     expect(screen.getByLabelText('Branch')).toHaveValue('dev');
     expect(composerControl('Agent')).toHaveValue('claude-code');
     expect(composerControl('Model')).toHaveValue('model-a');
@@ -1674,7 +1670,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'owner/deleted is not available to you',
     );
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: Select repository');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: Select project');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix it' } });
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
     expect(listRepoBranches).not.toHaveBeenCalled();
@@ -1693,7 +1689,7 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
 
     // The key opened the question instead of sending, or being ignored.
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(within(dialog).getByRole('searchbox')).toHaveFocus();
     expect(createAgentJob).not.toHaveBeenCalled();
 
@@ -1717,26 +1713,24 @@ describe('TaskComposer source-control onboarding', () => {
   // temporary workspace is found by its name alone, and after the matches.
   it('finds the temporary workspace by its name, after any repository that matches', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ repos: ['owner/repository', 'owner/scratchpad'] }),
+      config({ repos: ['owner/repository', 'owner/scrapbook'] }),
     );
 
     render(<TaskComposer />);
     fireEvent.click(await repositoryButton());
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     const search = within(dialog).getByRole('searchbox');
 
     fireEvent.change(search, { target: { value: 'repo' } });
     expect(repositoryOptions(dialog)).toEqual(['owner/repository']);
+    fireEvent.change(search, { target: { value: 'scr' } });
+    expect(repositoryOptions(dialog)).toEqual(['owner/scrapbook', TEMPORARY_OPTION]);
     fireEvent.change(search, { target: { value: 'scratch' } });
-    expect(repositoryOptions(dialog)).toEqual(['owner/scratchpad', TEMPORARY_OPTION]);
-    fireEvent.change(search, { target: { value: 'start' } });
     expect(repositoryOptions(dialog)).toEqual([TEMPORARY_OPTION]);
     expect(dialog).not.toHaveTextContent('Nothing matches');
 
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(
-      await screen.findByRole('button', { name: 'Repository: Start from scratch' }),
-    ).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Project: Scratch' })).toHaveFocus();
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
   });
 
@@ -1748,7 +1742,7 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
     await chooseRepository();
     fireEvent.click(await repositoryButton());
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh' }));
     });
@@ -1757,9 +1751,7 @@ describe('TaskComposer source-control onboarding', () => {
     // Asking GitHub again, not the service's minute-old answer.
     expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: true });
     expect(await within(dialog).findByRole('button', { name: 'owner/new' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Repository: owner/repository' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Project: owner/repository' })).toBeInTheDocument();
   });
 
   it('chooses a requested repository that a refresh makes available', async () => {
@@ -1775,7 +1767,7 @@ describe('TaskComposer source-control onboarding', () => {
     });
 
     expect(
-      await screen.findByRole('button', { name: 'Repository: owner/requested' }),
+      await screen.findByRole('button', { name: 'Project: owner/requested' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
@@ -1786,14 +1778,14 @@ describe('TaskComposer source-control onboarding', () => {
     );
 
     const view = render(<TaskComposer initialRepo="owner/requested" />);
-    await screen.findByRole('button', { name: 'Repository: owner/requested' });
+    await screen.findByRole('button', { name: 'Project: owner/requested' });
 
     // "New task" in the sidebar is the same page without `?repo=`, so React
     // keeps this composer and only the request changes.
     view.rerender(<TaskComposer />);
 
     expect(
-      await screen.findByRole('button', { name: 'Repository: Select repository' }),
+      await screen.findByRole('button', { name: 'Project: Select project' }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
   });
@@ -1811,7 +1803,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     fireEvent.click(await repositoryButton());
     fireEvent.click(
-      within(await screen.findByRole('dialog', { name: 'Repository' })).getByRole('button', {
+      within(await screen.findByRole('dialog', { name: 'Project' })).getByRole('button', {
         name: 'owner/b',
       }),
     );
@@ -1912,7 +1904,7 @@ describe('durable new-task drafts', () => {
     render(<TaskComposer />);
     expect(await screen.findByRole('textbox')).toHaveValue('  Review this change\ncarefully.  ');
     await waitFor(() => expect(screen.getByLabelText('Branch')).toHaveValue('main'));
-    expect(await repositoryButton()).toHaveAccessibleName('Repository: owner/repository');
+    expect(await repositoryButton()).toHaveAccessibleName('Project: owner/repository');
   });
 
   it('preserves an unsent branch while its validation read is still pending', async () => {

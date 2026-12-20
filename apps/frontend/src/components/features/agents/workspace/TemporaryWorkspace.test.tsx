@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { downloadAgentWorkspace } from '@/lib/api/agents';
-import { translate } from '@/lib/i18n/translate';
+import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
 import { projectLabel, projectTitle } from '../sidebar/conversations';
@@ -156,9 +156,28 @@ describe('a temporary workspace where a repository would be', () => {
   it('is named, not shown as a key, in the sidebar and its tooltips', () => {
     const t = (key: Parameters<typeof translate>[1]) => translate('en', key);
 
-    expect(projectLabel(TEMPORARY_WORKSPACE, t)).toBe('Start from scratch');
-    expect(projectTitle(TEMPORARY_WORKSPACE, t)).toBe('Start from scratch');
+    expect(projectLabel(TEMPORARY_WORKSPACE, t)).toBe('Scratch');
+    expect(projectTitle(TEMPORARY_WORKSPACE, t)).toBe('Scratch');
     expect(projectLabel('owner/repository', t)).toBe('repository');
     expect(projectTitle('owner/repository', t)).toBe('owner/repository');
+  });
+
+  // The sidebar, the new-task picker, project memory and the context insights
+  // name a task's place with one noun, and the place without a repository
+  // with one name, in each language.
+  it('has one name in the sidebar, the new-task picker and the settings', async () => {
+    await loadDictionary('zh-CN');
+    for (const locale of ['en', 'zh-CN'] as const) {
+      const say = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+      expect(say('composer.repository')).toBe(say('contextInsights.project'));
+      expect(say('settings.projectMemory.project')).toBe(say('contextInsights.project'));
+      expect(say('temporaryWorkspace.option')).toBe(say('temporaryWorkspace.name'));
+      expect(say('contextInsights.project.none')).toBe(say('temporaryWorkspace.name'));
+    }
+    expect(translate('en', 'temporaryWorkspace.name')).toBe('Scratch');
+    expect(translate('en', 'composer.repository')).toBe('Project');
+    expect(translate('en', 'sidebar.addWorkspace')).toBe('New project');
+    expect(translate('zh-CN', 'temporaryWorkspace.name')).toBe('空白项目');
+    expect(translate('zh-CN', 'sidebar.addWorkspace')).toBe('新建项目');
   });
 });

@@ -12,7 +12,7 @@ import { failureText } from '@/lib/utils/errors';
 // once its sandbox is gone so are its files. Each turn's result offers the
 // workspace download, and so does the confirmation that deletes the task
 // (`ArchiveDeleteDialog`), which is where the files would be lost. The
-// new-task page says where the files stay only in the Start from scratch
+// new-task page says where the files stay only in the Scratch
 // option's own description: a line under the composer on every such task
 // warned about a delete nobody had asked for.
 

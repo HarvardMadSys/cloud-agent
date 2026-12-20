@@ -43,9 +43,9 @@ export const en = {
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
   'environment.retry': 'Retry',
   'environment.globalVariables': 'Personal global variables',
-  'environment.globalScope': 'Used in every repository and temporary workspace',
+  'environment.globalScope': 'Used in every project, Scratch included',
   'environment.globalDescription':
-    'Used in every repository and temporary workspace. A variable with the same name in an environment takes precedence.',
+    'Used in every project, Scratch included. A variable with the same name in an environment takes precedence.',
   'environment.versionLabel': 'Version {revision}',
   'environment.currentVersion': 'Current',
   'environment.default': 'Default',
@@ -206,7 +206,7 @@ export const en = {
   'environment.automaticHint':
     'The repository default is selected. Change it only when this task needs a different environment.',
   'environment.temporaryHint':
-    'A temporary workspace has no repository, so it cannot use a repository environment. It uses the platform base image and your personal global variables.',
+    'Scratch has no repository, so it cannot use a repository environment. It uses the platform base image and your personal global variables.',
   'environment.none': 'No environment',
   'environment.noneDescription': 'The platform base image with your personal global variables.',
   'environment.details': 'What this task will use',
@@ -288,8 +288,8 @@ export const en = {
   // ── Sidebar ─────────────────────────────────────────────────────────────
   'sidebar.pinned': 'Pinned',
   'sidebar.projects': 'Projects',
-  'sidebar.addWorkspace': 'Add workspace',
-  'sidebar.closeWorkspacePicker': 'Close workspace picker',
+  'sidebar.addWorkspace': 'New project',
+  'sidebar.closeWorkspacePicker': 'Close project picker',
   'sidebar.searchRepositories': 'Search repositories…',
   'sidebar.workspaceAdded': 'Already added',
   'sidebar.noRepositories': 'No matching repositories.',
@@ -464,7 +464,7 @@ export const en = {
   'settings.memory.paused': 'Off: tasks do not see these memories and agents save no new ones.',
   'settings.memory.nativeImport': 'Import Claude Code notes',
   'settings.memory.nativeImportHint':
-    "On by default: the notes Claude Code keeps in this repository's tasks become memories here after each run. Anything that runs in a task's sandbox can write such a note, so turn this off for a repository you do not trust.",
+    "On by default: the notes Claude Code keeps in this project's tasks become memories here after each run. Anything that runs in a task's sandbox can write such a note, so turn this off for a repository you do not trust.",
   'settings.memory.addLabel': 'New memory',
   'settings.memory.addPlaceholder': 'A rule to follow from now on, such as: Reply in Chinese.',
   'settings.memory.add': 'Add',
@@ -497,13 +497,13 @@ export const en = {
   'settings.memory.invalid':
     'A memory must be one lasting rule of at most 240 characters, without credentials.',
   'settings.memory.full': 'This scope holds 30 memories you wrote. Delete one first.',
-  'settings.projectMemory.hint': 'Only for this repository; takes precedence over user memory.',
-  'settings.projectMemory.project': 'Repository',
-  'settings.projectMemory.select': 'Select a repository',
-  'settings.projectMemory.refreshProjects': 'Refresh repositories',
-  'settings.projectMemory.loadingProjects': 'Loading repositories…',
-  'settings.projectMemory.projectsError': 'Could not load repositories.',
-  'settings.projectMemory.noProjects': 'Repositories you work in appear here.',
+  'settings.projectMemory.hint': 'Only for this project; takes precedence over user memory.',
+  'settings.projectMemory.project': 'Project',
+  'settings.projectMemory.select': 'Select a project',
+  'settings.projectMemory.refreshProjects': 'Refresh projects',
+  'settings.projectMemory.loadingProjects': 'Loading projects…',
+  'settings.projectMemory.projectsError': 'Could not load projects.',
+  'settings.projectMemory.noProjects': 'Projects you work in appear here, except Scratch.',
   'settings.projectMemory.confirmTitle': 'Clear the memory of {repo}?',
   ...composerEn,
   ...attachmentsEn,
@@ -666,8 +666,8 @@ export const en = {
   'composer.subheadingTemporary':
     'Describe a task. The agent works in an isolated sandbox that starts empty.',
   'composer.placeholder': 'Describe a task, e.g. “Add a dark-mode toggle to the settings page”',
-  'composer.repository': 'Repository',
-  'composer.repositoryPlaceholder': 'Select repository',
+  'composer.repository': 'Project',
+  'composer.repositoryPlaceholder': 'Select project',
   'composer.repositorySearch': 'Search repositories…',
   'composer.repositoryEmpty': 'No repositories yet.',
   'composer.repositoryNoMatch': 'Nothing matches “{query}”.',
@@ -700,23 +700,23 @@ export const en = {
   'repositoryCreate.notAvailable': 'This repository is not available to the GitHub App yet.',
   'composer.repositoryUnavailable':
     '{repo} is not available to you. Choose another repository, or configure repository access.',
-  'composer.chooseRepository': 'Choose a repository first',
+  'composer.chooseRepository': 'Choose a project first',
   'composer.branch': 'Branch',
   'composer.agent': 'Agent',
   'composer.run': 'Run',
   'composer.starting': 'Starting…',
   'composer.runTitle': 'Run — ⏎ to send, ⇧⏎ for a new line',
   'composer.keyboardHint': 'Enter to run · Shift + Enter for a new line',
-  'composer.workflowRepository': 'Choose a repository and branch, or start from scratch.',
+  'composer.workflowRepository': 'Choose a repository and branch, or Scratch for an empty sandbox.',
   'composer.workflowAgent': 'Select the coding agent and model you want to work with.',
   'composer.workflowReviewTitle': 'Review',
   'composer.workflowReview': 'Follow progress, review the changes, and continue the task.',
   'composer.loadConfigFailed': 'could not load config',
   'composer.startFailed': 'could not start the task',
 
-  // ── Start from scratch ─────────────────────────────────────────────────
-  'temporaryWorkspace.name': 'Start from scratch',
-  'temporaryWorkspace.option': 'Start from scratch',
+  // ── Scratch, the project without a repository ──────────────────────────
+  'temporaryWorkspace.name': 'Scratch',
+  'temporaryWorkspace.option': 'Scratch',
   'temporaryWorkspace.optionHint':
     'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.',
   'temporaryWorkspace.deleteNotice':

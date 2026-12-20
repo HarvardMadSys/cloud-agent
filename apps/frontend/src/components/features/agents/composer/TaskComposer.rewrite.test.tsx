@@ -76,8 +76,8 @@ function preview() {
 
 /** A repository chosen, a draft typed, the options open: Run is ready before any improvement. */
 async function readyToRun() {
-  fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
-  const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+  fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Project' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'owner/repository' }));
   await screen.findByLabelText('Branch');
   fireEvent.change(taskBox(), { target: { value: DRAFT } });

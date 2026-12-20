@@ -21,7 +21,7 @@ export const composerEn = {
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',
   'composer.continueScratch':
-    'This task can’t take more messages. A new task keeps its agent and model, in a new temporary workspace without this conversation or these files.',
+    'This task can’t take more messages. A new task in Scratch keeps its agent and model, but not this conversation or these files.',
   'composer.continueInNewTask': 'Continue in a new task',
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
   'composer.runtimeInherits': 'Continues with {runtime}',

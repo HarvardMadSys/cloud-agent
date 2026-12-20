@@ -106,7 +106,7 @@ export const contextParityEn = {
   'contextInsights.searchPlaceholder': 'Title or repository',
   'contextInsights.project': 'Project',
   'contextInsights.project.all': 'All projects',
-  'contextInsights.project.none': 'No repository',
+  'contextInsights.project.none': 'Scratch',
   'contextInsights.project.count': '{name} ({count})',
   'contextInsights.groupBy': 'Group by project',
   'contextInsights.groups.note':

@@ -64,7 +64,7 @@ describe('compact sidebar search controls', () => {
     render(<Controls activeRepo=":temporary" />);
     const title = screen.getByRole('button', { name: 'Search scope' }).getAttribute('title');
     expect(title).not.toContain(':temporary');
-    expect(title).toContain('Start from scratch');
+    expect(title).toContain('Scratch');
   });
   it('explains unavailable current-project scope while preserving archive search', () => {
     render(<Controls activeRepo={null} />);

@@ -219,7 +219,7 @@ it('filters to one project or to the conversations without a repository', async 
   expect(options.map((option) => option.textContent)).toEqual([
     'All projects',
     'acme/web (1)',
-    'No repository (1)',
+    'Scratch (1)',
   ]);
   fireEvent.click(options[2]);
   await waitFor(() =>
@@ -241,7 +241,7 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
   const groups = screen.getAllByRole('button', { name: 'List tasks' });
   expect(groups).toHaveLength(2);
   const bucket = groups[1].closest('li')!;
-  expect(within(bucket).getByText('No repository')).toBeInTheDocument();
+  expect(within(bucket).getByText('Scratch')).toBeInTheDocument();
   expect(bucket).toHaveTextContent('Tasks 1 · Runs 2 · Requests 4 · Compactions 1');
   fireEvent.click(groups[1]);
   await waitFor(() =>

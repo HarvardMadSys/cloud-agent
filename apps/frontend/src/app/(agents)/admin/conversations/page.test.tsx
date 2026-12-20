@@ -172,6 +172,21 @@ describe('session navigation', () => {
     );
   });
 
+  it('names a session without a repository Scratch, as its owner sees it', async () => {
+    vi.mocked(getAdminConversations).mockResolvedValue(page([conversation({ repo: null })]));
+    render(<List />);
+    await screen.findByRole('link', { name: 'Fix login' });
+    expect(screen.getByText('Scratch')).toHaveAttribute('title', 'Scratch');
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: conversation({ repo: null }),
+    });
+    render(<Detail />);
+    await screen.findByRole('heading', { name: 'Fix login' });
+    expect(screen.getByText('None (Scratch)')).toBeInTheDocument();
+  });
+
   it('preserves usage filters, a fixed window, and pagination in session links', async () => {
     context.query = new URLSearchParams({
       since,
