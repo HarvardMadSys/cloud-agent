@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   getCloudLabAutoscaling,
   updateCloudLabAutoscaling,
-  type CloudLabAutoscalingMember,
   type CloudLabAutoscalingPolicy,
   type CloudLabAutoscalingSnapshot,
   type ComputeCatalog,
@@ -24,6 +23,16 @@ import {
   Section,
   type AutoscalingProviderId,
 } from './autoscaling-ui';
+import {
+  asDraft,
+  formatDecision,
+  memberSlots,
+  renewalPolicyError,
+  signature,
+  storagePlaceholder,
+  type Draft,
+  type NodeTypeDefaults,
+} from './autoscalingPolicy';
 import ChameleonLeaseSettings, { CHAMELEON_OPTIONAL_KEYS } from './ChameleonLeaseSettings';
 import { OneSshKeyNote, oneSshKey, oneSshKeyBlocker } from './OneSshKey';
 import CloudLabExperimentSettings, {
@@ -41,12 +50,6 @@ import {
   Reasons,
 } from './compute-ui';
 
-interface Draft {
-  policy: CloudLabAutoscalingPolicy;
-  bindings: string;
-  nodeTypes: string;
-}
-
 const READY_STATES = new Set(['active', 'online', 'ready']);
 const PROVISIONING_STATES = new Set([
   'acquiring',
@@ -57,20 +60,6 @@ const PROVISIONING_STATES = new Set([
 ]);
 const RETIRING_STATES = new Set(['releasing', 'retiring']);
 
-type NodeTypeDefaults = Record<AutoscalingProviderId, string[]>;
-
-function asDraft(policy: CloudLabAutoscalingPolicy, defaults: NodeTypeDefaults): Draft {
-  return {
-    policy,
-    bindings: JSON.stringify(policy.configuration.bindings ?? {}, null, 2),
-    nodeTypes: (policy.configuration.node_types ?? defaults[policy.provider_id]).join('\n'),
-  };
-}
-
-function signature(draft: Draft): string {
-  return JSON.stringify(draft);
-}
-
 function Count({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-xl border border-border bg-surface px-3 py-3">
@@ -78,58 +67,6 @@ function Count({ label, value }: { label: string; value: ReactNode }) {
       <dd className="mt-1 text-lg font-semibold">{value}</dd>
     </div>
   );
-}
-
-function memberSlots(
-  member: CloudLabAutoscalingMember,
-  snapshot: CloudLabAutoscalingSnapshot,
-): string {
-  const status = snapshot.runtime.slot_status.find(
-    (candidate) => candidate.allocation_id === member.allocation_id,
-  );
-  const applied = status?.applied_slots ?? member.slots_total;
-  const desired = status?.desired_slots ?? member.slots_desired;
-  if (applied != null && desired != null) {
-    return `${applied} applied / ${desired} desired`;
-  }
-  if (applied != null) return `${applied} applied`;
-  if (desired != null) return `${desired} desired`;
-  return 'Awaiting capacity report';
-}
-
-function formatDecision(decision: Record<string, unknown>): string {
-  const action = typeof decision.action === 'string' ? decision.action : '';
-  const detail =
-    typeof decision.reason === 'string'
-      ? decision.reason
-      : typeof decision.message === 'string'
-        ? decision.message
-        : '';
-  if (action && detail) return `${action} · ${detail}`;
-  if (action || detail) return action || detail;
-  return Object.keys(decision).length ? JSON.stringify(decision) : 'No decision yet';
-}
-
-function renewalPolicyError(policy: RenewalPolicy): string | null {
-  if (
-    !(
-      policy.extend_to_horizon_seconds > policy.renew_before_seconds &&
-      policy.renew_before_seconds > policy.stop_new_groups_before_seconds &&
-      policy.stop_new_groups_before_seconds >= policy.stop_claims_before_seconds
-    )
-  ) {
-    return 'Lease timing must satisfy horizon > renewal lead > stop new sandboxes ≥ stop new turns.';
-  }
-  if (policy.enabled && !policy.reason.trim()) {
-    return 'Enter a reason before enabling automatic lease renewal.';
-  }
-  return null;
-}
-
-/** What an empty sandbox storage path means for a pool of this provider. */
-function storagePlaceholder(catalog: ComputeCatalog, providerId: string): string {
-  const prepared = catalog.providers.find((item) => item.id === providerId)?.provision_storage_path;
-  return prepared ? `${prepared}, prepared by each new node` : '';
 }
 
 export default function CloudLabAutoscaling({
