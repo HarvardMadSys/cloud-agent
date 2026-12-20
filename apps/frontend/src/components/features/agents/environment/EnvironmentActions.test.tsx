@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { actionProblem } from './EnvironmentActions';
 import { saveEnvironment } from '@/lib/api/environments';
-import type { EnvironmentAction, EnvironmentConfig } from '@/lib/api/environments';
+import type {
+  EnvironmentAction,
+  EnvironmentConfig,
+  SavedEnvironment,
+} from '@/lib/api/environments';
 
 // Keys stand for the words, followed by the values put in them.
 vi.mock('@/components/providers', () => ({
@@ -30,7 +34,7 @@ afterEach(() => {
 });
 
 const tests: EnvironmentAction = { id: 'tests', name: 'Tests', command: 'npm test', cwd: '.' };
-const config: EnvironmentConfig = {
+const config: SavedEnvironment = {
   id: 'env',
   repo: 'org/repo',
   name: 'Dev',
@@ -85,6 +89,7 @@ describe('an action the service would refuse', () => {
     vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
       ...config,
       ...value,
+      id: config.id,
       revision: 2,
       variables: [],
     }));
@@ -112,6 +117,7 @@ describe('an action the service would refuse', () => {
     vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
       ...config,
       ...value,
+      id: config.id,
       revision: 2,
       variables: [],
     }));

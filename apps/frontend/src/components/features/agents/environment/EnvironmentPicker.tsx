@@ -6,7 +6,11 @@ import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import { getErrorMessage } from '@/lib/utils/errors';
-import type { EnvironmentConfig, EnvironmentVariable } from '@/lib/api/environments';
+import type {
+  EnvironmentConfig,
+  EnvironmentVariable,
+  SavedEnvironment,
+} from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
@@ -96,7 +100,7 @@ export function EnvironmentPicker({
 }) {
   const t = useT();
   const titleId = useId();
-  const [items, setItems] = useState<EnvironmentConfig[]>([]);
+  const [items, setItems] = useState<SavedEnvironment[]>([]);
   const [globals, setGlobals] = useState<EnvironmentConfig | null>(null);
   const [selected, setSelected] = useState('');
   // The dialog keeps the global variables it opened with: a reload after its
@@ -281,7 +285,7 @@ export function EnvironmentPicker({
               <legend className="sr-only">{t('environment.choose')}</legend>
               {items.map((item) =>
                 option(
-                  item.id!,
+                  item.id,
                   item.name,
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                     {item.team ? <TeamBadge name={item.team.name} /> : null}
