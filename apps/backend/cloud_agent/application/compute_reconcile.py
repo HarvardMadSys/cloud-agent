@@ -1193,6 +1193,8 @@ class ComputeReconciler:
             request_fingerprint=operation["fingerprint"],
             acquisition=self._request(allocation),
             known_external_id=allocation.get("external_id"),
+            submitted_at=_moment((operation.get("result") or {}).get("submitted_at")),
+            submissions=int((operation.get("result") or {}).get("submissions") or 0),
         )
 
     @staticmethod

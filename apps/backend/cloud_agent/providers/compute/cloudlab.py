@@ -12,7 +12,7 @@ import re
 import socket
 import ssl
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
@@ -132,6 +132,33 @@ def _error_text(response: httpx.Response) -> str:
     if not text or text == "Internal server error" or len(text) > 300:
         return ""
     return text
+
+
+#: How long an unanswered create may still land. CloudLab has answered a
+#: create only after its 60-second read limit; none has been seen to appear
+#: later than a few minutes.
+_UNANSWERED_CREATE_GRACE = timedelta(minutes=15)
+_CREATE_CLOCK_SKEW = timedelta(minutes=5)
+
+
+def _same_key(listed: Any, key: str) -> bool:
+    """Whether a listed experiment's public key is this one, comment aside."""
+    if not isinstance(listed, str):
+        return False
+    return listed.split()[:2] == key.split()[:2]
+
+
+def _created_since(value: Any, earliest: datetime) -> bool:
+    """Whether CloudLab's creation time is known and not before ``earliest``."""
+    if not isinstance(value, str):
+        return False
+    try:
+        created = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return created >= earliest
 
 
 def _wire_bindings(bindings: dict[str, Any]) -> dict[str, Any]:
@@ -503,7 +530,10 @@ class CloudLabProvider(ComputeProvider):
     def capabilities(self) -> ProviderCapabilities:
         """Return the actions this adapter implements."""
         return ProviderCapabilities(
-            acquisition_modes=("attach", "provision"), can_extend=True, can_release=True
+            acquisition_modes=("attach", "provision"),
+            can_extend=True,
+            can_release=True,
+            recovers_unanswered_create=True,
         )
 
     def validate_config(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -935,6 +965,22 @@ class CloudLabProvider(ComputeProvider):
                     if index + 1 < len(candidates):
                         continue
                     raise exc from None
+                if (
+                    exc.code == "request_rejected"
+                    and intent.submissions > 1
+                    and await self._experiments_named(config, request, intent)
+                ):
+                    # The name is taken: an earlier, unanswered create went
+                    # through after all. Its node holds an older registration
+                    # token than the newest, so only an administrator can
+                    # decide what to keep.
+                    raise ProviderError(
+                        "result_unknown",
+                        "An earlier create of this server went through after it was sent "
+                        "again. Find its experiment in the CloudLab project and resolve "
+                        "the operation with it, or delete it and confirm nothing was created.",
+                        diagnostics=exc.diagnostics,
+                    ) from None
                 raise
             except (KeyError, ValueError):
                 diagnostics = (
@@ -972,12 +1018,109 @@ class CloudLabProvider(ComputeProvider):
         config = self.validate_config(intent.acquisition.mode, intent.acquisition.config)
         external_id = intent.known_external_id or config.get("external_id")
         if not external_id:
-            # A name/project/time match is not proof of ownership. In particular,
-            # an empty list cannot prove a delayed create will never complete.
-            return AcquisitionResolution(outcome="unknown")
+            return await self._recover_unanswered_create(intent, config)
         observation = await self.inspect(ResourceRef(external_id=external_id, config=config))
         receipt = self._receipt(observation)
         return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
+
+    async def _recover_unanswered_create(
+        self, intent: OperationIntent, validated: dict[str, Any]
+    ) -> AcquisitionResolution:
+        """Identify a create CloudLab never answered, by the name it carried.
+
+        CloudLab refuses a second experiment with a name the project already
+        uses, so the name identifies this acquisition's experiment: one that
+        carries it, this profile and this server's key, created after the
+        acquisition began, is the create's. Exactly one is adopted while it
+        can still be the newest create's. None means not yet: a stuck create
+        can still land, so a create is sent again only once none has appeared
+        for ``_UNANSWERED_CREATE_GRACE``, and a late one then makes CloudLab
+        refuse the new one by its name rather than make a second experiment.
+        """
+        request = intent.acquisition
+        if request is None or request.mode != "provision":
+            return AcquisitionResolution(outcome="unknown")
+        config = CloudLabConfig.model_validate(validated)
+        matches = await self._experiments_named(config, request, intent)
+        if len(matches) > 1 or (matches and intent.submissions > 1):
+            raise ProviderError(
+                "result_unknown",
+                "Several CloudLab experiments carry this server's name, or one appeared "
+                "after the server was created again. Resolve the operation with the "
+                "right experiment, then delete the others in the CloudLab project.",
+            )
+        if matches:
+            experiment = matches[0]
+            external_id = str(UUID(str(experiment["id"])))
+            bindings = dict(config.bindings)
+            listed = experiment.get("bindings")
+            node_type = listed.get(config.node_type_binding) if isinstance(listed, dict) else None
+            if isinstance(node_type, str) and node_type in config.node_types:
+                bindings[config.node_type_binding] = node_type
+            ref = ResourceRef(
+                external_id=external_id,
+                config={
+                    **validated,
+                    "bindings": bindings,
+                    "name": experiment["name"],
+                    "external_id": external_id,
+                },
+            )
+            receipt = self._receipt(await self.inspect(ref))
+            return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
+        sent = intent.submitted_at or intent.requested_at
+        if datetime.now(UTC) - sent < _UNANSWERED_CREATE_GRACE:
+            return AcquisitionResolution(outcome="unknown")
+        return AcquisitionResolution(outcome="not_created")
+
+    async def _experiments_named(
+        self, config: CloudLabConfig, request: AcquireRequest, intent: OperationIntent
+    ) -> list[dict[str, Any]]:
+        """The project's experiments this acquisition may have created."""
+        name = config.name or "ca-" + intent.allocation_id.replace("-", "")[:13]
+        names = {
+            _attempt_name(name, config.node_types, node_type, request.skip_node_types)
+            for node_type in [None, *config.node_types]
+        }
+        context = _diagnostic_context(
+            config, operation_id=intent.operation_id, allocation_id=intent.allocation_id
+        )
+        data = self._json(
+            await self._request(
+                "GET",
+                "/experiments/?" + urlencode({"project": config.project}),
+                config.credential_ref,
+                diagnostic_context=context,
+            ),
+            method="GET",
+            path="/experiments/",
+            diagnostic_context=context,
+        )
+        listed = data.get("experiments")
+        if not isinstance(listed, list):
+            raise ProviderError(
+                "invalid_response",
+                "CloudLab API endpoint did not return an experiment list",
+                retryable=True,
+            )
+        key = (
+            server_public_key(await self._resolver.resolve(config.ssh_credential_ref))
+            if config.ssh_credential_ref
+            else None
+        )
+        # CloudLab stamps creation itself; allow for its clock running behind.
+        earliest = intent.requested_at - _CREATE_CLOCK_SKEW
+        return [
+            item
+            for item in listed
+            if isinstance(item, dict)
+            and item.get("name") in names
+            and item.get("project") in {None, config.project}
+            and item.get("profile_name") in {None, config.profile_name}
+            and item.get("profile_project") in {None, config.profile_project}
+            and (key is None or not item.get("sshpubkey") or _same_key(item["sshpubkey"], key))
+            and _created_since(item.get("created_at"), earliest)
+        ]
 
     @staticmethod
     def _receipt(observation: ResourceObservation) -> ProviderReceipt:

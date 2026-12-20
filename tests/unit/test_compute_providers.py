@@ -409,33 +409,6 @@ def test_cloudlab_takes_no_public_key_but_the_server_keys():
 
 
 @pytest.mark.asyncio
-async def test_create_timeout_recovery_never_reposts_or_adopts_a_name_collision():
-    requests = []
-
-    def respond(request):
-        if request.method == "GET" and request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        requests.append(request)
-        raise httpx.ReadTimeout("secret " + TOKEN)
-
-    adapter = provider(respond)
-    request = AcquireRequest(
-        mode="provision",
-        config={
-            "credential_ref": "account-1",
-            "project": "research",
-            "name": "same-name",
-            "profile_name": "one-node",
-            "profile_project": "PortalProfiles",
-        },
-    )
-    operation = intent(request)
-    assert (await adapter.acquire(request, operation)).outcome == "unknown"
-    assert (await adapter.recover_acquire(operation)).outcome == "unknown"
-    assert len(requests) == 1
-
-
-@pytest.mark.asyncio
 async def test_known_uuid_recovers_create_by_exact_identity():
     requests = []
 

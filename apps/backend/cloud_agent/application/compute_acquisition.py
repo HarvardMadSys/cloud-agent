@@ -39,6 +39,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.ports.external.compute_provider import ComputeProvider
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
 _REGISTRATION_TTL_SECONDS = 2 * 3600
@@ -64,6 +65,16 @@ def _preferred_host_key(keys: list[str]) -> str:
     if not ranked or ranked[0].split()[0] not in _HOST_KEY_PREFERENCE:
         raise ProviderError("registration_invalid", "The node registered no supported host key")
     return ranked[0]
+
+
+def _create_unconfirmed(diagnostics: dict[str, str | int | bool] | None = None) -> ProviderError:
+    return ProviderError(
+        "create_unconfirmed",
+        "The provider did not confirm the create in time. Cloud Agent checks whether it "
+        "went through, and creates the server again if it did not.",
+        retryable=True,
+        diagnostics=diagnostics,
+    )
 
 
 def _now() -> datetime:
@@ -172,18 +183,22 @@ class ComputeAcquisition:
                 self.reconciler._intent(operation, allocation)
             )
             if resolution.outcome == "not_created":
-                await self.reconciler._checkpoint(operation, "acquiring")
-                receipt = await self.submit_acquisition(operation, allocation)
+                await self._submitting(operation)
+                receipt = self._answered(
+                    provider, await self.submit_acquisition(operation, allocation)
+                )
             elif resolution.receipt is not None:
                 receipt = resolution.receipt
+            elif provider.capabilities().recovers_unanswered_create:
+                raise _create_unconfirmed()
             else:
                 raise ProviderError(
                     "result_unknown", "The provider cannot identify the previous acquisition"
                 )
             observation = await self.receipt_observation(operation, allocation, receipt)
         else:
-            await self.reconciler._checkpoint(operation, "acquiring")
-            receipt = await self.submit_acquisition(operation, allocation)
+            await self._submitting(operation)
+            receipt = self._answered(provider, await self.submit_acquisition(operation, allocation))
             observation = await self.receipt_observation(operation, allocation, receipt)
         if observation is None:
             raise ProviderError(
@@ -686,6 +701,35 @@ class ComputeAcquisition:
         await self.reconciler._checkpoint(
             operation, "failed_resource_released", {"external_pending": False}
         )
+
+    async def _submitting(self, operation: dict[str, Any]) -> None:
+        """Record, before a create is sent, when it went and how many were sent.
+
+        Until the provider answers, the create may have happened: nothing may
+        cancel the acquisition as if it never reached the provider.
+        """
+        count = int((operation.get("result") or {}).get("submissions") or 0) + 1
+        await self.reconciler._checkpoint(
+            operation,
+            "acquiring",
+            {"submitted_at": _now().isoformat(), "submissions": count, "external_pending": True},
+        )
+
+    @staticmethod
+    def _answered(provider: ComputeProvider, receipt: ProviderReceipt) -> ProviderReceipt:
+        """A create the provider did not answer waits to be identified, if it can be.
+
+        Such a provider's recovery finds the create by its name, or sends it
+        again once it is known never to have happened, so the operation waits
+        instead of stopping as ``unknown`` for an administrator.
+        """
+        if (
+            receipt.outcome == "unknown"
+            and receipt.resource is None
+            and provider.capabilities().recovers_unanswered_create
+        ):
+            raise _create_unconfirmed(receipt.diagnostics)
+        return receipt
 
     async def submit_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]

@@ -41,6 +41,11 @@ class ProviderCapabilities(ComputeValue):
     can_release: bool = False
     #: A provision takes further steps after ``acquire``; see ``advance``.
     can_advance: bool = False
+    #: ``recover_acquire`` can tell a create that never happened from one in
+    #: flight without the resource ID: the provider refuses a second resource
+    #: with the name, so an unanswered create is checked again and, once it
+    #: is known absent, sent again instead of waiting for an administrator.
+    recovers_unanswered_create: bool = False
 
 
 class NodeRegistration(ComputeValue):
@@ -75,6 +80,11 @@ class OperationIntent(ComputeValue):
     request_fingerprint: str
     acquisition: AcquireRequest | None = None
     known_external_id: str | None = None
+    #: When the newest create of this acquisition was sent, and how many were
+    #: sent in all; a create is sent again only after an unanswered one is
+    #: known never to have happened.
+    submitted_at: datetime | None = None
+    submissions: int = 0
 
 
 class ResourceRef(ComputeValue):
