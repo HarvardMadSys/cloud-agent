@@ -399,7 +399,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.shortcuts.send': '发送消息或加入队列',
   'settings.shortcuts.newline': '换行',
   'settings.shortcuts.sendNow': '立即发送（可用时引导当前运行）',
-  'settings.shortcuts.stop': '停止运行（输入框外；优先关闭面板和菜单）',
+  'settings.shortcuts.stop': '停止运行（输入框外，或消息框为空时；优先关闭面板和菜单）',
   'settings.profile.title': '个人资料',
   'settings.profile.email': '邮箱',
   'settings.profile.image': '头像',

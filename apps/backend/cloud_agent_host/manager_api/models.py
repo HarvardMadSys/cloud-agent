@@ -117,6 +117,16 @@ class SharedLeaseRequest(BaseModel):
     token: str = Field(..., min_length=1, max_length=512)
 
 
+class SharedStopTurnRequest(BaseModel):
+    """The control plane's Stop for one member's running turn.
+
+    ``owner`` names the attempt the owner stopped (``attempt:<id>``); a member
+    leased to anyone else is left running.
+    """
+
+    owner: str = Field(..., min_length=1, max_length=128)
+
+
 class SharedInputRequest(BaseModel):
     """The control plane's message for one member's running turn.
 

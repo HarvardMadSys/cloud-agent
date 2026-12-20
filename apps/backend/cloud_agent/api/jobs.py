@@ -36,7 +36,8 @@ from cloud_agent.api.deps import (
 from cloud_agent.application.job_admission import create_job_as
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
-from cloud_agent.domain.execution import TERMINAL_STATES
+from cloud_agent.application.turn_stop import interrupt_stopped_turn
+from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.logging_utils import get_logger
@@ -281,7 +282,9 @@ async def cancel_agent_job(
 
     Queued jobs cancel immediately; a running job is flagged and the worker
     performs the fenced terminal transition once its next event upload or
-    heartbeat tells it. Messages the owner has waiting are paused by the same
+    heartbeat tells it. The host running the turn is also asked to interrupt
+    it now, so a turn waiting on its model provider stops without waiting for
+    the worker to hear. Messages the owner has waiting are paused by the same
     commit — Stop does not start the next one — and stay until the owner
     continues. Stop answers whether or not the GitHub App can be loaded right
     now (issue #47), and whether or not the workspace's host can be reached.
@@ -289,6 +292,10 @@ async def cancel_agent_job(
     job_store = _require_store(store)
     owned = await _owned_job(job_store.conversation_queries, job_id, user)
     state = await job_store.attempt_commands.request_cancel(job_id=job_id, user_id=user["user_id"])
+    if state == RUNNING:
+        stopping = await job_store.conversation_queries.get_job(job_id)
+        if stopping is not None:
+            await interrupt_stopped_turn(job_store.host_pool, stopping)
     await _settle_after_cancel(
         job_store,
         owned,

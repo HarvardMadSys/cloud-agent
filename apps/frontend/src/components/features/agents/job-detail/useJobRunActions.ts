@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { hasLostContext } from '../conversationJob';
 import type { AgentJob } from '../types';
+import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 
 /** Turn lifecycle mutations, including their duplicate-request guards and shortcuts. */
 export function useJobRunActions({
@@ -27,6 +28,9 @@ export function useJobRunActions({
   const isActive = job.state === 'running' || job.state === 'queued';
   const isArchived = Boolean(job.archivedAt);
   const contextLost = hasLostContext(job);
+  // The server's record of the Stop, so the run reads as stopping after a
+  // reload or a visit to another chat, until the turn has actually ended.
+  const stopRequested = isActive && Boolean(job.cancelRequested);
   const stopRequestedRef = useRef(false);
   const forkRequestedRef = useRef(false);
   const forkGenerationRef = useRef(0);
@@ -53,7 +57,7 @@ export function useJobRunActions({
   }, [isActive]);
 
   const stop = useCallback(async () => {
-    if (stopRequestedRef.current) return;
+    if (stopRequestedRef.current || stopRequested) return;
     stopRequestedRef.current = true;
     setStopping(true);
     onError(null);
@@ -65,17 +69,19 @@ export function useJobRunActions({
       setStopping(false);
       onError(say(t, failure(cause, 'conversationPage.stopFailed')));
     }
-  }, [job.id, onReload, onError, t]);
+  }, [job.id, onReload, onError, stopRequested, t]);
 
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive || stopRequested) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (
         event.key !== 'Escape' ||
         event.repeat ||
         event.defaultPrevented ||
-        target?.closest(KEYBOARD_INPUT_SELECTOR) ||
+        // A field keeps its Escape, except the empty message box: there the
+        // key has nothing to edit, and the Stop button's hint names it.
+        (target?.closest(KEYBOARD_INPUT_SELECTOR) && !isEmptyMessageBoxEscape(event)) ||
         // The open mobile task list hides the conversation, and Escape closes
         // the list. It must not also stop a run the owner cannot see.
         document.getElementById('agents-workspace')?.hidden
@@ -87,7 +93,7 @@ export function useJobRunActions({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isActive, stop]);
+  }, [isActive, stop, stopRequested]);
 
   // Fork creates a second native session in this chat's shared workspace and
   // navigates to its copied display history; draft prefills Edit & rewind.
@@ -148,7 +154,7 @@ export function useJobRunActions({
   const canForkCurrent = Boolean(canForkWorkspace && job.nativeForkAvailable);
   const canReview = Boolean(userId && canForkCurrent && !contextLost);
   return {
-    stopping,
+    stopping: stopping || stopRequested,
     forking,
     restoring,
     stop,

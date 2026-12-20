@@ -1881,7 +1881,7 @@ describe('JobDetail', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('stops an active run with Escape without intercepting the composer or repeating', async () => {
+  it('stops an active run with Escape without intercepting a draft or repeating', async () => {
     vi.mocked(cancelAgentJob).mockResolvedValue({
       id: 'ajob_1',
       state: 'running',
@@ -1890,7 +1890,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
 
     const composer = screen.getByLabelText('Add a follow-up');
-    composer.focus();
+    fireEvent.change(composer, { target: { value: 'a draft' } });
     fireEvent.keyDown(composer, { key: 'Escape' });
     expect(cancelAgentJob).not.toHaveBeenCalled();
 

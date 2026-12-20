@@ -351,6 +351,8 @@ export function JobComposer({
               />
               <ComposerTextarea
                 textareaRef={followUpBoxRef}
+                // While empty, Escape here stops the running turn (escapeStopsRun.ts).
+                data-escape-stops-run=""
                 rows={2}
                 onPaste={(event) => {
                   if (contextLost || submitting) return;

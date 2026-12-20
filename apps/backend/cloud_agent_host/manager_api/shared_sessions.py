@@ -27,6 +27,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
     SharedSettleRequest,
+    SharedStopTurnRequest,
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.resident_launch_config import resident_launch
@@ -163,6 +164,24 @@ class SharedSessionRoutes:
         except SandboxError as exc:
             raise supervisor_error(exc) from exc
         return {"ok": True}
+
+    @route("POST", "/shared-sandboxes/{thread_id}/stop-turn")
+    async def stop_shared_turn(self, thread_id: str, body: SharedStopTurnRequest) -> dict[str, Any]:
+        """Interrupt the turn of the attempt the owner's Stop names, at once.
+
+        The runner hears of a Stop only with its next event upload or
+        heartbeat, which a turn waiting on its model provider may not send for
+        half a minute. ``interrupted`` is False when that attempt runs no turn
+        here: it has not started one, or it has ended.
+        """
+        supervisor = self._context.require_shared_supervisor()
+        try:
+            interrupted = await self._context.endpoint_calls.run(
+                supervisor.stop_turn, thread_id, owner=body.owner
+            )
+        except (DriverError, SandboxError) as exc:
+            raise supervisor_error(exc) from exc
+        return {"interrupted": interrupted}
 
     @route("POST", "/shared-sandboxes/{thread_id}/input")
     async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> dict[str, Any]:
