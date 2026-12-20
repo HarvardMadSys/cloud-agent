@@ -33,6 +33,7 @@ import {
   shortcutLabel,
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
+import { quietPointerFocus } from '@/lib/pointerFocus';
 
 import { useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
@@ -256,8 +257,11 @@ function AgentsShell({
         <AgentChangeStream userId={state.user?.id} />
         <AgentNotifications />
         <div className="flex min-h-0 flex-1">
+          {/* A row or button clicked in the list shows no focus ring when a
+              key is pressed later; keyboard focus still does. */}
           <div
             ref={sidebarFrame}
+            {...quietPointerFocus}
             className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
             onClick={(event) => {
               if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
