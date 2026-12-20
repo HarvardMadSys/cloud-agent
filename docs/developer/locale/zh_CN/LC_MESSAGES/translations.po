@@ -317,6 +317,22 @@ msgid "工作区"
 msgstr ""
 
 #: ../developer/translations.md
+msgid "project (a repository's tasks in the web app)"
+msgstr ""
+
+#: ../developer/translations.md
+msgid "项目"
+msgstr ""
+
+#: ../developer/translations.md
+msgid "Scratch (the project without a repository)"
+msgstr ""
+
+#: ../developer/translations.md
+msgid "空白项目"
+msgstr ""
+
+#: ../developer/translations.md
 msgid "snapshot"
 msgstr ""
 

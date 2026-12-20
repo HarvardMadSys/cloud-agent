@@ -122,6 +122,8 @@ UI labels shown in bold, API fields, states and command names stay in English.
 | turn | 轮次（一轮） |
 | follow-up | 后续消息 |
 | workspace | 工作区 |
+| project (a repository's tasks in the web app) | 项目 |
+| Scratch (the project without a repository) | 空白项目 |
 | snapshot | 快照 |
 | publish, publication | 发布 |
 | checkpoint | 检查点 |
