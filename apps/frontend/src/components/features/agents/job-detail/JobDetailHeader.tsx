@@ -9,7 +9,8 @@ import { ThreadActions } from '../conversation/ThreadActions';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import {
   TranscriptPresentationControl,
-  type TranscriptPresentation,
+  type TranscriptPresentationChange,
+  type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
 import type { AgentJob } from '../types';
 import type { SubagentPaneState } from './JobSubagentPane';
@@ -48,8 +49,8 @@ export function JobDetailHeader({
   forking: boolean;
   onFork: () => void;
   onRename: (title: string) => void;
-  presentation: TranscriptPresentation;
-  onPresentationChange: (value: TranscriptPresentation) => void;
+  presentation: TranscriptPresentationState;
+  onPresentationChange: (change: TranscriptPresentationChange) => void;
   hasActivity: boolean;
   activityVisible: boolean;
   activityToggleRef: RefObject<HTMLButtonElement>;

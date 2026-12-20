@@ -58,7 +58,7 @@ function header(title = 'Fix the issue') {
         forking={false}
         onFork={vi.fn()}
         onRename={vi.fn()}
-        presentation="standard"
+        presentation={{ mode: 'standard', defaultMode: 'standard', taskOnly: false }}
         onPresentationChange={vi.fn()}
         hasActivity
         activityVisible={false}

@@ -235,6 +235,23 @@ describe('conversation work details', () => {
     expect(activity.getByText('The change is ready.')).toBeVisible();
     expect(activity.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
   });
+
+  it('opens every task of the account at the level last chosen in one, unless it keeps its own', async () => {
+    const view = render(<JobDetail job={job('thread-first')} userId="alice" />);
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread-first'));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity: Standard' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity: Compact' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'This task only' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Detailed' }));
+
+    view.rerender(<JobDetail job={job('thread-second')} userId="alice" />);
+    expect(screen.getByRole('button', { name: 'Activity: Compact' })).toBeVisible();
+    view.rerender(<JobDetail job={job('thread-second')} userId="bob" />);
+    expect(screen.getByRole('button', { name: 'Activity: Standard' })).toBeVisible();
+    view.rerender(<JobDetail job={job('thread-first')} userId="alice" />);
+    expect(screen.getByRole('button', { name: 'Activity: Detailed' })).toBeVisible();
+  });
 });
 
 describe('conversation composer continuity', () => {
