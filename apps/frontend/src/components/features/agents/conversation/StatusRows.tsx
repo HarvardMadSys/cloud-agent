@@ -100,15 +100,30 @@ export function LifecycleRow({
   blockKey,
   firstRun = false,
   diagnostic = false,
+  diagnosticReasons,
+  detailed = false,
 }: {
   text: string;
   blockKey?: string;
   firstRun?: boolean;
   /** Bookkeeping shown as it was recorded (the Detailed view lists these). */
   diagnostic?: boolean;
+  /** Diagnostic reasons recorded with this row's error, such as `[ede_diagnostic]`. */
+  diagnosticReasons?: string;
+  /** The Detailed view, which lists `diagnosticReasons` under the row. */
+  detailed?: boolean;
 }) {
   const t = useT();
   const { text: label, milestone } = lifecyclePhaseLabel(text);
+
+  if (detailed && diagnosticReasons) {
+    return (
+      <div data-block-key={blockKey}>
+        <LifecycleRow text={text} firstRun={firstRun} diagnostic={diagnostic} />
+        <LifecycleRow text={diagnosticReasons} diagnostic />
+      </div>
+    );
+  }
 
   // A phase this build does not recognise is a diagnostic, not an achievement:
   // no tick, muted, and clearly a passthrough of what the runtime said.
@@ -195,7 +210,8 @@ export function SandboxSetupRow({
           className="pointer-events-none absolute inset-0"
         />
       ))}
-      <div className={`${ROW} ${captions.length ? 'pt-2' : 'py-2'}`}>
+      {/* `Captioned` gives the row its space below. */}
+      <div className={`${ROW} pt-2`}>
         <StatusMark mark={running ? 'working' : 'done'} />
         <span>{t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}</span>
         <SetupTime phases={events} running={running} />
@@ -232,6 +248,31 @@ function liveRetryText(event: ModelRetryEvent, seconds: number, t: Translator): 
 }
 
 /**
+ * What a retry row says about its latest notice. It is drawn anew for each
+ * notice, so a notice without a recorded time counts down from when it arrived.
+ */
+function RetryNotice({ event, live }: { event: ModelRetryEvent; live: boolean }) {
+  const t = useT();
+  const [observedAt] = useState(() => Date.now());
+  const now = useNow(live);
+  const retries = event.attempt ?? event.notices ?? 1;
+  const reason = live
+    ? t(event.unavailable ? 'runStatus.providerUnavailable' : 'runStatus.providerBusy')
+    : t(event.unavailable ? 'runStatus.providerWasUnavailable' : 'runStatus.providerWasBusy');
+  const outcome = live
+    ? liveRetryText(event, secondsToNextTry(event, now, observedAt), t)
+    : t(retries === 1 ? 'runStatus.retried.one' : 'runStatus.retried.other', { count: retries });
+  return (
+    <>
+      <StatusMark mark={live ? 'working' : 'note'} />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {t('runStatus.retryLine', { reason, outcome })}
+      </span>
+    </>
+  );
+}
+
+/**
  * A model provider's refusals and the CLI's retries, as one row. While the
  * request is still being retried it says which try is next and when; once
  * anything follows, it says in the past tense how many tries it took.
@@ -246,22 +287,9 @@ export function ModelRetryRow({
   /** The newest row of the running turn: the retries are still going on. */
   live?: boolean;
 }) {
-  const t = useT();
-  const [observedAt] = useState(() => Date.now());
-  const now = useNow(live);
-  const retries = event.attempt ?? event.notices ?? 1;
-  const reason = live
-    ? t(event.unavailable ? 'runStatus.providerUnavailable' : 'runStatus.providerBusy')
-    : t(event.unavailable ? 'runStatus.providerWasUnavailable' : 'runStatus.providerWasBusy');
-  const outcome = live
-    ? liveRetryText(event, secondsToNextTry(event, now, observedAt), t)
-    : t(retries === 1 ? 'runStatus.retried.one' : 'runStatus.retried.other', { count: retries });
   return (
     <div data-block-key={blockKey} className={`${ROW} py-2`}>
-      <StatusMark mark={live ? 'working' : 'note'} />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {t('runStatus.retryLine', { reason, outcome })}
-      </span>
+      <RetryNotice key={event.notices ?? 1} event={event} live={live} />
     </div>
   );
 }

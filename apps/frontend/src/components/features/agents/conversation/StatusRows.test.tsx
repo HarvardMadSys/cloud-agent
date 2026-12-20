@@ -78,6 +78,21 @@ function list(
 
 const anchor = (id: number) => document.querySelector(`[data-block-key="${jobId}:e${id}"]`);
 
+/** The space a row's padding classes leave above and below it, in Tailwind steps. */
+function padding(row: Element): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = 0;
+  for (const element of [row, ...row.querySelectorAll('*')]) {
+    for (const name of element.classList) {
+      const [, side, size] = /^p([ytb])-(\d+)$/.exec(name) ?? [];
+      if (side === undefined) continue;
+      if (side !== 'b') top += Number(size);
+      if (side !== 't') bottom += Number(size);
+    }
+  }
+  return { top, bottom };
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -169,6 +184,13 @@ describe("a sandbox's setup", () => {
 
     expect(anchor(7)).toHaveTextContent(/^agent ready$/i);
   });
+
+  it('has the space above and below of the rows around it', () => {
+    render(list([...SETUP, ...retries(6, 1, 20)]));
+
+    expect(padding(anchor(1) as HTMLElement)).toEqual({ top: 2, bottom: 2 });
+    expect(padding(anchor(1) as HTMLElement)).toEqual(padding(anchor(6) as HTMLElement));
+  });
 });
 
 describe('a model provider being retried', () => {
@@ -189,6 +211,24 @@ describe('a model provider being retried', () => {
     // One row: the later notices took its place rather than adding their own.
     expect(screen.getAllByText(/model provider/)).toHaveLength(1);
     for (const id of [7, 8, 9, 10, 11]) expect(anchor(id)).toBeNull();
+  });
+
+  it('counts down from the latest notice when the notices have no recorded time', () => {
+    const untimed = (count: number) =>
+      retries(1, count, count).map((notice) => ({ ...notice, created_at: null }));
+    vi.setSystemTime(at(0));
+    const { rerender } = render(list(untimed(1), { live: true }));
+    const row = anchor(1) as HTMLElement;
+    expect(row).toHaveTextContent('Retrying (1 of 15), next try in 18s.');
+    act(() => vi.advanceTimersByTime(15000));
+    expect(row).toHaveTextContent('next try in 3s.');
+
+    // The second notice folds into the row: its wait starts when it arrives.
+    rerender(list(untimed(2), { live: true }));
+    expect(anchor(1)).toBe(row);
+    expect(row).toHaveTextContent('Retrying (2 of 15), next try in 18s.');
+    act(() => vi.advanceTimersByTime(5000));
+    expect(row).toHaveTextContent('next try in 13s.');
   });
 
   it('becomes a quiet note in the past tense once the answer arrives', () => {
@@ -270,6 +310,30 @@ describe('diagnostics and recovered tool errors', () => {
     expect(anchor(8)).toHaveTextContent(
       '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use',
     );
+  });
+
+  it("are listed in the Detailed view under the owner's error they came with", () => {
+    const events = displayEvents(
+      [event(1, 'error', { text: 'Reached maximum number of turns (8); [ede_diagnostic] x=y' })],
+      RUNNING_JOB,
+    );
+    const view = (presentation: TranscriptPresentation) => (
+      <EventList
+        events={events}
+        jobId={jobId}
+        presentation={presentation}
+        renderEvent={(row, _index, blockKey) => (
+          <EventRow event={row} blockKey={blockKey} presentation={presentation} />
+        )}
+      />
+    );
+    const { rerender } = render(view('standard'));
+    expect(anchor(1)).toHaveTextContent(/^Reached maximum number of turns \(8\)$/);
+
+    rerender(view('detailed'));
+    const row = anchor(1) as HTMLElement;
+    expect(within(row).getByText('Reached maximum number of turns (8)')).toBeVisible();
+    expect(within(row).getByText('[ede_diagnostic] x=y')).toBeVisible();
   });
 
   it('do not keep a status that is still current from being the last row', () => {

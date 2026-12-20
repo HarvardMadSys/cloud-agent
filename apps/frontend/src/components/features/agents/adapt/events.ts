@@ -68,7 +68,14 @@ function errorRow(text: string, sourceEventId: number): AgentEvent {
   const reasons = text.split('; ');
   const owned = reasons.filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
   if (owned.length === 0) return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
-  return { kind: 'lifecycle', text: ownerFailureMessage(owned.join('; ')), sourceEventId };
+  // Kept with the row for the Detailed view, which lists diagnostics.
+  const diagnostics = reasons.filter((reason) => DIAGNOSTIC_LINE.test(reason.trim()));
+  return {
+    kind: 'lifecycle',
+    text: ownerFailureMessage(owned.join('; ')),
+    ...(diagnostics.length ? { diagnosticReasons: diagnostics.join('; ') } : {}),
+    sourceEventId,
+  };
 }
 
 function readableValue(value: unknown): string {

@@ -569,6 +569,8 @@ function EventRowView({
         blockKey={blockKey}
         firstRun={firstRun}
         diagnostic={event.diagnostic}
+        diagnosticReasons={event.diagnosticReasons}
+        detailed={presentation === 'detailed'}
       />
     );
   if (event.kind === 'model_retry') return <ModelRetryRow event={event} blockKey={blockKey} />;
@@ -650,6 +652,7 @@ export function HistoryTurn({
   onInspectEvent,
   results,
   className,
+  live = false,
 }: {
   turn: ConversationTurnDescription;
   rewindAnchorJobId?: string;
@@ -664,6 +667,8 @@ export function HistoryTurn({
   results?: ReactNode;
   /** For the turn's section, such as how the browser may skip laying it out. */
   className?: string;
+  /** The turn is running and shows its live attempt, so its newest status is current. */
+  live?: boolean;
 }) {
   // Rendered once, from the turn description the navigation rail also reads.
   const t = useT();
@@ -701,6 +706,7 @@ export function HistoryTurn({
           showActivityDetails={showActivityDetails}
           presentation={presentation}
           completed={turn.state === 'done' || turn.state === 'needs_review'}
+          live={live}
           onInspectEvent={onInspectEvent}
           renderEvent={(event, index, blockKey) => (
             <EventRow

@@ -47,6 +47,11 @@ export type AgentEvent =
        * already shows. Chat lists it only in the Detailed view.
        */
       diagnostic?: boolean;
+      /**
+       * Diagnostic reasons recorded with an error the owner reads, such as
+       * Claude Code's `[ede_diagnostic]` line. Only the Detailed view lists them.
+       */
+      diagnosticReasons?: string;
       attemptNo?: number;
       sourceEventId?: number;
     }
