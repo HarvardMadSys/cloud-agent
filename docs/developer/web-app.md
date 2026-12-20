@@ -135,9 +135,9 @@ The new-task page (`/`) is for its task box. In a 1084 x 685 window the box
 starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
-task can run: the model set-up notice, the subscription mode's box, and
-GitHub's unavailable or no-repository steps. The keys hint, the new-models
-line, the subscription offer and the suggestions are below it.
+task can run: the model set-up notice and GitHub's unavailable or
+no-repository steps. The keys hint, the new-models line, the Getting started
+checklist and the suggestions are below it.
 
 The box carries its own `aria-label`, in the heading's words, and a placeholder
 with an example task. Where the main pointer is fine (`(pointer: fine)`), the
@@ -148,8 +148,8 @@ In Chromium the sidebar link that opened the page still has focus, and the
 caret moves from it all the same. When GitHub is unavailable as the page loads,
 the caret stays out of the box, also after GitHub comes back.
 Before GitHub is connected, **Connect GitHub to use a repository** is offered
-in the repository menu and nowhere else on the page; the sidebar's
-**Getting started** row is the other way in.
+in the repository menu and nowhere else on the page; for a newcomer, the
+**Getting started** checklist under the box is the other way in.
 
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
 measures the first screen in Chromium, with a first visit, no GitHub and new
