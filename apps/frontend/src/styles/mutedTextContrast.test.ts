@@ -396,7 +396,7 @@ const SMALL = [
     mark: "a trajectory step's actor badge, in the 76px slot every step aligns on",
   },
   {
-    path: 'app/(agents)/admin/measurements/page.tsx',
+    path: 'app/(agents)/admin/measurements/SamplesPanel.tsx',
     classes: 'text-[10px] text-muted transition-transform',
     mark: "a measurement row's disclosure triangle, hidden from assistive technology",
   },

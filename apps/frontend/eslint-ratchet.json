@@ -230,7 +230,7 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
+      "files": ["src/app/(agents)/admin/measurements/SamplesPanel.tsx"],
       "rules": {
         "complexity": ["error", 37]
       }
