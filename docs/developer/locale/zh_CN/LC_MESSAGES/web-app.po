@@ -1038,20 +1038,16 @@ msgstr ""
 msgid "Stopping a run"
 msgstr "停止运行"
 
-#: ../developer/web-app.md:418
+#: ../developer/web-app.md:405
 msgid ""
 "**Stop** in the header, or Escape, stops the running turn. Escape stops "
 "it from outside every field, and from the message box while the box is "
 "empty; a box holding text or a staged attachment keeps the key, and so "
 "does a key that ends an IME composition. Open layers take Escape first: a"
-" menu, a dialog, a turn preview and the step inspector each close before "
-"a later Escape stops the run, and an Escape inside the workspace pane "
-"closes the pane."
-msgstr ""
-"页头的**停止**按钮或 Escape 键会停止正在运行的轮次。焦点不在任何输入框时按 Escape "
-"会停止运行；消息框为空时，在消息框里按也会停止。消息框里有文字或待发送的附件时，Escape "
-"留给消息框，结束输入法组字的那次按键也留给它。已打开的层先处理 Escape：菜单、对话框、轮次预览和步骤检查器都会先关闭，再按一次 Escape"
-" 才停止运行；在工作区面板里按 Escape 会关闭面板。"
+" tooltip, a menu, a dialog, a turn preview and the step inspector each "
+"close before a later Escape stops the run, and an Escape inside the "
+"workspace pane closes the pane."
+msgstr "页头的**停止**按钮或 Escape 键会停止正在运行的轮次。焦点不在任何输入框时按 Escape 会停止运行；消息框为空时，在消息框里按也会停止。消息框里有文字或待发送的附件时，Escape 留给消息框，结束输入法组字的那次按键也留给它。已打开的层先处理 Escape：提示框、菜单、对话框、轮次预览和步骤检查器都会先关闭，再按一次 Escape 才停止运行；在工作区面板里按 Escape 会关闭面板。"
 
 #: ../developer/web-app.md:412
 msgid ""
@@ -2050,6 +2046,18 @@ msgstr ""
 #: ../developer/web-app.md:764
 msgid "Smaller features"
 msgstr "其他小功能"
+
+#: ../developer/web-app.md:752
+msgid ""
+"**Tooltips**: the icon-only buttons of the task header, the composers and"
+" the sidebar's header show their name in a tooltip, with the shortcut "
+"when there is one. **Steer now** and Send say what they do in theirs. A "
+"tooltip shows after half a second of hover and at once on keyboard focus,"
+" never on touch, and Escape hides it without stopping the run. The "
+"button's own label stays its name; a tooltip that says more than the name"
+" is also its description for screen readers "
+"([`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx))."
+msgstr "**提示框**：任务页头、输入框和侧边栏顶部只有图标的按钮会在提示框里显示自己的名称，有快捷键时一并显示。**立即引导**和发送按钮的提示框会说明它们做什么。鼠标悬停半秒后显示提示框，键盘聚焦时立即显示，触屏上从不显示；按 Escape 会隐藏提示框，不会停止运行。按钮的名称仍是它自己的标签；提示框的内容多于名称时，它也是屏幕阅读器读出的按钮描述（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
 #: ../developer/web-app.md:766
 msgid ""

@@ -975,7 +975,7 @@ describe('sidebar navigation interactions', () => {
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
     const search = screen.getByRole('button', { name: 'Search tasks' });
     expect(search).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-    expect(search).toHaveAttribute('title', 'Search tasks (⌘ + K)');
+    expect(search).toHaveAccessibleDescription('Search tasks (⌘ + K)');
 
     expect(fireEvent.keyDown(composer, { key: 'k', metaKey: true })).toBe(false);
     await waitFor(() =>

@@ -44,12 +44,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/job-detail/JobDetailHeader.tsx"],
-      "rules": {
-        "complexity": ["error", 16]
-      }
-    },
-    {
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
@@ -314,7 +308,10 @@
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/ToolStepDetails.tsx"],
+      "files": [
+        "src/components/features/agents/trajectory/ToolStepDetails.tsx",
+        "src/components/features/agents/sidebar/AgentsSidebar.tsx"
+      ],
       "rules": {
         "complexity": ["error", 60]
       }
@@ -322,8 +319,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx",
-        "src/components/features/agents/adapt/events.ts",
-        "src/components/features/agents/sidebar/AgentsSidebar.tsx"
+        "src/components/features/agents/adapt/events.ts"
       ],
       "rules": {
         "complexity": ["error", 61]
@@ -432,7 +428,7 @@
         "max-lines": [
           "error",
           {
-            "max": 978
+            "max": 958
           }
         ]
       }

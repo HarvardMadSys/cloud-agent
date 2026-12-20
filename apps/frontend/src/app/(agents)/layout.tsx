@@ -38,6 +38,7 @@ import {
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 import { useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
@@ -241,29 +242,30 @@ function SidebarToggleButton({
       ? t('nav.expandTaskList')
       : t('nav.collapseTaskList');
   return (
-    <button
-      id="agents-sidebar-toggle"
-      type="button"
-      onClick={onToggleSidebar}
-      aria-label={label}
-      aria-expanded={!sidebarCollapsed}
-      aria-controls="agents-sidebar"
-      aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
-      title={`${label}${shortcut ? ` (${shortcutLabel(shortcut, apple)})` : ''}`}
-      className="ui-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-    >
-      <svg
-        aria-hidden="true"
-        className="h-4 w-4"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.8}
+    <Tooltip content={`${label}${shortcut ? ` (${shortcutLabel(shortcut, apple)})` : ''}`}>
+      <button
+        id="agents-sidebar-toggle"
+        type="button"
+        onClick={onToggleSidebar}
+        aria-label={label}
+        aria-expanded={!sidebarCollapsed}
+        aria-controls="agents-sidebar"
+        aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
+        className="ui-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
-        <rect x="3.5" y="4" width="17" height="16" rx="2" />
-        <path d="M9.5 4v16" />
-      </svg>
-    </button>
+        <svg
+          aria-hidden="true"
+          className="h-4 w-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={1.8}
+        >
+          <rect x="3.5" y="4" width="17" height="16" rx="2" />
+          <path d="M9.5 4v16" />
+        </svg>
+      </button>
+    </Tooltip>
   );
 }
 

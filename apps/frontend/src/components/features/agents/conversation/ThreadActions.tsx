@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { Tooltip } from '@/components/ui/Tooltip';
 import {
   listAllAgentThreadEvents,
   pinAgentJob,
@@ -173,27 +174,28 @@ export function ThreadActions({
   const itemClass = (inactive: boolean) => (inactive ? menuRowClass({ disabled: true }) : MENU_ROW);
   return (
     <div className="relative shrink-0">
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={t('taskActions.options')}
-        title={t('taskActions.options')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          setError(null);
-          setOpen(!open);
-        }}
-        onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost"
-      >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
-      </button>
+      <Tooltip content={t('taskActions.options')}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-label={t('taskActions.options')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => {
+            setError(null);
+            setOpen(!open);
+          }}
+          onKeyDown={popup.triggerKeyDown}
+          className="ui-icon-button ui-button-ghost"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="1.75" />
+            <circle cx="12" cy="12" r="1.75" />
+            <circle cx="19" cy="12" r="1.75" />
+          </svg>
+        </button>
+      </Tooltip>
       {open && (
         <div
           id={id}

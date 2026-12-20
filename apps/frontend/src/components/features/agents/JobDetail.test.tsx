@@ -2061,7 +2061,7 @@ describe('JobDetail', () => {
 
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
     expect(screen.queryByLabelText('Model for this run')).not.toBeInTheDocument();
-    expect(screen.getByText(/Inherits claude-code · qwen-test/)).toBeInTheDocument();
+    expect(screen.getByText(/Continues with Claude Code · qwen-test/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Add a follow-up'), {
       target: { value: 'Carry on' },
@@ -3151,7 +3151,7 @@ describe('JobDetail', () => {
     );
     const toggle = screen.getByRole('button', { name: 'Open workspace' });
     expect(toggle).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+E');
-    expect(toggle).toHaveAttribute('title', 'Open workspace (Ctrl + Shift + E)');
+    expect(toggle).toHaveAccessibleDescription('Open workspace (Ctrl + Shift + E)');
     expect(fireEvent.keyDown(window, { key: 'j', ctrlKey: true })).toBe(true);
     fireEvent.keyDown(window, { key: 'E', ctrlKey: true, shiftKey: true });
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();

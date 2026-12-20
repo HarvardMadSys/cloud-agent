@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 /**
  * Secondary prompt controls (rewrite, clarification) behind one toolbar
@@ -35,42 +36,43 @@ type ComposerOptions = ReturnType<typeof useComposerOptions>;
 export function ComposerOptionsButton({ options }: { options: ComposerOptions }) {
   const t = useT();
   return (
-    <button
-      ref={options.trigger}
-      type="button"
-      aria-expanded={options.open}
-      aria-controls={options.id}
-      aria-label={t('composer.options')}
-      title={t('composer.options')}
-      // Active work keeps the panel open; the button says so rather than
-      // appearing to do nothing.
-      disabled={options.forced}
-      onClick={options.toggle}
-      // Opening leaves focus here, outside the panel that closes on Escape.
-      // Claim the key here too: on a task page an unclaimed Escape stops the
-      // run, so the press meant to put the options away cancelled the turn.
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
-        event.preventDefault();
-        options.close();
-      }}
-      className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-        options.open
-          ? 'bg-surface-hover text-foreground'
-          : 'text-muted hover:bg-surface-hover hover:text-foreground'
-      }`}
-    >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        className="h-[17px] w-[17px]"
+    <Tooltip content={t('composer.options')}>
+      <button
+        ref={options.trigger}
+        type="button"
+        aria-expanded={options.open}
+        aria-controls={options.id}
+        aria-label={t('composer.options')}
+        // Active work keeps the panel open; the button says so rather than
+        // appearing to do nothing.
+        disabled={options.forced}
+        onClick={options.toggle}
+        // Opening leaves focus here, outside the panel that closes on Escape.
+        // Claim the key here too: on a task page an unclaimed Escape stops the
+        // run, so the press meant to put the options away cancelled the turn.
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
+          event.preventDefault();
+          options.close();
+        }}
+        className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+          options.open
+            ? 'bg-surface-hover text-foreground'
+            : 'text-muted hover:bg-surface-hover hover:text-foreground'
+        }`}
       >
-        <path strokeLinecap="round" d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7M12.5 4v4M7.5 12v4" />
-      </svg>
-    </button>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          className="h-[17px] w-[17px]"
+        >
+          <path strokeLinecap="round" d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7M12.5 4v4M7.5 12v4" />
+        </svg>
+      </button>
+    </Tooltip>
   );
 }
 

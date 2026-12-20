@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
@@ -101,40 +102,41 @@ export function AddWorkspace({
   );
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={t('sidebar.addWorkspace')}
-        title={t('sidebar.addWorkspace')}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        disabled={!userId}
-        className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
-        onClick={() => {
-          if (open) return close();
-          if (!userId) return;
-          setQuery('');
-          setData({ userId });
-          setContainer(popoverContainer(trigger.current));
-          setOpenFor(userId);
-        }}
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          aria-hidden="true"
+      <Tooltip content={t('sidebar.addWorkspace')}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-label={t('sidebar.addWorkspace')}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={!userId}
+          className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+          onClick={() => {
+            if (open) return close();
+            if (!userId) return;
+            setQuery('');
+            setData({ userId });
+            setContainer(popoverContainer(trigger.current));
+            setOpenFor(userId);
+          }}
         >
-          <path
-            d="M14 6h-4L8 3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M19 2v8m-4-4h8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <path
+              d="M14 6h-4L8 3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M19 2v8m-4-4h8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </Tooltip>
       {open &&
         createPortal(
           <div

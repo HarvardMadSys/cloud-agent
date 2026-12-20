@@ -90,6 +90,6 @@ it('shows the supplied localized send label and omits steering when it is unsupp
       disabled={false}
     />,
   );
-  expect(screen.getByRole('button', { name: '发送' })).toHaveAttribute('title', '发送消息');
+  expect(screen.getByRole('button', { name: '发送' })).toHaveAccessibleDescription('发送消息');
   expect(screen.queryByRole('button', { name: '立即引导' })).not.toBeInTheDocument();
 });
