@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { listMcpInvocations } from '@/lib/api/mcp';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
+import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -167,6 +168,8 @@ async function openAboutFromTaskList() {
 }
 
 it("stays open when a run's sandbox starts and folds the task list, then hands focus to the header's account button", async () => {
+  // The fold on a run's start is the owner's choice in My Settings, off by default.
+  localStorage.setItem(sidebarFoldStorageKey('ada'), '1');
   const view = render(page(run([])));
   const dialog = await openAboutFromTaskList();
 
