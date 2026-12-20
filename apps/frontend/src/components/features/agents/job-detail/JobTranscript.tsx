@@ -21,6 +21,7 @@ import type {
   RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
+import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
@@ -374,6 +375,11 @@ export function JobTranscript({
               onOpenFile={openRecordedFile}
             />
             <TurnScreenshots job={job} />
+            <TurnBackgroundCommands
+              state={job.state}
+              events={currentTurn.events}
+              onOpenTerminal={() => openWorkspace('terminal')}
+            />
           </>
         ) : null}
 

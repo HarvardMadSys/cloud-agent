@@ -123,6 +123,12 @@ export type AgentEvent =
       output?: string[];
       /** Native structured result, retained alongside the readable output. */
       structuredOutput?: unknown;
+      /**
+       * How the background task this call started ended, as the runtime
+       * reported it (`completed`, `failed`, `stopped`, `killed`). Absent while
+       * no end is recorded, which does not mean it still runs.
+       */
+      backgroundEnd?: string;
       outputIsError?: boolean;
       /** The platform marked the stored result as shortened. */
       outputTruncated?: boolean;
