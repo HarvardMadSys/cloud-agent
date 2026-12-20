@@ -150,6 +150,32 @@ it('cancels clarification questions without changing the draft', async () => {
   expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toHaveFocus();
 });
 
+// A response can land and the owner click Cancel before React draws it, most
+// of all while a streaming turn keeps the page busy. Inside one `act` scope
+// the response is not drawn before the click.
+it.each([
+  ['questions', (request: ReturnType<typeof deferred>) => request.resolve(questions)],
+  ['an error', (request: ReturnType<typeof deferred>) => request.reject(new Error('Try later'))],
+])('cancels %s that landed just before Cancel was clicked', async (_, land) => {
+  const request = deferred();
+  rewrite.mockReturnValueOnce(request.promise);
+  const onActiveChange = vi.fn();
+  render(<PromptRewrite {...initial} onApply={vi.fn()} onActiveChange={onActiveChange} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
+  start();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  await act(async () => {
+    land(request);
+    await request.promise.catch(() => undefined);
+    await Promise.resolve();
+    fireEvent.click(cancel);
+  });
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
+});
+
 it.each([
   { ...initial, value: 'A new draft' },
   { ...initial, connectionId: 'oconn_0123456789abcdef0123456789abcdef' },

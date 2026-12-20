@@ -5,7 +5,7 @@ import { useApplePlatform } from '@/components/features/settings/keyboardShortcu
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { Suspense, useId, useState, type FormEvent, type RefObject } from 'react';
+import { Suspense, useId, useState, type FormEvent, type MutableRefObject } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
@@ -31,7 +31,11 @@ import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useMcpPermissionsDialog } from '../mcp/McpPermissionsDialog';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { AgentJob } from '../types';
-import { useComposerDraftValue, type ComposerDraftStore } from '../composer/useComposerDraft';
+import {
+  useComposerDraftValue,
+  useDraftTextBox,
+  type ComposerDraftStore,
+} from '../composer/useComposerDraft';
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerTodos, type ComposerTodosProps } from './ComposerTodos';
@@ -82,7 +86,10 @@ export function runtimeNote(
  * Composer controls and dialogs; request handling remains with the page.
  *
  * The draft's text is read here and nowhere above, so typing draws the
- * composer again and leaves the conversation and the workspace alone.
+ * composer again and leaves the conversation and the workspace alone. The box
+ * itself holds what is typed (`useDraftTextBox`), so no render, whether a
+ * streamed frame's or a keystroke's that React refused, can write older text
+ * into it.
  */
 export function JobComposer({
   job,
@@ -125,7 +132,7 @@ export function JobComposer({
   /** `/goal <objective>` on this conversation; a refusal is thrown, not drawn. */
   applyGoalObjective: (objective: string) => Promise<void>;
   composerRef: (element: HTMLElement | null) => void;
-  followUpBox: RefObject<HTMLTextAreaElement>;
+  followUpBox: MutableRefObject<HTMLTextAreaElement | null>;
   questionTurn: { id: string; attemptId?: number | null; active: boolean };
   goalHint: string | null;
   setGoalHint: (hint: string | null) => void;
@@ -183,6 +190,7 @@ export function JobComposer({
   const [rewriting, setRewriting] = useState(false);
   const canSteer = queue.canSendNow && !otherModel && !rewriting;
   const followUp = useComposerDraftValue(draft);
+  const followUpBoxRef = useDraftTextBox(draft, followUpBox);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
   const goalCommand = useGoalCommand({
@@ -342,9 +350,8 @@ export function JobComposer({
                 disabled={contextLost || submitting}
               />
               <ComposerTextarea
-                textareaRef={followUpBox}
+                textareaRef={followUpBoxRef}
                 rows={2}
-                value={followUp}
                 onPaste={(event) => {
                   if (contextLost || submitting) return;
                   attachments.onPaste(event);

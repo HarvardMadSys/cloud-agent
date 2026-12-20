@@ -152,7 +152,7 @@ export function JobDetail({
   // What to say when `/goal` was typed with nothing after it. Guidance, not a
   // failure: nothing was created and nothing was sent.
   const [goalHint, setGoalHint] = useState<string | null>(null);
-  const followUpBox = useRef<HTMLTextAreaElement>(null);
+  const followUpBox = useRef<HTMLTextAreaElement | null>(null);
   const [readingFiles, setReadingFiles] = useState(false);
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.

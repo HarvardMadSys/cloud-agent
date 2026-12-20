@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
@@ -124,8 +124,14 @@ export function useGoalCommand({
   const entries = open ? matches : [];
 
   // Escape hides the menu until the next keystroke. Typing is what asks for it
-  // again, so the hiding must not outlive the text it was about.
-  useEffect(() => setDismissed(false), [value]);
+  // again, so the hiding must not outlive the text it was about. Only a hidden
+  // menu is updated: an update on every keystroke would draw the composer a
+  // second time after each one (see `useComposerDraftValue`).
+  const dismissedNow = useRef(dismissed);
+  dismissedNow.current = dismissed;
+  useEffect(() => {
+    if (dismissedNow.current) setDismissed(false);
+  }, [value]);
   // A shorter list must not leave the highlight past its end.
   useEffect(() => setActiveIndex(0), [matches.length]);
 
