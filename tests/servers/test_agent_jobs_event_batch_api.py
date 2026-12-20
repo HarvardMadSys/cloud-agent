@@ -190,8 +190,8 @@ async def test_worker_batch_names_the_conversation_after_its_agents_name_for_it(
 ):
     """Each name is tidied as a title first, and one with no word left is not offered.
 
-    Whether it is kept, which only the first turn's live attempt can do and only
-    over the prompt's title, is the store's fence (DB tier).
+    Whether it is kept, which only a turn's live attempt can do and only over
+    the prompt's title or an earlier agent name, is the store's fence (DB tier).
     """
     job_id, auth = await _worker_auth(client)
     named = {"phase": "session_title", "title": '"Rattle language examples."'}

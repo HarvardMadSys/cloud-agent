@@ -528,11 +528,12 @@ class PostgresConversationCommands:
     ) -> bool:
         """Name the conversation after its agent's own name for it; whether it was.
 
-        Heard only from the attempt holding the live lease of the
-        conversation's first turn, and only while the title is still the one
-        taken from the prompt: an owner's rename, a fork's inherited title and
-        an earlier agent's name are kept. A rename that commits first is seen
-        here, as the row is re-read once its lock is free.
+        Heard from the attempt holding the live lease of any of the
+        conversation's turns, while the title is the one taken from the prompt
+        or an earlier agent name: an owner's rename and a fork's inherited
+        title are kept. A first turn's prompt starts with the platform's notes,
+        so Claude Code runs a ``/rename`` only from a later turn. A rename that
+        commits first is seen here, as the row is re-read once its lock is free.
         """
         async with self._pool.acquire() as conn:
             adopted = await conn.fetchval(
@@ -541,11 +542,10 @@ class PostgresConversationCommands:
                 SET title = $4, title_source = 'generated'
                 FROM agent_jobs j
                 JOIN agent_attempts a ON a.id = j.current_attempt_id
-                WHERE j.id = $1 AND j.thread_id = t.id AND j.turn_no = 1
-                  AND j.state = 'running'
+                WHERE j.id = $1 AND j.thread_id = t.id AND j.state = 'running'
                   AND {leased_attempt_sql("$2", "$3")}
                   AND {LIVE_ATTEMPT_HOST}
-                  AND t.title_source = 'fallback' AND t.deleted_at IS NULL
+                  AND t.title_source IN ('fallback', 'generated') AND t.deleted_at IS NULL
                 RETURNING TRUE
                 """,
                 job_id,

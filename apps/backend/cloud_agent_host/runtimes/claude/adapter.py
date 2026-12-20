@@ -479,8 +479,11 @@ class ClaudeCodeRuntime(AgentRuntime):
             return _background_task_end(event)
         if subtype == "session_title_changed":
             # The session's name: one its owner gave with ``/rename`` in a
-            # prompt, or the one a resumed session already had. The CLI writes
-            # a title of its own accord only for an Agent SDK host that allows
+            # prompt, or the one a resumed session already had, which the CLI
+            # reports again when a new process resumes it. A first turn's
+            # prompt starts with the platform's notes, so the CLI runs
+            # ``/rename`` only from the second turn on. The CLI writes a title
+            # of its own accord only for an Agent SDK host that allows
             # nonessential traffic, and never reports it here; this launch is
             # not such a host and turns that traffic off.
             named = session_title_payload(event.get("title"))

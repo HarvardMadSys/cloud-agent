@@ -9,8 +9,8 @@ and fenced code are left out, and a request opener ("Can you …", "Please …",
 width it has, so :data:`MAX_TITLE_CHARS` only keeps a long first sentence from
 becoming the whole name.
 
-An agent that names its own session during the first turn names the
-conversation instead (:func:`agent_title` tidies that name).
+An agent that names its own session during a turn names the conversation
+instead, unless its owner renamed it (:func:`agent_title` tidies that name).
 """
 
 from __future__ import annotations

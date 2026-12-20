@@ -160,8 +160,8 @@ async def _record_session_title(
     """Name the conversation after the name its agent gave the session, once its event is stored.
 
     The name is tidied as a title first; one with no word left changes
-    nothing. The store keeps it only for the conversation's first turn and
-    only while its title is still the one taken from the prompt.
+    nothing. The store keeps it from the turn's live attempt, over the
+    prompt's title or an earlier agent name only.
     """
     payload = event.payload
     if event.event_type != "lifecycle" or not payload or payload.get("phase") != SESSION_TITLE:

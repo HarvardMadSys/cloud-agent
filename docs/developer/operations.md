@@ -483,17 +483,20 @@ sentence (`task_titles.py`). The web app shows a title on one line and cuts it
 where its space ends, with the whole title in its tooltip. The owner can
 rename it; follow-ups keep the name, and forks inherit it.
 
-An agent that names its own session during the conversation's first turn
-names the conversation instead. The host reports the name as a `lifecycle`
-event of phase `session_title`, and the control plane tidies it like a
-prompt's title and stores it as `generated`, which admin pages show. It
-replaces only the title taken from the prompt: an owner's rename, a fork's
-inherited title and an earlier agent name stay, and a name from a later turn
-or from an attempt that no longer holds its lease is dropped. Claude Code
-reports the name its owner gives with `/rename <name>` in a prompt
-(`system/session_title_changed`). An agent over ACP reports a name in a
+An agent that names its own session during a turn names the conversation
+instead. The host reports the name as a `lifecycle` event of phase
+`session_title`, and the control plane tidies it like a prompt's title and
+stores it as `generated`, which admin pages show. It replaces the title taken
+from the prompt or an earlier agent name. An owner's rename and a fork's
+inherited title stay, and a name from an attempt that no longer holds its
+lease is dropped. Claude Code reports the name its owner gives with
+`/rename <name>` (`system/session_title_changed`) from the second prompt on:
+the first prompt starts with the platform's notes, so the CLI reads a
+`/rename` there as text for its model. A resumed Claude session reports its
+name again, so a fork, which resumes a copy of its source's session, keeps
+its inherited title. An agent over ACP reports a name in a
 `session_info_update`; Grok Build names its sessions itself, and a name it
-sends only after the first turn has ended is not used.
+sends after its turn has ended is not used.
 Codex, OpenCode, Kilo and pi report none.
 
 The platform asks no model for a title, and Claude Code as the runtime

@@ -147,9 +147,11 @@ class ConversationCommands(Protocol):
     ) -> bool:
         """Name the conversation after its agent's own name for it; whether it was.
 
-        Only for the conversation's first turn, from the attempt holding that
-        turn's live lease, and only while the title is still the one taken from
-        the prompt (``fallback``). The title is stored as ``generated``.
+        From the attempt holding the live lease of any of the conversation's
+        turns, and only while the title is the one taken from the prompt
+        (``fallback``) or an earlier agent name (``generated``), never over an
+        owner's rename or a fork's inherited title. The title is stored as
+        ``generated``.
         """
         ...
 
