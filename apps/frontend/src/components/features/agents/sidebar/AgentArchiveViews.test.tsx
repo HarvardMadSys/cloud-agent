@@ -53,7 +53,7 @@ vi.mock('@/lib/api/agents', () => ({
 
 vi.mock('./useConversationList', () => ({ useConversationList: mocks.useConversationList }));
 
-vi.mock('../useAgentJobs', () => ({
+vi.mock('../useAgentProjects', () => ({
   useAgentProjects: mocks.useAgentProjects,
 }));
 

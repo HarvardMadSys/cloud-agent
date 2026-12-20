@@ -185,8 +185,6 @@ export interface TurnContext {
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
 }
 
-export { turnContextFromJobs } from './conversationSteps';
-
 const INPUT_KEYS = ['input_tokens', 'input_token_count', 'prompt_tokens'];
 const OUTPUT_KEYS = ['output_tokens', 'output_token_count', 'completion_tokens'];
 const CACHE_READ_KEYS = ['cache_read_input_tokens', 'cache_read_tokens', 'cached_tokens'];

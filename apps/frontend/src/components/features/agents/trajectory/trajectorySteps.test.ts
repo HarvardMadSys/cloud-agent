@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { preview } from './trajectory';
-import { buildTrajectorySteps, turnContextFromJobs } from './trajectorySteps';
+import { buildTrajectorySteps } from './trajectorySteps';
+import { turnContextFromJobs } from './conversationSteps';
 
 function event(
   over: Partial<AgentThreadEventApi> & { id: number; job_id: string; turn_no: number },

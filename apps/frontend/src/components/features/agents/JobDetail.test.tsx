@@ -53,7 +53,6 @@ import {
   type AgentJobUsageApi,
 } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
-
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import {
   decideMcpInvocation,
@@ -88,7 +87,8 @@ vi.mock('@/lib/api/questions', () => ({
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
 import { receiveHint } from './agentPush';
-import { JobDetail, WORKSPACE_WIDTH_STORAGE_KEY } from './JobDetail';
+import { JobDetail } from './JobDetail';
+import { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 import { IDLE_QUEUE_POLL_MS } from './composer/usePendingMessages';
 import { watchPullRequestPrompt } from './conversation/watchPullRequest';
 import type { AgentJob } from './types';

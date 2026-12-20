@@ -4,13 +4,8 @@ import { useT } from '@/components/providers';
 import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
-import {
-  EventList,
-  EventRow,
-  HistoryTurn,
-  ThreadTurn,
-  UserMessage,
-} from '../conversation/ChatMessages';
+import { EventList, EventRow, HistoryTurn, UserMessage } from '../conversation/ChatMessages';
+import { ThreadTurn } from '../conversation/ThreadTurn';
 import { ownerRunNote } from '../conversationJob';
 import {
   messageBlockKey,

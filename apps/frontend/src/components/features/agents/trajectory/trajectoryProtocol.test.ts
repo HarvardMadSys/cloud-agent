@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { buildTrajectorySteps, turnContextFromJobs } from './trajectorySteps';
+import { buildTrajectorySteps } from './trajectorySteps';
+import { turnContextFromJobs } from './conversationSteps';
 import { toSessionLog } from './trajectory';
 import { projectProtocolEvents, record } from './trajectoryProtocol';
 

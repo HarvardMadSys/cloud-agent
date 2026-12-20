@@ -1,4 +1,4 @@
-import type { SidebarProject } from '../useAgentJobs';
+import type { SidebarProject } from '../useAgentProjects';
 import type { SidebarConversation } from './useConversationList';
 
 /** Keep persisted empty projects and the selected repository in the folder tree. */

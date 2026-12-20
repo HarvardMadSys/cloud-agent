@@ -28,7 +28,8 @@ import {
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
 import { projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS, type ConversationState } from './conversationState';
+import { CONVERSATION_STATE_KEYS } from './conversationState';
+import type { ConversationState } from '../types';
 
 const FILTER_SELECT = 'ui-input flex min-w-0 py-2.5 text-xs';
 const GROUPS_PER_PAGE = 6;

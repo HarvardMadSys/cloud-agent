@@ -4,7 +4,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EventList, EventRow, HistoryTurn, ThreadTurn } from './ChatMessages';
+import { EventList, EventRow, HistoryTurn } from './ChatMessages';
+import { ThreadTurn } from './ThreadTurn';
 import type { AgentEvent, AgentThreadMessage, GoalTurn } from '../types';
 
 // The round marker is rendered directly: what it says about a report is the

@@ -4,11 +4,10 @@ import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/a
 import { eventStream, random } from '@/test/agentEventStream';
 import { RUNNING_JOB } from '@/test/agentJobs';
 
-import { createConversationStepsReader } from './conversationSteps';
+import { createConversationStepsReader, turnContextFromJobs } from './conversationSteps';
 import {
   buildTrajectorySteps,
   buildTrajectoryStepsWhole,
-  turnContextFromJobs,
   type StoredEvent,
 } from './trajectorySteps';
 

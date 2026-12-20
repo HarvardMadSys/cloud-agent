@@ -9,11 +9,8 @@ import {
   type RunTab,
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
-import {
-  buildTrajectorySteps,
-  turnContextFromJobs,
-  type TrajectoryStep,
-} from '../trajectory/trajectorySteps';
+import { buildTrajectorySteps, type TrajectoryStep } from '../trajectory/trajectorySteps';
+import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import {

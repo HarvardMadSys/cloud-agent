@@ -45,9 +45,6 @@ export const STREAM_RETRY_MAX_MS = 30_000;
 // error — the server's SSE cap is finite by design, so a drop is the expected
 // shape and the client resumes from the last event id.
 
-export { useAgentProjects, type SidebarProject } from './useAgentProjects';
-
-/** One job, its event log, and its patch — kept live over SSE. */
 /**
  * Whether a read of the turn's row says that the turn on screen, still active
  * here, has ended. Such a read is not applied: the turn's own event stream ends
@@ -61,6 +58,7 @@ function endsStreamingTurn(current: AgentJobApi | null, latest: AgentJobApi): bo
   );
 }
 
+/** One job, its event log, and its patch — kept live over SSE. */
 export function useAgentJob(
   jobId: string,
   {

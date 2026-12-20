@@ -10,7 +10,8 @@ import {
   listAgentProjects,
   type AgentJobApi,
 } from '@/lib/api/agents';
-import { useAgentJob, useAgentProjects } from './useAgentJobs';
+import { useAgentJob } from './useAgentJobs';
+import { useAgentProjects } from './useAgentProjects';
 import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
