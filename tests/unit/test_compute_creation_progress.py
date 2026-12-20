@@ -24,7 +24,9 @@ BOOTING = "Waiting for CloudLab to boot the node. This usually takes 10 to 15 mi
 
 
 def _acquire(**result: object) -> dict[str, object]:
-    return {"kind": "acquire", "message": BOOTING, "result": dict(result)}
+    # The provider made the resource: what fails now is a read of it.
+    ref = {"external_id": "experiment-a", "config": {}}
+    return {"kind": "acquire", "message": BOOTING, "result": {"resource_ref": ref, **result}}
 
 
 def test_the_progress_names_the_provider_and_its_usual_time():
@@ -69,6 +71,10 @@ def test_reads_failing_past_the_patience_say_who_is_not_answering():
 def test_only_a_creation_s_missed_read_is_held():
     assert missed_read(_acquire(), "capacity_unavailable", "cloudlab", NOW) is None
     assert missed_read({"kind": "extend"}, "temporarily_unavailable", "cloudlab", NOW) is None
+    # A rate-limited create made nothing to read: it stays a refusal, which a
+    # node move judges by its code.
+    refused = {"kind": "acquire", "message": BOOTING, "result": {}}
+    assert missed_read(refused, "rate_limited", "cloudlab", NOW) is None
 
 
 def test_progress_drops_earlier_reasons_unless_it_states_its_own():

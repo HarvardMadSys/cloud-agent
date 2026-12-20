@@ -58,12 +58,17 @@ def missed_read(
 
     Within the patience the operation keeps its message and reasons, and
     records when the run of missed reads began; after it, it says who is not
-    answering.
+    answering. Only a read of a resource the provider already made is held: a
+    create it refused stays a refusal, whose code a node move judges by.
     """
-    if operation.get("kind") != "acquire" or code not in TRANSIENT_OBSERVATION_ERRORS:
+    earlier = operation.get("result") or {}
+    if (
+        operation.get("kind") != "acquire"
+        or code not in TRANSIENT_OBSERVATION_ERRORS
+        or not earlier.get("resource_ref")
+    ):
         return None
     now = now or datetime.now(UTC)
-    earlier = operation.get("result") or {}
     previous = earlier.get("transient_since")
     since = now
     if isinstance(previous, str):
