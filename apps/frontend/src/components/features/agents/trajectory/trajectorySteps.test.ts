@@ -751,6 +751,42 @@ describe('buildTrajectorySteps', () => {
     expect(steps.some((step) => step.streaming)).toBe(false);
   });
 
+  it('adds a piece that arrives after its complete message to that answer', () => {
+    // A turn as an earlier host stored it: after the turn's result, the tail
+    // each preview's redactor still held back ("a" and "am").
+    const message = (id: number, payload: Record<string, unknown>) =>
+      event({ id, job_id: 'a', turn_no: 1, payload });
+    const answered = [
+      event({
+        id: 1,
+        job_id: 'a',
+        turn_no: 1,
+        event_type: 'thinking',
+        payload: { text: 'plan', usage_id: 'msg_1' },
+      }),
+      piece(2, 'msg_1:0', 'Let me look at the '),
+      message(3, { text: 'Let me look at the code.', usage_id: 'msg_1', preview_id: 'msg_1:0' }),
+      piece(4, 'msg_2:0', 'I am'),
+      message(5, { text: 'I am done.', preview_id: 'msg_2:0' }),
+      event({
+        id: 6,
+        job_id: 'a',
+        turn_no: 1,
+        event_type: 'lifecycle',
+        payload: { phase: 'result' },
+      }),
+    ];
+    const tails = [piece(7, 'msg_1:0', 'a'), piece(8, 'msg_2:0', 'am')];
+    const steps = buildTrajectorySteps([...answered, ...tails], idle);
+
+    const shown = (read: typeof steps) => read.map((step) => [step.kind, step.detail, step.blocks]);
+    expect(shown(steps)).toEqual(shown(buildTrajectorySteps(answered, idle)));
+    expect(steps.map((step) => step.kind)).toEqual(['assistant', 'assistant', 'event']);
+    // The tails stay reachable for Raw and export, through their answer's step.
+    expect(steps[0].sourceEvents.map((source) => source.id)).toEqual([1, 2, 3, 7]);
+    expect(steps[1].sourceEvents.map((source) => source.id)).toEqual([4, 5, 8]);
+  });
+
   it('counts hundreds of Codex progress notifications as one inspectable log', () => {
     const notifications = Array.from({ length: 400 }, (_, index) =>
       event({

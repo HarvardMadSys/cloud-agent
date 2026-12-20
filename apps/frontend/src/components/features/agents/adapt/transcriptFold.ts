@@ -12,6 +12,7 @@ import {
   record,
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
+import { CompletedAnswers } from '../trajectory/streamedAnswer';
 import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
 import { asText, EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel, linesOf, toDisplayEvent } from './events';
 
@@ -169,6 +170,8 @@ export class TranscriptFold {
   // An answer's first piece has no row yet, and searching back for one read
   // every row before it, once per answer and again for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
+  // The answers whose complete message is folded, by attempt and preview.
+  private readonly completedAnswers = new CompletedAnswers<true>();
   // How each background task whose end is recorded ended, by attempt and task
   // id, for a call whose result is folded after that end. A task id names a
   // task of its own attempt's process only.
@@ -356,12 +359,23 @@ export class TranscriptFold {
     return status ? { ...row, backgroundEnd: status } : row;
   }
 
-  /** Pieces of an answer grow one row, and the complete message takes that row's place. */
+  /**
+   * Pieces of an answer grow one row, and the complete message takes that
+   * row's place. True when the row needs no place of its own.
+   *
+   * Pieces merge by preview id. A piece of an answer whose complete message is
+   * already folded adds nothing to it (see `CompletedAnswers`). A blank piece
+   * starts no row either, which would show an empty answer.
+   */
   private foldAnswer(row: Extract<AgentEvent, { kind: 'message' }>, event: AgentJobEventApi) {
     const previewKey = `${row.attemptNo}:${row.previewId}`;
+    if (!row.streaming) this.completedAnswers.complete(previewKey, true);
+    else if (this.completedAnswers.answerOf(previewKey)) return true;
     const previewIndex = this.streamingPreviewRows.get(previewKey);
     const preview = previewIndex === undefined ? undefined : this.rows[previewIndex];
-    if (previewIndex === undefined || preview?.kind !== 'message') return false;
+    if (previewIndex === undefined || preview?.kind !== 'message') {
+      return row.streaming === true && !row.text.trim();
+    }
     // The first piece's id stays the row's identity, live and on reload,
     // so completing the answer never moves the reading anchor.
     this.replace(
