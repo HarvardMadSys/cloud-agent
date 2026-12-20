@@ -64,20 +64,25 @@ export function usePromptRewrite(source: RewriteSource) {
     onActiveChange.current?.(next);
   }, []);
 
-  const reset = useCallback(() => {
-    generation.current += 1;
-    controller.current?.abort();
-    controller.current = null;
-    // Clear only what is set. Every keystroke runs this, and an update here
-    // would draw the composer a second time after each one (see
-    // `useComposerDraftValue`).
-    const now = shown.current;
-    if (now.pending) setPending(false);
-    if (now.questions.length) setQuestions([]);
-    if (now.answers.length) setAnswers([]);
-    if (now.error) setError(null);
-    reportActivity(false);
-  }, [reportActivity]);
+  const reset = useCallback(
+    (always = false) => {
+      generation.current += 1;
+      controller.current?.abort();
+      controller.current = null;
+      // Clear only what is set. Every keystroke runs this, and an update here
+      // would draw the composer a second time after each one (see
+      // `useComposerDraftValue`). `shown` is the last render, which the effect
+      // below runs after. A click can come before a response that has landed
+      // is drawn, so `cancel` passes `always` and clears everything.
+      const now = shown.current;
+      if (always || now.pending) setPending(false);
+      if (always || now.questions.length) setQuestions([]);
+      if (always || now.answers.length) setAnswers([]);
+      if (always || now.error) setError(null);
+      reportActivity(false);
+    },
+    [reportActivity],
+  );
 
   // Even an API that does not honor abort must never replace the new draft
   // with an older response.
@@ -108,7 +113,7 @@ export function usePromptRewrite(source: RewriteSource) {
   }, [active]);
 
   function cancel() {
-    reset();
+    reset(true);
     restoreFocus.current = true;
   }
 
