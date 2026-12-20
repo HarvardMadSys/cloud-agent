@@ -256,6 +256,7 @@ const PROVIDED_FIELD_NAMES: Record<string, string> = {
   name: 'name',
   base_url: 'Base URL',
   models: 'models',
+  model_notes: 'model descriptions',
 };
 
 /**

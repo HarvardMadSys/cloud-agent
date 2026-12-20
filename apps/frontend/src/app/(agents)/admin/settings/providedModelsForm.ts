@@ -141,6 +141,7 @@ const REFUSALS = {
   operator_model_listing_failed: 'adminModels.error.listingFailed',
   operator_model_listing_empty: 'adminModels.error.listingEmpty',
   operator_model_listing_too_long: 'adminModels.error.listingTooLong',
+  operator_model_note_unknown_model: 'adminModels.error.noteUnknownModel',
 } as const;
 
 /**

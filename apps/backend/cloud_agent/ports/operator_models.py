@@ -65,6 +65,12 @@ class OperatorModelRepository(Protocol):
         """Tombstone a connection and erase its key; ``None`` when there was none."""
         ...
 
+    async def set_operator_model_notes(
+        self, *, connection_id: str, notes: Mapping[str, Mapping[str, Any]]
+    ) -> dict[str, Any] | None:
+        """Replace every model's note, keeping those on listed models; ``None`` when none matched."""
+        ...
+
     async def mark_operator_key_refused(self, *, connection_id: str, refused: bool) -> None:
         """Record that the provider refuses the stored key, or accepts it again."""
         ...

@@ -221,6 +221,49 @@ describe('Picker', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith('haiku');
   });
 
+  it('sets a tag apart at the end of its row, and describes the option by its tag and note', () => {
+    render(
+      <Picker
+        label="Model"
+        value="fast"
+        options={['fast', 'strong', 'plain']}
+        optionNotes={{ fast: 'Fast', strong: 'Strongest' }}
+        optionTags={{ strong: 'Recommended' }}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const strong = screen.getByRole('option', { name: 'strong' });
+    expect(strong).toHaveAccessibleDescription('Recommended Strongest');
+    expect(strong).toHaveTextContent('strong Strongest Recommended');
+    expect(screen.getByText('Recommended')).toHaveClass('shrink-0');
+    expect(screen.getByRole('option', { name: 'fast' })).toHaveAccessibleDescription('Fast');
+    expect(screen.getByRole('option', { name: 'plain' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('finds an option by its note or its tag in a long list', () => {
+    render(
+      <Picker
+        label="Model"
+        value=""
+        options={models}
+        optionNotes={{ 'gemma-4-31b': 'Fast' }}
+        optionTags={{ 'glm-5.3': 'Recommended' }}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const search = screen.getByRole('combobox');
+    fireEvent.change(search, { target: { value: 'fast' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'gemma-4-31b Fast',
+    ]);
+    fireEvent.change(search, { target: { value: 'recommended' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'glm-5.3 Recommended',
+    ]);
+  });
+
   it('finds a group’s options by its heading in a long list', () => {
     render(
       <Picker

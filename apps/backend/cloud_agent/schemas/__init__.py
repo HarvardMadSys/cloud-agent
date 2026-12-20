@@ -203,6 +203,7 @@ from cloud_agent.schemas.config import (
     ModelConnectionOption,
     ModelEffortOffer,
     ModelSignInOffer,
+    ProvidedModelNote,
     ProvidedModelSource,
     SubscriptionModelSource,
 )
@@ -317,6 +318,8 @@ from cloud_agent.schemas.notification_state import (
 from cloud_agent.schemas.operator_models import (
     OperatorModelConnectionList,
     OperatorModelConnectionView,
+    OperatorModelNoteInput,
+    OperatorModelNotesUpdate,
     OperatorModelPrices,
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
@@ -686,6 +689,8 @@ __all__ = [
     "OkResponse",
     "OperatorModelConnectionList",
     "OperatorModelConnectionView",
+    "OperatorModelNoteInput",
+    "OperatorModelNotesUpdate",
     "OperatorModelPrices",
     "OperatorModelUsageResponse",
     "OperatorModelUsageRow",
@@ -707,6 +712,7 @@ __all__ = [
     "PromptRewritePrompt",
     "PromptRewriteQuestions",
     "PromptRewriteRequest",
+    "ProvidedModelNote",
     "ProvidedModelSource",
     "ProviderFinishRequest",
     "ProviderFinishResponse",

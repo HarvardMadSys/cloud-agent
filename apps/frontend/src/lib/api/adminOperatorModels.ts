@@ -1,5 +1,6 @@
 import { config } from '@/config/env';
 
+import type { ProvidedModelNoteApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { connectionJson, type ModelStatus } from './modelConnections';
 
@@ -24,6 +25,9 @@ const ROOT = '/admin/agent/operator-model-connections';
 
 /** The longest name the server keeps for a connection. */
 export const OPERATOR_MAX_NAME_CHARS = 64;
+
+/** The longest description the server keeps for a model, once trimmed to one line. */
+export const OPERATOR_MAX_DESCRIPTION_CHARS = 60;
 
 /** What one model costs as the provider's listing gives it, in micro-dollars per million tokens. */
 export interface OperatorModelPrices {
@@ -51,6 +55,11 @@ export interface OperatorModelConnection {
   prices: Record<string, OperatorModelPrices>;
   /** Each model's verification. A model no agent can use is offered to nobody. */
   model_status: ModelStatus[];
+  /**
+   * What the administrator says about each model that has a note: owners see
+   * it beside the model in the composer's Model menu.
+   */
+  model_notes?: Record<string, ProvidedModelNoteApi>;
   /** Since when the provider has refused the stored key; `null` is healthy. */
   key_refused_at: string | null;
   created_at: string;
@@ -156,6 +165,19 @@ export async function updateOperatorModelConnection(
 export async function refreshOperatorModels(id: string): Promise<OperatorModelConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/refresh-models'), { method: 'POST' }),
+  );
+}
+
+/**
+ * Replace every model's note at once: a model left out has none afterwards.
+ * Nothing reaches the provider, and nothing running is closed.
+ */
+export async function setOperatorModelNotes(
+  id: string,
+  notes: Record<string, ProvidedModelNoteApi>,
+): Promise<OperatorModelConnection> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id, '/model-notes'), json('PUT', { notes })),
   );
 }
 

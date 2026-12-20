@@ -11,6 +11,7 @@ import {
   storedChoice,
   type ModelChoice,
 } from './modelSource';
+import { useKeptSignIns } from './planSignIn';
 import { sourceMode, type ComposerMode } from './providedModels';
 
 /** The pick a draft kept, with its source; see `NewTaskDraft`. */
@@ -108,9 +109,12 @@ export function useComposerModel(
   // Named apart from the repository, so Run's title says which control to
   // look at, and a Run without one points at the empty control.
   const missingModel = !choice.model && (offered.length > 0 || unavailable !== null);
+  // Whether the owner is signed in to each plan, said under its heading.
+  const keptSignIns = useKeptSignIns(switchable ? config : null);
   const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
     runtime,
     grouped: switchable,
+    keptSignIns,
   });
   // Said beside the composer while a pick that cannot run holds Run.
   let unavailableHint = '';

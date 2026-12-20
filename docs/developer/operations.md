@@ -3503,14 +3503,20 @@ pays for as a subscription, and never share one owner's login with another.
 **How an owner signs in.** In New task, the Model menu lists the agent's
 plan models in a section of their own, under **Your Claude plan**, **Your
 ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
-plan**, which says that the owner signs in from the task's **Terminal** tab
-once it starts. Choosing one of them is what runs the agent on the plan. The
-Agent menu lists every agent, and marks each one only a plan runs (Grok Build,
-Muse Code and Antigravity) with *Runs only on your own … plan*: choosing it
-runs on that plan. While the agent runs on a plan, a badge beside the Model
-control names the plan, and a line under the controls says that the agent
-runs on the owner's plan, not on *name*, and signs in from the task's
-**Terminal** tab. The badge's close button, **Use *name* instead**, goes back
+plan**, which says whether the owner is signed in before the task starts:
+*Signed in* where the deployment keeps the sign-in to that agent from an
+earlier task, and otherwise *Sign in to use*, with the note that the owner
+signs in before the agent starts, in the task's **Terminal** tab (and, for an
+agent whose sign-in is kept, that later tasks then start signed in). The
+sign-in cannot run any earlier: it is the agent's own login, run as the task's
+agent in the sandbox the task's first turn creates. Choosing one of them is
+what runs the agent on the plan. The Agent menu lists every agent, and marks
+each one only a plan runs (Grok Build, Muse Code and Antigravity) with *Runs
+only on your own … plan* and the same short state: choosing it runs on that
+plan. While the agent runs on a plan, a badge beside the run settings chip
+names the plan, and a line under the controls says that the agent runs on the
+owner's plan, not on *name*, and whether the owner is signed in. The badge's
+close button, **Use *name* instead**, goes back
 to the model connection, the agent and the model the composer showed before;
 choosing a connection's model in the Model menu does the same. *name* is the
 one name the owner's enabled connections and the provided ones all go by or,
@@ -3792,6 +3798,17 @@ come from the listing's `pricing` object (`prompt`, `completion`, and optionally
 a model without one is recorded by tokens alone. A model ID can come from at most
 one provided connection, and an owner's own enabled connection offering the same
 model takes precedence for that owner.
+
+**What owners read about a model.** The composer's Model menu lists a
+connection's models under **Included · *name***, by their IDs. Under
+**Describe models for accounts** on the connection's card, give a model a
+description of at most 60 characters, such as *Fast* or *Strongest*, and tick
+**Recommended** for the ones to suggest: owners see the description under the
+model and a **Recommended** tag beside it. A model without either is shown by
+its ID alone; nothing else describes it. **Save descriptions**
+(`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
+note of the connection at once, calls no provider, and is audited as a change
+to the connection. A model the listing stops offering loses its note.
 
 **What a request records.** When an answer ends, the relay adds its reported
 tokens, and their cost at the listed prices (rounded half up to a millionth of a

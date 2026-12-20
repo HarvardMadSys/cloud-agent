@@ -11,6 +11,7 @@ import {
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
 
+import { ProvidedModelNotes } from './ProvidedModelNotes';
 import { ProvidedModelUsage } from './ProvidedModelUsage';
 import { isAccessDenied, pricesText, providedFailure } from './providedModelsForm';
 
@@ -167,7 +168,7 @@ function ListedModels({ connection }: { connection: OperatorModelConnection }) {
 /**
  * One provided connection: what it is, whether it is on, the models its
  * provider lists for the key with their verification and listed prices, and,
- * on request, what was used.
+ * on request, what owners read about each model and what was used.
  *
  * The models are read-only here: they are the key's, and **Read models again**
  * follows a key whose models changed at the provider. Disabling or deleting
@@ -294,6 +295,16 @@ export function ProvidedConnectionCard({
         </p>
       ) : null}
       <ListedModels connection={connection} />
+      <Disclosure show={t('adminModels.notes.show')} hide={t('adminModels.notes.hide')}>
+        {/* A new model list starts the form again from what is saved. */}
+        <ProvidedModelNotes
+          key={connection.models.join('\n')}
+          connection={connection}
+          locked={busy || locked}
+          onChange={onChange}
+          onAccessDenied={onAccessDenied}
+        />
+      </Disclosure>
       <Disclosure show={t('adminModels.usage.showSection')} hide={t('adminModels.usage.hide')}>
         <ProvidedModelUsage connection={connection} onAccessDenied={onAccessDenied} />
       </Disclosure>

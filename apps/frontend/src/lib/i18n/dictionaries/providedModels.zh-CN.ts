@@ -95,4 +95,16 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
     '未保存：服务商为这个 key 列出的模型，没有一个能通过任何 Agent 的验证。',
   'adminModels.form.notVerified': '没有 Agent 能使用此模型。',
   'adminModels.card.notUsable': '没有 Agent 能使用此模型，所以不会提供给任何人。',
+  'adminModels.notes.show': '为账号描述模型',
+  'adminModels.notes.hide': '隐藏模型描述',
+  'adminModels.notes.intro':
+    '所有账号都会在“新建任务”的“模型”菜单里看到模型下方的描述，你推荐的模型旁会显示“推荐”。描述请控制在几个词内，最多 {max} 个字符，例如“快速”或“最强”。没有描述的模型只显示名称。',
+  'adminModels.notes.description': '{model} 的描述',
+  'adminModels.notes.placeholder': '几个词，例如“快速”',
+  'adminModels.notes.recommended': '推荐',
+  'adminModels.notes.recommendedLabel': '推荐 {model}',
+  'adminModels.notes.save': '保存描述',
+  'adminModels.notes.saved': '已保存。账号下次打开“新建任务”时即可看到。',
+  'adminModels.error.noteUnknownModel':
+    '你描述的某个模型已不在这个 key 的列表中。请重新加载页面后再试。',
 };

@@ -19289,6 +19289,13 @@
             ],
             "title": "Key Refused At"
           },
+          "model_notes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProvidedModelNote"
+            },
+            "title": "Model Notes",
+            "type": "object"
+          },
           "model_status": {
             "items": {
               "additionalProperties": true,
@@ -19330,6 +19337,44 @@
           "updated_at"
         ],
         "title": "OperatorModelConnectionView",
+        "type": "object"
+      },
+      "OperatorModelNoteInput": {
+        "additionalProperties": false,
+        "description": "What an administrator says about one model: a few words, and whether they recommend it.",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "A few words about the model, shown under it in the composer's Model menu: one line of at most 60 characters once trimmed. Empty gives it none.",
+            "maxLength": 240,
+            "title": "Description",
+            "type": "string"
+          },
+          "recommended": {
+            "default": false,
+            "description": "Whether the composer's Model menu marks the model Recommended.",
+            "title": "Recommended",
+            "type": "boolean"
+          }
+        },
+        "title": "OperatorModelNoteInput",
+        "type": "object"
+      },
+      "OperatorModelNotesUpdate": {
+        "additionalProperties": false,
+        "description": "Every model's note at once: a model left out has none afterwards.",
+        "properties": {
+          "notes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OperatorModelNoteInput"
+            },
+            "description": "By model id; each must be a model the connection lists.",
+            "maxProperties": 16,
+            "title": "Notes",
+            "type": "object"
+          }
+        },
+        "title": "OperatorModelNotesUpdate",
         "type": "object"
       },
       "OperatorModelPrices": {
@@ -20766,6 +20811,23 @@
         "title": "ProtocolResultView",
         "type": "object"
       },
+      "ProvidedModelNote": {
+        "description": "What an administrator says about one provided model, for owners choosing one.",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "recommended": {
+            "default": false,
+            "title": "Recommended",
+            "type": "boolean"
+          }
+        },
+        "title": "ProvidedModelNote",
+        "type": "object"
+      },
       "ProvidedModelSource": {
         "description": "One connection the deployment provides, as the composer offers it to every owner.\n\nThe same shape as an owner's own connection option. Only the models an\nagent can use are listed, in the order the provider lists them.",
         "properties": {
@@ -20781,6 +20843,13 @@
               "type": "object"
             },
             "title": "Model Efforts",
+            "type": "object"
+          },
+          "model_notes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProvidedModelNote"
+            },
+            "title": "Model Notes",
             "type": "object"
           },
           "model_runtimes": {
@@ -33248,6 +33317,75 @@
           }
         },
         "summary": "Update Connection",
+        "tags": [
+          "operator-model-connections"
+        ]
+      }
+    },
+    "/admin/agent/operator-model-connections/{connection_id}/model-notes": {
+      "put": {
+        "description": "Say what each model is for, and recommend some, for owners choosing one.\n\nReplaces every note at once: a model left out has none afterwards. Each\nnote must name a model the connection lists (422\n``operator_model_note_unknown_model`` otherwise). Nothing reaches the\nprovider and no running process is closed: owners see the notes the next\ntime their composer reads its choices.",
+        "operationId": "set_model_notes_admin_agent_operator_model_connections__connection_id__model_notes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorModelNotesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Model Notes",
         "tags": [
           "operator-model-connections"
         ]

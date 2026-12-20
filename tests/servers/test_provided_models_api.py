@@ -165,6 +165,35 @@ async def test_a_model_the_owner_has_on_their_own_connection_is_listed_once_thei
     assert config["model_connection_required"] is False
 
 
+async def test_an_owner_reads_the_administrators_note_on_each_model_they_are_offered() -> None:
+    store = _Store()
+    assert store.provided is not None
+    assert (await _config(store))["provided_sources"][0]["model_notes"] == {}
+    store.provided["model_notes"] = {
+        "kimi-x": {"description": "Strongest", "recommended": True},
+        "glm-5.1": {"description": "Fast", "recommended": False},
+        "retired": {"description": "Gone", "recommended": True},
+    }
+    [source] = (await _config(store))["provided_sources"]
+    # In the provider's order, and only for the models listed for this owner.
+    assert source["model_notes"] == {
+        "glm-5.1": {"description": "Fast", "recommended": False},
+        "kimi-x": {"description": "Strongest", "recommended": True},
+    }
+    assert list(source["model_notes"]) == ["glm-5.1", "kimi-x"]
+    # A model no agent can use, or one on the owner's own key, takes its note along.
+    _unusable(store, "kimi-x")
+    store.own_models = (CONNECTION_MODEL, "glm-5.1")
+    assert (await _config(store))["provided_sources"] == []
+    store.own_models = (CONNECTION_MODEL,)
+    [source] = (await _config(store))["provided_sources"]
+    assert source["model_notes"] == {"glm-5.1": {"description": "Fast", "recommended": False}}
+    store.own_models = (CONNECTION_MODEL, "glm-5.1")
+    store.provided["model_checks"] = _provided_row()["model_checks"]
+    [source] = (await _config(store))["provided_sources"]
+    assert source["model_notes"] == {"kimi-x": {"description": "Strongest", "recommended": True}}
+
+
 async def test_a_disabled_or_unusable_own_copy_leaves_the_provided_one_listed() -> None:
     store = _Store()
 

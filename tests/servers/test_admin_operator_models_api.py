@@ -74,6 +74,7 @@ class _Repository:
         row = {
             **values,
             "model_checks": {m: {**r, "revision": 1} for m, r in values["model_checks"].items()},
+            "model_notes": {},
             "enabled": False,
             "config_revision": 1,
             "credential_revision": 1,
@@ -125,10 +126,19 @@ class _Repository:
         for key in [key for key in self.prices if key[0] == connection_id]:
             if key[1] not in models:
                 del self.prices[key]
+        row = self.rows[connection_id]
+        row["model_notes"] = {m: n for m, n in row["model_notes"].items() if m in models}
+
+    async def set_operator_model_notes(self, *, connection_id, notes):
+        row = self.rows[connection_id]
+        if row["deleted_at"] is not None:
+            return None
+        row["model_notes"] = {m: dict(n) for m, n in notes.items() if m in row["models"]}
+        return row
 
     async def delete_operator_connection(self, *, connection_id):
         row = self.rows[connection_id]
-        row.update(deleted_at=_NOW, enabled=False, api_key_ciphertext=None)
+        row.update(deleted_at=_NOW, enabled=False, api_key_ciphertext=None, model_notes={})
         return row
 
     async def model_relay_host_count(self):
@@ -267,6 +277,7 @@ async def _enabled(admin: _Harness) -> dict[str, Any]:
     [
         ("GET", ""),
         ("DELETE", "/x"),
+        ("PUT", "/x/model-notes"),
     ],
 )
 async def test_every_route_is_an_administrators(admin, method, path) -> None:
@@ -644,6 +655,87 @@ async def test_a_refresh_whose_listing_fails_changes_nothing(admin) -> None:
     assert admin.audit == []
 
 
+# -- notes -------------------------------------------------------------------------
+
+
+async def test_an_administrator_describes_and_recommends_models_in_a_few_words(admin) -> None:
+    view = await _enabled(admin)
+    assert view["model_notes"] == {}
+    response = await admin.call(
+        "PUT",
+        f"/{view['id']}/model-notes",
+        json={
+            "notes": {
+                "model-1": {"description": "  Fast,\n for small edits ", "recommended": False},
+                "model-2": {"description": "Strongest", "recommended": True},
+            }
+        },
+    )
+    assert response.status_code == 200, response.text
+    # One line, trimmed; kept in the order the provider lists the models.
+    notes = {
+        "model-1": {"description": "Fast, for small edits", "recommended": False},
+        "model-2": {"description": "Strongest", "recommended": True},
+    }
+    assert response.json()["model_notes"] == notes
+    assert list(response.json()["model_notes"]) == ["model-1", "model-2"]
+    assert (await admin.call("GET")).json()["connections"][0]["model_notes"] == notes
+    # Nothing reaches the provider, nothing running is closed, and the change is audited.
+    assert admin.listed == [] and admin.verified == [] and admin.repository.released == []
+    row = admin.repository.rows[view["id"]]
+    assert (row["credential_revision"], row["config_revision"]) == (1, 1)
+    assert admin.actions() == ["agent.operator_model_connection.update"]
+    assert admin.audit[0]["details"]["changed"] == ["model_notes"]
+
+    # Saving the same notes again changes nothing and records nothing.
+    again = await admin.call("PUT", f"/{view['id']}/model-notes", json={"notes": notes})
+    assert again.status_code == 200 and again.json()["model_notes"] == notes
+    assert len(admin.audit) == 1
+
+    # Every note at once: a model left out, or given an empty note, has none.
+    cleared = await admin.call(
+        "PUT",
+        f"/{view['id']}/model-notes",
+        json={"notes": {"model-1": {"description": " ", "recommended": False}}},
+    )
+    assert cleared.json()["model_notes"] == {}
+    assert admin.repository.rows[view["id"]]["model_notes"] == {}
+
+
+@pytest.mark.parametrize(
+    ("notes", "error_type"),
+    [
+        ({"model-9": {"description": "Fast"}}, "operator_model_note_unknown_model"),
+        ({"model-1": {"description": "x" * 61}}, "invalid_model_connection"),
+        ({"model-1": {"description": "Fast\u0007"}}, "invalid_model_connection"),
+        ({"model-1": {"description": "Fast", "price": 1}}, "invalid_model_connection"),
+    ],
+)
+async def test_a_note_is_a_short_line_on_a_model_the_connection_lists(
+    admin, notes, error_type
+) -> None:
+    view = await _enabled(admin)
+    response = await admin.call("PUT", f"/{view['id']}/model-notes", json={"notes": notes})
+    assert response.status_code == 422, response.text
+    # A route's refusal is under ``detail``; an invalid body is answered whole.
+    body = response.json()
+    assert body.get("detail", body)["error"]["type"] == error_type
+    assert admin.repository.rows[view["id"]]["model_notes"] == {}
+    assert admin.audit == []
+
+
+async def test_a_model_the_key_stops_listing_takes_its_note_along(admin) -> None:
+    view = await _enabled(admin)
+    notes = {"model-1": {"description": "Fast"}, "model-2": {"recommended": True}}
+    await admin.call("PUT", f"/{view['id']}/model-notes", json={"notes": notes})
+    admin.listing = _listing("model-1", "model-3")
+    refreshed = await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["model_notes"] == {
+        "model-1": {"description": "Fast", "recommended": False}
+    }
+
+
 # -- disabling and deleting --------------------------------------------------------
 
 
@@ -672,6 +764,7 @@ async def test_an_unknown_connection_is_not_found(admin, connection_id) -> None:
         ("DELETE", "", None),
         ("POST", "/refresh-models", None),
         ("GET", "/usage", None),
+        ("PUT", "/model-notes", {"notes": {}}),
     ):
         response = await admin.call(method, f"/{connection_id}{path}", json=body)
         assert response.status_code == 404, (method, path)

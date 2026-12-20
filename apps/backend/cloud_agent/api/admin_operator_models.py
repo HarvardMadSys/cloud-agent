@@ -22,6 +22,11 @@ A new connection is disabled. A new Base URL, disabling and deleting close
 every member process still running on the old state. A new key does not: no
 process holds the key.
 
+An administrator may describe each model in a few words and recommend some
+(``PUT …/model-notes``), for owners choosing one in the composer's Model
+menu. The notes are the administrator's alone: nothing is read from the
+provider for them, and a model the key stops listing takes its note along.
+
 Every write is recorded in the admin audit trail; a key is never in it.
 """
 
@@ -72,13 +77,15 @@ from cloud_agent.application.operator_models import (
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import ModelConnectionConflict, taken_model
-from cloud_agent.domain.operator_models import listed_prices
+from cloud_agent.domain.operator_models import listed_prices, model_notes
 from cloud_agent.schemas import (
     OperatorModelConnectionList,
     OperatorModelConnectionView,
+    OperatorModelNotesUpdate,
     OperatorModelPrices,
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
+    ProvidedModelNote,
 )
 from cloud_agent_shared.model_connections import (
     MAX_API_KEY_CHARS,
@@ -159,6 +166,10 @@ def _view(row: dict[str, Any], prices: dict[str, ModelPrices]) -> OperatorModelC
         model_status=[
             ModelStatusView(**status).model_dump() for status in connection_statuses(row)
         ],
+        model_notes={
+            model: ProvidedModelNote(**note)
+            for model, note in model_notes(row.get("model_notes"), list(row["models"])).items()
+        },
         key_refused_at=row.get("key_refused_at"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -513,6 +524,53 @@ async def refresh_models(
         connection_id=connection_id, prices=_prices(listed)
     )
     await _audit_update(request, store, actor, updated, plan, {})
+    return await _answer(store, updated)
+
+
+@router.put("/{connection_id}/model-notes", response_model=OperatorModelConnectionView)
+async def set_model_notes(
+    request: Request,
+    connection_id: str,
+    body: OperatorModelNotesUpdate,
+    actor: str = Depends(verify_admin_access),
+    store: _Storage | None = Depends(get_storage),
+) -> OperatorModelConnectionView:
+    """Say what each model is for, and recommend some, for owners choosing one.
+
+    Replaces every note at once: a model left out has none afterwards. Each
+    note must name a model the connection lists (422
+    ``operator_model_note_unknown_model`` otherwise). Nothing reaches the
+    provider and no running process is closed: owners see the notes the next
+    time their composer reads its choices.
+    """
+    store = require_store(store)
+    row = await _live(store, connection_id)
+    unknown = sorted(set(body.notes) - set(row["models"]))
+    if unknown:
+        raise _refused(
+            422,
+            "operator_model_note_unknown_model",
+            f"{unknown[0]} is not a model this connection lists.",
+        )
+    notes = model_notes(
+        {model: note.model_dump() for model, note in body.notes.items()}, list(row["models"])
+    )
+    if notes == model_notes(row.get("model_notes"), list(row["models"])):
+        return await _answer(store, row)
+    updated = await store.operator_models.set_operator_model_notes(
+        connection_id=connection_id, notes=notes
+    )
+    if updated is None:
+        await _live(store, connection_id)
+        raise _changed()
+    await _audit(
+        request,
+        store,
+        actor,
+        "agent.operator_model_connection.update",
+        updated,
+        {"changed": ["model_notes"]},
+    )
     return await _answer(store, updated)
 
 

@@ -193,6 +193,60 @@ async def test_a_verified_edit_that_lists_other_models_drops_the_removed_ones_pr
     assert list((await models.operator_prices(connection_ids=[_ID]))[_ID]) == ["m2"]
 
 
+_FAST = {"description": "Fast", "recommended": False}
+_BEST = {"description": "Strongest", "recommended": True}
+
+
+async def test_notes_are_kept_for_listed_models_and_move_no_revision(models) -> None:
+    row = await _enabled(models)
+    assert row["model_notes"] == {}
+    noted = await models.set_operator_model_notes(
+        connection_id=_ID, notes={"m1": _FAST, "m2": _BEST, "m9": _FAST}
+    )
+    # A model the connection does not list keeps no note.
+    assert noted is not None and noted["model_notes"] == {"m1": _FAST, "m2": _BEST}
+    assert (noted["credential_revision"], noted["config_revision"]) == (1, 1)
+    assert noted["model_checks"] == row["model_checks"]
+    [listed] = await models.list_operator_connections()
+    assert listed["model_notes"] == {"m1": _FAST, "m2": _BEST}
+    # Every note at once: one left out is gone.
+    replaced = await models.set_operator_model_notes(connection_id=_ID, notes={"m2": _BEST})
+    assert replaced is not None and replaced["model_notes"] == {"m2": _BEST}
+    assert (
+        await models.set_operator_model_notes(connection_id="oconn_" + "b" * 32, notes={})
+    ) is None
+
+
+async def test_a_removed_model_takes_its_note_along(models) -> None:
+    await _enabled(models)
+    await models.set_operator_model_notes(connection_id=_ID, notes={"m1": _FAST, "m2": _BEST})
+    shrunk = await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2"]})
+    assert shrunk is not None and shrunk["model_notes"] == {"m2": _BEST}
+    # A rename keeps every note.
+    renamed = await models.update_operator_connection(connection_id=_ID, changes={"name": "R"})
+    assert renamed is not None and renamed["model_notes"] == {"m2": _BEST}
+    moved = await models.commit_verified_operator_update(
+        connection_id=_ID,
+        expected=renamed,
+        changes={"api_key_ciphertext": "new-ciphertext", "models": ["m3"]},
+        model_checks={"m3": _SUPPORTED},
+    )
+    assert moved is not None and moved["model_notes"] == {}
+    await models.set_operator_model_notes(connection_id=_ID, notes={"m3": _FAST})
+    rotated = await models.commit_verified_operator_update(
+        connection_id=_ID,
+        expected=moved,
+        changes={"api_key_ciphertext": "newer-ciphertext"},
+        model_checks={"m3": _SUPPORTED},
+    )
+    # A verified edit that keeps a model keeps its note.
+    assert rotated is not None and rotated["model_notes"] == {"m3": _FAST}
+    deleted = await models.delete_operator_connection(connection_id=_ID)
+    assert deleted is not None and deleted["model_notes"] == {}
+    # A tombstone takes no note.
+    assert await models.set_operator_model_notes(connection_id=_ID, notes={"m3": _FAST}) is None
+
+
 async def test_deleting_erases_the_key_and_keeps_a_tombstone(models) -> None:
     await _enabled(models)
     deleted = await models.delete_operator_connection(connection_id=_ID)
