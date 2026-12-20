@@ -26,27 +26,33 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
 
   'dashboard.tokens.title': 'Token 统计',
   'dashboard.tokens.basis': '圆环统计的是什么',
-  'dashboard.tokens.recorded': '记录',
+  'dashboard.tokens.recorded': '估算',
   'dashboard.tokens.recordedTip':
     '存下的文字按类别统计，每一项只算一次；再加上最近一轮请求发出的系统提示词和工具定义。都按字符数估算。',
   'dashboard.tokens.provider': '报告',
   'dashboard.tokens.providerTip':
-    '每次请求的输入和输出以服务商报告为准并求和：会话保留的内容每次请求都会再算一次。',
-  'dashboard.tokens.recordedSub': '记录',
+    '各 Agent 每轮报告的输入和输出之和，与每轮用量行的数字相同。会话保留的内容每次请求都会再算一次。',
+  'dashboard.tokens.recordedSub': '估算',
   'dashboard.tokens.providerSub': '报告',
   'dashboard.tokens.items': '{count} 项',
   'dashboard.tokens.recordedNote':
     '按存储文字估算；{turns} 轮中已读取 {read} 轮。不是账单，也不是某次请求实际发送的内容。',
-  'dashboard.tokens.providerNote': '精确值，来自 {requests} 次请求的报告。',
-  'dashboard.tokens.subagents': '子 Agent：{count} 次请求，输入 {tokens}，不在圆环里。',
+  'dashboard.tokens.providerNote.one': '精确值，来自 Agent 对 {count} 轮的报告。',
+  'dashboard.tokens.providerNote.other': '精确值，来自 Agent 对 {count} 轮的报告。',
+  'dashboard.tokens.unreported': '此对话的 Agent 不报告 token 数，因此不显示。',
+  'dashboard.tokens.notReported': '未报告',
   'dashboard.tokens.truncated': '部分存储记录被截短，估算偏少。',
+  'dashboard.tokens.input': '输入',
   'dashboard.tokens.uncached': '输入（未走缓存）',
   'dashboard.tokens.cacheRead': '缓存读取',
   'dashboard.tokens.cacheWrite': '缓存写入',
   'dashboard.tokens.output': '输出（含推理）',
   'dashboard.tokens.cacheHit': '缓存命中 {pct}',
-  'dashboard.tokens.cacheHitTip': '缓存读取占全部报告输入的比例。',
+  'dashboard.tokens.cacheHitTip': '缓存读取占全部报告输入的比例，按所有轮次合计。',
+  'dashboard.tokens.speed': '{rate} tok/s',
+  'dashboard.tokens.speedTip': '模型时间内每秒输出的 token 数。',
   'dashboard.tokens.none': '还没有任何记录。',
+  'dashboard.tokens.failed': '无法加载报告的总计，稍后会自动重试。',
 
   'dashboard.timing.title': '耗时统计',
   'dashboard.timing.active': '活跃',
@@ -64,6 +70,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.stripBounded': '只画出最长的若干段，较短的已省略。',
   'dashboard.timing.counts': '{executions} 次执行 · {tools} 次工具调用。',
   'dashboard.timing.unpaired': '{count} 次调用没有结果，也就没有时长。',
+  'dashboard.timing.activeNote':
+    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每轮开始算到结束。',
   'dashboard.timing.empty': '还没有带时间的事件。',
 
   'dashboard.window.title': '上下文窗口',

@@ -28,6 +28,7 @@ import { ContextView } from './ContextView';
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getAgentThreadContext: vi.fn(),
+  getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getRequestComposition: vi.fn().mockResolvedValue(null),
   getEventContent: vi.fn(),
   getThreadContextTiming: vi.fn().mockResolvedValue(null),

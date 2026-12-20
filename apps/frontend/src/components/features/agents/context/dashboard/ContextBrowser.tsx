@@ -19,7 +19,7 @@ import {
   type ContextPointApi,
   type RequestCompositionApi,
 } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import {
   BoundaryNote,
@@ -185,8 +185,8 @@ function Carried({
     <>
       <p className="mt-1 text-[11px] tabular-nums text-muted">
         {t('dashboard.browser.totals', {
-          observed: compactCount(observed),
-          estimate: compactCount(rebuilt.estimated_tokens),
+          observed: formatTokens(observed),
+          estimate: formatTokens(rebuilt.estimated_tokens),
         })}
       </p>
       <div
@@ -370,8 +370,8 @@ function CategoryRow({
           </span>
         </span>
         <span className="shrink-0 tabular-nums text-foreground">
-          ≈{compactCount(category.tokens)}
-          <Change value={tokenDelta} text={compactCount} />
+          {formatTokenEstimate(category.tokens)}
+          <Change value={tokenDelta} text={formatTokens} />
           {category.truncated_entries > 0 ? (
             <span className="ml-1 text-muted">
               {`${category.truncated_entries} ${t('contextRequest.entry.clipped')}`}

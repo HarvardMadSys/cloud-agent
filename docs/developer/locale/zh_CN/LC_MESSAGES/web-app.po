@@ -902,6 +902,170 @@ msgid ""
 "/job-detail/escapeStopsRun.ts)."
 msgstr "源码：[`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts) 和 [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts)。"
 
+#: ../developer/web-app.md:262
+msgid "Conversation numbers"
+msgstr "对话中的数字"
+
+#: ../developer/web-app.md:264
+msgid ""
+"The line under the composer shows two numbers for the whole conversation,"
+" such as `3m 44s · 29 steps`, and opens the Context tab, which has the "
+"rest. It stays on one line: with the workspace open beside the chat it is"
+" cut short, not wrapped. A screen narrower than 640 px, such as a phone, "
+"does not show the line, because the composer's controls already take more"
+" rows there. The Trajectory tab shows the same two numbers on every "
+"screen: the elapsed time as **Recorded execution** and the step count in "
+"the overview's header. A number shown in more than one place comes from "
+"one function, and two numbers that measure different things say which "
+"they are:"
+msgstr ""
+"输入框下方的一行显示整个对话的两个数字，例如 `3m 44s · 29 steps`，点击会打开 Context "
+"标签页，其余数字都在那里。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。在宽度小于 640 px "
+"的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都显示同样的两个数字：耗时即 "
+"**Recorded "
+"execution**，步骤数在概览的标题栏中。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字会注明各自量的是什么："
+
+#: ../developer/web-app.md
+msgid "Number"
+msgstr "数字"
+
+#: ../developer/web-app.md
+msgid "Shown in"
+msgstr "显示位置"
+
+#: ../developer/web-app.md
+msgid "Source"
+msgstr "来源"
+
+#: ../developer/web-app.md
+msgid "Elapsed time"
+msgstr "耗时"
+
+#: ../developer/web-app.md
+msgid "The line under the composer, and **Recorded execution** in the Trajectory"
+msgstr "输入框下方的一行，以及 Trajectory 中的 **Recorded execution**"
+
+#: ../developer/web-app.md
+msgid ""
+"Each attempt's start to its end, summed by `attemptTotal` over `POST "
+"/v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has "
+"loaded, and starts with `≥` while an attempt has not ended or while the "
+"steps include a turn the page has not loaded. A turn's footer shows its "
+"own attempt's part."
+msgstr ""
+"每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-"
+"telemetry` 求和。只包括页面已加载的轮次；有尝试尚未结束时，或步骤中包含页面尚未加载的轮次时，前面带 "
+"`≥`。每轮的页脚显示它自己那次尝试的部分。"
+
+#: ../developer/web-app.md
+msgid "Active time"
+msgstr "活跃时间"
+
+#: ../developer/web-app.md
+msgid "Timing Stats in Context"
+msgstr "Context 中的 Timing Stats"
+
+#: ../developer/web-app.md
+msgid ""
+"Each execution's first recorded event to its last, so it is shorter than "
+"the elapsed time. The card says so."
+msgstr "每次执行从第一个记录的事件到最后一个事件的时间，因此比耗时短，卡片上也会注明。"
+
+#: ../developer/web-app.md
+msgid "Steps"
+msgstr "步骤"
+
+#: ../developer/web-app.md
+msgid "The line under the composer, and the step count in the Trajectory"
+msgstr "输入框下方的一行，以及 Trajectory 中的步骤数"
+
+#: ../developer/web-app.md
+msgid ""
+"`executionSteps` of the trajectory's projection: every step but the "
+"runtime records, from every turn, loaded or not. The Trajectory "
+"overview's lanes count steps per lane, from every agent; they are not "
+"model requests."
+msgstr ""
+"轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤，涵盖每一轮，无论页面是否已加载。Trajectory "
+"概览中每一行的数字是这一行的步骤数，包括所有 agent，并不是模型请求数。"
+
+#: ../developer/web-app.md
+msgid "Model requests"
+msgstr "模型请求"
+
+#: ../developer/web-app.md
+msgid "The line over the Context dashboard"
+msgstr "Context 仪表盘上方的一行"
+
+#: ../developer/web-app.md
+msgid "The main agent's requests, with the subagents' given apart."
+msgstr "主 agent 的请求数，子 agent 的请求另外列出。"
+
+#: ../developer/web-app.md
+msgid "Reported tokens, cache hit, output speed"
+msgstr "报告的 token、缓存命中率、输出速度"
+
+#: ../developer/web-app.md
+msgid "Token Stats in Context, **Reported** (the default)"
+msgstr "Context 中的 Token Stats，**Reported**（默认）"
+
+#: ../developer/web-app.md
+msgid ""
+"`GET …/thread/stats`, the per-attempt rollups each turn's usage line also"
+" reads (see [Usage](operations.md#usage))."
+msgstr "`GET …/thread/stats`，即每轮用量行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
+
+#: ../developer/web-app.md
+msgid "Estimated tokens"
+msgstr "估算的 token"
+
+#: ../developer/web-app.md
+msgid "Token Stats in Context, **Estimated**, and the Context Browser"
+msgstr "Context 中的 Token Stats（**Estimated**）和 Context Browser"
+
+#: ../developer/web-app.md
+msgid "Stored text priced from its characters, always written with `≈`."
+msgstr "按存储文本的字符数估算，总是带 `≈`。"
+
+#: ../developer/web-app.md:281
+msgid ""
+"Token counts are written by `formatTokens` in "
+"[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): "
+"lowercase k, uppercase M and B, and at most one decimal (`523.3k`, "
+"`5.8M`), with `≈` in front of an estimate (`formatTokenEstimate`). "
+"Durations are written by `formatDuration` in the same file. The step "
+"count is taken from the trajectory's projection. While a turn runs it is "
+"counted at most once every 15 seconds, except on the Trajectory tab or "
+"with a step open in the inspector: there the page has built the "
+"projection already, and the count follows each event as the Trajectory's "
+"own does."
+msgstr ""
+"token 数由 "
+"[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts) "
+"中的 `formatTokens` 格式化：k 小写，M 和 B "
+"大写，最多一位小数（`523.3k`、`5.8M`），估算值前面加 "
+"`≈`（`formatTokenEstimate`）。时长由同一文件中的 `formatDuration` "
+"格式化。步骤数取自轨迹的投影。轮次运行期间，每 15 秒最多统计一次；但在 Trajectory "
+"标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 Trajectory "
+"自己的计数一致。"
+
+#: ../developer/web-app.md:287
+msgid ""
+"Sources: "
+"[`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),"
+" "
+"[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/conversationMetrics.tsx), "
+"[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)"
+" and "
+"[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx)."
+msgstr ""
+"源码：[`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx)、[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-"
+"detail/conversationMetrics.tsx)、[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)"
+" 和 "
+"[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx)。"
+
 #: ../developer/web-app.md:398
 msgid "Workspace pane keyboard"
 msgstr "工作区面板的键盘操作"

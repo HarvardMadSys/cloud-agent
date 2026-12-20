@@ -197,8 +197,8 @@ export function useJobDetailPanels({
       return steps;
     };
   }, [events, trajectoryContext]);
-  const trajectorySteps =
-    tab === 'trajectory' || inspector !== null ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
+  const trajectoryBuilt = tab === 'trajectory' || inspector !== null;
+  const trajectorySteps = trajectoryBuilt ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{
     scope: string;
     path: string;
@@ -499,6 +499,8 @@ export function useJobDetailPanels({
   return {
     /** The turn the panels were opened for. */
     job,
+    /** The conversation's turn rows. */
+    threadJobs,
     workspaceShortcut: shortcuts.workspace,
     workspaceScope,
     tab,
@@ -532,6 +534,8 @@ export function useJobDetailPanels({
     trajectoryContext,
     getTrajectorySteps,
     trajectorySteps,
+    /** Whether `trajectorySteps` holds the built steps: the Trajectory tab or inspector is open. */
+    trajectoryBuilt,
     requestedFile,
     signInRequest,
     requestSignIn,

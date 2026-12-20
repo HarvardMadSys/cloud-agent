@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { formatTokenEstimate } from '@/lib/metricFormat';
 import { labelOf, swatchOf } from './palette';
 
 function NotRecordedRow({ category }: { category: string }) {
@@ -67,7 +67,7 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
           <Label category="tool_schemas" count={count} />
         </span>
         <span className="shrink-0 tabular-nums text-foreground">
-          ≈{compactCount(prefix.tool_tokens)}
+          {formatTokenEstimate(prefix.tool_tokens)}
         </span>
       </button>
       {open ? (
@@ -80,7 +80,7 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
                   {tool.label}
                 </span>
                 <span className="shrink-0 tabular-nums text-muted">
-                  ≈{compactCount(tool.tokens)}
+                  {formatTokenEstimate(tool.tokens)}
                 </span>
               </li>
             ))}
@@ -120,7 +120,7 @@ export function PrefixRows({ prefix }: { prefix: MeasuredPrefixApi | null | unde
           <Label category="system_prompt" />
         </span>
         <span className="shrink-0 tabular-nums text-foreground">
-          ≈{compactCount(prefix.system_tokens)}
+          {formatTokenEstimate(prefix.system_tokens)}
         </span>
       </li>
       <ToolSchemasRow prefix={prefix} />

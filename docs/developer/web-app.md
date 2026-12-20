@@ -375,6 +375,42 @@ message box takes a follow-up at once (see
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts)
 and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts).
 
+### Conversation numbers
+
+The line under the composer shows two numbers for the whole conversation, such
+as `3m 44s · 29 steps`, and opens the Context tab, which has the rest. It stays
+on one line: with the workspace open beside the chat it is cut short, not
+wrapped. A screen narrower than 640 px, such as a phone, does not show the line,
+because the composer's controls already take more rows there. The Trajectory tab
+shows the same two numbers on every screen: the elapsed time as **Recorded
+execution** and the step count in the overview's header. A number shown in more
+than one place comes from one function, and two numbers that measure different
+things say which they are:
+
+| Number | Shown in | Source |
+|---|---|---|
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
+| Active time | Timing Stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
+| Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
+| Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
+| Reported tokens, cache hit, output speed | Token Stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
+| Estimated tokens | Token Stats in Context, **Estimated**, and the Context Browser | Stored text priced from its characters, always written with `≈`. |
+
+Token counts are written by `formatTokens` in
+[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
+uppercase M and B, and at most one decimal (`523.3k`, `5.8M`), with `≈` in
+front of an estimate (`formatTokenEstimate`). Durations are written by
+`formatDuration` in the same file. The step count is taken from the trajectory's
+projection. While a turn runs it is counted at most once every 15 seconds,
+except on the Trajectory tab or with a step open in the inspector: there the
+page has built the projection already, and the count follows each event as the
+Trajectory's own does.
+
+Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),
+[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
+[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)
+and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx).
+
 ### Commands left in the background
 
 When the turn being read has settled and started commands in the background

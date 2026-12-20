@@ -14,7 +14,7 @@ import { startsSubagent } from './activityOverview';
 import { SubagentSwitch } from './SubagentSwitch';
 import { toolKind, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from './TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 
 export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 

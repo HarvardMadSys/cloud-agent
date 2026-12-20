@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
-import { TurnFooter, formatBytes, formatCpu, formatDuration, toolTimings } from './TurnFooter';
+import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { TurnFooter, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';

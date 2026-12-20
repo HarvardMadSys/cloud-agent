@@ -12,30 +12,10 @@ import { conversationPageEn } from './conversationPage';
 export const conversationActivityEn = {
   ...conversationPageEn,
   'threadStats.region': 'Conversation totals',
-  'threadStats.turns.one': '{count} turn',
-  'threadStats.turns.other': '{count} turns',
-  'threadStats.toolCalls.one': '{count} tool call',
-  'threadStats.toolCalls.other': '{count} tool calls',
-  'threadStats.shapeTitle': 'Turns you sent, and tool calls the agent made across all of them.',
-  'threadStats.failed.one': '{count} tool call returned an error.',
-  'threadStats.failed.other': '{count} tool calls returned an error.',
-  'threadStats.time': 'Model {model} · Tools {tools}',
-  'threadStats.timeTitle':
-    'Split from event timestamps: tool time runs from a call being requested to its result arriving, so it includes the model’s thinking before the tool ran. Overlapping calls are counted once.',
-  'threadStats.speed': '{rate} tok/s',
-  'threadStats.speedTitle': 'Output tokens per second of model time.',
-  'threadStats.cache': 'Cache hit {percent}%',
-  'threadStats.cacheTitle': 'Share of input tokens served from the provider’s prompt cache.',
-  'threadStats.input': 'Input {count} tok',
-  'threadStats.inputCache': 'Input {count} tok ({cached} cache read)',
-  'threadStats.inputCacheWrite': 'Input {count} tok ({cached} cache read, {written} cache write)',
-  'threadStats.output': 'Output {count} tok',
-  'threadStats.tokensTitle': 'Tokens this thread has sent and received, summed over every turn.',
-  'threadStats.tokensSplitTitle':
-    'Tokens this thread has sent and received, summed over every turn. Cache reads and writes are part of input.',
-  'threadStats.tokensUnavailable': 'Tokens —',
-  'threadStats.tokensUnavailableTitle':
-    'This thread’s harness does not report token counts, so none are shown.',
+  'threadStats.steps.one': '{count} step',
+  'threadStats.steps.other': '{count} steps',
+  'threadStats.title':
+    'Time from each turn’s start to its end, summed, and the steps the Trajectory lists. Context has the tokens, cache hits and where the time went.',
 
   'turnFooter.peakMemory': 'peak memory',
   'turnFooter.network': 'network',

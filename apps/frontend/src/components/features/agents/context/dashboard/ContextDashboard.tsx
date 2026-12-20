@@ -12,9 +12,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   getThreadContextTiming,
+  type AgentThreadStatsApi,
   type ThreadContextApi,
   type ThreadTimingApi,
 } from '@/lib/api/agents';
+import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { ContextBrowser } from './ContextBrowser';
 import { ContextTrend } from './ContextTrend';
@@ -57,6 +59,8 @@ export function ContextDashboard({
   jobId,
   conversationKey,
   view,
+  stats = null,
+  statsStatus = 'ready',
   nowMs,
   selected,
   onSelect,
@@ -67,6 +71,10 @@ export function ContextDashboard({
   jobId: string;
   conversationKey: string;
   view: ThreadContextApi;
+  /** The conversation's reported totals (`useThreadStats`); null until read. */
+  stats?: AgentThreadStatsApi | null;
+  /** Whether `stats` has been read (`useThreadStats`). */
+  statsStatus?: ThreadStatsStatus;
   nowMs: number;
   selected: number | null;
   onSelect: (index: number) => void;
@@ -91,7 +99,7 @@ export function ContextDashboard({
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
   const top = (
     <div className={layout === 'narrow' ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
-      <TokenStats tokens={view.tokens} />
+      <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} />
       <TimingStats timing={timing} loading={loading} />
     </div>
   );

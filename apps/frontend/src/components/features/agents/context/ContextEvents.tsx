@@ -23,7 +23,8 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { compactCount, relativeTime } from '@/components/features/settings/usagePresent';
+import { relativeTime } from '@/components/features/settings/usagePresent';
+import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint } from './ContextSections';
 import {
   compactionRequest,
@@ -276,10 +277,10 @@ function compactionDetail(event: ContextEventApi, t: Translator): string[] {
   const { before_tokens: before, after_tokens: after } = event;
   if (before !== null && after !== null) {
     lines.push(
-      t('context.events.cliSizes', { before: compactCount(before), after: compactCount(after) }),
+      t('context.events.cliSizes', { before: formatTokens(before), after: formatTokens(after) }),
     );
   } else if (before !== null) {
-    lines.push(t('context.events.cliBefore', { before: compactCount(before) }));
+    lines.push(t('context.events.cliBefore', { before: formatTokens(before) }));
   } else {
     lines.push(t('context.events.noSizes'));
   }
@@ -293,8 +294,8 @@ function observedDetail(compaction: ContextCompactionApi | null, t: Translator):
   if (compaction.observed_before !== null || compaction.observed_after !== null) {
     lines.push(
       t('context.compactionObserved', {
-        before: compactCount(compaction.observed_before),
-        after: compactCount(compaction.observed_after),
+        before: formatTokens(compaction.observed_before),
+        after: formatTokens(compaction.observed_after),
       }),
     );
   }
@@ -321,7 +322,7 @@ function sizedDetail(event: ContextEventApi, t: Translator): string[] {
   if (event.items) lines.push(t('context.events.items', { count: event.items }));
   if (event.tokens !== null && event.tokens_basis === 'estimate') {
     const chars = (event.chars ?? 0).toLocaleString('en-US');
-    lines.push(t('context.events.estimate', { tokens: compactCount(event.tokens), chars }));
+    lines.push(t('context.events.estimate', { tokens: formatTokens(event.tokens), chars }));
   } else if (event.chars !== null) {
     lines.push(t('context.events.chars', { chars: event.chars.toLocaleString('en-US') }));
   } else if (event.kind === 'injection') {

@@ -25,6 +25,7 @@ import { ContextView } from './ContextView';
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getAgentThreadContext: vi.fn(),
+  getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getRequestComposition: vi.fn(),
   getEventContent: vi.fn(),
   getThreadContextTiming: vi.fn(),
@@ -413,7 +414,7 @@ describe('ContextView', () => {
 
     // The latest request is named as observed, never as the live window.
     const latest = card('Latest observed request');
-    expect(within(latest).getByText('2,010')).toBeInTheDocument();
+    expect(within(latest).getByText('2k')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
     expect(
       within(latest).getByText('The window size was not reported, so no share is shown.'),
@@ -425,10 +426,10 @@ describe('ContextView', () => {
         '4 · 3 more by subagents, in their own contexts',
       ),
     ).toBeInTheDocument();
-    expect(within(await fact('Largest request')).getByText('60K · Turn 1')).toBeInTheDocument();
+    expect(within(await fact('Largest request')).getByText('60k · Turn 1')).toBeInTheDocument();
 
     // Provider input, the CLI account and the reconstruction are kept apart.
-    expect(await screen.findByText(/Reported input: 2,010/)).toBeInTheDocument();
+    expect(await screen.findByText(/Reported input: 2k/)).toBeInTheDocument();
     expect(screen.getByText(/not more content/)).toBeInTheDocument();
     // Claude's start-up names: counted as names, never sized, never live.
     expect(
@@ -463,7 +464,7 @@ describe('ContextView', () => {
     show();
     const latest = await vi.waitFor(() => card('Latest observed request'));
     expect(within(latest).getByText('1.0%')).toBeInTheDocument();
-    expect(within(latest).getByText('198K left in the reported window')).toBeInTheDocument();
+    expect(within(latest).getByText('198k left in the reported window')).toBeInTheDocument();
   });
 
   it('warns once when a compaction came after the latest observation', async () => {
@@ -480,12 +481,12 @@ describe('ContextView', () => {
     const trend = card('Context Trend');
     // One reported compaction, one marker, at request 3; request 4's drop has none.
     expect(trend.querySelectorAll('path.fill-rose-400')).toHaveLength(1);
-    expect(within(strip()).getByText('Request 4 · turn 2 · 2,010')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−6,000 from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 4 · turn 2 · 2k')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−6k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).queryByText(/after a compaction/)).not.toBeInTheDocument();
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
-    expect(within(strip()).getByText('Request 3 · turn 2 · 8,010')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−52K from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · turn 2 · 8k')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−52k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).getByText(/after a compaction/)).toBeInTheDocument();
     // Delta is the signed change, on the same chart: there is no list of changes.
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
@@ -493,7 +494,7 @@ describe('ContextView', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(trend).getByText(/turn 2 · observed −52K/)).toBeInTheDocument();
+    expect(within(trend).getByText(/turn 2 · observed −52k/)).toBeInTheDocument();
   });
 
   it('lists the compaction once in the events and selects its request on the trend', async () => {
@@ -505,11 +506,11 @@ describe('ContextView', () => {
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('Trigger: Automatic');
-    expect(rows[0]).toHaveTextContent('The CLI reported 60K tokens before');
-    expect(rows[0]).toHaveTextContent('Requests observed around it: 60K → 8,010');
+    expect(rows[0]).toHaveTextContent('The CLI reported 60k tokens before');
+    expect(rows[0]).toHaveTextContent('Requests observed around it: 60k → 8k');
 
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Show in trend' }));
-    expect(within(strip()).getByText('Request 3 · turn 2 · 8,010')).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · turn 2 · 8k')).toBeInTheDocument();
     expect(
       await within(card('Context Browser')).findByText('Request 3 · turn 2'),
     ).toBeInTheDocument();
@@ -566,7 +567,7 @@ describe('ContextView', () => {
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(within(trend).getByText(/Turn 3 · 2 requests/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · turn 3 · 1,040')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · turn 3 · 1k')).toBeInTheDocument();
     expect(
       await within(card('Context Browser')).findByText('Request 5 · turn 3'),
     ).toBeInTheDocument();
@@ -574,7 +575,7 @@ describe('ContextView', () => {
     fireEvent.keyDown(within(trend).getByRole('group', { name: /Context of 130 columns/ }), {
       key: 'ArrowRight',
     });
-    expect(within(strip).getByText('Request 8 · turn 4 · 1,070')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 8 · turn 4 · 1.1k')).toBeInTheDocument();
   });
 
   it('opens the selected request’s step and turn from the strip under the trend', async () => {
@@ -651,7 +652,7 @@ describe('ContextView', () => {
     });
     const { onOpenPoint, onOpenTurn } = show();
     const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
-    expect(row).toHaveTextContent('≈1,000');
+    expect(row).toHaveTextContent('≈1k');
     expect(screen.queryByText('line line line')).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();

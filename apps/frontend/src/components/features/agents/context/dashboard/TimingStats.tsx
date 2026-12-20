@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatDuration } from '../../conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -119,7 +119,7 @@ export function TimingStats({
           executions: timing.executions.toLocaleString(locale),
           tools: timing.tool_calls.toLocaleString(locale),
         })}
-        {unpaired ? ` ${unpaired}` : ''}
+        {unpaired ? ` ${unpaired}` : ''} {t('dashboard.timing.activeNote')}
       </p>
     </DashCard>
   );

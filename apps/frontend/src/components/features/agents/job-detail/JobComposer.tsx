@@ -515,7 +515,7 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        <ThreadStatsBar job={job} />
+        <ThreadStatsBar />
         {/* A goal write's refusal is drawn inside the editor that made
                     it, beside the words it refused; this line is the composer's
                     own failures, including a command's. */}

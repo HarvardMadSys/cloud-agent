@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatBytes } from '../conversation/TurnFooter';
+import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
 import type { StepStatus } from './trajectorySteps';
 

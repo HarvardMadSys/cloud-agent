@@ -1,4 +1,4 @@
-import { formatDuration } from '@/components/features/agents/conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import type { AdminSessionStatistics } from '@/lib/api/adminRuns';
 
 import { CARD, number } from './shared';
