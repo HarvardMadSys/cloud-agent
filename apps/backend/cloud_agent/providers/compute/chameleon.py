@@ -442,15 +442,18 @@ class ChameleonProvider(ComputeProvider):
                 config.network,
                 published=("shared", True),
             ),
-            "public_network_id": await self._named_id(
-                session,
-                "network",
-                "/v2.0/networks?" + urlencode({"name": config.public_network}),
-                "networks",
-                config.public_network,
-                published=("router:external", True),
-            ),
+            "public_network_id": await self._public_network_id(session, config),
         }
+
+    async def _public_network_id(self, session: Session, config: ChameleonConfig) -> str:
+        return await self._named_id(
+            session,
+            "network",
+            "/v2.0/networks?" + urlencode({"name": config.public_network}),
+            "networks",
+            config.public_network,
+            published=("router:external", True),
+        )
 
     @staticmethod
     def _lease_body(
@@ -823,6 +826,24 @@ class ChameleonProvider(ComputeProvider):
             session, config, validated, name, leases[0], floating_ip_marker(intent.allocation_id)
         )
         return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
+
+    async def release_unacquired(self, intent: OperationIntent) -> None:
+        """Free the public IP a provision allocated before its lease existed.
+
+        Acquire keeps it when the lease is refused and freeing fails, or when
+        the allocation went unanswered; a server retired then has no lease to
+        name it, so it is found by the allocation's description.
+        """
+        if intent.acquisition is None or intent.acquisition.mode != "provision":
+            return
+        config = ChameleonConfig.model_validate(
+            self.validate_config("provision", intent.acquisition.config)
+        )
+        session = await self._api.session(config.credential_ref)
+        public_network_id = await self._public_network_id(session, config)
+        await self._free_on_demand_ips(
+            session, public_network_id, floating_ip_marker(intent.allocation_id)
+        )
 
     @staticmethod
     def _receipt(observation: ResourceObservation) -> ProviderReceipt:

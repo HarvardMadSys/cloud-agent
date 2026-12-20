@@ -77,6 +77,23 @@ async def test_release_of_a_server_the_provider_never_created_finishes_locally(m
     assert observation["scope_complete"] is True
 
 
+@pytest.mark.asyncio
+async def test_a_server_never_created_frees_what_its_acquisition_set_aside(monkeypatch):
+    h = harness(monkeypatch, kind="retire", identified=False)
+    h.allocation.update(external_id=None, nodes=[], hosts=[], observed_state="unknown")
+    h.provider.release_unacquired.side_effect = ProviderError(
+        "temporarily_unavailable", "slow", retryable=True
+    )
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "waiting"
+    h.repository.observe_allocation.assert_not_awaited()
+
+    h.provider.release_unacquired.side_effect = ProviderError("credential_invalid", "gone")
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "succeeded"
+    assert h.provider.release_unacquired.await_args.args[0].allocation_id == h.allocation["id"]
+
+
 def _marks_absent(h) -> None:
     """Begin the retirement as storage does: the server is no longer wanted."""
     h.repository.begin_retirement.side_effect = lambda **_: h.allocation.update(

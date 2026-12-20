@@ -568,6 +568,24 @@ async def test_a_kept_ip_is_used_even_once_a_reservable_one_is_free(site, provid
     assert not [r for r in site.requests if r.method == "POST" and "floatingips" in r.url.path]
 
 
+async def test_retiring_a_server_with_no_lease_frees_its_kept_ip(site, provider):
+    site.pool.append(site.floating_ip("129.114.9.50", MARKER))
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    await provider.release_unacquired(intent(request))
+    assert site.marked() == [] and len(site.pool) == 2
+    attach = AcquireRequest(
+        mode="attach",
+        config={
+            "credential_ref": "account",
+            "external_id": str(uuid4()),
+            "server_id": str(uuid4()),
+        },
+    )
+    requests = len(site.requests)
+    await provider.release_unacquired(intent(attach))
+    assert len(site.requests) == requests
+
+
 async def test_an_unanswered_ip_delete_keeps_the_lease_refusal(site, provider):
     site.refuse_floating_ip = site.refuse_host_only = site.lose_ip_delete_reply = True
     request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())

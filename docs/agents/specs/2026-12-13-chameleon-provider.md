@@ -103,7 +103,12 @@ and touches no IP without it. Release deletes it after the lease; a lease that
 ended on its own is never released, so the first read that finds the lease
 gone deletes it, and reports the server terminated only once it is gone. An
 allocation whose answer was lost is looked for again before another is
-requested; a second one that appears anyway is deleted with the server.
+requested; a second one that appears anyway is deleted with the server. A server retired before any lease
+existed has nothing that names the IP: release then asks the provider to free
+what the acquisition set aside (`release_unacquired`), which deletes the IPs
+with the allocation's description. A retryable failure makes the release wait;
+a refusal no retry can change, such as a removed account, is logged and the
+release goes on.
 
 **Attach.** Release deletes the whole lease, so only a lease that reserves
 exactly one host can be attached; its single instance is then the lease's
