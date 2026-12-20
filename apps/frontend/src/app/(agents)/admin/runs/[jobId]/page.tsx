@@ -16,13 +16,8 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { Resources } from '../Resources';
 import { SessionStatistics } from '../SessionStatistics';
-import {
-  duration,
-  EMPTY_SELECTION,
-  MEASUREMENTS_PATH,
-  sampleResult,
-  selectionHref,
-} from '../../measurements/present';
+import { duration, sampleResult } from '../../measurements/present';
+import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import {
   accessDenied,
   AdminRequired,
