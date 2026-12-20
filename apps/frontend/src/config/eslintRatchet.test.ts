@@ -18,6 +18,12 @@ const RULES = ['complexity', 'max-lines'] as const;
 
 type Rule = (typeof RULES)[number];
 
+/** The value in each rule's message, which a limit of 0 makes ESLint report. */
+const VALUE_PATTERNS: Record<Rule, RegExp> = {
+  complexity: /complexity of (\d+)/,
+  'max-lines': /too many lines \((\d+)\)/,
+};
+
 interface Limits {
   complexity?: 'off' | ['error', number];
   'max-lines'?: 'off' | ['error', { max: number }];
@@ -43,11 +49,15 @@ const ratchet = JSON.parse(readFileSync(resolve(FRONTEND, 'eslint-ratchet.json')
   overrides: Override[];
 };
 
+function isGlob(pattern: string): boolean {
+  return pattern.includes('*');
+}
+
 /** The files an entry names, without its globs. */
 function namedFiles(override: Override): string[] {
   return (
     override.files
-      .filter((pattern) => !pattern.includes('*'))
+      .filter((pattern) => !isGlob(pattern))
       // A dynamic route segment is escaped in the glob: `\[threadId\]`.
       .map((pattern) => pattern.replace(/\\([[\]])/g, '$1'))
   );
@@ -92,13 +102,15 @@ async function measure(files: string[]): Promise<Map<string, Record<Rule, number
           // A parse error, or a file ESLint ignores.
           throw new Error(`${name}: ESLint did not measure it: ${message}`);
         }
-        if (ruleId === 'complexity') {
-          const [, value] = /complexity of (\d+)/.exec(message) ?? [];
-          values.complexity = Math.max(values.complexity, Number(value));
-        } else if (ruleId === 'max-lines') {
-          const [, value] = /too many lines \((\d+)\)/.exec(message) ?? [];
-          values['max-lines'] = Number(value);
+        if (ruleId !== 'complexity' && ruleId !== 'max-lines') {
+          continue;
         }
+        const [, value] = VALUE_PATTERNS[ruleId].exec(message) ?? [];
+        if (value === undefined) {
+          // ESLint worded the message differently, for example after an upgrade.
+          throw new Error(`${name}: no ${ruleId} value in ESLint's message: ${message}`);
+        }
+        values[ruleId] = Math.max(values[ruleId], Number(value));
       }
       return [name, values];
     }),
@@ -111,6 +123,28 @@ describe('eslint-ratchet.json', () => {
 
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((path) => !existsSync(resolve(FRONTEND, path)))).toEqual([]);
+  });
+
+  // The test below measures named files only. The test-file exemption may use a
+  // glob because it turns complexity off.
+  it('raises a limit only for files it names one by one', () => {
+    const globLimits = ratchet.overrides.flatMap((override) =>
+      RULES.flatMap((rule) => {
+        const listed = limit(override.rules, rule);
+        if (listed === undefined) {
+          return [];
+        }
+        return override.files
+          .filter(isGlob)
+          .map(
+            (pattern) =>
+              `${pattern}: a glob sets ${rule} to ${listed}, which cannot be checked ` +
+              'against a file. List the files by name.',
+          );
+      }),
+    );
+
+    expect(globLimits).toEqual([]);
   });
 
   // ESLint parses each listed file. That takes a few seconds, longer on a busy
