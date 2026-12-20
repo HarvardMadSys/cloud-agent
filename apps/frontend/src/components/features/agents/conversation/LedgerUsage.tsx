@@ -13,6 +13,7 @@ import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
+import { isActiveJobState } from '../conversationJob';
 import { usageSourceKey } from '../composer/providedModels';
 import {
   isOlderUsage,
@@ -105,7 +106,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
 
   useEffect(() => {
     let failures = 0;
-    const active = job.state === 'running' || job.state === 'queued';
+    const active = isActiveJobState(job.state);
     const pollMs = pushLive ? PUSH_FALLBACK_POLL_MS : POLL_INTERVAL_MS;
 
     function show(data: AgentJobUsageApi | null) {

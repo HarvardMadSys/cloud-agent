@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
+import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { ConversationStatusIcon } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
@@ -105,7 +106,7 @@ export function TaskRow({
   const { key, job, jobIds } = row;
   const isActive = key === activeKey;
   const { conversationState } = job;
-  const inProgress = conversationState === 'running' || conversationState === 'queued';
+  const inProgress = isActiveConversationState(conversationState);
   const review = useSessionReview(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);

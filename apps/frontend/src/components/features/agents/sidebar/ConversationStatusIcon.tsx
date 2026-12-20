@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 
+import { isSuccessfulState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { activityLabel } from './relativeTime';
 
@@ -29,7 +30,7 @@ function rowStatus(job: StatusJob): RowStatus {
   }
   if (job.conversationState !== 'idle') return job.conversationState;
   if (job.state === 'cancelled') return 'stopped';
-  if (job.state === 'done' || job.state === 'needs_review') return 'done';
+  if (isSuccessfulState(job.state)) return 'done';
   return 'idle';
 }
 

@@ -10,6 +10,7 @@ import {
   messageBlockKey,
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
+import { isSuccessfulState } from '../conversationJob';
 import type { AgentEvent } from '../types';
 import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
 import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activityOverview';
@@ -544,7 +545,7 @@ export function HistoryTurn({
           jobId={jobId}
           showActivityDetails={showActivityDetails}
           presentation={presentation}
-          completed={turn.state === 'done' || turn.state === 'needs_review'}
+          completed={isSuccessfulState(turn.state)}
           live={live}
           onInspectEvent={onInspectEvent}
           renderEvent={(event, index, blockKey) => (

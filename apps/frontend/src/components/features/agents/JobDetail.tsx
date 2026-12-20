@@ -41,6 +41,7 @@ import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
 import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
+import { isActiveJobState, isSuccessfulState } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { GOAL_COMMAND_PREFIX, type GoalCommandControls } from './goal/useGoalCommand';
@@ -204,8 +205,6 @@ export function JobDetail({
   }, [job.id, setFollowUp]);
 
   const isArchived = Boolean(job.archivedAt);
-  const isActive = job.state === 'running' || job.state === 'queued';
-  const isSuccessful = job.state === 'done' || job.state === 'needs_review';
   // `contextStatus` describes the selected attempt. `nativeState` is the
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
@@ -509,8 +508,8 @@ export function JobDetail({
   const canWatchPr = Boolean(
     userId &&
     (job.prUrl ?? job.workspacePrUrl) &&
-    isSuccessful &&
-    !isActive &&
+    isSuccessfulState(job.state) &&
+    !isActiveJobState(job.state) &&
     !isArchived &&
     !contextLost &&
     !submitting &&

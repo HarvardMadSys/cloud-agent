@@ -22,7 +22,7 @@ import { droppedFiles } from '../attachments/droppedFiles';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
 import { escapeStopsRunMark } from './escapeStopsRun';
-import { hasLostContext, workspaceStarted } from '../conversationJob';
+import { hasLostContext, isActiveJobState, workspaceStarted } from '../conversationJob';
 import { modelOverride } from '../composer/modelSource';
 import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
@@ -164,7 +164,7 @@ export function JobComposer({
   const apple = useApplePlatform();
   const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
-  const isActive = job.state === 'running' || job.state === 'queued';
+  const isActive = isActiveJobState(job.state);
   const contextLost = hasLostContext(job);
   // No message box: an archived task offers Unarchive, a lost one a new task.
   const closed = isArchived || contextLost;

@@ -8,6 +8,8 @@ import { siteMisconfiguredReason } from '../adapt/jobState';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
   hasLostContext,
+  isActiveJobState,
+  isSuccessfulState,
   lostContextCause,
   ownerRunNote,
   workspaceStarted,
@@ -378,7 +380,7 @@ function OutcomeNotice({
   firstRun: boolean;
   laterTurn: boolean;
 }) {
-  const successful = job.state === 'done' || job.state === 'needs_review';
+  const successful = isSuccessfulState(job.state);
   if (!successful) return <StoppedOutcome job={job} signIn={signIn} laterTurn={laterTurn} />;
   if (firstRun && job.prUrl) return <FirstRunOutcome />;
   return hasLostContext(job) ? (
@@ -418,10 +420,10 @@ export function OutcomeCard({
   /** A later turn exists, so the workspace may have changed since this one. */
   laterTurn?: boolean;
 }) {
-  const settled = job.state !== 'running' && job.state !== 'queued';
+  const settled = !isActiveJobState(job.state);
   // A pull request is reviewed or watched from a turn that finished; a turn
   // that stopped or failed still links it, with both offers disabled.
-  const successful = job.state === 'done' || job.state === 'needs_review';
+  const successful = isSuccessfulState(job.state);
   return (
     <>
       {settled ? (

@@ -16,6 +16,7 @@ import type {
   AgentThreadMessage,
   GoalTurn,
 } from '../types';
+import { isActiveJobState } from '../conversationJob';
 
 /**
  * Preview budgets, sized to the rail card's clamps — one prompt line and up to
@@ -122,7 +123,7 @@ interface ConversationTurnOptions {
  * whether or not it can be forked.
  */
 function isTerminal(state: AgentJobState): boolean {
-  return state !== 'queued' && state !== 'running';
+  return !isActiveJobState(state);
 }
 
 const GRAPHEME_SEGMENTER =

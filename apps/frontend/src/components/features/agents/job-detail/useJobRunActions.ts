@@ -7,7 +7,7 @@ import { failure, say } from '@/lib/i18n/translate';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { hasLostContext } from '../conversationJob';
+import { hasLostContext, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 
@@ -25,7 +25,7 @@ export function useJobRunActions({
 }) {
   const router = useRouter();
   const t = useT();
-  const isActive = job.state === 'running' || job.state === 'queued';
+  const isActive = isActiveJobState(job.state);
   const isArchived = Boolean(job.archivedAt);
   const contextLost = hasLostContext(job);
   // The server's record of the Stop, so the run reads as stopping after a

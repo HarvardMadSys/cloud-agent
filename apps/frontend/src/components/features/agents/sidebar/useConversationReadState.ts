@@ -4,6 +4,7 @@ import {
   saveAgentReadReceipts,
   type AgentReadReceiptApi,
 } from '@/lib/api/agents/readReceipts';
+import { isActiveConversationState } from '../conversationJob';
 import type { SidebarConversation } from './useConversationList';
 
 const READ_RECEIPT_BATCH_SIZE = 200;
@@ -34,7 +35,7 @@ const numberOrNull = (value: unknown): number | null =>
 /** Attempt identity is consistent between list and detail, unlike execution telemetry. */
 function completionReceipt(row: SidebarConversation): Receipt | null {
   const state = row.job.conversationState;
-  if (state === 'running' || state === 'queued') return null;
+  if (isActiveConversationState(state)) return null;
   if (!COMPLETED_STATES.has(row.job.state)) return null;
   return {
     jobId: row.job.id,

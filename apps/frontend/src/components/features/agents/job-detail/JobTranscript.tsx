@@ -8,7 +8,7 @@ import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, HistoryTurn } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
 import { ThreadTurn } from '../conversation/ThreadTurn';
-import { ownerRunNote } from '../conversationJob';
+import { isSuccessfulState, ownerRunNote } from '../conversationJob';
 import {
   messageBlockKey,
   type ConversationTurnDescription,
@@ -296,7 +296,7 @@ export function JobTranscript({
   );
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
   const runNote = ownerRunNote(job);
-  const isSuccessful = job.state === 'done' || job.state === 'needs_review';
+  const isSuccessful = isSuccessfulState(job.state);
   const currentReplyId = [...threadMessages]
     .reverse()
     .find((message) => message.role === 'assistant' && message.jobId === job.id)?.id;
@@ -443,7 +443,7 @@ export function JobTranscript({
           <EventList
             events={visibleEvents}
             presentation={presentation}
-            completed={job.state === 'done' || job.state === 'needs_review'}
+            completed={isSuccessfulState(job.state)}
             live={live}
             firstRun={firstRun}
             onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}

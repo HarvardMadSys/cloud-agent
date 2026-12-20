@@ -15,6 +15,7 @@ import {
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
+import { isActiveJobState } from '../conversationJob';
 
 /**
  * How often a page with messages waiting reads the queue again.
@@ -182,8 +183,7 @@ export function usePendingMessages({
       // A turn still waiting for a host can take one too: it is given the
       // message when it starts.
       setCanSendNow(
-        queue.mid_turn_input_supported === true &&
-          (queue.latest_job_state === 'running' || queue.latest_job_state === 'queued'),
+        queue.mid_turn_input_supported === true && isActiveJobState(queue.latest_job_state),
       );
       setLoaded(true);
       setRefreshError(null);
@@ -241,7 +241,7 @@ export function usePendingMessages({
   // conversation too, which changes nothing the queue shows: a message moved
   // into the turn is pushed as a change to the queue.
   const pushLive = useAgentPushLive();
-  const latestTurnActive = latestJobState === 'queued' || latestJobState === 'running';
+  const latestTurnActive = isActiveJobState(latestJobState);
   const interval = !threadId
     ? null
     : waiting || active || latestTurnActive || !loaded

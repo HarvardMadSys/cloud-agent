@@ -6,7 +6,7 @@ import type { ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from '../composer/useComposerDraft';
 import { usePendingMessages, type PendingQueue } from '../composer/usePendingMessages';
 import { showTurn } from '../conversation/turnAddress';
-import { isActiveConversationState } from '../conversationJob';
+import { isActiveJobState } from '../conversationJob';
 import { hasLiveWork } from '../goal/liveWork';
 import type { AgentJob } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
@@ -112,9 +112,7 @@ export function useOutgoingMessage({
   async function send(sent: ComposerDraftSnapshot, request: Promise<ThreadMessageResultApi>) {
     const prompt = sent.value.trim();
     const startsTurn =
-      !hasLiveWork(job) &&
-      queue.messages.length === 0 &&
-      !isActiveConversationState(queue.latestJobState);
+      !hasLiveWork(job) && queue.messages.length === 0 && !isActiveJobState(queue.latestJobState);
     if (startsTurn) {
       draft.hold(sent);
       setOutgoing({ prompt, sending: true });

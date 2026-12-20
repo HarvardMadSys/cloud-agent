@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/agents';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { toDisplayState } from '../adapt/jobState';
+import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveIcon, ArchiveProjectMenu } from './ArchiveControls';
@@ -79,7 +80,7 @@ export function ArchiveProjectSection({
     !collapsed &&
     visible.some((session) => {
       const state = session.job.conversation_state;
-      return state === 'running' || state === 'queued' || !session.can_delete;
+      return isActiveConversationState(state) || !session.can_delete;
     });
   const formatter = useMemo(
     () =>
@@ -216,7 +217,7 @@ export function ArchiveProjectSection({
       >
         {visible.map((session) => {
           const displayState = session.job.conversation_state;
-          const active = displayState === 'running' || displayState === 'queued';
+          const active = isActiveConversationState(displayState);
           const date = session.archived_at ? new Date(session.archived_at) : null;
           const validDate = date !== null && !Number.isNaN(date.getTime());
           return (

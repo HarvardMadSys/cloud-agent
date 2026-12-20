@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /**
@@ -24,7 +25,7 @@ export function useTerminalWorkspaceReady(job: AgentJob): boolean {
     }
     return undefined;
   }, [job.events, job.currentAttemptNo]);
-  const isActive = job.state === 'running' || job.state === 'queued';
+  const isActive = isActiveJobState(job.state);
   return (
     !isActive ||
     (job.state === 'running' &&
