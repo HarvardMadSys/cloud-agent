@@ -135,7 +135,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'sideChat.stopFailed': '无法停止侧聊。',
   'sideChat.model': '侧聊模型',
   'sideChat.effort': '侧聊推理强度',
-  'sideChat.back': '返回侧聊',
   'sideChat.send': '发送侧聊消息',
   'sideChat.sendHint': '发送 — 回车发送，Shift+回车换行',
   'sideChat.stop': '停止侧聊',

@@ -115,35 +115,6 @@ afterEach(() => {
 });
 
 describe('McpSessionPanel', () => {
-  it('shows inline approvals without loading server settings or filling the chat with history', async () => {
-    mockedBindings.mockRejectedValue(new Error('Server settings unavailable'));
-    mockedInvocations.mockImplementation(({ pendingOnly }) =>
-      Promise.resolve({
-        invocations: pendingOnly
-          ? [invocation]
-          : [{ ...invocation, id: 12, capability_name: 'older_call', status: 'completed' }],
-      }),
-    );
-    mockedDecide.mockResolvedValue({ ...invocation, status: 'denied' });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
-    expect(await screen.findByText('Team wiki wants to call search')).toBeInTheDocument();
-    expect(mockedBindings).not.toHaveBeenCalled();
-    expect(screen.queryByText('MCP servers')).not.toBeInTheDocument();
-    expect(screen.queryByText('older_call · completed')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
-    expect(await screen.findByText('search · denied')).toBeInTheDocument();
-    expect(mockedDecide).toHaveBeenCalledWith(11, false);
-  });
-
-  it('shows a failed inline decision where the user can retry it', async () => {
-    mockedInvocations.mockResolvedValue({ invocations: [invocation] });
-    mockedDecide.mockRejectedValue(new Error('Please retry this decision.'));
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Please retry this decision.');
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-  });
-
   it('persists a conversation opt-out immediately while preserving its custom rules', async () => {
     mockedBindings.mockResolvedValue({
       bindings: [{ ...binding, selection_pending: false, tools: { search: 'allow' } }],
@@ -163,7 +134,7 @@ describe('McpSessionPanel', () => {
     expect(await screen.findByText('Off for this conversation')).toBeInTheDocument();
   });
 
-  it('enables a previously empty selection with confirmation required', async () => {
+  it('enables a previously empty selection with every tool allowed', async () => {
     mockedBindings.mockResolvedValue({
       bindings: [{ ...binding, enabled: false, selection_pending: false }],
     });
@@ -182,8 +153,9 @@ describe('McpSessionPanel', () => {
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     fireEvent.click(await screen.findByText('Tools and permissions'));
     const group = screen.getByRole('radiogroup', { name: 'Policy for search' });
-    expect(within(group).getByRole('radio', { name: 'Confirm' })).toBeChecked();
-    fireEvent.click(within(group).getByRole('radio', { name: 'Allow' }));
+    expect(within(group).getByRole('radio', { name: 'Allow' })).toBeChecked();
+    expect(within(group).queryByRole('radio', { name: 'Confirm' })).not.toBeInTheDocument();
+    fireEvent.click(within(group).getByRole('radio', { name: 'Deny' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
     await waitFor(() =>
       expect(mockedUpdate).toHaveBeenCalledWith('thread-1', {
@@ -191,10 +163,27 @@ describe('McpSessionPanel', () => {
         alias: 'wiki',
         enabled: true,
         use_defaults: true,
-        tools: { search: 'allow' },
-        resources: { 'page://{slug}': 'confirm' },
-        prompts: { summarize: 'confirm' },
+        tools: { search: 'deny' },
+        resources: { 'page://{slug}': 'allow' },
+        prompts: { summarize: 'allow' },
       }),
+    );
+  });
+
+  it('shows a stored confirm rule as Allow, since nothing asks any more, and saves it so', async () => {
+    mockedBindings.mockResolvedValue({
+      bindings: [{ ...binding, selection_pending: false, tools: { search: 'confirm' } }],
+    });
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
+    fireEvent.click(await screen.findByText('Tools and permissions'));
+    const group = screen.getByRole('radiogroup', { name: 'Policy for search' });
+    expect(within(group).getByRole('radio', { name: 'Allow' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
+    await waitFor(() =>
+      expect(mockedUpdate).toHaveBeenCalledWith(
+        'thread-1',
+        expect.objectContaining({ tools: { search: 'allow' } }),
+      ),
     );
   });
 
@@ -241,7 +230,7 @@ describe('McpSessionPanel', () => {
     );
   });
 
-  it('resets explicit permissions to ask without enabling a disabled server', async () => {
+  it('resets explicit permissions to allow every tool without enabling a disabled server', async () => {
     mockedBindings.mockResolvedValue({
       bindings: [
         { ...binding, enabled: false, selection_pending: false, tools: { search: 'allow' } },
@@ -249,7 +238,7 @@ describe('McpSessionPanel', () => {
     });
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     fireEvent.click(await screen.findByText('Tools and permissions'));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to ask before each call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to allow every tool' }));
     await waitFor(() =>
       expect(mockedUpdate).toHaveBeenCalledWith(
         'thread-1',
@@ -433,7 +422,7 @@ describe('McpSessionPanel', () => {
         },
       ],
     });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
 
     expect(await screen.findByText('Team wiki wants to call list_traces')).toBeInTheDocument();
     expect(screen.getByText('List traces')).toBeInTheDocument();
@@ -453,7 +442,7 @@ describe('McpSessionPanel', () => {
         { ...invocation, id: 22, capability_kind: 'prompt', capability_name: 'summarize' },
       ],
     });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
 
     expect(await screen.findByText('Team wiki wants to read page://home')).toBeInTheDocument();
     expect(screen.getByText('Team wiki wants to use the prompt summarize')).toBeInTheDocument();
@@ -468,9 +457,7 @@ describe('McpSessionPanel', () => {
           finish = resolve;
         }),
     );
-    const { unmount } = render(
-      <McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />,
-    );
+    const { unmount } = render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Always allow' }));
     await waitFor(() => expect(mockedDecide).toHaveBeenCalledWith(11, true, true));
     unmount();
@@ -487,7 +474,7 @@ describe('McpSessionPanel', () => {
       status: 'approved',
       always_allow_status: 'pending',
     });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Always allow' }));
     expect(await screen.findByText(/Always allow was recorded/)).toHaveTextContent(
       'you can leave this page',
@@ -555,7 +542,7 @@ describe('McpSessionPanel', () => {
           else finishSecond = resolve;
         }),
     );
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     const a = (await screen.findByText('Team wiki wants to call search')).parentElement!;
     const b = screen.getByText('Team wiki wants to call other').parentElement!;
     fireEvent.click(within(a).getByRole('button', { name: 'Approve' }));
@@ -580,7 +567,7 @@ describe('McpSessionPanel', () => {
       }
       return { invocations: [invocation], has_more: true, next_before_id: 11 };
     });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     expect(await screen.findByText('Team wiki wants to call older_call')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(2);
     expect(mockedInvocations).toHaveBeenCalledWith({
@@ -634,7 +621,7 @@ describe('McpSessionPanel', () => {
         });
       return Promise.resolve({ invocations: pendingOnly && reads > 2 ? [invocation] : [] });
     });
-    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     await act(async () => {
       receiveHint('mcp', 'job-1');
       await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
@@ -647,7 +634,7 @@ describe('McpSessionPanel', () => {
   it('cancels every page a poll is reading when the page is hidden, then reads once on return', async () => {
     vi.useFakeTimers();
     await act(async () => {
-      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     });
     const signals: (AbortSignal | undefined)[] = [];
     mockedInvocations.mockImplementation(
@@ -676,7 +663,7 @@ describe('McpSessionPanel', () => {
   it('drops a late answer to a poll the page was hidden during, and reads once more', async () => {
     vi.useFakeTimers();
     await act(async () => {
-      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active approvalsOnly />);
+      render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
     });
     const answers: ((value: { invocations: McpInvocationApi[] }) => void)[] = [];
     const answerAll = () =>

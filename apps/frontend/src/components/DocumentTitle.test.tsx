@@ -82,15 +82,15 @@ describe('useDocumentTitle', () => {
   });
 
   it('keeps the name when the metadata mounts its own title again', async () => {
-    render(inSite(<Titled title={{ key: 'approvals.title' }} />));
+    render(inSite(<Titled title={{ key: 'settings.title' }} />));
 
     act(remountMetadataTitle);
-    await waitFor(() => expect(document.title).toBe('Approvals · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
 
     act(() => {
       document.head.querySelector('title')!.textContent = 'Example Agents';
     });
-    await waitFor(() => expect(document.title).toBe('Approvals · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
   });
 
   it('shows the innermost name, or the newest, and the other again once it goes', () => {
@@ -117,7 +117,7 @@ describe('useDocumentTitle', () => {
   });
 
   it('lets a script that insists on a title of its own have it, rather than trade forever', async () => {
-    render(inSite(<Titled title={{ key: 'approvals.title' }} />));
+    render(inSite(<Titled title={{ key: 'settings.title' }} />));
     // A tab-renaming extension, say: bounded here so the test ends either way.
     let insisted = 0;
     const other = new MutationObserver(() => {

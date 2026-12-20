@@ -16,6 +16,7 @@ from tests.servers.test_mcp_relay_host import (
     _secrets as _secrets,
     _snapshot,
 )
+from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
@@ -129,6 +130,7 @@ async def test_resource_scopes_are_enforced_before_templates_dispatch(client, st
     assert client[1].opened == []
 
 
+@pytest.mark.usefixtures("held_confirm_rules")
 async def test_approval_describes_and_resumes_only_the_concrete_uri(client, store):
     store.bindings[0]["resource_rules"][_TEMPLATE] = "confirm"
     store.wait_action = "pending"
@@ -155,6 +157,7 @@ async def test_approval_describes_and_resumes_only_the_concrete_uri(client, stor
 
 
 @pytest.mark.parametrize("change", ["policy", "lease", "deny", "cancel"])
+@pytest.mark.usefixtures("held_confirm_rules")
 async def test_pending_resource_approval_cannot_outlive_authority(client, store, change):
     store.bindings[0]["resource_rules"][_TEMPLATE] = "confirm"
     store.wait_action = "pending"

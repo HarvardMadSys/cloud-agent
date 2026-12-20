@@ -19,8 +19,6 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
-import { McpApprovalsProvider } from '@/components/features/agents/mcp/McpApprovalsProvider';
-import { McpApprovalsLink } from '@/components/features/agents/mcp/McpApprovalsView';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import {
   useApplePlatform,
@@ -71,8 +69,7 @@ function AgentsHeader({
   // app, and an `/admin/*` page added later without a nav entry of its own
   // lights neither item instead of wrongly lighting `Agents`.
   const onAdmin = pathname.startsWith('/admin/');
-  const onTasks =
-    !pathname.startsWith('/admin') && pathname !== '/approvals' && !isSettingsPath(pathname);
+  const onTasks = !pathname.startsWith('/admin') && !isSettingsPath(pathname);
 
   // One row at every width: on a phone a second row for the nav cost the
   // conversation a touch target's height. Below `md` the nav is sized first and
@@ -131,12 +128,6 @@ function AgentsHeader({
         >
           {t('nav.agents')}
         </Link>
-        {hasAgentPermission(state.user?.agent_access, 'agent.use') && (
-          <McpApprovalsLink
-            current={pathname === '/approvals'}
-            className={pathname === '/approvals' ? NAV_ITEM_CURRENT : NAV_ITEM}
-          />
-        )}
         {/* Admin-only, matching the endpoints it
             calls — the guard on the page is the one that counts; hiding the
             link only keeps it out of the way of everyone else. */}
@@ -428,60 +419,55 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   return (
     <SessionSwitchWatcher>
       <ProtectedRoute signedOut={pathname === '/' ? <LandingPage /> : undefined}>
-        <McpApprovalsProvider
-          ownerId={state.user?.id}
-          enabled={hasAgentPermission(state.user?.agent_access, 'agent.use')}
-        >
-          <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
-            {/* `not-sr-only`, which shows the link on focus, also sets its
+        <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+          {/* `not-sr-only`, which shows the link on focus, also sets its
                 padding to 0, so the padding comes with the focus too. */}
-            <a
-              href="#agents-workspace"
-              onClick={closeMobileSidebar}
-              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
-            >
-              {t('nav.skipToWorkspace')}
-            </a>
-            <AgentsHeader
-              accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
-              sidebarToggle={
-                mobile || collapsed ? (
-                  <SidebarToggleButton
-                    shortcut={shortcuts.sidebar}
-                    settings={onSettings}
-                    sidebarCollapsed={collapsed}
-                    onToggleSidebar={toggleSidebar}
-                  />
-                ) : undefined
-              }
-            />
-            <AgentsShell
-              settingsNavigation={
-                onSettings
-                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                  : undefined
-              }
-              sidebarCollapsed={collapsed}
-              sidebarToggle={
-                !mobile && !collapsed ? (
-                  <SidebarToggleButton
-                    shortcut={shortcuts.sidebar}
-                    settings={onSettings}
-                    sidebarCollapsed={false}
-                    onToggleSidebar={toggleSidebar}
-                  />
-                ) : undefined
-              }
-              mobileSidebarOpen={mobileSidebarOpen}
-              onSidebarNavigate={closeMobileSidebar}
-            >
-              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
-            </AgentsShell>
-            {/* Two wrapped lines of credits and build details on a phone, under
+          <a
+            href="#agents-workspace"
+            onClick={closeMobileSidebar}
+            className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
+          >
+            {t('nav.skipToWorkspace')}
+          </a>
+          <AgentsHeader
+            accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
+            sidebarToggle={
+              mobile || collapsed ? (
+                <SidebarToggleButton
+                  shortcut={shortcuts.sidebar}
+                  settings={onSettings}
+                  sidebarCollapsed={collapsed}
+                  onToggleSidebar={toggleSidebar}
+                />
+              ) : undefined
+            }
+          />
+          <AgentsShell
+            settingsNavigation={
+              onSettings
+                ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
+                : undefined
+            }
+            sidebarCollapsed={collapsed}
+            sidebarToggle={
+              !mobile && !collapsed ? (
+                <SidebarToggleButton
+                  shortcut={shortcuts.sidebar}
+                  settings={onSettings}
+                  sidebarCollapsed={false}
+                  onToggleSidebar={toggleSidebar}
+                />
+              ) : undefined
+            }
+            mobileSidebarOpen={mobileSidebarOpen}
+            onSidebarNavigate={closeMobileSidebar}
+          >
+            <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+          </AgentsShell>
+          {/* Two wrapped lines of credits and build details on a phone, under
                 every page, came out of the conversation's height. */}
-            <DeploymentFooter className="max-md:hidden" />
-          </div>
-        </McpApprovalsProvider>
+          <DeploymentFooter className="max-md:hidden" />
+        </div>
       </ProtectedRoute>
     </SessionSwitchWatcher>
   );

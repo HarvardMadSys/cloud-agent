@@ -40,9 +40,12 @@ export function McpSubmenu({
   error,
   onToggle,
   onRetry,
+  onPermissions,
   embedded = false,
 }: {
   embedded?: boolean;
+  /** Opens this conversation's per-tool Allow and Deny; absent hides it. */
+  onPermissions?: () => void;
   choices: McpChoice[];
   loading: boolean;
   error: string | null;
@@ -138,6 +141,23 @@ export function McpSubmenu({
 
       <div className={`${MENU_DIVIDER} m-0`} role="presentation" />
       <div className="p-1.5">
+        {onPermissions ? (
+          <button type="button" onClick={onPermissions} className={MENU_FOOTER_ACTION}>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className="h-4 w-4"
+            >
+              <path strokeLinecap="round" d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+              <circle cx="16" cy="7" r="2" />
+              <circle cx="10" cy="17" r="2" />
+            </svg>
+            {t('attach.mcpPermissions')}
+          </button>
+        ) : null}
         <Link href="/settings/plugins" className={MENU_FOOTER_ACTION}>
           <svg
             viewBox="0 0 24 24"

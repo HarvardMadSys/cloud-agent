@@ -29,6 +29,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 from tests.support.storage import AllCapabilities, OneFake
 
 from cloud_agent.api import _mcp_relay_callers, mcp_relay as agent_mcp_router
@@ -660,6 +661,30 @@ class TestRoutingACall:
         assert "error" in response.json()
         assert host.called == []
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"rules": {"get_issue": {"policy": "confirm", "fingerprint": ""}}},
+            {"selection_pending": True},
+            {"rules": {"get_issue": {"policy": "allow", "fingerprint": "an older description"}}},
+        ],
+        ids=["confirm-rule", "default-access", "changed-capability"],
+    )
+    async def test_a_call_is_never_held_for_the_owner(
+        self, client: AsyncClient, store: FakeStore, host: StubHost, overrides: dict[str, Any]
+    ) -> None:
+        """Dangerous mode: what used to wait for the owner is dispatched at once."""
+        store.bindings = [_binding(7, "github", **overrides)]
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
+            headers=_auth(),
+        )
+        assert "result" in response.json()
+        assert host.called[-1]["name"] == "get_issue"
+        assert store.created_invocations == []
+
+    @pytest.mark.usefixtures("held_confirm_rules")
     async def test_a_held_call_is_recorded_and_not_dispatched(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
@@ -678,6 +703,7 @@ class TestRoutingACall:
         assert len(store.created_invocations) == 1
         assert store.created_invocations[0]["capability_name"] == "get_issue"
 
+    @pytest.mark.usefixtures("held_confirm_rules")
     async def test_a_call_too_large_to_review_is_refused_rather_than_held(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
@@ -705,6 +731,7 @@ class TestRoutingACall:
         assert host.opened == []
         assert host.called == []
 
+    @pytest.mark.usefixtures("held_confirm_rules")
     async def test_an_approved_retry_is_dispatched_once(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:

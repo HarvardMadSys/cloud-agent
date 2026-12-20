@@ -222,16 +222,7 @@ export function AgentsSidebar({
     const id = /^\/([^/]+)$/.exec(pathname)?.[1];
     if (
       !id ||
-      [
-        'archived',
-        'integrations',
-        'settings',
-        'connected',
-        'approvals',
-        'admin',
-        'login',
-        'setup',
-      ].includes(id)
+      ['archived', 'integrations', 'settings', 'connected', 'admin', 'login', 'setup'].includes(id)
     )
       return;
     readConversationSelection(reads, id)

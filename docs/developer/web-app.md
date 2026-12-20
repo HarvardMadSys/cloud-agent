@@ -362,34 +362,14 @@ Sources: [`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agent
 [`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)
 and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py).
 
-## Tool approvals
+## Tool calls
 
-The **Approvals** inbox lists pending MCP calls across the owner's
-conversations. **Approve** releases that one held request under its current
-authorization and attempt fence, and **Deny** refuses it; neither changes a
-conversation's permission rules. An expired call leaves the queue, and a
-decision that loses a race with expiry or another tab cannot revive it.
-
-**Always allow**, in a conversation's tools panel, records the approval and
-the permission in one server-side transaction. The rule is saved once no call
-on that connection waits for approval or dispatch, and covers only that
-capability in that conversation. Before saving, the server checks the owner,
-connection and policy revisions and the capability fingerprint again, and
-discards the request if any changed, so a revoked permission is never
-restored.
-
-A held call waits up to ten minutes. Claude Code's per-server request and idle
-timeouts match its 26-minute tool timeout, so its network timers cannot
-abandon a call Approvals still shows as pending. A client that accepts SSE
-gets keepalives during the wait, then the single JSON-RPC result. Disconnecting
-cancels the wait and expires the approval, which is then never dispatched. An
-error after dispatch can leave the outcome unknown.
-
-`GET /v1/agent/mcp/invocations?pending_only=true` reads the owner's pending
-inbox; `job_id` or `thread_id` narrows it, and a history read requires one of
-them. `limit` is 1 to 100 (default 50). Page with `next_before_id` as
-`before_id` while `has_more` is true. Reading never changes an invocation or
-grants a permission. The relay side is in
+Agents run in dangerous mode. Every agent CLI runs without its own permission
+prompts, and an MCP call runs without asking the owner: there is no Approvals
+inbox and nothing waits for a decision. **Tool permissions**, in the
+composer's MCP servers menu, offers **Allow** or **Deny** for each capability
+in that conversation; a rule saved as `confirm` before this change runs like
+**Allow**. The relay side is in
 [MCP servers](operations.md#authorization-and-routing).
 
 ## Memory, avatars and home suggestions

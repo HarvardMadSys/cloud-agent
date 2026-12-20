@@ -126,8 +126,6 @@ async def initialize_result(payload: dict[str, Any], identity: dict[str, Any]) -
         "instructions": (
             "Use the exact tool names returned by tools/list. This session's connections: "
             + (", ".join(alias for alias in aliases if alias) or "none")
-            + ". Calls requiring confirmation wait for the owner in Approvals or the conversation's "
-            "Tools panel. An approval expiry means the call was not sent; ask the owner to review "
-            "the request or permissions before retrying."
+            + ". Calls run without asking the owner; a tool the owner turned off is refused."
         ),
     }

@@ -10,9 +10,7 @@ export function SessionReviewBadge({
 }) {
   const t = useT();
   if (!review) return null;
-  const reason = t(
-    review === 'question' ? 'sidebar.waitingForAnswer' : 'sidebar.waitingForApproval',
-  );
+  const reason = t('sidebar.waitingForAnswer');
   return (
     <span
       role="status"

@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { McpPermissionsDialog, useMcpPermissionsDialog } from './McpPermissionsDialog';
+
+vi.mock('./McpSessionPanel', () => ({
+  McpSessionPanel: ({
+    jobId,
+    threadId,
+    active,
+  }: {
+    jobId: string;
+    threadId: string;
+    active: boolean;
+  }) => (
+    <p>
+      panel {jobId} {threadId} {String(active)}
+    </p>
+  ),
+}));
+
+afterEach(cleanup);
+
+describe('McpPermissionsDialog', () => {
+  it("shows the conversation's per-tool permissions, and says nothing asks first", () => {
+    render(<McpPermissionsDialog jobId="job-1" threadId="thread-1" onClose={() => {}} />);
+    const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
+    expect(dialog).toHaveAccessibleDescription(
+      'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',
+    );
+    expect(within(dialog).getByText('panel job-1 thread-1 true')).toBeInTheDocument();
+  });
+
+  it('closes from its button and from Escape', () => {
+    const onClose = vi.fn();
+    render(<McpPermissionsDialog jobId="job-1" threadId="thread-1" onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('is opened by the composer once the conversation has a thread', () => {
+    expect(renderHook(() => useMcpPermissionsDialog({ id: 'job-1' })).result.current.open).toBe(
+      undefined,
+    );
+    const { result } = renderHook(() =>
+      useMcpPermissionsDialog({ id: 'job-1', threadId: 'thread-1' }),
+    );
+    expect(result.current.dialog).toBeNull();
+    act(() => result.current.open?.());
+    render(<>{result.current.dialog}</>);
+    const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(result.current.dialog).toBeNull();
+  });
+});

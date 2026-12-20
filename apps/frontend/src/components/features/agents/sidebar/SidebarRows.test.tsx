@@ -106,55 +106,55 @@ describe('conversation status in sidebar rows', () => {
 });
 
 describe('sessions waiting for human review', () => {
-  it.each([
-    ['question', 'Waiting for your answer'],
-    ['approval', 'Waiting for your tool approval'],
-  ] as const)('keeps a selected %s marker visible after opening the session', (review, reason) => {
-    mocks.review.mockReturnValue(review);
-    const row = {
-      key: 'conversation-1',
-      job: {
-        ...JOB,
-        state: 'running' as const,
-        conversationState: 'running' as const,
-        threadId: 'thread-1',
-        currentAttemptId: 5,
-      },
-      jobIds: [JOB.id],
-      archived: false,
-      lastActivityAt: null,
-    };
-    const onRead = vi.fn();
-    const props = {
-      row,
-      activeKey: row.key,
-      isUnread: () => true,
-      onRead,
-      archiving: null,
-      pinning: null,
-      deleting: null,
-      onArchive: vi.fn(),
-      onSetPinned: vi.fn(),
-      onDelete: vi.fn(),
-    };
-    const { rerender } = render(<TaskRow {...props} />);
-    const marker = screen.getByRole('status', { name: reason });
-    expect(marker).toBeVisible();
-    expect(marker).toHaveTextContent('Needs review');
-    expect(marker).toHaveAttribute('title', reason);
-    expect(screen.getByRole('link', { name: JOB.title })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
+  it.each([['question', 'Waiting for your answer']] as const)(
+    'keeps a selected %s marker visible after opening the session',
+    (review, reason) => {
+      mocks.review.mockReturnValue(review);
+      const row = {
+        key: 'conversation-1',
+        job: {
+          ...JOB,
+          state: 'running' as const,
+          conversationState: 'running' as const,
+          threadId: 'thread-1',
+          currentAttemptId: 5,
+        },
+        jobIds: [JOB.id],
+        archived: false,
+        lastActivityAt: null,
+      };
+      const onRead = vi.fn();
+      const props = {
+        row,
+        activeKey: row.key,
+        isUnread: () => true,
+        onRead,
+        archiving: null,
+        pinning: null,
+        deleting: null,
+        onArchive: vi.fn(),
+        onSetPinned: vi.fn(),
+        onDelete: vi.fn(),
+      };
+      const { rerender } = render(<TaskRow {...props} />);
+      const marker = screen.getByRole('status', { name: reason });
+      expect(marker).toBeVisible();
+      expect(marker).toHaveTextContent('Needs review');
+      expect(marker).toHaveAttribute('title', reason);
+      expect(screen.getByRole('link', { name: JOB.title })).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('link', { name: JOB.title }));
-    expect(onRead).toHaveBeenCalledWith(row);
-    rerender(<TaskRow {...props} isUnread={() => false} />);
-    expect(screen.getByRole('status', { name: reason })).toBeVisible();
+      fireEvent.click(screen.getByRole('link', { name: JOB.title }));
+      expect(onRead).toHaveBeenCalledWith(row);
+      rerender(<TaskRow {...props} isUnread={() => false} />);
+      expect(screen.getByRole('status', { name: reason })).toBeVisible();
 
-    mocks.review.mockReturnValue(null);
-    rerender(<TaskRow {...props} isUnread={() => false} />);
-    expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Running')).toHaveClass('animate-spin');
-  });
+      mocks.review.mockReturnValue(null);
+      rerender(<TaskRow {...props} isUnread={() => false} />);
+      expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Running')).toHaveClass('animate-spin');
+    },
+  );
 });
 
 describe('conversation links', () => {

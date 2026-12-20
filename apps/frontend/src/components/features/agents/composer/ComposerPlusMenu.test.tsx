@@ -146,4 +146,27 @@ describe('ComposerPlusMenu', () => {
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(screen.getByRole('button', { name: 'Add to message' })).toHaveFocus();
   });
+
+  it('offers per-tool permissions from the MCP panel only when the conversation wires them', () => {
+    const mcp = {
+      choices: [],
+      loading: false,
+      error: null,
+      count: 0,
+      reload: vi.fn(),
+      toggle: vi.fn(),
+    };
+    const view = renderMenu({ mcp });
+    fireEvent.click(within(open()).getByRole('menuitem', { name: 'MCP servers' }));
+    expect(screen.queryByRole('button', { name: 'Tool permissions' })).not.toBeInTheDocument();
+    view.unmount();
+
+    const onMcpPermissions = vi.fn();
+    renderMenu({ mcp, onMcpPermissions });
+    fireEvent.click(within(open()).getByRole('menuitem', { name: 'MCP servers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool permissions' }));
+    expect(onMcpPermissions).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
 });

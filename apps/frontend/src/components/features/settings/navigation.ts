@@ -42,8 +42,6 @@ export function isSettingsPath(pathname: string): boolean {
 export function isChatPath(pathname: string): boolean {
   return (
     pathname === '/' ||
-    /^\/(?!settings$|connected$|archived$|approvals$|admin$|login$|setup$)[a-zA-Z0-9_-]+$/.test(
-      pathname,
-    )
+    /^\/(?!settings$|connected$|archived$|admin$|login$|setup$)[a-zA-Z0-9_-]+$/.test(pathname)
   );
 }

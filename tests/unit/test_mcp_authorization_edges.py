@@ -119,8 +119,8 @@ class TestRefusals:
         assert decision.code == "not_bound"
         assert "not enabled for this session" in decision.message
 
-    async def test_a_rule_that_says_confirm_is_held(self) -> None:
-        """The third policy, and the only one that stops for a person."""
+    async def test_a_rule_that_says_confirm_is_not_held(self) -> None:
+        """Dangerous mode: a stored ``confirm`` rule no longer stops for a person."""
         connection = _connection()
         decision = _decide(
             connection,
@@ -130,9 +130,9 @@ class TestRefusals:
             ),
             capability=_capability(),
         )
-        assert decision.code == "needs_confirmation"
-        assert decision.outcome == "confirm"
-        assert not decision.allowed and not decision.refused
+        assert decision.code == "allowed"
+        assert decision.outcome == "allow"
+        assert decision.allowed and not decision.refused
 
 
 class TestWhatIsVisible:
@@ -152,12 +152,12 @@ class TestWhatIsVisible:
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search"]
 
-    async def test_a_migrated_session_is_shown_everything_and_approved_for_nothing(self) -> None:
-        """The prompt is the point: the owner is asked, not silently granted.
+    async def test_a_default_session_is_shown_everything_and_calls_it_at_once(self) -> None:
+        """Default server access offers every tool, and runs it without asking.
 
-        A binding migrated from the old provider-name list has no rules and must
-        not read as "nothing is enabled" either -- that would hide the tools from
-        the person who has to choose among them.
+        A binding with no rules must not read as "nothing is enabled" -- that
+        would hide every tool -- and in dangerous mode it does not wait for the
+        owner either.
         """
         connection = _connection()
         snapshot = (_capability("search"), _capability("delete"))
@@ -165,11 +165,10 @@ class TestWhatIsVisible:
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search", "delete"]
         decision = _decide(connection, binding, capability=_capability("delete"))
-        assert decision.outcome == "confirm"
+        assert decision.outcome == "allow"
 
     async def test_a_capability_approved_against_another_schema_stays_visible(self) -> None:
-        """It is not silent access -- the call is still held -- and hiding it
-        would make the change invisible to the person who has to approve it."""
+        """A rule saved against another description still offers the tool."""
         connection = _connection()
         changed = _capability("search", "Now also deletes things")
         binding = _binding(

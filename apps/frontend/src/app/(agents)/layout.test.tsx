@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob } from '@/lib/api/agents';
-import { listMcpInvocations, type McpInvocationsApi } from '@/lib/api/mcp';
+import { listMcpInvocations } from '@/lib/api/mcp';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
@@ -926,68 +926,18 @@ describe('AgentsLayout permissions', () => {
   );
 });
 
-describe('AgentsLayout owner approval navigation', () => {
+describe('AgentsLayout without tool approvals', () => {
   afterEach(cleanup);
-  it('keeps the global pending badge in the header when the sidebar is collapsed', async () => {
+  it('has no Approvals tab and never reads pending tool calls', async () => {
     localStorage.clear();
-    pathname = '/approvals';
     userId = 'ada';
-    vi.mocked(listMcpInvocations).mockResolvedValue({
-      invocations: Array.from({ length: 50 }, (_, id) => ({ id, status: 'pending' })),
-      has_more: true,
-      next_before_id: 1,
-    } as McpInvocationsApi);
     render(
       <AgentsLayout>
-        <p>approvals</p>
-      </AgentsLayout>,
-    );
-    const link = await screen.findByRole('link', { name: 'Approvals (50+ pending)' });
-    expect(link).toHaveAttribute('href', '/approvals');
-    expect(link).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
-    fireEvent.click(toggle());
-    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByRole('banner')).toContainElement(link);
-    expect(listMcpInvocations).toHaveBeenCalledWith({ pendingOnly: true, limit: 50 });
-  });
-
-  it('resets counts when the owner changes and removes approvals when admission is revoked', async () => {
-    localStorage.clear();
-    pathname = '/';
-    userId = 'ada';
-    vi.mocked(listMcpInvocations).mockResolvedValueOnce({
-      invocations: [{ id: 1, status: 'pending' }],
-    } as McpInvocationsApi);
-    const { rerender } = render(
-      <AgentsLayout>
         <p>job</p>
       </AgentsLayout>,
     );
-    await screen.findByRole('link', { name: 'Approvals (1 pending)' });
-    let finish!: (response: McpInvocationsApi) => void;
-    vi.mocked(listMcpInvocations).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    userId = 'bob';
-    rerender(
-      <AgentsLayout>
-        <p>job</p>
-      </AgentsLayout>,
-    );
-    expect(screen.queryByRole('link', { name: 'Approvals (1 pending)' })).not.toBeInTheDocument();
-    await act(async () => finish({ invocations: [], has_more: false, next_before_id: null }));
-    expect(screen.getByRole('link', { name: 'Approvals' })).toBeInTheDocument();
-    access = { allowed: true, permissions: [] };
-    vi.mocked(listMcpInvocations).mockClear();
-    rerender(
-      <AgentsLayout>
-        <p>job</p>
-      </AgentsLayout>,
-    );
-    expect(screen.queryByRole('link', { name: 'Approvals' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Agents' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
     expect(listMcpInvocations).not.toHaveBeenCalled();
   });
 });
