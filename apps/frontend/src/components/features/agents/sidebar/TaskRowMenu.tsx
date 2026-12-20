@@ -23,7 +23,7 @@ function subscribeCompactRows(onChange: () => void) {
   query.addEventListener('change', onChange);
   return () => query.removeEventListener('change', onChange);
 }
-function compactRows(): boolean {
+export function compactRows(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_ROWS).matches;
 }
 

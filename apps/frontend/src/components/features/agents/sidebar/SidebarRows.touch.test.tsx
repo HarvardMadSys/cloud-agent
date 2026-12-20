@@ -200,6 +200,18 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(props.onRead).toHaveBeenCalledTimes(1);
   });
 
+  it('forget a press once it ends, so a later click with no pointerdown is a click', () => {
+    vi.useFakeTimers();
+    const props = actions();
+    render(<TaskRow row={ROW} {...props} />);
+    fireEvent.pointerDown(link(), { pointerType: 'touch', isPrimary: true });
+    act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+    fireEvent.pointerUp(link(), { pointerType: 'touch', isPrimary: true });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(fireEvent.click(link(), { detail: 1 })).toBe(true);
+    expect(props.onRead).toHaveBeenCalledTimes(1);
+  });
+
   it('do not open while the row is archiving or pinning', () => {
     vi.useFakeTimers();
     render(<TaskRow row={ROW} {...actions()} archiving={ROW.key} />);
@@ -226,5 +238,22 @@ describe('row actions with a mouse on a wide screen', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(fireEvent.contextMenu(link())).toBe(true);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('leave a touch or pen press to the browser too: the menu has no Pin or Archive', () => {
+    vi.useFakeTimers();
+    const props = actions();
+    render(<TaskRow row={ROW} {...props} />);
+    for (const pointerType of ['touch', 'pen']) {
+      fireEvent.pointerDown(link(), { pointerType, isPrimary: true });
+      act(() => vi.advanceTimersByTime(LONG_PRESS_MS * 2));
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(fireEvent.touchEnd(link())).toBe(true);
+      fireEvent.pointerUp(link(), { pointerType, isPrimary: true });
+      expect(fireEvent.click(link(), { detail: 1 })).toBe(true);
+      expect(fireEvent.contextMenu(link())).toBe(true);
+    }
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(props.onRead).toHaveBeenCalledTimes(2);
   });
 });
