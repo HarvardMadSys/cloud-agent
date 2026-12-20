@@ -3,7 +3,8 @@
 - **Date**: 2026-12-20.
 - **Status**: accepted. Wave A is in progress.
 - **Builds on**: [Restructuring the code](2026-11-28-code-restructure-plan.md),
-  whose phase 4 this plan includes and whose move rules it follows;
+  whose phase 4 this plan includes (4a is A2, 4b is A3 and A8, 4c is D9) and
+  whose move rules it follows;
   [AGENTS.md](../../../AGENTS.md) §3 and §4.
 
 ## Decision
@@ -11,7 +12,7 @@
 `apps/frontend` works and is well tested, but parts of it are hard to read.
 Logic is copied between files, a few components hold most of a page in one
 function, and some shared code sits inside the feature or route that first
-needed it. This plan cleans that up in about 45 small pull requests, in four
+needed it. This plan cleans that up in about 50 small pull requests, in four
 waves:
 
 - Wave A is housekeeping.
@@ -34,9 +35,12 @@ Nothing a user sees or the backend receives changes.
   - a move and a split are separate pull requests;
   - route folders under `src/app/` stay where they are.
 - Ratchet entries only go down. Each pull request lowers or removes the entries
-  for the files it shrinks, and new files stay within complexity 15 and 800
-  lines. Where a test mocks a module by path, the mocked export stays in that
-  module.
+  for the files it shrinks. A new file stays within complexity 15 and 800
+  lines, with one exception: a function over 15 that moves to a new file takes
+  its complexity entry with it, at the same value, as phase 4b of the
+  restructure plan allows ("the ratchet entries move with the code and none
+  rises"). The pull request that splits it follows separately. Where a test
+  mocks a module by path, the mocked export stays in that module.
 - Each pull request passes `make check` and `make ci-frontend`, and gets an
   agent review before it merges.
 
@@ -56,7 +60,8 @@ Measured on `dev` at 93bd93a5 with ESLint's `complexity` and `max-lines` rules.
     entries are tight, while the backend's size test does.
 - **Copies of the same code:**
   - The running/queued and done/needs_review state checks are written inline
-    17 times, beside two identical named functions in `conversationJob.ts`.
+    about 25 times, beside two identical named functions in
+    `conversationJob.ts`.
   - The "is this a plain object" helper has 4 copies, and `asText` has two
     meanings in the same feature.
   - A mounted-ref effect has 9 copies, a ticking-clock hook 3, and an
@@ -66,19 +71,22 @@ Measured on `dev` at 93bd93a5 with ESLint's `complexity` and `max-lines` rules.
   - The admin pages repeat their access-denied check (3 copies and 7 inline
     checks), the "admin access required" block (5 copies) and cursor
     pagination (3 copies).
-  - `presentTurnResources.ts` keeps a private copy of `formatDuration`.
+  - `presentTurnResources.ts` exports and tests `formatSpan`, `rounded` and
+    `trim`, which repeat `formatDuration`, `rounded` and `trim` in
+    `lib/metricFormat.ts`.
 - **Structure:**
   - One import cycle (`ChatMessages` and `ThreadTurn`).
   - Six re-exports that give one symbol two import paths.
   - The admin kit sits in the `runs` route.
   - `useAgentJobs.ts` still holds `useWorkspaceFiles`.
   - `agents/` and `settings/` import from each other.
-  - Each dictionary holds about 500 lines of keys inline instead of in area
-    files.
+  - Each dictionary holds about 900 keys (about 1,000 lines) inline instead of
+    in area files.
 - **Dead code.** Seven props that no caller passes, and exports that nothing
   imports.
-- **Types.** There is no `any`. 18 of the 58 non-null assertions exist because
-  `EnvironmentConfig.id` is nullable even for a saved environment.
+- **Types.** There is no `any`. There are 67 non-null assertions. 18 of them
+  exist because `EnvironmentConfig.id` is nullable even for a saved
+  environment.
 
 ## The pull requests
 
@@ -94,8 +102,10 @@ Sizes are lines touched. Moved lines are reviewable with
 | A2 | Move the admin kit `admin/runs/shared.tsx` to `admin/shared.tsx` (restructure plan, phase 4a) | 23 importers |
 | A3 | Move `useWorkspaceFiles` out of `useAgentJobs.ts` into `workspace/` (part of phase 4b) | ~285 moved |
 | A4 | One import path per symbol: delete the six forwarding re-exports | ~30 |
-| A5 | Break the `ChatMessages`–`ThreadTurn` cycle: the message bubbles go to `conversation/MessageBubbles.tsx`, and `GoalIcon` goes to `goal/` | ~200 moved |
+| A5 | Break the `ChatMessages`–`ThreadTurn` cycle: the message bubbles go to `conversation/MessageBubbles.tsx` | ~160 moved |
 | A6 | Remove the props no caller passes, and the `export` on symbols nothing imports | ~150 |
+| A7 | `GoalIcon` leaves the composer's plus menu for `goal/GoalIcon.tsx`, beside its other users | ~40 moved |
+| A8 | Rename what remains of `useAgentJobs.ts`, which after A3 holds only `useAgentJob`, to `useAgentJob.ts` (the rest of phase 4b) | 18 importers |
 
 ### Wave B: one copy of each shared helper
 
@@ -106,7 +116,7 @@ Sizes are lines touched. Moved lines are reviewable with
 | B3 | `useMountedRef`, `useNow`, `isFreshEscape`, `withGoalCommand` and `mcpBlockedReason` | ~150 |
 | B4 | `lib/api/request.ts` with `getJson`, `jsonRequest`, `expectOk` and an error reader that keeps extra fields | ~250 |
 | B5 | The admin access kit: one `accessDenied`, `AdminRequired({ message })` and `RetryAlert`, with identical markup | ~150 |
-| B6 | `presentTurnResources.ts` uses `lib/metricFormat` | ~40 |
+| B6 | `presentTurnResources.ts` uses `formatDuration`, `rounded` and `trim` from `lib/metricFormat`, and `formatSpan`'s test cases move to `metricFormat.test.ts`, which has no `formatDuration` case | ~60 |
 | B7 | `useCursorPages` for the three admin pagination blocks | ~200 |
 | B8 | A `SavedEnvironment` type with a non-null id | ~80 |
 
@@ -120,7 +130,8 @@ subcomponents, keeping the order of checks and effects.
 | C1 | `trajectory/trajectorySteps.ts` | Step builders, post-passes and one handler per event type |
 | C2 | `conversation/activityOverview.ts` | One function per branch |
 | C3 | `adapt/events.ts` | One row builder per event type |
-| C4 | `RunDetails.tsx`, `ToolStepDetails.tsx` | A pure `runFacts` and one component per tab |
+| C4a | `trajectory/RunDetails.tsx` | A pure `runFacts` and one component per tab |
+| C4b | `trajectory/ToolStepDetails.tsx` | A timing-rows component and one component per tab |
 | C5 | `conversation/SideChat.tsx` | Draft and send hooks; composer and notices components |
 | C6 | `JobDetail.tsx` | Follow-up, activity-window and subagent hooks; overlay and main-pane components |
 | C7 | `composer/TaskComposer.tsx` | Repository and branch hooks, a request builder, subcomponents |
@@ -129,7 +140,7 @@ subcomponents, keeping the order of checks and effects.
 | C10 | `workspace/WorkspaceFiles.tsx` | File icons and the tree in their own files |
 | C11 | `trajectory/TrajectoryView.tsx` | `ExecutionOverview` in its own file |
 | C12 | `admin/hosts/capacity.ts` | Retained-sandbox and chart sections in their own modules |
-| C13 | `admin/hosts/sandboxCapacity.ts` | Break up `summarizeSandboxes` |
+| C13 | `admin/hosts/sandboxCapacity.ts` (created by C12) | Break up `summarizeSandboxes`, whose complexity entry C12 moves there |
 | C14 | `admin/measurements/present.ts` | Selection and URL state in `selection.ts` |
 | C15 | `admin/measurements/page.tsx` | `useAdminRead` and each panel in its own file |
 | C16 | `admin/hosts/page.tsx` | Cells, row, table head and placement control in their own files |
@@ -146,17 +157,26 @@ subcomponents, keeping the order of checks and effects.
 
 ### Wave D: shared code where its users are
 
+One move per pull request. Together, D3 to D7 remove the imports between
+`agents/` and `settings/` that go through generic pieces. Imports for features
+that belong to both stay.
+
 | # | Pull request |
 |---|---|
 | D1 | `IntegrationsView.tsx` moves to `settings/` |
 | D2 | `features/team/` is renamed `features/people/`, so it does not read like `teams/` |
-| D3 | `PaneResizer` and `useResizablePane` move to `components/ui`. `relativeTime`, the keyboard-shortcut preferences and the settings icons move to shared modules, which ends the two-way imports between `agents/` and `settings/` |
-| D4 | One store factory for the account preferences |
+| D3 | `PaneResizer` moves from `features/agents/` to `components/ui` |
+| D4 | `useResizablePane` moves from `features/agents/` to `components/ui` |
+| D5 | `relativeTime` leaves `settings/usagePresent.ts` for a shared module (a split) |
+| D6 | The keyboard-shortcut preferences move from `settings/` to a shared module |
+| D7 | `settings/icons.tsx` moves to a shared module |
+| D8 | One store factory for the account preferences |
+| D9 | The model-connection modules of `features/settings/` move into `settings/models/` (phase 4c), with the two links in `web-app.md` and its zh_CN catalog |
 
 ## Order
 
 - A1 merges first, because most later pull requests edit
-  `eslint-ratchet.json`. A4 follows A3, and A5 follows A4.
+  `eslint-ratchet.json`. A4 follows A3. A5, A7 and A8 follow A4.
 - In Wave B, B3 follows B1, and B7 follows A2 and B5.
 - In Wave C:
   - C13, C16 and C17 follow C12; C19 follows C18.
