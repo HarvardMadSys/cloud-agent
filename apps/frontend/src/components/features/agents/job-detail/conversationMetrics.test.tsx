@@ -21,8 +21,8 @@ vi.mock('@/lib/api/agents', () => ({
   getAgentTrajectoryTimings: vi.fn(),
 }));
 
-function step(key: string, diagnostic = false): TrajectoryStep {
-  return { key, diagnostic } as TrajectoryStep;
+function step(key: string, diagnostic = false, jobId?: string): TrajectoryStep {
+  return { key, diagnostic, ...(jobId ? { jobId } : {}) } as TrajectoryStep;
 }
 
 /** Three execution steps and one runtime record, which the trajectory does not list. */
@@ -68,8 +68,8 @@ describe('useStepCount', () => {
     live: boolean;
     built?: TrajectoryStep[] | null;
   }) {
-    const count = useStepCount(getSteps, live, built);
-    return <p>{count === null ? 'not counted' : `${count} steps`}</p>;
+    const tally = useStepCount(getSteps, live, built);
+    return <p>{tally === null ? 'not counted' : `${tally.count} steps`}</p>;
   }
 
   async function tick(ms = 0) {
@@ -224,6 +224,34 @@ describe('ConversationMetricsProvider', () => {
       screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
     ).toHaveTextContent('3m 44s');
     expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes the elapsed time as a floor while the steps hold a turn that is not loaded', async () => {
+    // The page loaded the newest turn's row; the events, and so the steps,
+    // cover the whole conversation.
+    const older = turn('job-1', 1, 100_000);
+    const newest = turn('job-2', 2, 124_000);
+    const steps = [step('a', false, 'job-1'), step('b', false, 'job-2'), step('c', false, 'job-2')];
+    vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(new Error('offline'));
+    const view = (jobs: AgentJobApi[]) => (
+      <ConversationMetricsProvider job={SETTLED} jobs={jobs} getSteps={() => steps}>
+        <Line />
+        <TrajectoryTimeBreakdown jobs={jobs} />
+      </ConversationMetricsProvider>
+    );
+
+    const { rerender } = render(view([newest]));
+
+    expect(await screen.findByText('≥ 2m 4s | 3')).toBeInTheDocument();
+    const recorded = () =>
+      screen.getByText('Recorded execution').parentElement!.querySelector('dd');
+    expect(recorded()).toHaveTextContent('≥ 2m 4s');
+    expect(screen.getByText(/≥ marks a partial total/)).toBeInTheDocument();
+
+    // Loading the older turn makes the sum whole.
+    rerender(view([older, newest]));
+    expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
+    expect(recorded()).toHaveTextContent(/^3m 44s$/);
   });
 
   it('marks the elapsed time as a floor while a turn has none yet', async () => {

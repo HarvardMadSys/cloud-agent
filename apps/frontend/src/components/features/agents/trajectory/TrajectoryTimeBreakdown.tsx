@@ -14,6 +14,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const shared = conversation?.jobs === jobs ? conversation : null;
   const own = useAttemptTimings(shared ? NO_JOBS : jobs);
   const attempts = shared ? shared.attempts : own;
+  const partial = shared?.partial ?? false;
   const complete = attempts.filter((attempt) => attempt.otherMs !== null).length;
   const approximate = attempts.some((attempt) => attempt.approximate);
 
@@ -33,17 +34,17 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             {[
               {
                 label: t('trajectory.time.execution'),
-                value: attemptTotal(attempts, 'durationMs'),
+                value: attemptTotal(attempts, 'durationMs', partial),
                 tone: '',
               },
               {
                 label: t('trajectory.time.tools'),
-                value: attemptTotal(attempts, 'toolsMs'),
+                value: attemptTotal(attempts, 'toolsMs', partial),
                 tone: 'text-amber-600 dark:text-amber-400',
               },
               {
                 label: t('trajectory.time.other'),
-                value: attemptTotal(attempts, 'otherMs'),
+                value: attemptTotal(attempts, 'otherMs', partial),
                 tone: 'text-violet-600 dark:text-violet-400',
               },
             ].map(({ label, value, tone }) => (
@@ -60,7 +61,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
           <p className="mt-2 text-[10px] leading-relaxed text-muted">
             {t('trajectory.time.note')}
             {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
-            {complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
+            {partial || complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
           </p>
           {attempts.length > 1 ? (
             <details className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">

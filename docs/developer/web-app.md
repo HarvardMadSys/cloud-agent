@@ -387,9 +387,9 @@ function, and two numbers that measure different things say which they are:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST …/trajectory/timing`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended. A turn's footer shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
 | Active time | Timing Stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
-| Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
+| Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token Stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
 | Estimated tokens | Token Stats in Context, **Estimated**, and the Context Browser | Stored text priced from its characters, always written with `≈`. |

@@ -945,12 +945,14 @@ msgstr "输入框下方的一行，以及 Trajectory 中的 **Recorded execution
 #: ../developer/web-app.md
 msgid ""
 "Each attempt's start to its end, summed by `attemptTotal` over `POST "
-"…/trajectory/timing`. It covers the turns the page has loaded, and starts"
-" with `≥` while an attempt has not ended. A turn's footer shows its own "
-"attempt's part."
+"/v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has "
+"loaded, and starts with `≥` while an attempt has not ended or while the "
+"steps include a turn the page has not loaded. A turn's footer shows its "
+"own attempt's part."
 msgstr ""
-"每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST …/trajectory/timing` "
-"求和。只包括页面已加载的轮次；有尝试尚未结束时，前面带 `≥`。每轮的页脚显示它自己那次尝试的部分。"
+"每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-"
+"telemetry` 求和。只包括页面已加载的轮次；有尝试尚未结束时，或步骤中包含页面尚未加载的轮次时，前面带 "
+"`≥`。每轮的页脚显示它自己那次尝试的部分。"
 
 #: ../developer/web-app.md
 msgid "Active time"
@@ -977,10 +979,11 @@ msgstr "输入框下方的一行，以及 Trajectory 中的步骤数"
 #: ../developer/web-app.md
 msgid ""
 "`executionSteps` of the trajectory's projection: every step but the "
-"runtime records. The Trajectory overview's lanes count steps per lane, "
-"from every agent; they are not model requests."
+"runtime records, from every turn, loaded or not. The Trajectory "
+"overview's lanes count steps per lane, from every agent; they are not "
+"model requests."
 msgstr ""
-"轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤。Trajectory "
+"轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤，涵盖每一轮，无论页面是否已加载。Trajectory "
 "概览中每一行的数字是这一行的步骤数，包括所有 agent，并不是模型请求数。"
 
 #: ../developer/web-app.md

@@ -154,12 +154,14 @@ function attemptTimings(
 /**
  * One column of the attempts' timing summed, as the trajectory's time breakdown
  * writes it: "≥ " when some attempt has no value (a running one, or one whose
- * timing could not be read), "≈ " when a tool window came from message timing,
- * and a dash when none has a value.
+ * timing could not be read) or when the attempts are `partial` (they leave out
+ * turns the page has not loaded), "≈ " when a tool window came from message
+ * timing, and a dash when none has a value.
  */
 export function attemptTotal(
   attempts: AttemptTiming[],
   field: 'durationMs' | 'toolsMs' | 'otherMs',
+  partial = false,
 ): string {
   const values = attempts.flatMap((attempt) => (attempt[field] === null ? [] : [attempt[field]]));
   if (values.length === 0 || (field === 'otherMs' && values.length !== attempts.length)) return '—';
@@ -167,7 +169,8 @@ export function attemptTotal(
   const approximate =
     field !== 'durationMs' &&
     attempts.some((attempt) => attempt[field] !== null && attempt.approximate);
-  return `${values.length === attempts.length ? '' : '≥ '}${approximate ? '≈ ' : ''}${duration}`;
+  const floor = partial || values.length !== attempts.length;
+  return `${floor ? '≥ ' : ''}${approximate ? '≈ ' : ''}${duration}`;
 }
 
 /**
