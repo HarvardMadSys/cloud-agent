@@ -194,6 +194,42 @@ function hostKeyWarning(
   return `None of the verified host keys on ${key.name} is for ${machine}. ${fix}`;
 }
 
+/**
+ * The key setup signs in with: a pending request's own, so resuming it stays
+ * the same request, else the one key every machine signs in with.
+ */
+function setupKeyView(
+  resumeKey: string | null,
+  oneKey: ComputeConnection | undefined,
+  saved: ComputeConnection[],
+  provider: ComputeProvider | undefined,
+) {
+  if (resumeKey !== null) {
+    const shown = saved.find((connection) => connection.id === resumeKey);
+    return {
+      resumed: resumeKey,
+      choice: resumeKey,
+      shown,
+      keyName: shown?.name ?? 'The key the pending setup started with',
+      addingKey: false,
+    };
+  }
+  const choice = keyChoice(oneKey, provider);
+  return {
+    resumed: null,
+    choice,
+    shown: oneKey,
+    keyName: oneKey?.name ?? null,
+    addingKey: choice === NEW_CREDENTIAL,
+  };
+}
+
+/** The key a pending setup started with, verified again if it has lost that since. */
+async function resumeWith(id: string, key: ComputeConnection | undefined): Promise<string> {
+  if (key && key.status !== 'verified') await validateComputeConnection(id);
+  return id;
+}
+
 /** The one key Settings names, or else the key this form added and named, as saved. */
 function namedKey(
   oneKeyId: string | null,
@@ -308,6 +344,9 @@ function AutomaticComputeSetup({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // The key a pending request started with: resuming it keeps that key, so it
+  // stays the same request; only a new setup takes the one key named now.
+  const [resumeKey, setResumeKey] = useState<string | null>(null);
   const intent = useRef<{ signature: string; requestId: string } | null>(null);
 
   useEffect(() => {
@@ -343,6 +382,7 @@ function AutomaticComputeSetup({
           if (requestId) {
             intent.current = { signature: setupSignature(parameters), requestId };
             setPending(true);
+            setResumeKey(parameters.control.connection_id || null);
           }
         } else if (address) {
           setControl((current) => ({ ...current, address }));
@@ -357,8 +397,9 @@ function AutomaticComputeSetup({
 
   // Setup signs in with the one SSH key every machine does; none is chosen here.
   const oneKey = namedKey(oneKeyId, sshConnections, added);
-  const choice = keyChoice(oneKey, sshProvider);
-  const keyWarning = hostKeyWarning(oneKey, control.address.trim(), Number(control.port));
+  const view = setupKeyView(pending ? resumeKey : null, oneKey, sshConnections, sshProvider);
+  const choice = view.choice;
+  const keyWarning = hostKeyWarning(view.shown, control.address.trim(), Number(control.port));
 
   // A new key is saved, verified and named as the one key before the setup is
   // sent, so a retry sends the same key and no private key stays in the form.
@@ -394,7 +435,9 @@ function AutomaticComputeSetup({
     onBusy(true);
     setError(null);
     try {
-      const connectionId = await setupKey();
+      const connectionId = view.resumed
+        ? await resumeWith(view.resumed, view.shown)
+        : await setupKey();
       const parameters = {
         control: {
           connection_id: connectionId,
@@ -419,10 +462,12 @@ function AutomaticComputeSetup({
         });
       }
       setPending(true);
+      setResumeKey(connectionId);
       await createAutomaticComputeSetup({ ...parameters, request_id: intent.current.requestId });
       saveSetupIntent(null);
       intent.current = null;
       setPending(false);
+      setResumeKey(null);
       onSaved();
     } catch (reason) {
       setError(getErrorMessage(reason));
@@ -455,8 +500,8 @@ function AutomaticComputeSetup({
         <ThisNodeFields
           control={control}
           onChange={setControl}
-          keyName={oneKey?.name ?? null}
-          addingKey={choice === NEW_CREDENTIAL}
+          keyName={view.keyName}
+          addingKey={view.addingKey}
           keyWarning={keyWarning}
           sshProvider={sshProvider}
           newKey={newKey}
@@ -532,6 +577,7 @@ function AutomaticComputeSetup({
             onClick={() => {
               intent.current = null;
               setPending(false);
+              setResumeKey(null);
               setError(null);
               saveSetupIntent(null);
             }}

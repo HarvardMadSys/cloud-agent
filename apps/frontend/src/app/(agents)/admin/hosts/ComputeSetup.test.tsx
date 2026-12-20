@@ -336,6 +336,61 @@ describe('Server setup', () => {
     );
   });
 
+  it('resumes a pending request with the key it started with, even after the one key changed', async () => {
+    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      available: true,
+      deployment_sha: 'c'.repeat(40),
+      blocked_reasons: [],
+      defaults: savedParameters,
+      pending_request_id: 'setup-pending',
+    });
+    const keys = [...connections, sshConnection('other-key', 'Other key')];
+    render(
+      <ComputeSetup
+        catalog={{ ...named, ssh_connection_id: 'other-key' }}
+        connections={keys}
+        onSaved={vi.fn()}
+      />,
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
+    // Another key would make it another request, reserving setups again.
+    expect(screen.getByText('Control-plane administration')).toBeVisible();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(api.createAutomaticComputeSetup).toHaveBeenLastCalledWith({
+        ...savedParameters,
+        request_id: 'setup-pending',
+      }),
+    );
+  });
+
+  it('starts a new setup with the one key named now', async () => {
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValue(new Error('Try again.'));
+    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      available: true,
+      deployment_sha: 'c'.repeat(40),
+      blocked_reasons: [],
+      defaults: savedParameters,
+      pending_request_id: 'setup-pending',
+    });
+    const keys = [...connections, sshConnection('other-key', 'Other key')];
+    render(
+      <ComputeSetup
+        catalog={{ ...named, ssh_connection_id: 'other-key' }}
+        connections={keys}
+        onSaved={vi.fn()}
+      />,
+    );
+    await screen.findByRole('button', { name: 'Retry automatic setup' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start new setup' }));
+    expect(screen.getByText('Other key')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
+    await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalled());
+    const [sent] = vi.mocked(api.createAutomaticComputeSetup).mock.calls[0];
+    expect(sent.control.connection_id).toBe('other-key');
+    expect(sent.request_id).not.toBe('setup-pending');
+  });
+
   it('recovers a browser request after reload before the server has saved defaults', async () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
       new Error('Connection timed out.'),
