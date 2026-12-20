@@ -21,7 +21,7 @@ const RUNTIME_VERSIONS = '/admin/agent/runtime-versions';
 const HOST_SETTINGS = '/admin/agent/host-settings';
 
 /** Status values the control plane stores; see `cloud_agent/domain/host_pool.py`. */
-export type AgentHostStatus = 'enrolling' | 'online' | 'draining' | 'disabled' | 'offline';
+type AgentHostStatus = 'enrolling' | 'online' | 'draining' | 'disabled' | 'offline';
 
 /**
  * Why a CPU figure is absent. The vocabulary is fixed by the control plane
@@ -29,14 +29,10 @@ export type AgentHostStatus = 'enrolling' | 'online' | 'draining' | 'disabled' |
  * different to the operator, so the page maps each one to its own label rather
  * than collapsing them into a single "unknown".
  */
-export type CpuMissingReason =
-  | 'warming_up'
-  | 'counter_reset'
-  | 'source_unavailable'
-  | 'invalid_sample';
+type CpuMissingReason = 'warming_up' | 'counter_reset' | 'source_unavailable' | 'invalid_sample';
 
 /** Why a memory figure is absent. Memory has no warm-up: it is instantaneous. */
-export type MemoryMissingReason = 'source_unavailable' | 'invalid_sample';
+type MemoryMissingReason = 'source_unavailable' | 'invalid_sample';
 
 /**
  * Why a storage figure is absent.
@@ -51,7 +47,7 @@ export type MemoryMissingReason = 'source_unavailable' | 'invalid_sample';
  * `not_reported` is the control plane's word for a runner that never sent the
  * sub-block at all, which is also what an old snapshot reads back as.
  */
-export type StorageMissingReason =
+type StorageMissingReason =
   | 'not_reported'
   | 'disabled'
   | 'unsupported'
@@ -263,7 +259,7 @@ export interface AgentRunnerHost {
 }
 
 /** Which unit a runtime setting's whole number counts. */
-export type HostSettingUnit = 'seconds' | 'MiB' | 'KiB' | 'count' | 'millicores';
+type HostSettingUnit = 'seconds' | 'MiB' | 'KiB' | 'count' | 'millicores';
 
 /**
  * One runtime setting an admin may set, as the control plane defines it
@@ -558,16 +554,10 @@ export type AdminAuditCategory =
  * the control plane's own policy, an account changing itself, or nobody
  * signed in.
  */
-export type AdminAuditActorType =
-  | 'admin'
-  | 'break_glass'
-  | 'service'
-  | 'system'
-  | 'user'
-  | 'anonymous';
+type AdminAuditActorType = 'admin' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
 
 /** What a request did; `requested` runs later and reports a `result`. */
-export type AdminAuditOutcome = 'applied' | 'requested' | 'refused' | 'failed' | 'replayed';
+type AdminAuditOutcome = 'applied' | 'requested' | 'refused' | 'failed' | 'replayed';
 
 /** One recorded action (`GET /admin/agent/audit-log`). */
 export interface AdminAuditLogEntry {
@@ -614,7 +604,7 @@ export interface AdminAuditLogResponse {
   write_failures: { count: number; latest_at: string | null };
 }
 
-export interface AdminAuditLogQuery {
+interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
   /** `people` (the default) or `all`, adding automation, policy and self-service. */
   actors?: 'people' | 'all';

@@ -28,7 +28,7 @@ export interface BlockBox {
 }
 
 /** Which turns have their rows read: those overlapping a span of the content, and one by name. */
-export interface RowSpan {
+interface RowSpan {
   /** The span's top and bottom, in content coordinates. */
   top: number;
   bottom: number;

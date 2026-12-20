@@ -34,7 +34,7 @@ const PENDING_QUEUE_POLL_MS = 2000;
 export const IDLE_QUEUE_POLL_MS = 5000;
 
 /** What one queue action answered, or why it did not. */
-export type QueueActionResult =
+type QueueActionResult =
   | { ok: true; result: ThreadMessageResultApi }
   | { ok: false; code: string; error: string; current: PendingMessageApi | null };
 

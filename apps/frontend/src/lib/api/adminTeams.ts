@@ -25,20 +25,20 @@ export interface AdminTeamSummary {
   deleted_at: string | null;
 }
 
-export interface AdminTeamsPage {
+interface AdminTeamsPage {
   teams: AdminTeamSummary[];
   /** The last team on this page; pass it as `before` for the next, or null when none follow. */
   next_before: string | null;
 }
 
-export interface AdminTeamMember extends AdminTeamPerson {
+interface AdminTeamMember extends AdminTeamPerson {
   role: 'owner' | 'admin' | 'member';
   state: 'active' | 'left' | 'removed';
   joined_at: string;
   departed_at: string | null;
 }
 
-export interface AdminTeamJoinRequest extends AdminTeamPerson {
+interface AdminTeamJoinRequest extends AdminTeamPerson {
   id: string;
   state: string;
   created_at: string;
@@ -64,7 +64,7 @@ export interface AdminTeamAuditEvent {
   created_at: string;
 }
 
-export interface AdminTeamAuditPage {
+interface AdminTeamAuditPage {
   events: AdminTeamAuditEvent[];
   next_before: number | null;
 }

@@ -4,7 +4,7 @@ import { APIError, worded } from '@/lib/utils/errors';
 import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
-export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
+type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
 
 /**
  * One model's state. `ready`: verified, with the agents in `runtimes`;
@@ -13,10 +13,10 @@ export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messag
  * streaming tool call. A saved model is always `ready`; `unverified` is a
  * backstop the server should never answer for one.
  */
-export type ModelStatusKind = 'ready' | 'unverified' | 'failed' | 'unsupported';
+type ModelStatusKind = 'ready' | 'unverified' | 'failed' | 'unsupported';
 
 /** What one native API's check found for a model. Never shown on the settings page. */
-export interface ProtocolResult {
+interface ProtocolResult {
   status: string;
   category: string;
   message: string;
@@ -24,7 +24,7 @@ export interface ProtocolResult {
 }
 
 /** How one agent reaches a model. Never shown on the settings page. */
-export interface AgentPath {
+interface AgentPath {
   runtime: string;
   mode: 'direct' | 'translated';
   client_protocol: ModelProtocol;
@@ -37,7 +37,7 @@ export interface AgentPath {
  * `reason` (`not_read`: never read; `listing_unavailable`; `not_listed`;
  * `not_declared`; `conflicting_declarations`: two shapes in one entry disagree).
  */
-export interface EffortFact {
+interface EffortFact {
   status: 'supported' | 'unsupported' | 'unknown';
   levels: string[];
   source?: string;

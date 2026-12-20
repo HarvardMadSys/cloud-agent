@@ -40,7 +40,7 @@ export const MEMORY_RULE = 'Run make check before every commit';
 export const RULE_COMMAND = 'make check';
 
 type DiffKind = 'context' | 'added' | 'removed';
-export type ResultTone = 'ok' | 'bad' | 'plain';
+type ResultTone = 'ok' | 'bad' | 'plain';
 export type TermTone = 'command' | 'ok' | 'bad' | 'dim';
 
 export interface DemoStep {
@@ -60,7 +60,7 @@ export interface DemoStep {
   terminal?: { tone: TermTone; text: string }[];
 }
 
-export interface DemoFile {
+interface DemoFile {
   path: string;
   added: number;
   removed: number;

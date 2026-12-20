@@ -21,7 +21,7 @@ import { config } from '@/config/env';
 const API_BASE = config.apiBase;
 
 /** How the platform speaks to one server. */
-export type McpTransport = 'streamable-http' | 'stdio';
+type McpTransport = 'streamable-http' | 'stdio';
 
 /**
  * Where a server runs, decided by what was added: `remote` for an address,
@@ -34,7 +34,7 @@ export type McpLocation = 'remote' | 'sandbox';
 export type McpAuthKind = 'none' | 'static' | 'oauth';
 
 /** Lifecycle state in the owner's terms. */
-export type McpConnectionStatus = 'draft' | 'active' | 'error' | 'disabled';
+type McpConnectionStatus = 'draft' | 'active' | 'error' | 'disabled';
 
 /**
  * Why a connection is not usable, at the granularity a user can act on.
@@ -42,7 +42,7 @@ export type McpConnectionStatus = 'draft' | 'active' | 'error' | 'disabled';
  * `none` is the healthy value rather than an absence, matching the backend,
  * which sends the field on every view.
  */
-export type McpConnectionErrorKind =
+type McpConnectionErrorKind =
   | 'none'
   | 'unreachable'
   | 'blocked_target'
@@ -152,7 +152,7 @@ export interface McpCapabilityApi {
 }
 
 /** What a staged diagnostic found. */
-export interface McpTestResultApi {
+interface McpTestResultApi {
   ok: boolean;
   error_kind: McpConnectionErrorKind;
   message: string;
@@ -167,7 +167,7 @@ export interface McpTestResultApi {
 }
 
 /** One secret an imported configuration carries, already masked by the server. */
-export interface McpImportSecretApi {
+interface McpImportSecretApi {
   name: string;
   /** Where the value would be injected: a header name or an env var. */
   target: string;
@@ -196,7 +196,7 @@ export interface McpImportDraftApi {
   warnings: string[];
 }
 
-export interface McpImportRejectedApi {
+interface McpImportRejectedApi {
   name: string;
   reason: string;
 }
@@ -209,7 +209,7 @@ export interface McpImportPreviewApi {
 }
 
 /** The save response: the preview that was approved, plus what it created. */
-export interface McpImportSavedApi {
+interface McpImportSavedApi {
   drafts: McpImportDraftApi[];
   saved: McpConnectionApi[];
   rejected: McpImportRejectedApi[];
@@ -217,7 +217,7 @@ export interface McpImportSavedApi {
 }
 
 /** Where to send the browser, and what the flow is waiting for. */
-export interface McpAuthorizeApi {
+interface McpAuthorizeApi {
   authorization_url: string | null;
   needs_client_id: boolean;
   message: string;
@@ -282,7 +282,7 @@ export interface McpBindingApi {
   policy_revision: number;
 }
 
-export interface McpBindingsApi {
+interface McpBindingsApi {
   bindings: McpBindingApi[];
 }
 
@@ -350,14 +350,14 @@ export interface CreateMcpConnectionRequest {
 }
 
 /** A stdio launch spec. `env` values may reference `secret://NAME`. */
-export interface McpLaunchRequest {
+interface McpLaunchRequest {
   command: string;
   args: string[];
   env: Record<string, string>;
   cwd?: string | null;
 }
 
-export interface McpInvocationQuery {
+interface McpInvocationQuery {
   jobId?: string;
   threadId?: string;
   /** Only calls still waiting on the owner. */

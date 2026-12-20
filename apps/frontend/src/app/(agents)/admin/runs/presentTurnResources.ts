@@ -40,7 +40,7 @@ export type ResourceCompleteness =
 
 //: A value shown in the compact Runs list. `text` is the fix for "null must not
 //: read as zero"; `title` carries the sentences that do not fit in a cell.
-export interface ResourceCell {
+interface ResourceCell {
   text: string;
   title?: string;
 }

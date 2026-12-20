@@ -30,7 +30,7 @@ import { FILTER_LABEL, SORT_LABEL, filterCount } from './fileActivityPresent';
 /** Rows one page reads; the column scrolls, the totals stay the scan's own. */
 const PAGE = 25;
 /** A search is sent once typing has paused, as the other lists do. */
-export const FILE_SEARCH_DEBOUNCE_MS = 250;
+const FILE_SEARCH_DEBOUNCE_MS = 250;
 /** How often a shown section re-reads while its conversation has a running turn. */
 const ACTIVE_REFRESH_MS = 60_000;
 

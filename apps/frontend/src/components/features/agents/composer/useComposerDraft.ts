@@ -14,7 +14,7 @@ import {
 
 import { forgetComposerDraft } from '../githubReturn';
 
-export interface ComposerDraftSnapshot {
+interface ComposerDraftSnapshot {
   readonly scope: string;
   readonly value: string;
   readonly revision: number;

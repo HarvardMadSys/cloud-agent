@@ -36,8 +36,8 @@ export function conversationLink(
 }
 
 /** The levels Activity lists. */
-export const LEVEL_KEYS = ['sandboxes', 'sessions', 'turns'] as const;
-export type ActivityLevel = (typeof LEVEL_KEYS)[number];
+const LEVEL_KEYS = ['sandboxes', 'sessions', 'turns'] as const;
+type ActivityLevel = (typeof LEVEL_KEYS)[number];
 
 /** The windows the Turn created control offers, in days back from now. */
 const WINDOW_DAYS = [7, 30, 90];

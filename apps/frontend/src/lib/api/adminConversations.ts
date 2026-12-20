@@ -3,7 +3,7 @@ import { config } from '@/config/env';
 import type { AdminRun, AdminRunFilters } from './adminRuns';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
-export interface AdminConversation {
+interface AdminConversation {
   thread_id: string;
   title: string | null;
   user_id: string;

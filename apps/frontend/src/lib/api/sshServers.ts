@@ -4,7 +4,7 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 const SSH = '/v1/agent/ssh-servers';
 
 /** A host key by its kind and the fingerprint `ssh-keygen -l` prints. */
-export interface SshHostKeyApi {
+interface SshHostKeyApi {
   type: string;
   fingerprint: string;
 }
@@ -39,7 +39,7 @@ export interface SshServerApi {
   updated_at: string;
 }
 
-export interface SshServerListApi {
+interface SshServerListApi {
   /** False when the deployment cannot store keys, so nothing can be added. */
   configured: boolean;
   servers: SshServerApi[];

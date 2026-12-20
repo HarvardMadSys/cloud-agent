@@ -20,7 +20,7 @@ type ToolUseRow = Extract<AgentEvent, { kind: 'tool_use' }>;
 export const BACKGROUND_TASK_ENDED = 'background_task_ended';
 
 /** A command started in the background, as its call recorded it. */
-export interface BackgroundCommand {
+interface BackgroundCommand {
   /** The runtime's id for the task. */
   taskId: string;
   /** The command the call ran. */

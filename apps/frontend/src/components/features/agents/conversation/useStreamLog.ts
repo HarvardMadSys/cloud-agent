@@ -17,7 +17,7 @@ import {
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { mergeEventRows, STREAM_BATCH_MS } from './eventLog';
 
-export interface EventLog {
+interface EventLog {
   /** The turn on screen, unlabelled. */
   live: AgentJobEventApi[];
   /** Every turn, labelled with the job and turn it belongs to. */
@@ -25,7 +25,7 @@ export interface EventLog {
 }
 
 /** What a reader does to the log; every function keeps its identity across renders. */
-export interface StreamLogOps {
+interface StreamLogOps {
   /** Replace the log, as a history read does. */
   publish: (next: EventLog) => void;
   /** Merge one history page into the published log by ascending id. */
@@ -48,7 +48,7 @@ export interface StreamLogOps {
   focus: () => void;
 }
 
-export interface StreamLog {
+interface StreamLog {
   log: EventLog;
   ops: StreamLogOps;
 }

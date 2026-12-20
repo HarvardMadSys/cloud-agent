@@ -23,7 +23,7 @@ interface FileSystemEntryLike {
 export const MAX_DROP_DEPTH = 16;
 
 /** What a drop carried but could not add, counted by why. */
-export interface DropSkipped {
+interface DropSkipped {
   /** Files the browser could not read, and folders it could not list. */
   unreadable: number;
   /** Items more than `MAX_DROP_DEPTH` folders down, which are not followed. */

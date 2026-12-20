@@ -14,13 +14,13 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
-export interface AddFailure {
+interface AddFailure {
   key: TranslationKey;
   values?: Record<string, string>;
 }
 
 /** What a refused add says. Nothing was added, whatever the reason. */
-export function addFailure(cause: unknown, model: string): AddFailure {
+function addFailure(cause: unknown, model: string): AddFailure {
   const taken = takenModel(cause);
   if (taken) {
     return {

@@ -23,7 +23,7 @@ export interface SkillApi extends SkillSummaryApi {
   instructions: string;
 }
 
-export interface SkillContent {
+interface SkillContent {
   name: string;
   description: string;
   instructions: string;

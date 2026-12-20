@@ -4,7 +4,7 @@ import { useT } from '@/components/providers';
 
 import type { AgentJob } from '../types';
 
-export type RowStatus = 'queued' | 'running' | 'failed' | 'stopped' | 'done' | 'idle';
+type RowStatus = 'queued' | 'running' | 'failed' | 'stopped' | 'done' | 'idle';
 
 const ROW_STATUS_KEYS = {
   queued: 'conversation.state.queued',
@@ -20,7 +20,7 @@ const ROW_STATUS_KEYS = {
  * rest, how its latest turn ended. A turn that finished without a pull request
  * (`needs_review`) is done as well.
  */
-export function rowStatus(job: Pick<AgentJob, 'state' | 'conversationState'>): RowStatus {
+function rowStatus(job: Pick<AgentJob, 'state' | 'conversationState'>): RowStatus {
   if (job.conversationState !== 'idle') return job.conversationState;
   if (job.state === 'cancelled') return 'stopped';
   if (job.state === 'done' || job.state === 'needs_review') return 'done';

@@ -14,7 +14,7 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 const RUNTIME_UPGRADES = '/admin/agent/runtime-upgrades';
 
 /** One update, as every online server reports it. */
-export interface RuntimeUpgradeProgress {
+interface RuntimeUpgradeProgress {
   version: string;
   /** `downloading` until every online server holds and has checked it. */
   state: 'downloading' | 'updated' | 'failed';

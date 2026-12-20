@@ -16,7 +16,7 @@ type LiveJob = Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>;
  * The live attempt's status, read one projected event at a time, so that a
  * running turn can read only the events it has appended since.
  */
-export interface LiveStatusReader {
+interface LiveStatusReader {
   /** Whether the event is the live attempt's: only those are read. */
   reads(event: AgentJobEventApi): boolean;
   read(event: AgentJobEventApi): void;

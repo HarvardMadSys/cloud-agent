@@ -3,7 +3,7 @@ import { listThreadQuestions, type AgentQuestionsApi } from './questions';
 export const QUESTION_READ_TTL_MS = 500;
 
 /** How often one consumer needs a conversation's questions read. */
-export interface QuestionPace {
+interface QuestionPace {
   /** The longest this consumer may wait between two reads while nothing pushes question hints. */
   intervalMs: number;
   /**

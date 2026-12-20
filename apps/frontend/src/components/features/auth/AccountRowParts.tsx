@@ -22,7 +22,7 @@ import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInAgain } from './ProviderSignIn';
 
 /** What an owner's proof confirms: a code to the account's own number is bound to it. */
-export type ProofPurpose =
+type ProofPurpose =
   | 'set_password'
   | 'bind_email'
   | 'delete_account'

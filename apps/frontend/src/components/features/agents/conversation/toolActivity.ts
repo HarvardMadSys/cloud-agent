@@ -11,7 +11,7 @@ export interface ActivityTask {
   blocks: string[];
 }
 
-export interface ActivityAgentState {
+interface ActivityAgentState {
   id: string;
   status: string;
   message?: string;

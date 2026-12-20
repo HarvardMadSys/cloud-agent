@@ -1,7 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { config } from '@/config/env';
 
-export interface AgentQuestionApi {
+interface AgentQuestionApi {
   id: string;
   header: string;
   question: string;
@@ -24,7 +24,7 @@ export interface AgentQuestionsApi {
   attempt_id: number | null;
 }
 
-export interface AgentQuestionAnswerApi {
+interface AgentQuestionAnswerApi {
   request_id: string;
   job_id: string;
   attempt_id: number;
