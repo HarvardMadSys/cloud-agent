@@ -744,7 +744,7 @@ export function JobDetail({
                 insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
                 todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
-                hidden={showingSubagent}
+                view={showingSubagent ? 'subagent' : tab}
               />
             </div>
           </div>

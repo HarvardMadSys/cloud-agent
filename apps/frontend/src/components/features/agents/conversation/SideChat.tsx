@@ -432,9 +432,10 @@ function SideChatContent({
               {ownerRunNote(current!)}
             </p>
           ) : null}
+          {/* What the agent is doing now, where its next output will appear. */}
+          {active && current ? <LiveAgentStatus job={current} inline /> : null}
         </div>
         <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
-          {active && current ? <LiveAgentStatus job={current} /> : null}
           {scroll.awayFromBottom ? (
             <div className="mb-2 flex justify-end">
               <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />

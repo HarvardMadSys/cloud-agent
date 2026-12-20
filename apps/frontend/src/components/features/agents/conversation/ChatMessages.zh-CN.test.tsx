@@ -8,7 +8,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import type { AgentEvent } from '../types';
-import { EventRow, HistoryTurn } from './ChatMessages';
+import { EventList, EventRow, HistoryTurn } from './ChatMessages';
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -83,5 +83,53 @@ describe('a recorded call in Chinese', () => {
     expect(screen.getByText('工具调用')).toBeInTheDocument();
     expect(screen.getByText('结果')).toBeInTheDocument();
     expect(screen.getByText('没有记录输出文本。')).toBeInTheDocument();
+  });
+});
+
+describe("the run's own status in Chinese", () => {
+  function renderList(events: AgentEvent[], live = false) {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <EventList
+          events={events}
+          jobId="ajob_1"
+          live={live}
+          renderEvent={(event, _index, blockKey) => <EventRow event={event} blockKey={blockKey} />}
+        />
+      </LocaleProvider>,
+    );
+  }
+
+  it('says the sandbox is ready, and a retried request, in Chinese', () => {
+    renderList([
+      { kind: 'lifecycle', text: 'started', sourceEventId: 1 },
+      { kind: 'lifecycle', text: 'workspace_ready', sourceEventId: 2 },
+      { kind: 'model_retry', attempt: 6, maxRetries: 15, notices: 6, sourceEventId: 3 },
+      { kind: 'message', text: 'Done.', sourceEventId: 4 },
+    ]);
+
+    expect(screen.getByText('沙箱已就绪')).toBeInTheDocument();
+    expect(screen.getByText('模型提供方繁忙。共重试了 6 次。')).toBeInTheDocument();
+  });
+
+  it('counts down to the next try in Chinese while it is being retried', () => {
+    renderList([{ kind: 'model_retry', attempt: 2, maxRetries: 15, sourceEventId: 1 }], true);
+
+    expect(screen.getByText('模型提供方繁忙。正在重试（第 2/15 次）…')).toBeInTheDocument();
+  });
+
+  it('says a cancelled call was cancelled', () => {
+    renderList([
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: 'sleep 600',
+        resultState: 'cancelled',
+        sourceEventId: 1,
+      },
+    ]);
+
+    expect(screen.getByText('已取消')).toBeInTheDocument();
   });
 });

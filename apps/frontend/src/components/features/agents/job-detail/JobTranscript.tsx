@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
+import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import {
   EventList,
   EventRow,
@@ -22,6 +23,7 @@ import type {
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
+import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -195,6 +197,7 @@ export function JobTranscript({
     (last, event, index) => (event.kind === 'message' ? index : last),
     -1,
   );
+  const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   return (
     <div className="flex-1">
       {historyTurns.map((turn, index) => {
@@ -321,6 +324,8 @@ export function JobTranscript({
             events={visibleEvents}
             presentation={presentation}
             completed={job.state === 'done' || job.state === 'needs_review'}
+            live={live}
+            firstRun={firstRun}
             onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
             showActivityDetails={false}
             jobId={job.id}
@@ -345,6 +350,12 @@ export function JobTranscript({
                 }
               />
             )}
+          />
+          {/* What the agent is doing now, where its next output will appear. */}
+          <LiveAgentStatus
+            job={job}
+            inline
+            hidden={!showsLiveStatus(live, visibleEvents, presentation)}
           />
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">

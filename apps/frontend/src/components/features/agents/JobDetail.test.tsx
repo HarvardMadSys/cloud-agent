@@ -1743,9 +1743,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('status', { name: 'Agent status' })).toBeVisible();
 
     rerender(<JobDetail job={{ ...job, liveNote: 'Waiting for LLM response' }} />);
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
-    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
     expect(screen.queryByText('Running tool call')).not.toBeInTheDocument();
   });
 

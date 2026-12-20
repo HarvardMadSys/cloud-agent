@@ -252,7 +252,7 @@ describe('the chips of a run', () => {
       ...files([11, 12]),
     ]);
     expect(chips()[1]).toHaveTextContent('Call failed');
-    expect(chips()[3]).toHaveTextContent('Call interrupted');
+    expect(chips()[3]).toHaveTextContent('Cancelled');
     expect(anchors(ids(12))).toEqual(ids(12).map(() => 1));
   });
 

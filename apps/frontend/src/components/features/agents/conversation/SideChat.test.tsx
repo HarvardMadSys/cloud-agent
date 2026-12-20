@@ -588,7 +588,7 @@ describe('Side Chat', () => {
     render(<SideChat {...props()} />);
     await send();
     expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
+      'Thinking…',
     );
     await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
     const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
@@ -620,9 +620,7 @@ describe('Side Chat', () => {
       handler.onEvent(toolResult);
     });
     await flushStream();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
-    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
 
     await act(async () => {
       jobs = jobs.map((job) =>

@@ -57,6 +57,16 @@ if TYPE_CHECKING:
 PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
 
+#: How Claude Code answers a call it stopped rather than ran to an end: the
+#: interrupt the owner's Stop sends, and the calls that interrupt cancels. Each
+#: is an error result on the wire (2.1.353), though the call did not fail.
+CANCELLED_RESULT_PREFIXES = (
+    "[Request interrupted by user",
+    "The user doesn't want to take this action right now.",
+    "<tool_use_error>Cancelled:",
+)
+
+
 def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     """Whether ``version`` (``2.1.337``) is ``minimum`` or later; ``False`` when unknown."""
     if not version:
@@ -648,12 +658,14 @@ class ClaudeCodeRuntime(AgentRuntime):
         for block in blocks:
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 content = block.get("content")
+                is_error = bool(block.get("is_error"))
                 return NormalizedEvent(
                     TOOL_RESULT,
                     {
                         "tool_use_id": block.get("tool_use_id"),
-                        "is_error": bool(block.get("is_error")),
+                        "is_error": is_error,
                         "content": _payload_text(content),
+                        **_cancelled_fields(is_error, content),
                         **parent_fields,
                         **result_fields,
                     },
@@ -835,6 +847,17 @@ def _summary_anchor(subtype: str, event: dict[str, Any]) -> str | None:
     segment = metadata.get("preserved_segment") if isinstance(metadata, dict) else None
     anchor = segment.get("anchor_uuid") if isinstance(segment, dict) else None
     return anchor if isinstance(anchor, str) and anchor else None
+
+
+def _cancelled_fields(is_error: bool, content: Any) -> dict[str, Any]:
+    """``native_tool_status: cancelled`` for a result that says the call was stopped.
+
+    The web app then reads the call as cancelled rather than failed, as it
+    reads Codex's interrupted items.
+    """
+    if is_error and _record_content_text(content).lstrip().startswith(CANCELLED_RESULT_PREFIXES):
+        return {"native_tool_status": "cancelled"}
+    return {}
 
 
 def _record_content_text(content: Any) -> str:

@@ -177,6 +177,36 @@ rail's entries again on every streamed event, and `sameNavigationEntries`
 hands the memoized rail its previous array when no mark changed, so a field
 added to an entry must be compared there too.
 
+### Run status in the transcript
+
+Rows that report the run's progress, rather than the agent's work, take one
+row each (`StatusRows.tsx`, `transcriptStatus.ts`):
+
+- Sandbox setup is one row. While the sandbox is prepared it reads **Setting
+  up sandbox…** with the seconds since the first setup phase, and it settles
+  as **Sandbox ready** with how long setup took once `workspace_ready` or the
+  agent's `init` arrives. The row carries every phase's reading anchor. The
+  **Detailed** view lists the phases one per row. A setup that never got
+  ready, because it failed or was stopped, also keeps one row per phase, so
+  the step that failed stays visible.
+- The model provider's retries of one request (`api_retry` lifecycle events)
+  fold into one row that updates in place, such as "The model provider is
+  busy. Retrying (6 of 15), next try in 18s." The countdown runs from the
+  latest notice's recorded time and delay. Once anything follows the row, it
+  reads in the past tense: "The model provider was busy. Retried 6 times." A
+  503 reads as temporarily unavailable. The row has no Stop button; the
+  page's Stop applies.
+- Diagnostics show only in the **Detailed** view: a Claude Code
+  `[ede_diagnostic]` reason in an error result, the host's count of a turn's
+  failed tool calls ("1 tool call(s) failed") and the
+  `shared_tool_errors_observed` milestone. A failed call stays visible on its
+  own chip. When an error result also has other reasons, Chat shows those.
+- While the selected attempt runs, the line that says what the agent is doing
+  (**Thinking…**, **Running tool call**, **Receiving LLM response**) is the
+  last line of the Chat transcript. Trajectory and Context show it above the
+  composer, and Side Chat after its turns. It hides while a retry row is the
+  last row, since that row says what is happening.
+
 ### Tasks and subagents
 
 The **Tasks and subagents** window shows the selected turn and attempt's
@@ -212,10 +242,17 @@ names the tool in bold and then, muted, what the call was about: the command,
 the file, the query or address, or the task in progress; an MCP tool shows as
 `server · tool`. A call that took a second or more shows how long. A received
 result draws no mark, since receiving one does not mean the call worked. A
-failed or interrupted call, or one whose result could not be paired with it,
-says so in words on a tinted chip; a call still waiting shows a spinner, and
+failed call, or one whose result could not be paired with it, says so in words
+on a tinted chip. A call that was stopped, such as by the owner's Stop, reads
+**Cancelled** on a plain grey chip. A call still waiting shows a spinner, and
 one with no recorded result a dashed circle. A call that starts a subagent is
 violet (`ToolCallChip.tsx`).
+
+Claude Code reports a call it stopped as a failed result whose text says so,
+such as "[Request interrupted by user for tool use]". The host's Claude
+adapter records that result with `native_tool_status: cancelled`, and the
+host does not count it among a turn's failed tool calls. Results stored before
+this change still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header

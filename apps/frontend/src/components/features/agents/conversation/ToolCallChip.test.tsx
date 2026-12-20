@@ -113,7 +113,7 @@ describe('a tool call chip', () => {
     expect(marks).toEqual([
       { outcome: 'received', drawn: false, words: 'Result received', wordsShown: false },
       { outcome: 'failed', drawn: true, words: 'Call failed', wordsShown: true },
-      { outcome: 'cancelled', drawn: true, words: 'Call interrupted', wordsShown: true },
+      { outcome: 'cancelled', drawn: true, words: 'Cancelled', wordsShown: true },
       { outcome: 'unknown', drawn: true, words: 'Pairing unknown', wordsShown: true },
       { outcome: 'not_recorded', drawn: true, words: 'Result not recorded', wordsShown: false },
       { outcome: 'waiting', drawn: true, words: 'Waiting for result', wordsShown: false },
@@ -181,7 +181,7 @@ describe('a tool call chip', () => {
     const details = document.getElementById(hide.getAttribute('aria-controls')!)!;
     expect(within(details).getByText('Result not recorded')).toBeVisible();
     expect(within(details).getByText('Pairing unknown')).toBeVisible();
-    expect(within(details).getByText('Call interrupted')).toBeVisible();
+    expect(within(details).getByText('Cancelled')).toBeVisible();
     expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
   });
 

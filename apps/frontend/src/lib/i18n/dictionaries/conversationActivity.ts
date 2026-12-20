@@ -110,8 +110,26 @@ export const conversationActivityEn = {
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',
   'liveStatus.runningTool': 'Running tool call',
-  'liveStatus.waiting': 'Waiting for LLM response',
+  'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
+
+  // The run's own status rows in Chat, each one row that changes in place:
+  // the sandbox getting ready, and a model provider's refusals being retried.
+  'runStatus.settingUp': 'Setting up sandbox…',
+  'runStatus.sandboxReady': 'Sandbox ready',
+  'runStatus.providerBusy': 'The model provider is busy.',
+  'runStatus.providerUnavailable': 'The model provider is temporarily unavailable.',
+  'runStatus.providerWasBusy': 'The model provider was busy.',
+  'runStatus.providerWasUnavailable': 'The model provider was temporarily unavailable.',
+  'runStatus.retryNumber': '{attempt}',
+  'runStatus.retryOf': '{attempt} of {limit}',
+  'runStatus.retryingIn': 'Retrying ({progress}), next try in {seconds}s.',
+  'runStatus.retryingInPlain': 'Retrying, next try in {seconds}s.',
+  'runStatus.retryingNow': 'Retrying ({progress})…',
+  'runStatus.retryingNowPlain': 'Retrying…',
+  'runStatus.retried.one': 'Retried {count} time.',
+  'runStatus.retried.other': 'Retried {count} times.',
+  'runStatus.retryLine': '{reason} {outcome}',
 
   'subagent.region': 'Subagent: {title}',
   'subagent.back': '← Back to conversation',

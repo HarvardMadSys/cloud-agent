@@ -1,13 +1,12 @@
 'use client';
 
-import { Fragment, memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
 export { ThreadTurn } from './ThreadTurn';
-import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import type { Translator } from '@/lib/i18n/translate';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import {
@@ -21,82 +20,21 @@ import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activit
 import { SubagentCall } from './SubagentCall';
 import type { InspectTranscriptEvent, ToolUseEvent } from './ToolCallChip';
 import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
-import { Chevron } from './activityIcons';
 import { CopyIcon, ForkIcon, RewindIcon } from './messageIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
-import { drawsSame } from './drawsSame';
+import { ProcessSection } from './ProcessSection';
+import { LifecycleRow, ModelRetryRow, SandboxSetupRow } from './StatusRows';
+import {
+  hiddenRows,
+  lastDrawnRow,
+  lifecycleNeedsAttention,
+  setupRun,
+  type LifecycleEvent,
+} from './transcriptStatus';
 
 export type { InspectTranscriptEvent } from './ToolCallChip';
-
-// What a first run's milestones mean, said once: on the first turn of the
-// owner's first conversation, and never again. The rest need no gloss.
-const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
-  started: 'firstRun.started',
-  workspace_preparing: 'firstRun.preparing',
-  checked_out: 'firstRun.checkedOut',
-  workspace_created: 'firstRun.workspaceCreated',
-};
-
-function LifecycleRow({
-  text,
-  blockKey,
-  firstRun = false,
-}: {
-  text: string;
-  blockKey?: string;
-  firstRun?: boolean;
-}) {
-  const t = useT();
-  const { text: label, milestone } = lifecyclePhaseLabel(text);
-  const attention = lifecycleNeedsAttention(text);
-
-  // A phase this build does not recognise is a diagnostic, not an achievement:
-  // no tick, muted, and clearly a passthrough of what the runtime said.
-  if (!milestone) {
-    return (
-      <div data-block-key={blockKey} className="flex items-center gap-2.5 py-1 text-xs text-muted">
-        <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
-        <span className="font-mono">{label}</span>
-      </div>
-    );
-  }
-
-  const caption = firstRun ? FIRST_RUN_CAPTIONS[text.trim().toLowerCase()] : undefined;
-  const row = (
-    <div
-      data-block-key={caption ? undefined : blockKey}
-      className={`flex items-center gap-2.5 ${caption ? 'pt-2' : 'py-2'} text-[13px] text-gray-500 dark:text-gray-400`}
-    >
-      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400">
-        <svg
-          aria-hidden="true"
-          className="h-3 w-3"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2.5}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d={attention ? 'm7 7 10 10M7 17 17 7' : 'm6 12 4 4 8-9'}
-          />
-        </svg>
-      </span>
-      <span className="capitalize">{label}</span>
-    </div>
-  );
-  if (!caption) return row;
-  return (
-    <div data-block-key={blockKey} className="pb-2">
-      {row}
-      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">{t(caption)}</p>
-    </div>
-  );
-}
 
 /** One row of a transcript: an event, a run of reasoning and calls, or a subagent's start. */
 type TranscriptRow = {
@@ -115,14 +53,23 @@ type RowContext = {
   presentation?: TranscriptPresentation;
   completed: boolean;
   onInspectEvent?: InspectTranscriptEvent;
-  /** Calls drawn under the call that started their subagent, not where they were recorded. */
-  nested: ReadonlySet<number>;
+  /**
+   * Rows not drawn where they were recorded: calls drawn under the call that
+   * started their subagent, and diagnostics outside the Detailed view.
+   */
+  skipped: ReadonlySet<number>;
   isCompactActivity: (event: AgentEvent, index: number) => boolean;
+  /** The turn is running and shows its live attempt, so its newest status is current. */
+  live: boolean;
+  /** The first turn of the owner's first conversation: milestones say what they mean. */
+  firstRun: boolean;
+  /** The last row drawn, which a status that is still current must be. */
+  last: number;
 };
 
 /** The reasoning and calls that draw as one run from `start`, and the index after its last. */
 function collectRun(
-  { events, jobId, completed, nested, isCompactActivity }: RowContext,
+  { events, jobId, completed, skipped, isCompactActivity }: RowContext,
   start: number,
 ) {
   const first = events[start];
@@ -132,8 +79,9 @@ function collectRun(
   const reasoning: { event: Extract<AgentEvent, { kind: 'thinking' }>; blockKey: string }[] = [];
   let end = start;
   for (; end < events.length; end += 1) {
-    // A subagent's call drawn under the call that started it leaves no gap.
-    if (nested.has(end)) continue;
+    // A subagent's call drawn under the call that started it leaves no gap,
+    // and neither does a diagnostic this view leaves out.
+    if (skipped.has(end)) continue;
     const event = events[end];
     if (
       !isCompactActivity(event, end) ||
@@ -260,11 +208,70 @@ function processSections(
 }
 
 /**
+ * A sandbox's setup milestones as one row, outside the Detailed view, while
+ * the sandbox is getting ready or once it is; null where they stay as they are.
+ */
+function setupRow(context: RowContext, start: number) {
+  const { events, jobId, presentation, skipped, live, firstRun } = context;
+  const run = presentation === 'detailed' ? null : setupRun(events, start, skipped, live);
+  if (!run) return null;
+  const phases = run.indices.map((index) => ({
+    event: events[index] as LifecycleEvent,
+    blockKey: eventBlockKey(jobId, events[index], index),
+  }));
+  const row: TranscriptRow = {
+    key: phases[0].blockKey,
+    node: <SandboxSetupRow phases={phases} state={run.state} firstRun={firstRun} />,
+    foldable: run.state === 'ready',
+    process: true,
+    count: 1,
+    attemptNo: events[start].attemptNo,
+  };
+  return { row, end: run.indices[run.indices.length - 1] };
+}
+
+/** One recorded event as a row of its own. */
+function eventRow(
+  context: RowContext,
+  index: number,
+  renderEvent: (event: AgentEvent, index: number, blockKey: string) => ReactNode,
+): TranscriptRow {
+  const { events, jobId, presentation, onInspectEvent, live, last } = context;
+  const event = events[index];
+  const blockKey = eventBlockKey(jobId, event, index);
+  let node: ReactNode;
+  if (event.kind === 'tool_use' && presentation !== undefined) {
+    node = (
+      <RichToolActivity
+        event={event}
+        blockKey={blockKey}
+        {...{ presentation, jobId, onInspectEvent }}
+      />
+    );
+  } else if (event.kind === 'model_retry') {
+    // Still being retried only while it is the running turn's newest row.
+    node = <ModelRetryRow event={event} blockKey={blockKey} live={live && index === last} />;
+  } else {
+    node = renderEvent(event, index, blockKey);
+  }
+  return {
+    key: blockKey,
+    node,
+    foldable: processMayFold(event),
+    process: isProcessEvent(event),
+    count: 1,
+    attemptNo: event.attemptNo,
+  };
+}
+
+/**
  * Consecutive reasoning and calls share one activity group. A call that
  * started a subagent whose calls are here is a row of its own, with those
  * calls drawn under it instead of where they were recorded; one whose
  * subagent made none here, such as while the subagent pane shows its work,
- * stays a chip among the calls around it.
+ * stays a chip among the calls around it. A sandbox's setup milestones are
+ * one row that changes in place, which the Detailed view lists one by one,
+ * and only that view lists diagnostics.
  */
 export function EventList({
   events,
@@ -273,6 +280,8 @@ export function EventList({
   showActivityDetails = true,
   presentation,
   completed = false,
+  live = false,
+  firstRun = false,
   onInspectEvent,
 }: {
   events: AgentEvent[];
@@ -284,6 +293,10 @@ export function EventList({
   presentation?: TranscriptPresentation;
   /** Only a recorded completed turn may fold. Failed/interrupted/unknown turns stay open. */
   completed?: boolean;
+  /** The turn is running and these are its live attempt's rows. */
+  live?: boolean;
+  /** The first turn of the owner's first conversation: milestones say what they mean. */
+  firstRun?: boolean;
   onInspectEvent?: InspectTranscriptEvent;
 }) {
   const rows: TranscriptRow[] = [];
@@ -292,49 +305,39 @@ export function EventList({
   const launches = new Map(
     [...subagentLaunches(events)].filter(([, { calls }]) => calls.length > 0),
   );
+  const hidden = new Set(hiddenRows(events, presentation));
   const context: RowContext = {
     events,
     jobId,
     presentation,
     completed,
     onInspectEvent,
-    nested: new Set([...launches.values()].flatMap(({ calls }) => calls)),
+    skipped: new Set([...hidden, ...[...launches.values()].flatMap(({ calls }) => calls)]),
     isCompactActivity: (event, index) =>
       event.kind === 'thinking' ||
       (event.kind === 'tool_use' &&
         !launches.has(index) &&
         (!richActivity || !parseToolActivity(event.tool, event.input, event.mcpServer))),
+    live,
+    firstRun,
+    last: lastDrawnRow(events, hidden),
   };
 
   for (let index = 0; index < events.length; index += 1) {
-    if (context.nested.has(index)) continue;
-    const event = events[index];
+    if (context.skipped.has(index)) continue;
     const launch = launches.get(index);
+    const setup = launch ? null : setupRow(context, index);
     if (launch) {
       rows.push(subagentRow(context, index, launch, richActivity));
-    } else if (context.isCompactActivity(event, index)) {
+    } else if (setup) {
+      rows.push(setup.row);
+      index = setup.end;
+    } else if (context.isCompactActivity(events[index], index)) {
       const run = collectRun(context, index);
       rows.push(runRow(context, index, run));
       index = run.end - 1;
     } else {
-      const blockKey = eventBlockKey(jobId, event, index);
-      rows.push({
-        key: blockKey,
-        node:
-          event.kind === 'tool_use' && presentation !== undefined ? (
-            <RichToolActivity
-              event={event}
-              blockKey={blockKey}
-              {...{ presentation, jobId, onInspectEvent }}
-            />
-          ) : (
-            renderEvent(event, index, blockKey)
-          ),
-        foldable: processMayFold(event),
-        process: isProcessEvent(event),
-        count: 1,
-        attemptNo: event.attemptNo,
-      });
+      rows.push(eventRow(context, index, renderEvent));
     }
   }
   return <>{processSections(rows, completed, presentation)}</>;
@@ -357,7 +360,7 @@ function processMayFold(event: AgentEvent): boolean {
     }
     return true;
   }
-  if (event.kind === 'thinking') return true;
+  if (event.kind === 'thinking' || event.kind === 'model_retry') return true;
   if (event.kind === 'terminal') return event.isError === false;
   if (event.kind === 'lifecycle')
     return lifecyclePhaseLabel(event.text).milestone && !lifecycleNeedsAttention(event.text);
@@ -369,66 +372,12 @@ function isProcessEvent(event: AgentEvent): boolean {
     event.kind === 'tool_use' ||
     event.kind === 'thinking' ||
     event.kind === 'terminal' ||
+    event.kind === 'model_retry' ||
     (event.kind === 'lifecycle' &&
       lifecyclePhaseLabel(event.text).milestone &&
       !lifecycleNeedsAttention(event.text))
   );
 }
-
-function lifecycleNeedsAttention(text: string): boolean {
-  const phase = text.trim().toLowerCase();
-  return phase === 'cancelled_by_owner' || phase.includes('superseded');
-}
-
-function ProcessDisclosure({
-  enabled,
-  count,
-  children,
-}: {
-  enabled: boolean;
-  count: number;
-  children: ReactNode;
-}) {
-  const t = useT();
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    setExpanded(false);
-  }, [enabled]);
-  const bodyId = useId();
-  const states = useRef(new Map<string, DisclosureState>());
-  const collapsed = enabled && !expanded;
-  return (
-    <section data-transcript-process data-transcript-process-collapsed={collapsed || undefined}>
-      {enabled ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={bodyId}
-          onClick={() => setExpanded((value) => !value)}
-          className="my-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 focus-visible:outline-crimson dark:text-gray-400 dark:hover:bg-white/5"
-        >
-          <Chevron className={expanded ? 'rotate-90' : ''} />
-          {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}
-        </button>
-      ) : null}
-      <div id={bodyId} hidden={collapsed} aria-label={t('transcript.process')}>
-        <ProcessDisclosureState.Provider value={states.current}>
-          {collapsed ? null : children}
-        </ProcessDisclosureState.Provider>
-      </div>
-    </section>
-  );
-}
-
-// A section whose rows draw as they did is left as it was: a streamed event
-// changes the newest rows, not the sections before them.
-const ProcessSection = memo(
-  ProcessDisclosure,
-  (previous, next) =>
-    previous.enabled === next.enabled &&
-    previous.count === next.count &&
-    drawsSame(previous.children, next.children),
-);
 
 async function copyMessage(content: string, t: Translator) {
   try {
@@ -614,7 +563,15 @@ function EventRowView({
 }) {
   const t = useT();
   if (event.kind === 'lifecycle')
-    return <LifecycleRow text={event.text} blockKey={blockKey} firstRun={firstRun} />;
+    return (
+      <LifecycleRow
+        text={event.text}
+        blockKey={blockKey}
+        firstRun={firstRun}
+        diagnostic={event.diagnostic}
+      />
+    );
+  if (event.kind === 'model_retry') return <ModelRetryRow event={event} blockKey={blockKey} />;
   if (event.kind === 'thinking') return <ReasoningMessage event={event} blockKey={blockKey} />;
   if (event.kind === 'message') {
     return (
@@ -654,7 +611,7 @@ function EventRowView({
         >
           {t('transcript.unmatchedResult')}
           {event.cancelled
-            ? ` · ${t('transcript.callInterrupted')}`
+            ? ` · ${t('transcript.callCancelled')}`
             : event.isError
               ? ` · ${t('transcript.callFailed')}`
               : ''}
