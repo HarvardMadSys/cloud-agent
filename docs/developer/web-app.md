@@ -43,9 +43,12 @@ An account with no conversations, archived ones included, is shown four steps:
 **Connect a model**, **Connect GitHub**, **Grant a repository** and **Run your
 first task**. On the new-task page they are a checklist under the composer,
 each step ticked once it is done. On other pages the sidebar shows a row with
-the next step; the row is hidden while the checklist is on the page. The ticks
-come from `/config`, which is read again on each page change and when a model
-connection is saved, in this tab or another.
+the next step; the row is hidden while the checklist is in view, and shows in
+a phone's task list opened over the new-task page. The ticks come from
+`/config`, which is read again on each page change and when a model connection
+is saved, in this tab or another. The composer's own reads of `/config`, after
+**Create repository**, the repository picker's **Refresh** or a return to the
+tab, update the ticks too.
 
 The model step appears while `model_connections_enabled` is true. It is done
 once `model_connection_required` is false, or once the owner's newest task ran
@@ -61,9 +64,10 @@ the same steps with the same ticks for every account, newcomer or not, and
 links to Environments for an optional repository environment. There the first
 task is done once the account has a conversation. The sidebar, the new-task
 page, the settings page and the conversation explanations share one first-run
-check, `GET /v1/agent/conversations?include_archived=true&limit=2`, and one
-read of `/config`. **Skip**, on the checklist or the row, hides both for that
-account in that browser; the settings page brings them back.
+check, `GET /v1/agent/conversations?include_archived=true&limit=2`, and the
+row, the checklist and the settings page share one copy of `/config`.
+**Skip**, on the checklist or the row, hides both for that account in that
+browser; the settings page brings them back.
 
 ### Conversations API
 
