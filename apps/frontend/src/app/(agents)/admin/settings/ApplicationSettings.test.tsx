@@ -393,7 +393,7 @@ describe('application settings', () => {
       ['github_coauthor', 'Source control', 'Agent commit co-author'],
       ['attachments.max_files', 'Attachments', 'Maximum upload file count'],
       ['skills.max_selected', 'Skills', 'Maximum selected skills'],
-      ['task_titles.max_chars', 'Task titles', 'Maximum task title length'],
+      ['attachments.staged_retention_hours', 'Attachments', 'Abandoned upload retention (hours)'],
       ['alert_webhook_url', 'Operations', 'Alert webhook URL'],
       ['goals.stalled_after_seconds', 'Goals', 'Goal stall timeout'],
       ['pgadmin_url', 'Database tools', 'Private pgAdmin URL'],
@@ -432,7 +432,7 @@ describe('application settings', () => {
       [
         'Content',
         ['Maximum upload file count', 'Maximum selected skills'],
-        ['Maximum task title length'],
+        ['Abandoned upload retention (hours)'],
       ],
       [
         'Operations',

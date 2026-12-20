@@ -26,6 +26,7 @@ from cloud_agent_host.runtimes.acp.session import CLIENT_CAPABILITIES, AcpSessio
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import (
     ERROR,
+    LIFECYCLE,
     MESSAGE,
     RAW,
     TEXT_LIMITS,
@@ -36,6 +37,7 @@ from cloud_agent_host.runtimes.events import (
 )
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.subscription_models import MODELS_LISTED
@@ -520,6 +522,46 @@ def test_updates_for_another_session_are_not_this_chats(tmp_path) -> None:
     ]
 
     assert messages == ["ours"]
+
+
+def test_the_name_an_agent_gives_its_session_is_reported_for_the_conversations_title(
+    tmp_path,
+) -> None:
+    """ACP's ``session_info_update`` carries it; Grok Build names its sessions itself.
+
+    A cleared name (``null``), a blank one and another session's are not
+    reported, and a long one is bounded. The update shows nothing in the
+    conversation either way.
+    """
+    process = _AcpProcess(
+        *_opened(),
+        _update("session_info_update", title=None, updatedAt="2026-12-20T04:00:00Z"),
+        _update("session_info_update", title="   "),
+        _update("session_info_update", "sess-other", title="Not this chat"),
+        _update("agent_message_chunk", messageId="m1", content=_text("Done.")),
+        _update(
+            "session_info_update",
+            title="Rattle language examples",
+            updatedAt="2026-12-20T04:00:01Z",
+        ),
+        _update("session_info_update", title="x" * 500),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    turn = session.start_turn(TurnInput(prompt="write me rattle examples", model=_MODEL))
+    events = _shown(list(turn.iter_events()))
+
+    titles = [event for event in events if event.payload.get("phase") == SESSION_TITLE]
+    assert [event.payload for event in titles] == [
+        {"phase": SESSION_TITLE, "title": "Rattle language examples"},
+        {"phase": SESSION_TITLE, "title": "x" * 200},
+    ]
+    assert all(event.event_type == LIFECYCLE and event.raw_line for event in titles)
+    assert [event.payload.get("text") for event in events if event.event_type == MESSAGE] == [
+        "Done."
+    ]
+    assert turn.wait().final_output == "Done."
 
 
 def test_reasoning_is_kept_to_what_the_platform_stores(tmp_path) -> None:

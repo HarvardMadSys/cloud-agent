@@ -13,6 +13,7 @@ import dataclasses
 import json
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -38,6 +39,9 @@ from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
+from cloud_agent_shared.event_payloads import SESSION_TITLE
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
 
 #: The floor events a driver adds around every turn, which the runner does not store.
 FLOOR_EVENT_TYPES = frozenset({TURN_STARTED, TURN_COMPLETED, TURN_FAILED})
@@ -158,6 +162,26 @@ def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answe
     assert result.final_output == (
         "done" if main_answer else "(the agent finished without a closing message)"
     )
+
+
+def test_claude_turn_reports_the_name_its_owner_gave_the_session(tmp_path):
+    """A turn whose prompt is ``/rename <name>`` reports the name among its events.
+
+    The lines are the pinned 2.1.337's (``claude_rename_turn.jsonl``): the
+    name comes first, before the session's ``init``, and the CLI answers the
+    command itself without asking the model.
+    """
+    process = _LiveProcess()
+    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
+    process.feed = (_FIXTURES / "claude_rename_turn.jsonl").read_text().splitlines()
+
+    turn = session.start_turn(TurnInput(prompt="/rename Rattle language examples", model="m"))
+    events = list(turn.iter_events())
+
+    named = [event.payload for event in events if event.payload.get("phase") == SESSION_TITLE]
+    assert named == [{"phase": SESSION_TITLE, "title": "Rattle language examples"}]
+    assert events[-1].event_type == TURN_COMPLETED
+    assert turn.wait().final_output == "Session renamed to: Rattle language examples"
 
 
 # Background work as the pinned 2.1.220 reports it on stdout.

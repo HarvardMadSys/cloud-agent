@@ -38,6 +38,7 @@ from cloud_agent_host.drivers import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import (
     ERROR,
+    LIFECYCLE,
     MESSAGE,
     RAW,
     THINKING,
@@ -46,6 +47,7 @@ from cloud_agent_host.runtimes import (
 )
 from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, THINKING_CHARS, AcpRuntime
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_shared.event_payloads import session_title_payload
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -403,15 +405,26 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             if not self.runtime.finished(update) or call_id in turn.finished_tools:
                 return [HarnessEvent(LINE, raw_line=line)]
             return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
+        return self._other_update(kind, update, turn, line)
+
+    def _other_update(
+        self, kind: object, update: dict[str, Any], turn: AcpTurn, line: str
+    ) -> list[HarnessEvent]:
+        """A plan, the name the agent gave its session, or an update nothing shows."""
         if kind == "plan":
             text = _plan_text(update.get("entries"))
-            if not text:
-                return [HarnessEvent(LINE, raw_line=line)]
-            return [
-                *self._end_block(turn, line),
-                _from(self.runtime.text_event(THINKING, text), line),
-            ]
-        # Commands, modes, titles and usage: nothing the conversation shows.
+            if text:
+                return [
+                    *self._end_block(turn, line),
+                    _from(self.runtime.text_event(THINKING, text), line),
+                ]
+        elif kind == "session_info_update":
+            # The control plane may name the conversation after it. Grok Build
+            # names its sessions itself.
+            payload = session_title_payload(update.get("title"))
+            if payload is not None:
+                return [HarnessEvent(LIFECYCLE, payload, raw_line=line)]
+        # Commands, modes and usage: nothing the conversation shows.
         return [HarnessEvent(LINE, raw_line=line)]
 
     def _message_chunk(

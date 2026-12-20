@@ -142,7 +142,6 @@ describe('important settings and tuning', () => {
     'accounts.login_per_15min',
     'attachments.staged_retention_hours',
     'mcp_allow_plain_http',
-    'task_titles.max_chars',
     'compute.registration_url',
   ])('collapses the tuning setting %s under Advanced', (key) => {
     expect(isAdvancedSetting(definition(key, ''))).toBe(true);

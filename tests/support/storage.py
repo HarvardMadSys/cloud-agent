@@ -72,6 +72,13 @@ class AllCapabilities:
         )
         return True
 
+    async def adopt_agent_title(
+        self, *, job_id: str, attempt_id: int, lease_generation: int, title: str
+    ) -> bool:
+        """Kept in order for a test to read; the fence is the real store's (DB tier)."""
+        self.__dict__.setdefault("adopted_agent_titles", []).append((job_id, title))
+        return True
+
     async def untold_incidents(self, **_kwargs: Any) -> dict[str, Any] | None:
         """Legacy fixtures' sandboxes have no incident to tell."""
         return None

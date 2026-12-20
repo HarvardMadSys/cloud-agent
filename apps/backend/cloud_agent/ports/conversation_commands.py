@@ -142,6 +142,19 @@ class ConversationCommands(Protocol):
         """Rename the owned conversation without changing any turn's prompt."""
         ...
 
+    async def adopt_agent_title(
+        self, *, job_id: str, attempt_id: int, lease_generation: int, title: str
+    ) -> bool:
+        """Name the conversation after its agent's own name for it; whether it was.
+
+        From the attempt holding the live lease of any of the conversation's
+        turns, and only while the title is the one taken from the prompt
+        (``fallback``) or an earlier agent name (``generated``), never over an
+        owner's rename or a fork's inherited title. The title is stored as
+        ``generated``.
+        """
+        ...
+
     async def set_thread_pinned(
         self, *, job_id: str, user_id: str, pinned: bool
     ) -> dict[str, Any] | None:

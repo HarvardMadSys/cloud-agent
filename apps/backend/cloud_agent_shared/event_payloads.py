@@ -20,6 +20,13 @@ MAX_EVENT_BATCH_EVENTS = 100
 #: or the Codex thread a subagent runs in. The conversation's own events carry
 #: neither.
 SUBAGENT_OWNER_FIELDS = ("parent_tool_use_id", "agent_thread_id")
+#: The ``lifecycle`` phase a host reports the name an agent gave its own
+#: session in (:func:`session_title_payload`). The control plane may name the
+#: conversation after it (``cloud_agent/api/worker_events.py``).
+SESSION_TITLE = "session_title"
+#: The most of that name a host reports. Claude Code keeps its own names to 200
+#: characters, and the control plane keeps fewer still.
+MAX_SESSION_TITLE_CHARS = 200
 TRUNCATION_NOTICE = "\n\n[Content truncated: event payload exceeded 256 KiB.]"
 #: How deep a stored payload nests: the payload is the first level, and each
 #: object or array inside it one more. A deeper value is kept as its JSON text
@@ -83,6 +90,17 @@ def subagent_owned(payload: Mapping[str, Any] | None) -> bool:
         isinstance(values.get(field), str) and bool(values[field])
         for field in SUBAGENT_OWNER_FIELDS
     )
+
+
+def session_title_payload(title: object) -> dict[str, Any] | None:
+    """The ``lifecycle`` payload reporting the name an agent gave its session.
+
+    ``None`` for anything but text with a visible character in it, such as an
+    agent clearing its name.
+    """
+    if not isinstance(title, str) or not title.strip():
+        return None
+    return {"phase": SESSION_TITLE, "title": title[:MAX_SESSION_TITLE_CHARS]}
 
 
 def _json(value: Any) -> str:
