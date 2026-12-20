@@ -106,6 +106,9 @@ class ClaudeCodeRuntime(AgentRuntime):
     #: task is a ``Bash``/``Agent`` tool call with its own result, and the
     #: driver reads ``task_*`` and ``background_tasks_changed`` straight from
     #: the stream to decide when a turn settles. Seen on the pinned 2.1.300.
+    #: The one exception is a ``task_notification`` that a task ended, which
+    #: is stored (:func:`_background_task_end`): a background command's result
+    #: only says that it started.
     SILENT_SUBTYPES = frozenset(
         {
             "status",
@@ -473,6 +476,8 @@ class ClaudeCodeRuntime(AgentRuntime):
                     "error_status": event.get("error_status"),
                 },
             )
+        if subtype == "task_notification":
+            return _background_task_end(event)
         if subtype in self.SILENT_SUBTYPES:
             return None
         if subtype not in self.MILESTONE_SUBTYPES:
@@ -827,6 +832,47 @@ def _compaction_fields(subtype: str, event: dict[str, Any]) -> dict[str, Any]:
         post_tokens=metadata.get("post_tokens"),
     )
     return {"compaction": report} if report else {}
+
+
+#: How Claude Code says a background task ended, in a ``task_notification``
+#: and in the notice it reads into the conversation (2.1.3xx).
+BACKGROUND_TASK_END_STATUSES = frozenset({"completed", "failed", "stopped", "killed"})
+#: Characters kept of a task's or a call's id; Claude Code's are far shorter.
+BACKGROUND_TASK_ID_CHARS = 128
+
+
+def _background_task_end(event: dict[str, Any]) -> NormalizedEvent | None:
+    """A background task's end, which nothing else the platform stores records.
+
+    A command run in the background (``Bash`` with ``run_in_background``, or
+    one its timeout moved there) has a result that only says it started, with
+    its task id (``backgroundTaskId``). Claude reads the notice that it ended
+    into the conversation as a replayed message, which is not stored either.
+    This record is the one that says the task ended, so the web app can tell a
+    command still in the background from one that finished during the turn.
+
+    Only the ids and the status are kept: the summary repeats the command, and
+    the output file is in the call's own result. A notice with no end status
+    (a Monitor's event) and a subagent's own notice stay silent, as before.
+    """
+    task_id = event.get("task_id")
+    status = event.get("status")
+    if (
+        event.get("parent_tool_use_id")
+        or not isinstance(task_id, str)
+        or not task_id.strip()
+        or status not in BACKGROUND_TASK_END_STATUSES
+    ):
+        return None
+    payload: dict[str, Any] = {
+        "phase": "background_task_ended",
+        "task_id": task_id[:BACKGROUND_TASK_ID_CHARS],
+        "status": status,
+    }
+    tool_use_id = event.get("tool_use_id")
+    if isinstance(tool_use_id, str) and tool_use_id:
+        payload["tool_use_id"] = tool_use_id[:BACKGROUND_TASK_ID_CHARS]
+    return NormalizedEvent(LIFECYCLE, payload)
 
 
 def _context_window_fields(event: dict[str, Any]) -> dict[str, Any]:

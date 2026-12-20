@@ -999,6 +999,114 @@ def test_a_notice_naming_no_task_still_lets_the_turn_end(resident, read_first):
     assert _settled(_turn(resident, "run the tests")).final_output == "the tests passed"
 
 
+def _started_in_background(tool_use_id: str, task_id: str, command: str) -> list[dict[str, Any]]:
+    """``Bash`` with ``run_in_background``, as the pinned 2.1.337 answers it."""
+    output = f"/tmp/claude-11001/-workspace/s1/tasks/{task_id}.output"
+    return [
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": tool_use_id,
+                        "name": "Bash",
+                        "input": {"command": command, "run_in_background": True},
+                    }
+                ]
+            },
+        },
+        {
+            **_tool_result(
+                tool_use_id,
+                f"Command running in background with ID: {task_id}. Output is being written "
+                f"to: {output} You will be notified when it completes.",
+            ),
+            "tool_use_result": {
+                "stdout": "",
+                "stderr": "",
+                "interrupted": False,
+                "isImage": False,
+                "noOutputExpected": False,
+                "backgroundTaskId": task_id,
+                "backgroundOutputPath": output,
+            },
+        },
+    ]
+
+
+def _task_ended(task_id: str, tool_use_id: str) -> dict[str, Any]:
+    """The ``task_notification`` Claude Code writes as a background command ends."""
+    return {
+        **_finished(task_id),
+        "tool_use_id": tool_use_id,
+        "output_file": f"/tmp/claude-11001/-workspace/s1/tasks/{task_id}.output",
+        "summary": f'Background command "{task_id}" completed (exit code 0)',
+    }
+
+
+def _ends(events) -> list[dict[str, Any]]:
+    return [
+        event.payload
+        for event in events
+        if event.event_type == "lifecycle" and event.payload.get("phase") == "background_task_ended"
+    ]
+
+
+def test_a_background_commands_end_is_stored_in_the_turn_that_reads_it(resident):
+    """The one record that a background command ended, wherever Claude reports it.
+
+    Its ``Bash`` result only says it started. One that ends during the turn is
+    recorded there; one still running at the result is not, and its end is
+    recorded in the next turn, which reads the notification turn Claude opened
+    between the two.
+    """
+    process = resident.process
+    process.emit(
+        _INIT,
+        _read("test it and start the loop"),
+        *_started_in_background("toolu_tests", "bash-1", "npm test"),
+        _running(("bash-1", "local_bash")),
+        *_started_in_background("toolu_loop", "bash-2", "while true; do date; sleep 5; done"),
+        _running(("bash-1", "local_bash"), ("bash-2", "local_bash")),
+        _task_ended("bash-1", "toolu_tests"),
+        _running(("bash-2", "local_bash")),
+        _notice("bash-1"),
+        _say("The tests pass; the loop is still running."),
+        _RESULT,
+    )
+    first = _turn(resident, "test it and start the loop")
+    events = _Background(lambda: list(first.iter_events())).result()
+
+    assert _ends(events) == [
+        {
+            "phase": "background_task_ended",
+            "task_id": "bash-1",
+            "status": "completed",
+            "tool_use_id": "toolu_tests",
+        }
+    ]
+    assert _settled(first).final_output == "The tests pass; the loop is still running."
+
+    process.emit(
+        _running(),
+        _task_ended("bash-2", "toolu_loop"),
+        _INIT,
+        _notice("bash-2"),
+        _say("The loop ended."),
+        _NOTIFIED,
+        _read("is it done?"),
+        _INIT,
+        _say("Yes."),
+        _RESULT,
+    )
+    second = _turn(resident, "is it done?")
+    events = _Background(lambda: list(second.iter_events())).result()
+
+    assert [end["task_id"] for end in _ends(events)] == ["bash-2"]
+    assert _settled(second).final_output == "The loop ended.\n\nYes."
+
+
 class _ResidentSupervisor(SharedSupervisor):
     """The sandbox manager's supervisor, reduced to one member's resident session."""
 

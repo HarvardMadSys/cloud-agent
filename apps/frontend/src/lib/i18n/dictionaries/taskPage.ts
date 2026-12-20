@@ -3,12 +3,14 @@
 // workspace beside it (files, terminal and Git). The trajectory and the
 // conversation's activity views have modules of their own.
 
+import { backgroundCommandsEn } from './backgroundCommands';
 import { conversationActivityEn } from './conversationActivity';
 import { trajectoryEn } from './trajectory';
 
 export const taskPageEn = {
   ...conversationActivityEn,
   ...trajectoryEn,
+  ...backgroundCommandsEn,
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',

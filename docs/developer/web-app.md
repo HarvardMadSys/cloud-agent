@@ -296,6 +296,37 @@ limits or exit codes.
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
 
+### Commands left in the background
+
+When the turn being read has settled and started commands in the background
+with no end recorded, a note under it lists them: each command, the file its
+output goes to when the runtime named one, and **Open Terminal**, which opens
+the chat's Terminal tab. The note says a command started and may still be
+running, never that it runs, because the platform does not watch the process.
+
+Only Claude Code records enough to tell. A `Bash` call that runs in the
+background, because the agent asked (`run_in_background`) or because its
+timeout or a message moved it there, answers with `backgroundTaskId` in its
+structured result, and from 2.1.334 with `backgroundOutputPath`. The host
+stores Claude Code's `task_notification` that a task ended as a
+`background_task_ended` lifecycle event with the task id, the call id and the
+status, and the transcript marks the call that started the task. A `TaskStop`
+call, or a `TaskOutput` read that reports the task ended, ends it too. A
+command that ends between turns is recorded in the next turn, so earlier turns
+show no note. Codex, OpenCode, Kilo, pi and Grok Build record nothing that
+tells a command in the background from a call whose result was lost, and show
+none.
+
+The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
+readable by its member only. The Terminal runs as another user, so the note
+says to ask the agent for the output and to check the process with `ps -ef`.
+A command in the background ends when the sandbox stops, including after
+`AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
+
+Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
+[`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
+and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
+
 ### Workspace pane keyboard
 
 In the workspace, Git, file and terminal tab strips, Left/Right, Home and End

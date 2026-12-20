@@ -12,6 +12,7 @@ import {
   record,
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
+import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
 import { asText, EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel, linesOf, toDisplayEvent } from './events';
 
 /**
@@ -168,6 +169,9 @@ export class TranscriptFold {
   // An answer's first piece has no row yet, and searching back for one read
   // every row before it, once per answer and again for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
+  // How each background task whose end is recorded ended, by task id, for a
+  // call whose result is folded after that end.
+  private readonly endedTasks = new Map<string, string>();
 
   constructor(job?: AgentJobApi) {
     this.job = job;
@@ -246,6 +250,7 @@ export class TranscriptFold {
   }
 
   private fold(storedEvent: AgentJobEventApi, event: AgentJobEventApi): void {
+    if (this.foldTaskEnd(event)) return;
     const mapped = toDisplayEvent(event);
     if (!mapped) return;
     const row = { ...mapped, attemptNo: this.attemptNos.get(event.attempt_id) } as AgentEvent;
@@ -301,21 +306,49 @@ export class TranscriptFold {
       (row.parentToolUseId && row.parentToolUseId !== target.parentToolUseId)
     )
       return false;
-    this.replace(targetIndex, {
-      ...target,
-      output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
-      outputIsError: row.isError,
-      ...(row.truncated ? { outputTruncated: true } : {}),
-      ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
-      resultState: row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received',
-      // Folding is where the pair still exists. Downstream only sees the
-      // surviving tool_use row, so a consumer that wanted to time the
-      // call — the turn footer does — would find nothing left to pair
-      // with and render every call as unfinished. The window is resolved
-      // here, while both ends are in hand.
-      ...durationBetween(target.at, row.at),
-    });
+    this.replace(
+      targetIndex,
+      this.withTaskEnd({
+        ...target,
+        output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
+        outputIsError: row.isError,
+        ...(row.truncated ? { outputTruncated: true } : {}),
+        ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
+        resultState: row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received',
+        // Folding is where the pair still exists. Downstream only sees the
+        // surviving tool_use row, so a consumer that wanted to time the
+        // call — the turn footer does — would find nothing left to pair
+        // with and render every call as unfinished. The window is resolved
+        // here, while both ends are in hand.
+        ...durationBetween(target.at, row.at),
+      }),
+    );
     return true;
+  }
+
+  /**
+   * A background task's recorded end has no row of its own: it marks the
+   * call that started the task. That call's result is usually folded first;
+   * if the end came first, `withTaskEnd` marks the call as its result folds.
+   */
+  private foldTaskEnd(event: AgentJobEventApi): boolean {
+    const payload = event.payload ?? {};
+    if (event.event_type !== 'lifecycle' || payload.phase !== BACKGROUND_TASK_ENDED) return false;
+    const taskId = asText(payload, 'task_id');
+    const status = asText(payload, 'status');
+    if (!taskId || !status) return true;
+    this.endedTasks.set(taskId, status);
+    const index = this.rows.findLastIndex((candidate) => backgroundTaskId(candidate) === taskId);
+    const row = this.rows[index];
+    if (row?.kind === 'tool_use') this.replace(index, { ...row, backgroundEnd: status });
+    return true;
+  }
+
+  /** The call, marked with how its background task ended when that end is already recorded. */
+  private withTaskEnd(row: ToolUseRow): ToolUseRow {
+    const taskId = backgroundTaskId(row);
+    const status = taskId === undefined ? undefined : this.endedTasks.get(taskId);
+    return status ? { ...row, backgroundEnd: status } : row;
   }
 
   /** Pieces of an answer grow one row, and the complete message takes that row's place. */
