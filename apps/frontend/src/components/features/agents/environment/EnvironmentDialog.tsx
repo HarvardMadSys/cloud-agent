@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
-import { Select } from '@/components/ui/Select';
 import {
   getEnvironmentHistory,
   getEnvironmentRun,
@@ -18,12 +17,13 @@ import type {
   EnvironmentTeam,
   VariableEdit,
 } from '@/lib/api/environments';
-import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { failure, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ACTIVE_STATES } from './EnvironmentStatus';
-import { RemoveIcon, variableEdits } from './VariableEditor';
+import { variableEdits } from './VariableEditor';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
-import { OwnerSelect } from './OwnerSelect';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
+import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
+import { EnvironmentDialogTitle, EnvironmentFields } from './EnvironmentDialogHeader';
 import { HistoryTab } from './HistoryTab';
 import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
@@ -299,69 +299,24 @@ export function EnvironmentDialog({
         }`}
       >
         <div className="shrink-0 space-y-3 px-6 pb-3 pt-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h2 id={titleId} className="truncate text-lg font-semibold text-foreground">
-                {global
-                  ? t('environment.globalVariables')
-                  : isNew
-                    ? t('environment.new')
-                    : value.name}
-              </h2>
-              <p className="mt-0.5 truncate text-sm text-muted">
-                {global ? t('environment.globalDescription') : value.repo}
-                {!isNew ? ` · ${t('environment.versionLabel', { revision: value.revision })}` : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="ui-icon-button ui-button-ghost shrink-0"
-              aria-label={t('environment.close')}
-              disabled={busy}
-              onClick={requestClose}
-            >
-              <RemoveIcon />
-            </button>
-          </div>
+          <EnvironmentDialogTitle
+            titleId={titleId}
+            value={value}
+            global={global}
+            isNew={isNew}
+            busy={busy}
+            requestClose={requestClose}
+          />
           {global ? null : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="space-y-1 text-sm">
-                <span className="text-muted">{t('environment.name')}</span>
-                <input
-                  data-environment-name
-                  className="ui-input w-full"
-                  placeholder={t('environment.namePlaceholder')}
-                  value={value.name}
-                  disabled={readOnly}
-                  maxLength={80}
-                  onChange={(e) => change({ ...value, name: e.target.value })}
-                />
-              </label>
-              {isNew && !initial.repo ? (
-                <label className="space-y-1 text-sm">
-                  <span className="text-muted">{t('environment.repository')}</span>
-                  <Select
-                    className="ui-input block w-full"
-                    value={value.repo ?? ''}
-                    onValueChange={(repo) => change({ ...value, repo })}
-                    options={[
-                      { value: '', label: t('environment.chooseRepository') },
-                      ...repos.map((r) => ({ value: r, label: r })),
-                    ]}
-                  />
-                </label>
-              ) : null}
-              {isNew && teams.length ? (
-                <OwnerSelect
-                  label={t('environment.owner')}
-                  teams={teams}
-                  value={value.team?.id ?? ''}
-                  onChange={(id) =>
-                    change({ ...value, team: teams.find((item) => item.id === id) ?? null })
-                  }
-                />
-              ) : null}
-            </div>
+            <EnvironmentFields
+              initial={initial}
+              value={value}
+              isNew={isNew}
+              readOnly={readOnly}
+              repos={repos}
+              teams={teams}
+              change={change}
+            />
           )}
           {team ? (
             <p className="rounded-lg bg-surface-muted px-3 py-2 text-xs leading-5 text-muted">
@@ -430,60 +385,23 @@ export function EnvironmentDialog({
             {tabPanels[tab]()}
           </fieldset>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-6 py-3">
-          {confirmingClose ? (
-            <>
-              <p className="mr-auto text-sm text-foreground">{t('environment.discardConfirm')}</p>
-              <button
-                type="button"
-                className="ui-button ui-button-secondary"
-                onClick={() => setConfirmingClose(false)}
-              >
-                {t('environment.keepEditing')}
-              </button>
-              <button type="button" className="ui-button ui-button-primary" onClick={onClose}>
-                {t('environment.discard')}
-              </button>
-            </>
-          ) : (
-            <>
-              <p
-                role={error ? 'alert' : 'status'}
-                className={`mr-auto min-w-0 whitespace-pre-wrap text-sm ${error ? 'text-status-error' : 'text-muted'}`}
-              >
-                {error
-                  ? say(t, error)
-                  : dirty
-                    ? t('environment.unsaved')
-                    : saved
-                      ? t(global ? 'environment.savedGlobal' : 'environment.savedForNew')
-                      : ''}
-              </p>
-              {global ? null : (
-                <button
-                  ref={testButton}
-                  type="button"
-                  aria-disabled={busy || testing}
-                  className="ui-button ui-button-secondary ui-button-held"
-                  onClick={() => !testing && void saveAndTest()}
-                >
-                  {t(dirty || isNew ? 'environment.saveAndTest' : 'environment.runTest')}
-                </button>
-              )}
-              {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
-              {readOnly ? null : (
-                <button
-                  type="button"
-                  aria-disabled={busy || (!dirty && !isNew)}
-                  className="ui-button ui-button-primary ui-button-held"
-                  onClick={() => (dirty || isNew) && void perform(save)}
-                >
-                  {t('environment.save')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
+        <EnvironmentDialogFooter
+          confirmingClose={confirmingClose}
+          setConfirmingClose={setConfirmingClose}
+          onClose={onClose}
+          error={error}
+          dirty={dirty}
+          saved={saved}
+          global={global}
+          isNew={isNew}
+          readOnly={readOnly}
+          busy={busy}
+          testing={testing}
+          testButton={testButton}
+          saveAndTest={saveAndTest}
+          save={save}
+          perform={perform}
+        />
       </div>
     </div>,
     document.body,
