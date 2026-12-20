@@ -52,6 +52,33 @@ describe('how the avatar is generated', () => {
     expect(screen.queryByText('How your avatar is generated')).not.toBeInTheDocument();
   });
 
+  // The image on Profile is the account's fixed companion
+  // (`companion_data_url`), which no work area reaches. Only New task's avatar
+  // has a habitat and badges that follow recent work, so the guide says that
+  // before it explains them.
+  it('says, before the habitat and badges, that New task’s avatar shows them and this page’s does not', () => {
+    render(
+      <LocaleProvider>
+        <AvatarGuide />
+      </LocaleProvider>,
+    );
+
+    const guide = screen.getByText('How your avatar is generated').closest('details')!;
+    const generation = within(guide).getByText(/Pokémon avatar is assembled/);
+    expect(generation).toHaveTextContent(
+      'On New task, its habitat and work badges come from English keywords',
+    );
+    expect(generation).toHaveTextContent(
+      'On this page, your companion keeps its default habitat, with no badges.',
+    );
+    for (const later of ['Habitat palette', 'Work orbit', 'Work area colors and badges']) {
+      expect(
+        generation.compareDocumentPosition(within(guide).getByText(later)) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
   it('opens a native guide to the companion, its habitat and all seven work areas', () => {
     render(
       <LocaleProvider>

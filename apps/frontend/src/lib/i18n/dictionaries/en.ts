@@ -347,7 +347,7 @@ export const en = {
   'avatarGuide.choice':
     'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead.',
   'avatarGuide.generation':
-    'Your Pokémon avatar is assembled from layered illustrated shapes, without a photo or an image-generation model. Its habitat and work badges come from English keywords in up to your 50 most recent eligible requests across projects.',
+    'Your Pokémon avatar is assembled from layered illustrated shapes, without a photo or an image-generation model. On New task, its habitat and work badges come from English keywords in up to your 50 most recent eligible requests across projects. On this page, your companion keeps its default habitat, with no badges.',
   'avatarGuide.character': 'Your Pokémon companion',
   'avatarGuide.characterDescription':
     'Your account gets Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar, or Jigglypuff with a consistent pose and expression. Silhouette, ears, tail, and face are layered together; familiar Pokémon colors stay the same.',
