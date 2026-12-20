@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
@@ -69,11 +70,14 @@ def compute_admission(row: Any) -> tuple[bool, bool]:
     claims = not row["all_held"] and row["release_committed_at"] is None
     if row["observed_state"] in ("terminated", "absent", "failed"):
         return False, False
-    if row["observation_error"]:
+    if observation_error_blocks(row["observation_error"]):
         new = False
     if (row["lease_managed"] and not row["expiration_known"]) or row["observed_at"] is None:
         new = False
-    if row["observed_at"] is not None and (now - row["observed_at"]).total_seconds() > 300:
+    if (
+        row["observed_at"] is not None
+        and (now - row["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
+    ):
         new = False
     if row["expires_at"] is not None:
         remaining = (row["expires_at"] - now).total_seconds()
