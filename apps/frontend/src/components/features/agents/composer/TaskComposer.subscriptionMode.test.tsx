@@ -11,6 +11,7 @@ import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
+import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
@@ -48,12 +49,13 @@ vi.mock('@/lib/api/mcp', () => ({
   getMcpConnectionCapabilities: vi.fn(),
 }));
 vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
+vi.mock('@/lib/api/subscriptionLogins', () => ({ listKeptSignIns: vi.fn() }));
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 /** The way back names the owner's one connection. */
 const LEAVE = 'Use My provider instead';
-const HINT = 'sign in from its Terminal tab';
+const HINT = 'You sign in to';
 
 /** A connection that runs Claude Code and Codex; Claude Code and Grok Build on their plans. */
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -142,6 +144,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
+  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
   vi.mocked(listEnvironments).mockResolvedValue({
     environments: [],
     globals: {
@@ -190,7 +193,7 @@ describe('TaskComposer own-subscription mode', () => {
     // The section says where its sign-in happens, beside the choice.
     fireEvent.click(screen.getByLabelText('Model'));
     expect(screen.getByRole('group', { name: 'Your Claude plan' })).toHaveAccessibleDescription(
-      'Sign in from the task’s Terminal tab once it starts.',
+      'You sign in before the agent starts, in the task’s Terminal tab.',
     );
     fireEvent.click(screen.getByRole('option', { name: 'opus' }));
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('opus');
@@ -199,6 +202,9 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
     expect(screen.getByText(new RegExp(HINT))).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp(HINT));
+    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
+      'You sign in to Claude before Claude Code starts',
+    );
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'subscription' }));
 
     choose('Agent', 'Grok Build');
@@ -222,6 +228,27 @@ describe('TaskComposer own-subscription mode', () => {
       model: 'grok-4.7',
       model_connection_id: 'sub_grok',
     });
+  });
+
+  it('says a task on a kept sign-in starts signed in', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_sign_in_runtimes: ['grok'] }));
+    vi.mocked(listKeptSignIns).mockResolvedValue([
+      { runtime: 'grok', agent: 'Grok Build', account: 'Grok', kept_at: '2026-12-20T00:00:00Z' },
+    ]);
+    render(<TaskComposer />);
+    await chooseRepository();
+    choose('Agent', 'Grok Build');
+    choose('Model', 'grok-4.7');
+    expect(
+      await screen.findByText(/Your Grok sign-in for Grok Build is kept for your tasks/),
+    ).toBeVisible();
+    // Claude Code's sign-in is never kept: nothing is asked of the list for it.
+    choose('Agent', 'Claude Code');
+    choose('Model', 'opus');
+    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
+      'You sign in to Claude before Claude Code starts',
+    );
+    expect(listKeptSignIns).toHaveBeenCalledOnce();
   });
 
   it('keeps the reasoning control on a plan at Auto, and says why', async () => {

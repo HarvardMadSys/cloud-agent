@@ -6,12 +6,16 @@ import type { subscriptionSignInEn } from './subscriptionSignIn';
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {
   'subscription.plan': '你的 {account} 套餐',
   'subscription.own': '你自己的套餐',
-  'subscription.planNote': '任务开始后，请在它的“终端”标签页中登录。',
+  'subscription.planNote': '在 agent 启动前，你需要先在任务的“终端”标签页中登录。',
   'subscription.planOnly': '只能用你自己的 {account} 套餐运行',
-  'subscription.modeDescription':
-    'agent 用你自己在其厂商处的套餐运行，而不是模型连接。任务开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
-  'subscription.modeDescriptionNamed':
-    'agent 用你自己在其厂商处的套餐运行，而不是 {name}。任务开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
+  'subscription.modeDescription': 'agent 用你自己在其厂商处的套餐运行，而不是模型连接。',
+  'subscription.modeDescriptionNamed': 'agent 用你自己在其厂商处的套餐运行，而不是 {name}。',
+  'subscription.modeSignInFirst':
+    '在 agent 启动前，你需要先登录：发送后，任务会在“终端”标签页中打开该 agent 自带的登录命令，你一登录，消息就会运行。',
+  'subscription.modeSignInFirstNamed':
+    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。',
+  'subscription.modeSignedIn':
+    '你在 {agent} 上的 {account} 登录已为你的任务保存，因此消息会立即运行。',
   'subscription.modeLeave': '改用模型连接',
   'subscription.modeLeaveNamed': '改用 {name}',
   'subscription.choice': '{model} · 你的 {account} 套餐',
@@ -29,6 +33,9 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.signInMuse': '打开它显示的链接，用你的 Meta 账号登录，然后批准它显示的代码。',
   'subscription.signInAntigravity':
     '打开它显示的链接，用你的 Google 账号登录，然后把 Google 给出的代码粘贴到终端中。',
+  'conversation.state.signIn': '等待登录',
+  'subscription.startTitle': '登录 {account} 以启动 {agent}',
+  'subscription.startRuns': '请在“终端”标签页中完成登录：你一登录，消息就会运行。',
   'subscription.failedTitle': '{agent} 尚未在此任务中登录 {account}',
   'subscription.failedResends': '登录后，你的消息会自动重新发送。',
   'subscription.failedSendAgain': '请登录，然后重新发送你的消息。',

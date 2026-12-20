@@ -9,12 +9,18 @@
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
   'subscription.own': 'Your own plan',
-  'subscription.planNote': 'Sign in from the task’s Terminal tab once it starts.',
+  'subscription.planNote': 'You sign in before the agent starts, in the task’s Terminal tab.',
   'subscription.planOnly': 'Runs only on your own {account} plan',
   'subscription.modeDescription':
-    'The agent runs on your own plan with its vendor, not on a model connection. Once the task starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on a model connection.',
   'subscription.modeDescriptionNamed':
-    'The agent runs on your own plan with its vendor, not on {name}. Once the task starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on {name}.',
+  'subscription.modeSignInFirst':
+    'You sign in before the agent starts: once you send, the task opens on the agent’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignInFirstNamed':
+    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignedIn':
+    'Your {account} sign-in for {agent} is kept for your tasks, so your message runs at once.',
   'subscription.modeLeave': 'Use a model connection instead',
   'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',
@@ -34,6 +40,10 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
   'subscription.signInAntigravity':
     'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
+  'conversation.state.signIn': 'Waiting for sign-in',
+  'subscription.startTitle': 'Sign in to {account} to start {agent}',
+  'subscription.startRuns':
+    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
   'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
   'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',

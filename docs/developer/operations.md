@@ -3539,13 +3539,18 @@ Prompt rewriting is not offered on a subscription.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
    in to Google**. The failed turn offers the same button, which opens that tab
-   with the sign-in started. A terminal opens that runs the CLI's own login
-   command (`claude auth login --claudeai`, `codex login --device-auth`, `grok
-   login --device-auth`, `muse login`, `agy acp --login`) as the chat's member,
-   with the member's own home: no shell, no environment and no credential of
-   the platform's. Claude Code prints a link and asks for the code claude.ai
-   shows, and Antigravity for the code Google shows; Codex, Grok Build and Muse
-   Code print a link and a one-time code.
+   with the sign-in started. Signing in comes before the agent's session: the
+   new-task composer says so on a subscription, unless the owner's sign-in to
+   that agent is kept, and the page opens the sign-in by itself when a turn it
+   watched ends this way and its message goes again by itself. On a chat's
+   first turn the card reads **Sign in to ChatGPT to start Codex** rather than
+   a failure, and the task list shows **Waiting for sign-in**. A terminal opens
+   that runs the CLI's own login command (`claude auth login --claudeai`,
+   `codex login --device-auth`, `grok login --device-auth`, `muse login`, `agy
+   acp --login`) as the chat's member, with the member's own home: no shell, no
+   environment and no credential of the platform's. Claude Code prints a link
+   and asks for the code claude.ai shows, and Antigravity for the code Google
+   shows; Codex, Grok Build and Muse Code print a link and a one-time code.
 3. The owner sends their message again. After a sign-in started from the failed
    turn, the page sends it once the login exits successfully: as the chat's
    next turn, with the model, effort and skills the failed one had, and only

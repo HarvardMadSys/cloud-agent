@@ -38,9 +38,34 @@ afterEach(() => {
 });
 
 describe('the card of a turn that failed for want of a sign-in', () => {
-  it('offers the sign-in, and says the message goes again by itself', () => {
+  it('starts a chat with the sign-in, and says the message runs once signed in', () => {
     const offer = signIn('auto');
     render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={offer} />);
+    expect(screen.getByText('Sign in to ChatGPT to start Codex')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Run failed')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
+    expect(offer.onSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('offers the sign-in on a later turn, and says the message goes again by itself', () => {
+    const offer = signIn('auto');
+    const later = toDisplayJob(
+      {
+        ...RUNNING_JOB,
+        runtime: 'codex',
+        turn_no: 2,
+        state: 'failed',
+        conversation_state: 'failed',
+        detail: DETAIL,
+      },
+      {},
+    );
+    render(<OutcomeCard job={later} onOpenDiff={vi.fn()} signIn={offer} />);
     expect(screen.getByText('Codex is not signed in to ChatGPT in this task')).toBeInTheDocument();
     expect(
       screen.getByText('Sign in, and your message is sent again once you are signed in.'),

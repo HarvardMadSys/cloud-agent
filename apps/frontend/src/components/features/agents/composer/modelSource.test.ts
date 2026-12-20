@@ -365,7 +365,7 @@ describe('agents on the owner’s own subscriptions', () => {
       [planSonnet]: 'Your Claude plan',
     });
     expect(picker.groupNotes).toEqual({
-      'Your Claude plan': 'Sign in from the task’s Terminal tab once it starts.',
+      'Your Claude plan': 'You sign in before the agent starts, in the task’s Terminal tab.',
     });
     expect(picker.optionLabels).toEqual({
       [sonnet]: 'sonnet · Gamma',

@@ -219,6 +219,35 @@ describe('the sign-in a turn that failed for want of it offers', () => {
     expect(queue.apply).not.toHaveBeenCalled();
   });
 
+  it('opens the sign-in by itself, once, when a turn it watched ends signed out', async () => {
+    const { result, rerender, requestSignIn, queue } = render(
+      failedTurn({ state: 'running', detail: null }),
+    );
+    expect(requestSignIn).not.toHaveBeenCalled();
+    rerender({ job: failedTurn(), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+    rerender({ job: failedTurn(), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+    // Armed as the card's button arms it: the message goes once signed in.
+    act(() => result.current.signedIn());
+    await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
+  });
+
+  it('leaves the sign-in to its button on a turn that had ended before the page opened', () => {
+    const { rerender, requestSignIn, queue } = render(failedTurn());
+    rerender({ job: failedTurn(), queue });
+    expect(requestSignIn).not.toHaveBeenCalled();
+  });
+
+  it('leaves the sign-in to its button where the message would not go by itself', () => {
+    const queue = pendingQueue({ latestJobId: 'ajob_2' });
+    const { rerender, requestSignIn } = render(failedTurn({ state: 'running', detail: null }), {
+      queue,
+    });
+    rerender({ job: failedTurn(), queue });
+    expect(requestSignIn).not.toHaveBeenCalled();
+  });
+
   it('says so when the message could not be sent again', async () => {
     vi.mocked(submitThreadMessage).mockRejectedValue(new Error(''));
     const { result, onError } = render(failedTurn());

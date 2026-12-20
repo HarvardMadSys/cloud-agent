@@ -287,21 +287,32 @@ const RESEND_NOTES = {
 } as const;
 
 /**
- * A turn whose agent was not signed in to its owner's own subscription. The
- * card offers the sign-in itself, which opens the chat's Terminal tab with the
- * agent's own login running, and says what then becomes of the message.
+ * A turn whose agent was not signed in to its owner's own subscription: on a
+ * task's first turn, the sign-in that starts it. The card offers the sign-in
+ * itself, which opens the task's Terminal tab with the agent's own login
+ * running, and says what then becomes of the message.
  */
-function SignInRequiredCard({ signIn }: { signIn: OutcomeSignIn }) {
+function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
   const t = useT();
+  // A task's first turn is where its agent's session starts: signing in is its
+  // first step, not something that went wrong.
+  const starting = job.turnNo === 1;
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {t('subscription.failedTitle', { agent: signIn.agent, account: signIn.account })}
+            {t(starting ? 'subscription.startTitle' : 'subscription.failedTitle', {
+              agent: signIn.agent,
+              account: signIn.account,
+            })}
           </p>
           <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            {t(RESEND_NOTES[signIn.resend])}
+            {t(
+              starting && signIn.resend === 'auto'
+                ? 'subscription.startRuns'
+                : RESEND_NOTES[signIn.resend],
+            )}
           </p>
         </div>
         <button
@@ -324,7 +335,7 @@ function StoppedOutcome({ job, signIn }: { job: AgentJob; signIn?: OutcomeSignIn
     return <SiteMisconfiguredAlert note={runNote} />;
   }
   if (job.failureCause === 'subscription_sign_in_required' && signIn) {
-    return <SignInRequiredCard signIn={signIn} />;
+    return <SignInRequiredCard job={job} signIn={signIn} />;
   }
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
