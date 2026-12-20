@@ -1087,7 +1087,7 @@ describe('AgentsLayout without tool approvals', () => {
         <p>job</p>
       </AgentsLayout>,
     );
-    expect(await screen.findByRole('link', { name: 'Agents' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Tasks' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
     expect(listMcpInvocations).not.toHaveBeenCalled();
   });
