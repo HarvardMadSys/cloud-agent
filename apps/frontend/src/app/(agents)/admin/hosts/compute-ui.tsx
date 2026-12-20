@@ -311,6 +311,16 @@ export function neverCreated(allocation: ComputeAllocation): boolean {
   );
 }
 
+/** How long ago something started, in whole minutes: "less than a minute", "6 min", "1h 5m". */
+export function elapsedSince(value: string, now: number = Date.now()): string {
+  const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
+  if (minutes < 1) return 'less than a minute';
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
+
 export function remainingTime(value: string): string {
   const minutes = Math.ceil((new Date(value).getTime() - Date.now()) / 60_000);
   if (minutes <= 0) return 'Deadline passed';
@@ -325,6 +335,11 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
         {operation.kind}: {operation.state}
       </p>
       <p>Current step: {operation.step}</p>
+      {IN_PROGRESS.has(operation.state) && (
+        <p>
+          Started {elapsedSince(operation.created_at)} ago ({absoluteTime(operation.created_at)})
+        </p>
+      )}
       {operation.message && <p>{operation.message}</p>}
       {typeof operation.result?.target_expires_at === 'string' && (
         <p>Requested expiry: {absoluteTime(operation.result.target_expires_at)}</p>

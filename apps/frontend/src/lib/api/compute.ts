@@ -158,6 +158,8 @@ export interface ComputeAllocation {
   external_id: string | null;
   expires_at: string | null;
   observed_at: string | null;
+  /** When the server was added: a server being created counts its wait from here. */
+  created_at?: string | null;
   check_interval_seconds?: number | null;
   policy: RenewalPolicy;
   revision: number;

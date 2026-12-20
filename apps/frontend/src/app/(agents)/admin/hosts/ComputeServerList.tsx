@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 
-import { absoluteTime, inputClass, neverCreated, remainingTime } from './compute-ui';
+import { absoluteTime, elapsedSince, inputClass, neverCreated, remainingTime } from './compute-ui';
 import { hostStatusLabel } from './format';
 
 type InventoryHost = ComputeServerSnapshot['hosts'][number];
@@ -24,6 +24,11 @@ function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost[]): st
   if (allocation.state === 'absent')
     return neverCreated(allocation) ? 'Not created' : 'Disconnected';
   if (allocation.state === 'terminated') return 'Released';
+  // Still being created: the provider has not reported it ready yet.
+  if (allocation.state === 'pending' || (allocation.state === 'unknown' && !allocation.observed_at))
+    return allocation.created_at
+      ? `Creating · started ${elapsedSince(allocation.created_at)} ago`
+      : 'Creating';
   if (allocation.state !== 'ready') return allocation.state.replaceAll('_', ' ');
   if (hosts.length === 0) return 'Awaiting agent';
   if (hosts.every((host) => host.status === 'online' && host.allows_new_groups !== false)) {

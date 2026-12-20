@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_creation_progress import booting_message
 from cloud_agent.application.compute_diagnostic_values import (
     cloudlab_observation_diagnostics,
     provider_receipt_diagnostic_result,
@@ -235,7 +236,7 @@ class ComputeAcquisition:
                 operation,
                 "waiting",
                 "waiting_for_resource",
-                "Waiting for the provider to make the resource ready.",
+                booting_message(allocation.get("provider_id")),
                 result={"external_pending": True},
                 retry=30,
             )

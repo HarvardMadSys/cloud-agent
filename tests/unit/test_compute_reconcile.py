@@ -1338,6 +1338,41 @@ async def test_accepted_create_correlation_survives_followup_read_failure(monkey
 
 
 @pytest.mark.asyncio
+async def test_a_creation_keeps_its_progress_through_missed_reads(monkeypatch):
+    # Staging, 12-20: a booting CloudLab server said "did not answer within 60
+    # seconds" for ten minutes, and the reason outlasted the next good read.
+    h = harness(monkeypatch)
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=REF)
+    h.provider.inspect.side_effect = ProviderError(
+        "temporarily_unavailable", "CloudLab did not answer within 60 seconds.", retryable=True
+    )
+    await h.reconciler.execute(h.operation)
+    sent = h.repository.finish_operation.await_args.kwargs
+    assert (sent["state"], sent["message"]) == (
+        "waiting",
+        "Waiting for CloudLab to boot the node. This usually takes 10 to 15 minutes.",
+    )
+    assert h.operation["result"]["blocked_reasons"] == []
+    assert h.operation["result"]["transient_since"]
+
+    # Still failing past the patience: now the operation says who is silent.
+    since = datetime.now(UTC) - timedelta(minutes=12)
+    h.operation.update(message=sent["message"])
+    h.operation["result"]["transient_since"] = since.isoformat()
+    await h.reconciler._refused(h.operation, h.allocation, h.provider.inspect.side_effect)
+    sent = h.repository.finish_operation.await_args.kwargs
+    assert sent["message"].startswith("CloudLab has not answered for 12 minutes.")
+    assert public_operation(h.operation)["blocked_reasons"] == [
+        {"code": "temporarily_unavailable", "message": sent["message"]}
+    ]
+
+    # The next good answer drops the reason and the clock.
+    await h.reconciler._finish(h.operation, "waiting", "waiting_for_resource", "Booting.")
+    assert public_operation(h.operation)["blocked_reasons"] == []
+    assert h.operation["result"]["transient_since"] is None
+
+
+@pytest.mark.asyncio
 async def test_definite_create_rejection_reports_original_stage_after_retry_reset(monkeypatch):
     h = harness(monkeypatch)
     h.provider.acquire.side_effect = ProviderError(

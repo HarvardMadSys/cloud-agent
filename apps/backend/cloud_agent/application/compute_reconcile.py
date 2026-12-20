@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent.application.compute_acquisition import ComputeAcquisition
+from cloud_agent.application.compute_creation_progress import missed_read, progress_result
 from cloud_agent.application.compute_diagnostic_values import (
     cloudlab_observation_diagnostics,
     provider_diagnostic_result,
@@ -1258,7 +1259,13 @@ class ComputeReconciler:
                     scope="all_claims",
                     **self._fence(operation),
                 )
-        streak = await self._finish_refusal(operation, exc, code, retryable=retryable)
+        streak = await self._finish_refusal(
+            operation,
+            exc,
+            code,
+            retryable=retryable,
+            provider_id=(allocation or {}).get("provider_id"),
+        )
         # Once a run of refusals for the same reason, not on every retry:
         # the operation itself shows that it is still waiting.
         if streak is None or streak["count"] == 1:
@@ -1280,6 +1287,7 @@ class ComputeReconciler:
         code: str,
         *,
         retryable: bool,
+        provider_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Finish a refused operation; return its retry streak when it will be retried."""
         streak: dict[str, Any] | None = None
@@ -1328,11 +1336,18 @@ class ComputeReconciler:
                     and operation.get("step") == "failed_resource_released"
                 )
             )
+            # A server being created keeps its progress while its provider
+            # misses a few reads (compute_creation_progress).
+            held = missed_read(operation, code, provider_id) if retryable else None
+            message, shown = held or (
+                str(exc),
+                {"blocked_reasons": [{"code": code, "message": str(exc)}], "transient_since": None},
+            )
             await self._finish(
                 operation,
                 "failed" if terminal_acquire else "waiting" if retryable else "blocked",
                 operation["step"],
-                str(exc),
+                message,
                 result={
                     **({"external_pending": False} if terminal_acquire else {}),
                     **provider_diagnostic_result(
@@ -1342,7 +1357,7 @@ class ComputeReconciler:
                             "failed" if terminal_acquire else "waiting" if retryable else "blocked"
                         ),
                     ),
-                    "blocked_reasons": [{"code": code, "message": str(exc)}],
+                    **shown,
                     **({"retry_streak": streak} if streak is not None else {}),
                 },
                 retry=None
@@ -1385,6 +1400,6 @@ class ComputeReconciler:
             state=state,
             step=step,
             message=message,
-            result=result,
+            result=progress_result(operation, result),
             retry_after_seconds=retry,
         )

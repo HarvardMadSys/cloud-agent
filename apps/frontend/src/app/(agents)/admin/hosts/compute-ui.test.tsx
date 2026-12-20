@@ -5,9 +5,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ComputeField } from '@/lib/api/compute';
+import type { ComputeField, ComputeOperation } from '@/lib/api/compute';
 
-import { initialFields, Panel, parseFields, ProviderFields } from './compute-ui';
+import {
+  elapsedSince,
+  initialFields,
+  OperationDetails,
+  Panel,
+  parseFields,
+  ProviderFields,
+} from './compute-ui';
 
 const fields: ComputeField[] = [
   {
@@ -102,5 +109,37 @@ describe('ordered provider string lists', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(save).toHaveBeenCalledWith({ node_types: [] });
+  });
+});
+
+describe('a server being created', () => {
+  const now = Date.parse('2026-12-20T05:10:00Z');
+
+  it('counts its wait in whole minutes, then hours', () => {
+    expect(elapsedSince('2026-12-20T05:09:30Z', now)).toBe('less than a minute');
+    expect(elapsedSince('2026-12-20T05:04:00Z', now)).toBe('6 min');
+    expect(elapsedSince('2026-12-20T04:05:00Z', now)).toBe('1h 5m');
+  });
+
+  it('shows when an operation in progress started, and nothing once it is done', () => {
+    const started = new Date(Date.now() - 6 * 60_000).toISOString();
+    const acquire: ComputeOperation = {
+      id: 'op-a',
+      request_id: 'request-a',
+      kind: 'acquire',
+      allocation_id: 'resource-a',
+      state: 'waiting',
+      step: 'waiting_for_resource',
+      message: 'Waiting for CloudLab to boot the node. This usually takes 10 to 15 minutes.',
+      created_at: started,
+      updated_at: started,
+      allowed_actions: [],
+      blocked_reasons: [],
+    };
+    const { rerender } = render(<OperationDetails operation={acquire} />);
+    expect(screen.getByText(/^Started 6 min ago/)).toBeInTheDocument();
+    expect(screen.getByText(/usually takes 10 to 15 minutes/)).toBeInTheDocument();
+    rerender(<OperationDetails operation={{ ...acquire, state: 'succeeded' }} />);
+    expect(screen.queryByText(/^Started/)).not.toBeInTheDocument();
   });
 });
