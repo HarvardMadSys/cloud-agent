@@ -6,15 +6,10 @@ import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { Select } from '@/components/ui/Select';
 import {
-  cancelEnvironmentRun,
   getEnvironmentHistory,
   getEnvironmentRun,
-  importEnvironmentVariables,
-  previewEnvironmentImport,
-  restoreEnvironment,
   saveEnvironment,
   saveGlobalVariables,
-  suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
 import type {
@@ -24,12 +19,15 @@ import type {
   VariableEdit,
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
-import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
-import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
-import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
+import { ACTIVE_STATES } from './EnvironmentStatus';
+import { RemoveIcon, variableEdits } from './VariableEditor';
+import { actionProblem, EnvironmentActions } from './EnvironmentActions';
 import { OwnerSelect } from './OwnerSelect';
-import { RestoreVersion } from './RestoreVersion';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
+import { HistoryTab } from './HistoryTab';
+import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
+import { TestTab } from './TestTab';
+import { VariablesTab, type ImportPreview } from './VariablesTab';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -44,12 +42,6 @@ const TAB_LABELS: Record<Tab, TranslationKey> = {
   test: 'environment.tab.test',
   history: 'environment.tab.history',
 };
-const SCRIPTS = [
-  ['setup_script', 'environment.installScript', 'environment.installHelp'],
-  ['update_script', 'environment.updateScript', 'environment.updateHelp'],
-  ['start_script', 'environment.startScript', 'environment.startHelp'],
-  ['verify_script', 'environment.verifyScript', 'environment.verifyHelp'],
-] as const;
 
 /**
  * Edit one environment, or the owner's global variables when `initial.repo`
@@ -94,10 +86,8 @@ export function EnvironmentDialog({
   const [confirmingClose, setConfirmingClose] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dotenv, setDotenv] = useState('');
-  const [preview, setPreview] = useState<
-    { name: string; operation: string; secret: boolean; secret_allowed: boolean }[] | null
-  >(null);
-  const [suggestions, setSuggestions] = useState<{ file: string; script: string }[] | null>(null);
+  const [preview, setPreview] = useState<ImportPreview[] | null>(null);
+  const [suggestions, setSuggestions] = useState<ScriptSuggestion[] | null>(null);
   const [history, setHistory] = useState<EnvironmentConfig[] | null>(null);
   const [restoring, setRestoring] = useState<number | null>(null);
   const [run, setRun] = useState<EnvironmentRun | null>(null);
@@ -162,6 +152,11 @@ export function EnvironmentDialog({
     setDirty(true);
     setSaved(false);
   }
+  function changeVariables(next: VariableEdit[]) {
+    setVariables(next);
+    setDirty(true);
+    setSaved(false);
+  }
   function adopt(next: EnvironmentConfig) {
     setValue(next);
     setVariables(variableEdits(next.variables));
@@ -213,217 +208,40 @@ export function EnvironmentDialog({
       setRunVersion({ revision: current.revision, global: globals.revision });
     });
   const testing = !!run && ACTIVE_STATES.includes(run.state);
-  const testIsOlder =
-    !!run &&
-    (dirty ||
-      (runVersion !== null &&
-        (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
 
   const tabPanels: Record<Tab, () => ReactNode> = {
     variables: () => (
-      <div className="space-y-4">
-        <VariableEditor
-          values={variables}
-          onChange={(next) => {
-            setVariables(next);
-            setDirty(true);
-            setSaved(false);
-          }}
-          // A team environment uses each member's own globals only at run
-          // time, so yours are not shown as part of it.
-          inherited={global || team ? [] : globals.variables}
-        />
-        {team ? (
-          <div className="space-y-1 rounded-lg border border-status-warning/40 bg-status-warning/5 px-3 py-2 text-xs leading-5">
-            <p className="text-foreground">{t('environment.teamSecrets', { team: team.name })}</p>
-            <p className="text-muted">{t('environment.teamGlobals')}</p>
-          </div>
-        ) : null}
-        <div className="rounded-lg border border-border">
-          <button
-            ref={importToggle}
-            type="button"
-            aria-expanded={importing}
-            onClick={() => setImporting(!importing)}
-            className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium hover:bg-surface-hover"
-          >
-            {t('environment.importEnv')}
-            <ArrowIcon up={importing} />
-          </button>
-          {importing ? (
-            <div className="space-y-3 border-t border-border p-3">
-              <p className="text-xs text-muted">{t('environment.importHint')}</p>
-              <textarea
-                aria-label={t('environment.dotenv')}
-                className="ui-input min-h-28 w-full font-mono text-xs"
-                placeholder={'API_URL=https://example.com\nAPI_TOKEN=…'}
-                value={dotenv}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => {
-                  setDotenv(e.target.value);
-                  setPreview(null);
-                }}
-              />
-              {!value.id && !global ? (
-                <p className="text-xs text-muted">{t('environment.importSavesFirst')}</p>
-              ) : null}
-              {preview ? (
-                <ul className="divide-y divide-border rounded-md border border-border text-sm">
-                  {preview.map((v) => (
-                    <li key={v.name} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                      <code className="min-w-0 flex-1 truncate">{v.name}</code>
-                      <span className="text-xs text-muted">
-                        {v.operation === 'replace'
-                          ? t('environment.importReplace')
-                          : t('environment.importAdd')}
-                      </span>
-                      <Select
-                        aria-label={`${t('environment.type')} ${v.name}`}
-                        className="ui-input"
-                        value={v.secret ? 'secret' : 'ordinary'}
-                        onValueChange={(next) =>
-                          setPreview(
-                            preview.map((item) =>
-                              item.name === v.name ? { ...item, secret: next === 'secret' } : item,
-                            ),
-                          )
-                        }
-                        options={kindOptions(t)}
-                      />
-                      {v.secret && !v.secret_allowed ? (
-                        <span role="alert" className="w-full text-xs text-status-error">
-                          {t('environment.shortSecret')}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={!dotenv.trim()}
-                  aria-disabled={busy}
-                  className="ui-button ui-button-secondary ui-button-held"
-                  onClick={() =>
-                    void perform(async () => {
-                      const current = global || value.id ? value : await save();
-                      setPreview(
-                        (
-                          await previewEnvironmentImport(
-                            global ? null : current.id,
-                            current.revision,
-                            dotenv,
-                          )
-                        ).variables,
-                      );
-                    })
-                  }
-                >
-                  {t('environment.previewImport')}
-                </button>
-                {preview ? (
-                  <button
-                    type="button"
-                    disabled={preview.some((item) => item.secret && !item.secret_allowed)}
-                    aria-disabled={busy}
-                    className="ui-button ui-button-primary ui-button-held"
-                    onClick={() =>
-                      void perform(async () => {
-                        const current = await ensureSaved();
-                        adopt(
-                          await importEnvironmentVariables(
-                            global ? null : current.id,
-                            current.revision,
-                            global ? current.revision : globals.revision,
-                            dotenv,
-                            preview.filter((item) => !item.secret).map((item) => item.name),
-                          ),
-                        );
-                        setDotenv('');
-                        setPreview(null);
-                        setImporting(false);
-                        // This button closes with the import; its toggle stays.
-                        importToggle.current?.focus();
-                      })
-                    }
-                  >
-                    {variableCount(t, preview.length, 'import')}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <VariablesTab
+        value={value}
+        globals={globals}
+        global={global}
+        team={team}
+        variables={variables}
+        changeVariables={changeVariables}
+        busy={busy}
+        importToggle={importToggle}
+        importing={importing}
+        setImporting={setImporting}
+        dotenv={dotenv}
+        setDotenv={setDotenv}
+        preview={preview}
+        setPreview={setPreview}
+        save={save}
+        ensureSaved={ensureSaved}
+        adopt={adopt}
+        perform={perform}
+      />
     ),
     scripts: () => (
-      <div className="space-y-5">
-        {SCRIPTS.map(([key, label, help]) => (
-          <section key={key} className="space-y-2">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <label htmlFor={`${titleId}-${key}`} className="text-sm font-medium text-foreground">
-                {t(label)}
-              </label>
-              {key === 'setup_script' ? (
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost ui-button-held text-xs"
-                  disabled={!value.repo}
-                  aria-disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      setSuggestions((await suggestEnvironmentScript(value.repo!)).suggestions);
-                    })
-                  }
-                >
-                  {t('environment.suggestScript')}
-                </button>
-              ) : null}
-            </div>
-            <p className="text-xs text-muted">{t(help)}</p>
-            {key === 'setup_script' && suggestions ? (
-              suggestions.length ? (
-                <ul className="divide-y divide-border rounded-md border border-border text-sm">
-                  {suggestions.map((s) => (
-                    <li key={s.file} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                      <span className="text-xs text-muted">{s.file}</span>
-                      <code className="min-w-0 flex-1 truncate">{s.script}</code>
-                      <button
-                        type="button"
-                        className="ui-button ui-button-secondary text-xs"
-                        onClick={() => {
-                          change({ ...value, setup_script: s.script });
-                          setSuggestions(null);
-                        }}
-                      >
-                        {t('environment.useSuggestion')}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-muted">{t('environment.noSuggestion')}</p>
-              )
-            ) : null}
-            <textarea
-              id={`${titleId}-${key}`}
-              className="ui-input min-h-24 w-full font-mono text-xs"
-              value={value[key] ?? ''}
-              maxLength={8000}
-              spellCheck={false}
-              onChange={(e) => change({ ...value, [key]: e.target.value })}
-            />
-          </section>
-        ))}
-        <details className="text-xs text-muted">
-          <summary className="cursor-pointer select-none hover:text-foreground">
-            {t('environment.platformInfo')}
-          </summary>
-          <p className="mt-2 leading-5">{t('environment.platformDescription')}</p>
-        </details>
-      </div>
+      <ScriptsTab
+        titleId={titleId}
+        value={value}
+        busy={busy}
+        suggestions={suggestions}
+        setSuggestions={setSuggestions}
+        change={change}
+        perform={perform}
+      />
     ),
     actions: () => (
       <EnvironmentActions
@@ -432,137 +250,32 @@ export function EnvironmentDialog({
       />
     ),
     test: () => (
-      <div className="space-y-4">
-        <p className="text-sm text-muted">{t('environment.testHelp')}</p>
-        {run ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <StateBadge state={run.state} />
-              {run.base_sha ? (
-                <span className="font-mono text-xs text-muted">
-                  {t('environment.testedCommit', { sha: run.base_sha.slice(0, 8) })}
-                </span>
-              ) : null}
-              {testing ? (
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost ml-auto"
-                  onClick={() =>
-                    void perform(async () => {
-                      setRun(await cancelEnvironmentRun(run.id));
-                      // This button goes with the run; the one that starts the next stays.
-                      testButton.current?.focus();
-                    })
-                  }
-                >
-                  {t('environment.cancelTest')}
-                </button>
-              ) : null}
-            </div>
-            {testIsOlder ? (
-              <p className="text-xs text-status-warning">{t('environment.olderTest')}</p>
-            ) : null}
-            {run.detail ? <p className="text-sm text-status-error">{run.detail}</p> : null}
-            <EnvironmentSteps steps={run.steps} />
-            {snapshotsEnabled && run.state === 'succeeded' && value.setup_script ? (
-              <p className="text-xs text-muted">{t('environment.snapshot.prebuildAfterTest')}</p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
-            {t('environment.noTest')}
-          </p>
-        )}
-      </div>
+      <TestTab
+        run={run}
+        runVersion={runVersion}
+        testing={testing}
+        dirty={dirty}
+        value={value}
+        globals={globals}
+        snapshotsEnabled={snapshotsEnabled}
+        testButton={testButton}
+        setRun={setRun}
+        perform={perform}
+      />
     ),
-    history: () =>
-      !history ? (
-        <p role="status" className="text-sm text-muted">
-          {t('environment.loading')}
-        </p>
-      ) : history.length === 0 ? (
-        <p className="text-sm text-muted">{t('environment.historyEmpty')}</p>
-      ) : (
-        <ol className="space-y-2">
-          {history.map((version) => (
-            <li key={version.revision} className="rounded-lg border border-border">
-              <details>
-                <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-surface-hover">
-                  <span className="font-medium">
-                    {t('environment.versionLabel', { revision: version.revision })}
-                  </span>
-                  {version.revision === value.revision ? (
-                    <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs text-accent">
-                      {t('environment.currentVersion')}
-                    </span>
-                  ) : null}
-                  <span className="text-xs text-muted">
-                    {variableCount(t, version.variables.length)}
-                  </span>
-                  {version.created_at ? (
-                    <time dateTime={version.created_at} className="ml-auto text-xs text-muted">
-                      {new Date(version.created_at).toLocaleString()}
-                    </time>
-                  ) : null}
-                </summary>
-                <div className="space-y-3 border-t border-border px-3 py-3 text-sm">
-                  {version.variables.length ? (
-                    <ul className="space-y-1 text-xs">
-                      {version.variables.map((v) => (
-                        <li key={v.name} className="flex gap-2">
-                          <code className="text-foreground">{v.name}</code>
-                          <span className="truncate text-muted">
-                            {v.secret ? t('environment.secret') : v.value}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {SCRIPTS.map(([key, label]) =>
-                    version[key] ? (
-                      <div key={key}>
-                        <p className="mb-1 text-xs text-muted">{t(label)}</p>
-                        <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
-                          {version[key]}
-                        </pre>
-                      </div>
-                    ) : null,
-                  )}
-                  {version.actions.length ? (
-                    <p className="text-xs text-muted">
-                      {t('environment.tab.actions')}:{' '}
-                      {version.actions.map((a) => a.name).join(', ')}
-                    </p>
-                  ) : null}
-                  {version.revision === value.revision ? null : (
-                    <RestoreVersion
-                      confirming={restoring === version.revision}
-                      busy={busy}
-                      next={value.revision + 1}
-                      onConfirming={(open) => setRestoring(open ? version.revision : null)}
-                      onRestore={() =>
-                        void perform(async () => {
-                          adopt(
-                            await restoreEnvironment(
-                              value.id!,
-                              value.revision,
-                              version.revision,
-                              global,
-                            ),
-                          );
-                          setRestoring(null);
-                          // The history is read again, without the confirmation.
-                          tabButtons.current.history?.focus();
-                        })
-                      }
-                    />
-                  )}
-                </div>
-              </details>
-            </li>
-          ))}
-        </ol>
-      ),
+    history: () => (
+      <HistoryTab
+        history={history}
+        value={value}
+        global={global}
+        busy={busy}
+        restoring={restoring}
+        setRestoring={setRestoring}
+        adopt={adopt}
+        perform={perform}
+        focusHistoryTab={() => tabButtons.current.history?.focus()}
+      />
+    ),
   };
 
   if (typeof document === 'undefined') return null;
