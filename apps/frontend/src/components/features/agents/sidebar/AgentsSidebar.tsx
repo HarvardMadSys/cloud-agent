@@ -3,14 +3,12 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
-import {
-  useApplePlatform,
-  useKeyboardShortcuts,
-} from '@/components/features/settings/keyboardShortcutPreferences';
-import { matchesShortcut, shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
+import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
+import { SidebarSearchButton } from './SidebarSearchButton';
 import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
@@ -69,7 +67,6 @@ export function AgentsSidebar({
   const { state } = useAuth();
   const userId = state.user?.id;
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const apple = useApplePlatform();
   const scrollRef = useSidebarScroll(active && !collapsed, userId);
   const reads = useAgentReads();
   const [preferences, updatePreferences] = useSidebarPreferences(userId);
@@ -704,14 +701,10 @@ export function AgentsSidebar({
           <div className="mb-1 mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pl-2 pr-0.5">
             <span className="ui-section-label">{t('sidebar.projects')}</span>
             <div className="ml-auto flex items-center gap-0.5">
-              <button
-                ref={searchButton}
-                type="button"
-                aria-label={t('sidebar.search')}
-                title={`${t('sidebar.search')}${shortcuts.search ? ` (${shortcutLabel(shortcuts.search, apple)})` : ''}`}
-                aria-keyshortcuts={shortcutAriaLabel(shortcuts.search, apple)}
-                aria-expanded={searchOpen}
-                className="ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              <SidebarSearchButton
+                buttonRef={searchButton}
+                open={searchOpen}
+                shortcut={shortcuts.search}
                 onClick={() => {
                   if (searchOpen) closeSearch();
                   else {
@@ -719,20 +712,7 @@ export function AgentsSidebar({
                     requestAnimationFrame(() => searchInput.current?.focus());
                   }
                 }}
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  aria-hidden="true"
-                >
-                  <circle cx="10" cy="10" r="6.5" />
-                  <path d="m15 15 5 5" />
-                </svg>
-              </button>
+              />
               <SidebarViewMenu
                 value={preferences}
                 onChange={(field, value) =>

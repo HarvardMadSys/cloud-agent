@@ -9,10 +9,10 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.queue': '排队',
   'composer.queueHint': '当前运行结束后发送',
   'composer.steer': '立即引导',
-  'composer.steerHint': '发送到当前运行 — {keys}',
+  'composer.steerHint': '立即引导 Agent：它会在下一次调用工具前读到这条消息 — {keys}',
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
-  'composer.followUpPlaceholder': '发送消息或运行任务；/ 输入命令',
+  'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',
   'composer.sandboxAsleep':
     '此任务的沙箱因一段时间无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
   'composer.continueRepository':
@@ -21,7 +21,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
     '此任务无法再接收消息。新任务会沿用它的 Agent 和模型，在新的临时工作区中运行，不包括这段对话和这些文件。',
   'composer.continueInNewTask': '在新任务中继续',
   'composer.runtimeRestores': '恢复所有已保存的更改 · {runtime}',
-  'composer.runtimeInherits': '沿用 {runtime}',
+  'composer.runtimeInherits': '继续使用 {runtime}',
   'composer.todos': '待办',
   'composer.todosInProgress': '{count} 项进行中',
   'composer.todosPending': '{count} 项待处理',

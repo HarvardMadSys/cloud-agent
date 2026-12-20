@@ -16,6 +16,7 @@ import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
@@ -63,6 +64,8 @@ export function JobDetailHeader({
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
+  const activityLabel = t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity');
+  const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');
   return (
     <header className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4">
       {isArchived ? (
@@ -136,22 +139,23 @@ export function JobDetailHeader({
               onToggle={subagentPane.toggle}
             />
             {hasActivity ? (
-              <button
-                ref={activityToggleRef}
-                type="button"
-                onClick={toggleActivity}
-                aria-label={t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity')}
-                aria-expanded={activityVisible}
-                aria-controls="job-activity-window"
-                title={t('jobPage.activity')}
-                className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-                  activityVisible
-                    ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
-                    : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
-                }`}
-              >
-                <ActivityIcon />
-              </button>
+              <Tooltip content={activityLabel}>
+                <button
+                  ref={activityToggleRef}
+                  type="button"
+                  onClick={toggleActivity}
+                  aria-label={activityLabel}
+                  aria-expanded={activityVisible}
+                  aria-controls="job-activity-window"
+                  className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+                    activityVisible
+                      ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
+                      : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <ActivityIcon />
+                </button>
+              </Tooltip>
             ) : null}
             {job.diffFiles.length ? (
               <button
@@ -185,32 +189,35 @@ export function JobDetailHeader({
                 ) : null}
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={toggleWorkspace}
-              aria-label={t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace')}
-              aria-expanded={workspaceOpen}
-              aria-controls="job-workspace-pane"
-              aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
-              title={`${t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace')}${workspaceShortcut ? ` (${shortcutLabel(workspaceShortcut, apple)})` : ''}`}
-              className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-                workspaceOpen
-                  ? 'border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white'
-                  : 'border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100'
-              }`}
+            <Tooltip
+              content={`${workspaceLabel}${workspaceShortcut ? ` (${shortcutLabel(workspaceShortcut, apple)})` : ''}`}
             >
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.8}
+              <button
+                type="button"
+                onClick={toggleWorkspace}
+                aria-label={workspaceLabel}
+                aria-expanded={workspaceOpen}
+                aria-controls="job-workspace-pane"
+                aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
+                className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+                  workspaceOpen
+                    ? 'border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white'
+                    : 'border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100'
+                }`}
               >
-                <rect x="3.5" y="4" width="17" height="16" rx="2" />
-                <path d="M14.5 4v16" />
-              </svg>
-            </button>
+                <svg
+                  aria-hidden="true"
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                >
+                  <rect x="3.5" y="4" width="17" height="16" rx="2" />
+                  <path d="M14.5 4v16" />
+                </svg>
+              </button>
+            </Tooltip>
           </div>
         </div>
       </div>

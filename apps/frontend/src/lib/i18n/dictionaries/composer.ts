@@ -10,10 +10,10 @@ export const composerEn = {
   'composer.queue': 'Queue',
   'composer.queueHint': 'Send after the current run finishes',
   'composer.steer': 'Steer now',
-  'composer.steerHint': 'Send into the current run — {keys}',
+  'composer.steerHint': 'Redirect the agent now: it reads this before its next tool call — {keys}',
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
-  'composer.followUpPlaceholder': 'Message or run a task, / commands',
+  'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
   // Above the box while the sandbox is stopped for inactivity (`TaskContinuity.tsx`).
   'composer.sandboxAsleep':
     'This task’s sandbox stopped after a period of inactivity. Your next message restarts it with its files and conversation.',
@@ -24,7 +24,7 @@ export const composerEn = {
     'This task can’t take more messages. A new task keeps its agent and model, in a new temporary workspace without this conversation or these files.',
   'composer.continueInNewTask': 'Continue in a new task',
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
-  'composer.runtimeInherits': 'Inherits {runtime}',
+  'composer.runtimeInherits': 'Continues with {runtime}',
   'composer.todos': 'To-dos',
   'composer.todosInProgress': '{count} in progress',
   'composer.todosPending': '{count} pending',

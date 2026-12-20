@@ -1,5 +1,6 @@
 import type { KeyboardEventHandler, Ref } from 'react';
 import { useT } from '@/components/providers';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
 import { projectTitle } from './conversations';
 
@@ -68,24 +69,25 @@ export function SearchControls({
           onKeyDown={onInputKeyDown}
           className="min-w-0 flex-1 bg-transparent px-1 py-2 text-[13px] text-foreground outline-none placeholder:text-muted"
         />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t('sidebar.closeSearch')}
-          title={`${t('sidebar.closeSearch')} (Esc)`}
-          className="ui-focus-ring flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
-          <svg
-            className="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            aria-hidden="true"
+        <Tooltip content={`${t('sidebar.closeSearch')} (Esc)`}>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('sidebar.closeSearch')}
+            className="ui-focus-ring flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
           >
-            <path d="m7 7 10 10M17 7 7 17" strokeLinecap="round" />
-          </svg>
-        </button>
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="m7 7 10 10M17 7 7 17" strokeLinecap="round" />
+            </svg>
+          </button>
+        </Tooltip>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
         <button

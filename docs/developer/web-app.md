@@ -444,9 +444,9 @@ and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/age
 **Stop** in the header, or Escape, stops the running turn. Escape stops it from
 outside every field, and from the message box while the box is empty; a box
 holding text or a staged attachment keeps the key, and so does a key that ends
-an IME composition. Open layers take Escape first: a menu, a dialog, a turn
-preview and the step inspector each close before a later Escape stops the run,
-and an Escape inside the workspace pane closes the pane.
+an IME composition. Open layers take Escape first: a tooltip, a menu, a
+dialog, a turn preview and the step inspector each close before a later Escape
+stops the run, and an Escape inside the workspace pane closes the pane.
 
 The button reads **Stopping…** from the moment it is pressed until the turn
 has ended. The state comes from the job's `cancel_requested`, so it is the
@@ -829,6 +829,14 @@ files** in place of the tree and preview.
 
 ## Smaller features
 
+- **Tooltips**: the icon-only buttons of the task header, the composers and the
+  sidebar's header show their name in a tooltip, with the shortcut when there
+  is one. **Steer now** and Send say what they do in theirs. A tooltip shows
+  after half a second of hover and at once on keyboard focus, never on touch,
+  and Escape hides it without stopping the run. The button's own label stays
+  its name; a tooltip that says more than the name is also its description for
+  screen readers
+  ([`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)).
 - **Notifications** (**My settings → Notifications**): browser notifications
   for agent questions and finished turns, per account, while the app is open.
 - **Plugins** (**+ → Plugins**, before a chat's first task, up to eight):

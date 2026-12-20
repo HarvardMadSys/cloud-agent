@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
@@ -71,7 +72,7 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
 
 /** The standing note under the follow-up box: what the next message runs with. */
 export function runtimeNote(job: AgentJob, t: ReturnType<typeof useT>): string {
-  const runtime = job.runtime;
+  const runtime = connectionAgentName(job.runtime);
   // A chat stopped before it ran saved nothing to restore.
   if (job.state === 'cancelled' && workspaceStarted(job)) {
     return t('composer.runtimeRestores', { runtime });

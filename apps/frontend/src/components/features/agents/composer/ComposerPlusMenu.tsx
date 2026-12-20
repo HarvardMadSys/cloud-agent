@@ -10,6 +10,7 @@ import type { ComposerSsh } from '../ssh/useComposerSsh';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 import type { McpChoice } from '../mcp/useComposerMcp';
 import { menuRowClass } from '@/components/ui/menuStyles';
+import { Tooltip } from '@/components/ui/Tooltip';
 import {
   COMPOSER_MENU_SURFACE,
   COMPOSER_MENU_HEADING,
@@ -270,38 +271,39 @@ export function ComposerPlusMenu({
 
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        disabled={disabled}
-        aria-haspopup={submenu ? 'dialog' : 'menu'}
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={t('attach.open')}
-        title={t('attach.open')}
-        onClick={() => {
-          if (open) close();
-          else {
-            openAtEnd.current = false;
-            onOpen?.();
+      <Tooltip content={t('attach.open')}>
+        <button
+          ref={trigger}
+          type="button"
+          disabled={disabled}
+          aria-haspopup={submenu ? 'dialog' : 'menu'}
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={t('attach.open')}
+          onClick={() => {
+            if (open) close();
+            else {
+              openAtEnd.current = false;
+              onOpen?.();
+              setOpen(true);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            openAtEnd.current = event.key === 'ArrowUp';
+            if (!open) onOpen?.();
             setOpen(true);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-          event.preventDefault();
-          openAtEnd.current = event.key === 'ArrowUp';
-          if (!open) onOpen?.();
-          setOpen(true);
-        }}
-        className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-          open
-            ? 'bg-surface-hover text-foreground'
-            : 'text-muted hover:bg-surface-hover hover:text-foreground'
-        }`}
-      >
-        <PlusIcon />
-      </button>
+          }}
+          className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+            open
+              ? 'bg-surface-hover text-foreground'
+              : 'text-muted hover:bg-surface-hover hover:text-foreground'
+          }`}
+        >
+          <PlusIcon />
+        </button>
+      </Tooltip>
       {onFiles ? (
         <input
           ref={filePicker}

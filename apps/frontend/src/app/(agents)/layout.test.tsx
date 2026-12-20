@@ -355,7 +355,7 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(fireEvent.keyDown(composer, { key: 'b', ctrlKey: true })).toBe(true);
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
     expect(toggle()).toHaveAttribute('aria-keyshortcuts', 'Meta+B');
-    expect(toggle()).toHaveAttribute('title', 'Collapse task list (⌘ + B)');
+    expect(toggle()).toHaveAccessibleDescription('Collapse task list (⌘ + B)');
 
     expect(fireEvent.keyDown(composer, { key: 'b', metaKey: true })).toBe(false);
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();

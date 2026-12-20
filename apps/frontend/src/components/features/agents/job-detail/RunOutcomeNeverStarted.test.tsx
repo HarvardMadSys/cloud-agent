@@ -60,7 +60,7 @@ describe('a chat stopped before it had a sandbox', () => {
   });
 
   it('promises the next message nothing to restore', () => {
-    expect(runtimeNote(stopped(), english)).toBe('Inherits claude-code');
+    expect(runtimeNote(stopped(), english)).toBe('Continues with Claude Code');
   });
 });
 
@@ -74,6 +74,8 @@ describe('a chat stopped after it had a sandbox', () => {
   });
 
   it('restores them with the next message', () => {
-    expect(runtimeNote(stopped(ran), english)).toBe('Restores any saved changes · claude-code');
+    expect(runtimeNote(stopped(ran), english)).toBe(
+      'Restores any saved changes · Claude Code',
+    );
   });
 });

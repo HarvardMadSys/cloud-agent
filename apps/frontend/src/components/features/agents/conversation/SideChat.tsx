@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent
 import { cancelAgentJob, type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
 import { submitThreadMessage, type ThreadMessageRequest } from '@/lib/api/pendingMessages';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { hasLostContext, latestAttempt, latestJob, ownerRunNote } from '../conversationJob';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
@@ -535,15 +536,17 @@ function SideChatContent({
               {running ? <span className="text-xs text-muted">{t('sideChat.queued')}</span> : null}
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {running ? (
-                  <button
-                    type="button"
-                    aria-label={t('sideChat.stop')}
-                    disabled={stopping}
-                    onClick={() => void stop()}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
-                  >
-                    <span className="h-2.5 w-2.5 rounded-sm bg-current" />
-                  </button>
+                  <Tooltip content={t('sideChat.stop')}>
+                    <button
+                      type="button"
+                      aria-label={t('sideChat.stop')}
+                      disabled={stopping}
+                      onClick={() => void stop()}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
+                    >
+                      <span className="h-2.5 w-2.5 rounded-sm bg-current" />
+                    </button>
+                  </Tooltip>
                 ) : null}
                 <ComposerSendButton
                   label={t('sideChat.send')}

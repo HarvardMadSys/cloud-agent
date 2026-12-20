@@ -413,6 +413,23 @@ describe('visible send modes', () => {
     expect(within(waiting).getByText('Run this after the turn')).toBeInTheDocument();
   });
 
+  it('asks for a message for the agent during a run and says what Steer now does', async () => {
+    render(<JobDetail job={job()} userId="alice" />);
+    const steer = await screen.findByRole('button', { name: 'Steer now' });
+    const box = screen.getByLabelText('Add a follow-up');
+    expect(box).toHaveAttribute('placeholder', 'Add a message for the agent, / for commands');
+    // It joins the run at the agent's next tool call; Queue waits for the run's end.
+    expect(steer).toHaveAccessibleDescription(
+      /^Redirect the agent now: it reads this before its next tool call — /,
+    );
+    expect(steer).not.toHaveAttribute('title');
+    expect(screen.getByRole('button', { name: 'Queue' })).toHaveAccessibleDescription(
+      'Send after the current run finishes',
+    );
+    // The agent by its name, not its id.
+    expect(box).toHaveAccessibleDescription(/^Continues with Claude Code/);
+  });
+
   it.each([
     {
       state: 'running' as const,

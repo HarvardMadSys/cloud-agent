@@ -10,6 +10,7 @@ import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent } from '../types';
@@ -306,21 +307,22 @@ export function SubagentPaneToggle({
   if (count === 0) return null;
   const label = t(open ? 'subagentPane.hide' : 'subagentPane.show', { count });
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-label={label}
-      aria-expanded={open}
-      aria-controls={SUBAGENT_PANE_ID}
-      title={label}
-      className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
-        open
-          ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
-          : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
-      }`}
-    >
-      <BoxesIcon />
-      {count}
-    </button>
+    <Tooltip content={label}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={SUBAGENT_PANE_ID}
+        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
+          open
+            ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
+            : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
+        }`}
+      >
+        <BoxesIcon />
+        {count}
+      </button>
+    </Tooltip>
   );
 }

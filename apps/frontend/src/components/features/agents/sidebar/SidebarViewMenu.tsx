@@ -11,6 +11,7 @@ import {
   MENU_POSITIONED,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { Tooltip } from '@/components/ui/Tooltip';
 import type { SidebarPreferences } from './sidebarPreferences';
 
 export function SidebarViewMenu({
@@ -35,33 +36,34 @@ export function SidebarViewMenu({
   });
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={t('sidebar.viewOptions')}
-        title={t('sidebar.viewOptions')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={popup.triggerKeyDown}
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          aria-hidden="true"
+      <Tooltip content={t('sidebar.viewOptions')}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-label={t('sidebar.viewOptions')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          onClick={() => setOpen((current) => !current)}
+          onKeyDown={popup.triggerKeyDown}
         >
-          <path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11" />
-          <circle cx="12" cy="6" r="2" />
-          <circle cx="17" cy="12" r="2" />
-          <circle cx="8" cy="18" r="2" />
-        </svg>
-      </button>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11" />
+            <circle cx="12" cy="6" r="2" />
+            <circle cx="17" cy="12" r="2" />
+            <circle cx="8" cy="18" r="2" />
+          </svg>
+        </button>
+      </Tooltip>
       {open ? (
         <div
           ref={menu}
