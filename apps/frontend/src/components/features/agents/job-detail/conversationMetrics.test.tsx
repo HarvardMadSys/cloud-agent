@@ -59,8 +59,16 @@ afterEach(() => {
 });
 
 describe('useStepCount', () => {
-  function Count({ getSteps, live }: { getSteps: () => TrajectoryStep[]; live: boolean }) {
-    const count = useStepCount(getSteps, live);
+  function Count({
+    getSteps,
+    live,
+    built = null,
+  }: {
+    getSteps: () => TrajectoryStep[];
+    live: boolean;
+    built?: TrajectoryStep[] | null;
+  }) {
+    const count = useStepCount(getSteps, live, built);
     return <p>{count === null ? 'not counted' : `${count} steps`}</p>;
   }
 
@@ -126,6 +134,26 @@ describe('useStepCount', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('counts steps the page has built as they change, while a turn runs', async () => {
+    const getSteps = vi.fn(() => STEPS);
+    const { rerender } = render(<Count getSteps={getSteps} live built={[step('a')]} />);
+    expect(screen.getByText('1 steps')).toBeInTheDocument();
+
+    // The Trajectory tab's own count follows each event; so does the line's.
+    rerender(<Count getSteps={getSteps} live built={STEPS} />);
+    expect(screen.getByText('3 steps')).toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getSteps).not.toHaveBeenCalled();
+
+    // Leaving the trajectory keeps that count until the next window.
+    rerender(<Count getSteps={getSteps} live />);
+    await tick(STEP_COUNT_SETTLE_MS);
+    expect(screen.getByText('3 steps')).toBeInTheDocument();
+    expect(getSteps).not.toHaveBeenCalled();
+    await tick(STEP_COUNT_WINDOW_MS);
+    expect(getSteps).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves no timer behind on unmount', async () => {
     const getSteps = vi.fn(() => STEPS);
     const { unmount } = render(<Count getSteps={getSteps} live />);
@@ -178,6 +206,24 @@ describe('ConversationMetricsProvider', () => {
         screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
       ).toHaveTextContent('3m 44s'),
     );
+  });
+
+  it('reads the turns’ timing once for the line and the trajectory’s time breakdown', async () => {
+    const jobs = [turn('job-1', 1, 100_000), turn('job-2', 2, 124_000)];
+    vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(new Error('offline'));
+
+    render(
+      <ConversationMetricsProvider job={SETTLED} jobs={jobs} getSteps={() => STEPS}>
+        <Line />
+        <TrajectoryTimeBreakdown jobs={jobs} />
+      </ConversationMetricsProvider>,
+    );
+
+    expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
+    expect(
+      screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+    ).toHaveTextContent('3m 44s');
+    expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
   });
 
   it('marks the elapsed time as a floor while a turn has none yet', async () => {

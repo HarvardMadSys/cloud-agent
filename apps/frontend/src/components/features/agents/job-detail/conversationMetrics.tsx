@@ -7,7 +7,8 @@
 //
 // - the elapsed time is every attempt's time from its start to its end, summed
 //   and written by `attemptTotal`, as the trajectory's time breakdown writes
-//   "Recorded execution";
+//   "Recorded execution". The trajectory's breakdown reads the same attempts
+//   from here instead of loading them again;
 // - the steps are `executionSteps` of the trajectory's own projection, as the
 //   trajectory's overview counts them.
 //
@@ -25,7 +26,7 @@ import {
 } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
-import { attemptTotal, useAttemptTimings } from '../trajectory/attemptTimings';
+import { attemptTotal, useAttemptTimings, type AttemptTiming } from '../trajectory/attemptTimings';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import { executionSteps } from '../trajectory/trajectoryStepText';
 import type { AgentJob } from '../types';
@@ -35,7 +36,9 @@ import type { AgentJob } from '../types';
  *
  * Counting builds the trajectory's projection of the running turn again, which
  * is what the Trajectory tab does only while it is open. Once a window is
- * cheap; once an event is not, for a turn that streams many.
+ * cheap; once an event is not, for a turn that streams many. While the page
+ * has built the projection anyway (the Trajectory tab, or a step open in the
+ * inspector), the count follows each event, as the trajectory's own does.
  */
 export const STEP_COUNT_WINDOW_MS = 15_000;
 /** A count follows the event that asked for it by at least this, to see the rest of its burst. */
@@ -48,24 +51,47 @@ export interface ConversationMetrics {
   steps: number | null;
 }
 
+/** The attempts the elapsed time sums, for the trajectory's time breakdown to show as well. */
+export interface ConversationAttempts {
+  /** The turn rows the attempts were read for. */
+  jobs: AgentJobApi[];
+  attempts: AttemptTiming[];
+}
+
 const Metrics = createContext<ConversationMetrics | null>(null);
+const Attempts = createContext<ConversationAttempts | null>(null);
 
 /**
- * The number of steps `getSteps` lists, counted off the render path.
+ * The number of steps `getSteps` lists.
  *
- * A settled conversation is counted at once whenever its steps change. While a
- * turn runs, a throttle (not a debounce) counts at most once a window, so a
- * steady flow of events is counted once a window instead of being put off by
- * each one; the turn's end counts at once.
+ * Steps the page has already built (`built`) are counted as they change, so
+ * the count never trails the trajectory's own. Otherwise the count runs off
+ * the render path: a settled conversation is counted at once whenever its
+ * steps change. While a turn runs, a throttle (not a debounce) counts at most
+ * once a window, so a steady flow of events is counted once a window instead
+ * of being put off by each one; the turn's end counts at once.
  */
-export function useStepCount(getSteps: () => TrajectoryStep[], live: boolean): number | null {
+export function useStepCount(
+  getSteps: () => TrajectoryStep[],
+  live: boolean,
+  built: TrajectoryStep[] | null = null,
+): number | null {
   const [count, setCount] = useState<number | null>(null);
   const latest = useRef(getSteps);
   latest.current = getSteps;
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; live: boolean } | null>(null);
   const lastCount = useRef(-Infinity);
+  const current = useMemo(() => (built ? executionSteps(built).length : null), [built]);
 
   useEffect(() => {
+    if (current !== null) {
+      // Held as the deferred count too, so closing the trajectory keeps it.
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = null;
+      lastCount.current = Date.now();
+      setCount(current);
+      return;
+    }
     // A count already due while the turn runs reads the newest steps when it fires.
     if (pending.current?.live && live) return;
     if (pending.current) clearTimeout(pending.current.timer);
@@ -78,7 +104,7 @@ export function useStepCount(getSteps: () => TrajectoryStep[], live: boolean): n
       setCount(executionSteps(latest.current()).length);
     }, wait);
     pending.current = { timer, live };
-  }, [getSteps, live]);
+  }, [getSteps, live, current]);
 
   useEffect(
     () => () => {
@@ -87,13 +113,14 @@ export function useStepCount(getSteps: () => TrajectoryStep[], live: boolean): n
     },
     [],
   );
-  return count;
+  return current ?? count;
 }
 
 export function ConversationMetricsProvider({
   job,
   jobs,
   getSteps,
+  builtSteps = null,
   children,
 }: {
   job: Pick<AgentJob, 'state' | 'conversationState'>;
@@ -101,18 +128,30 @@ export function ConversationMetricsProvider({
   jobs: AgentJobApi[];
   /** The trajectory's steps, built when asked (see `useJobDetailPanels`). */
   getSteps: () => TrajectoryStep[];
+  /** The same steps while the page has built them, or null. */
+  builtSteps?: TrajectoryStep[] | null;
   children: ReactNode;
 }) {
   const live = isActiveJobState(job.state) || isActiveConversationState(job.conversationState);
   const attempts = useAttemptTimings(jobs);
-  const steps = useStepCount(getSteps, live);
+  const steps = useStepCount(getSteps, live, builtSteps);
   const total = attemptTotal(attempts, 'durationMs');
   const elapsed = total === '—' ? null : total;
   const value = useMemo(() => ({ elapsed, steps }), [elapsed, steps]);
-  return <Metrics.Provider value={value}>{children}</Metrics.Provider>;
+  const timing = useMemo(() => ({ jobs, attempts }), [jobs, attempts]);
+  return (
+    <Attempts.Provider value={timing}>
+      <Metrics.Provider value={value}>{children}</Metrics.Provider>
+    </Attempts.Provider>
+  );
 }
 
 /** The conversation's elapsed time and step count, or null outside a conversation page. */
 export function useConversationMetrics(): ConversationMetrics | null {
   return useContext(Metrics);
+}
+
+/** The attempts behind the elapsed time, or null outside a conversation page. */
+export function useConversationAttempts(): ConversationAttempts | null {
+  return useContext(Attempts);
 }

@@ -1,11 +1,19 @@
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { useConversationAttempts } from '../job-detail/conversationMetrics';
 import { attemptTotal, useAttemptTimings } from './attemptTimings';
+
+const NO_JOBS: AgentJobApi[] = [];
 
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const t = useT();
-  const attempts = useAttemptTimings(jobs);
+  // On a conversation page the line under the composer has read these turns'
+  // timing already; reading it here too would send every request twice.
+  const conversation = useConversationAttempts();
+  const shared = conversation?.jobs === jobs ? conversation : null;
+  const own = useAttemptTimings(shared ? NO_JOBS : jobs);
+  const attempts = shared ? shared.attempts : own;
   const complete = attempts.filter((attempt) => attempt.otherMs !== null).length;
   const approximate = attempts.some((attempt) => attempt.approximate);
 

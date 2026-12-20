@@ -10,7 +10,8 @@ import type { JobDetailPanels } from './useJobDetailPanels';
  * What the conversation page hands everything inside it: transcript links
  * open workspace files, one read of the conversation's context serves the
  * main Context view, which `/context` opens, and the line under the composer
- * gets the conversation's elapsed time and step count.
+ * gets the conversation's elapsed time and step count, which the Trajectory's
+ * time breakdown shares.
  */
 export function JobDetailProviders({
   panels,
@@ -18,7 +19,13 @@ export function JobDetailProviders({
 }: {
   panels: Pick<
     JobDetailPanels,
-    'job' | 'openWorkspaceFile' | 'openContextView' | 'threadJobs' | 'getTrajectorySteps'
+    | 'job'
+    | 'openWorkspaceFile'
+    | 'openContextView'
+    | 'threadJobs'
+    | 'getTrajectorySteps'
+    | 'trajectorySteps'
+    | 'trajectoryBuilt'
   >;
   children: ReactNode;
 }) {
@@ -29,6 +36,7 @@ export function JobDetailProviders({
           job={panels.job}
           jobs={panels.threadJobs}
           getSteps={panels.getTrajectorySteps}
+          builtSteps={panels.trajectoryBuilt ? panels.trajectorySteps : null}
         >
           {children}
         </ConversationMetricsProvider>

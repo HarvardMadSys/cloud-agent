@@ -398,9 +398,11 @@ Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
 uppercase M and B, and at most one decimal (`523.3k`, `5.8M`), with `≈` in
 front of an estimate (`formatTokenEstimate`). Durations are written by
-`formatDuration` in the same file. The step count is taken from the trajectory
-the page already builds; while a turn runs it is counted at most once every 15
-seconds.
+`formatDuration` in the same file. The step count is taken from the trajectory's
+projection. While a turn runs it is counted at most once every 15 seconds,
+except on the Trajectory tab or with a step open in the inspector: there the
+page has built the projection already, and the count follows each event as the
+Trajectory's own does.
 
 Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),

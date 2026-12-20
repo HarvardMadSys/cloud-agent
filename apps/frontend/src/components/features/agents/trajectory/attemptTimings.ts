@@ -1,11 +1,13 @@
 // Each turn's attempts and how long each ran, from its start to its end, as
-// `POST …/trajectory/timing` reports them, with the tool time inside it.
+// `POST /v1/agent/jobs/trajectory-telemetry` reports them, with the tool time
+// inside it.
 //
 // The conversation's elapsed time is these durations summed. Chat's totals
 // under the composer and the trajectory's time breakdown both write it with
-// `attemptTotal`, so the two never disagree; a turn's footer shows its own
-// attempt's part of it. Context's Timing Stats counts something else, the
-// active time from each attempt's first recorded event to its last, and says so.
+// `attemptTotal` from one read (see `conversationMetrics`), so the two never
+// disagree; a turn's footer shows its own attempt's part of it. Context's
+// Timing Stats counts something else, the active time from each attempt's
+// first recorded event to its last, and says so.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
