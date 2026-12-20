@@ -342,33 +342,34 @@ export const en = {
 
   // ── Homepage profile ────────────────────────────────────────────────────
   ...homeSuggestionsEn,
-  'home.avatar.title': 'How your avatar is generated',
-  'home.avatar.choice':
-    'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead. You can change or remove your image in My Settings.',
-  'home.avatar.generation':
-    'Your Pokémon avatar is assembled from layered illustrated shapes, without a photo or an image-generation model. Its habitat and work badges come from English keywords in up to your 50 most recent eligible requests across projects.',
-  'home.avatar.character': 'Your Pokémon companion',
-  'home.avatar.characterDescription':
+  // How the avatar is made, under My Settings → Profile (`AvatarGuide`).
+  'avatarGuide.title': 'How your avatar is generated',
+  'avatarGuide.choice':
+    'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead.',
+  'avatarGuide.generation':
+    'Your Pokémon avatar is assembled from layered illustrated shapes, without a photo or an image-generation model. On New task, its habitat and work badges come from English keywords in up to your 50 most recent eligible requests across projects. On this page, your companion keeps its default habitat, with no badges.',
+  'avatarGuide.character': 'Your Pokémon companion',
+  'avatarGuide.characterDescription':
     'Your account gets Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar, or Jigglypuff with a consistent pose and expression. Silhouette, ears, tail, and face are layered together; familiar Pokémon colors stay the same.',
-  'home.avatar.theme': 'Habitat palette',
-  'home.avatar.themeDescription':
+  'avatarGuide.theme': 'Habitat palette',
+  'avatarGuide.themeDescription':
     'The backdrop, halo, and platform take their colors from your most frequently detected work area, creating a little habitat around your companion.',
-  'home.avatar.badges': 'Work orbit',
-  'home.avatar.badgesDescription':
+  'avatarGuide.badges': 'Work orbit',
+  'avatarGuide.badgesDescription':
     'The largest badge at the top right shows your leading work area; the left badge shows the second. Smaller badges below show the rest of your recent mix. They describe topics, not skill levels or achievements.',
-  'home.avatar.default': 'Default habitat',
-  'home.avatar.defaultDescription':
+  'avatarGuide.default': 'Default habitat',
+  'avatarGuide.defaultDescription':
     'When no work area is recognized, your companion keeps an account-specific default habitat with decorative details instead of work badges.',
-  'home.avatar.legend': 'Work area colors and badges',
-  'home.avatar.legend.backend': 'Code brackets · Blue · Backend and APIs',
-  'home.avatar.legend.frontend': 'Window · Rose · Frontend and UI',
-  'home.avatar.legend.testing': 'Checkmark · Green · Testing',
-  'home.avatar.legend.debugging': 'Bug · Gold · Reliability and debugging',
-  'home.avatar.legend.security': 'Shield · Violet · Security',
-  'home.avatar.legend.data': 'Database · Teal · Data and storage',
-  'home.avatar.legend.deployment': 'Cloud · Peach · Deployment and infrastructure',
-  'home.avatar.controls':
-    'The habitat and badges are worked out from your latest requests each time you open the page. Nothing is stored, and memory settings do not affect them; your companion, pose and expression never change.',
+  'avatarGuide.legend': 'Work area colors and badges',
+  'avatarGuide.legend.backend': 'Code brackets · Blue · Backend and APIs',
+  'avatarGuide.legend.frontend': 'Window · Rose · Frontend and UI',
+  'avatarGuide.legend.testing': 'Checkmark · Green · Testing',
+  'avatarGuide.legend.debugging': 'Bug · Gold · Reliability and debugging',
+  'avatarGuide.legend.security': 'Shield · Violet · Security',
+  'avatarGuide.legend.data': 'Database · Teal · Data and storage',
+  'avatarGuide.legend.deployment': 'Cloud · Peach · Deployment and infrastructure',
+  'avatarGuide.controls':
+    'The habitat and badges are worked out from your latest requests each time you open New task. Nothing is stored, and memory settings do not affect them; your companion, pose and expression never change.',
 
   // ── Settings ────────────────────────────────────────────────────────────
   'settings.navigation': 'Settings',
@@ -663,6 +664,7 @@ export const en = {
     'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.subheadingTemporary':
     'Describe a task. The agent works in an isolated sandbox that starts empty.',
+  'composer.placeholder': 'Describe a task, e.g. “Add a dark-mode toggle to the settings page”',
   'composer.repository': 'Repository',
   'composer.repositoryPlaceholder': 'Select repository',
   'composer.repositorySearch': 'Search repositories…',

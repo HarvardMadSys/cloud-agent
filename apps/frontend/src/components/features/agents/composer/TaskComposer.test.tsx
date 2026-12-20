@@ -557,7 +557,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(within(suggestions).getByText(profile.suggestions[0].title)).toBeInTheDocument();
     expect(within(suggestions).getByText(profile.suggestions[0].reason)).toBeInTheDocument();
     expect(within(suggestions).getByText(profile.suggestions[0].action)).toBeInTheDocument();
-    expect(within(suggestions).getByText('How your avatar is generated')).toBeInTheDocument();
+    expect(within(suggestions).queryByText('How your avatar is generated')).toBeNull();
     expect(getInsights).toHaveBeenCalledTimes(1);
     rendered.unmount();
   });
@@ -604,7 +604,7 @@ describe('TaskComposer source-control onboarding', () => {
 
   // Someone arriving for the first time has nothing connected, and needs
   // nothing: the task runs in a temporary workspace, and connecting GitHub is
-  // one optional line beside the box.
+  // one row in the repository menu (`TaskComposer.firstScreen.test.tsx`).
   it('runs a task in a temporary workspace before GitHub is connected', async () => {
     account.id = 'alice';
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
@@ -617,12 +617,12 @@ describe('TaskComposer source-control onboarding', () => {
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
     expect(listRepoBranches).not.toHaveBeenCalled();
     expect(
-      screen.getByRole('button', { name: 'Connect GitHub to use a repository' }),
-    ).toBeInTheDocument();
-    // Named by the question above it, with no example task in it.
+      screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
+    ).not.toBeInTheDocument();
+    // Named in the heading's words, with an example of a task until typed over.
     const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
     expect(box).toBeEnabled();
-    expect(box).not.toHaveAttribute('placeholder');
+    expect(box).toHaveAttribute('placeholder', expect.stringMatching(/^Describe a task, e\.g\. /));
     // What a temporary workspace keeps is said under the picker, and to the box.
     expect(screen.getByText(TEMPORARY_NOTICE)).toBeInTheDocument();
     expect(box).toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
@@ -664,43 +664,6 @@ describe('TaskComposer source-control onboarding', () => {
     await chooseRepository();
     expect(screen.queryByText(TEMPORARY_NOTICE)).not.toBeInTheDocument();
     expect(box).not.toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
-  });
-
-  // Connecting is for a repository, so the trip back asks where to run the
-  // task instead of keeping the temporary workspace it was leaving.
-  it('connects GitHub from beside the box, and comes back asking where to run the task', async () => {
-    account.id = 'alice';
-    vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
-    vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
-    const view = render(<TaskComposer initialRepo="owner/repository" />);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'What should the agent do?' }), {
-      target: { value: 'Fix the flaky test' },
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub to use a repository' }));
-
-    // Straight to GitHub, noting where to come back to and what was written.
-    await waitFor(() =>
-      expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
-    );
-    expect(githubAccessUrl).toHaveBeenCalledWith('connect');
-    expect(JSON.parse(sessionStorage.getItem('agents.github.return')!).value).toBe(
-      '/?repo=owner%2Frepository',
-    );
-    expect(JSON.parse(sessionStorage.getItem('agents.composer.draft:alice')!).value).toMatchObject({
-      task: 'Fix the flaky test',
-      repo: '',
-    });
-
-    view.unmount();
-    vi.mocked(getAgentConfig).mockResolvedValue(config({ repos: ['owner/other'] }));
-    render(<TaskComposer />);
-
-    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
-    expect(within(dialog).getByRole('searchbox')).toHaveFocus();
-    expect(screen.getByRole('textbox', { name: 'What should the agent do?' })).toHaveValue(
-      'Fix the flaky test',
-    );
   });
 
   it('takes a trip to GitHub asked for elsewhere on the page, draft and all', async () => {

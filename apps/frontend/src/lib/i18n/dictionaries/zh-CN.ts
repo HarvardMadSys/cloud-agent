@@ -327,33 +327,32 @@ export const zhCN: Record<TranslationKey, string> = {
 
   // ── Settings ────────────────────────────────────────────────────────────
   ...homeSuggestionsZhCN,
-  'home.avatar.title': '头像是如何生成的',
-  'home.avatar.choice':
-    '上传的个人图片优先作为头像；没有上传图片时，使用你的宝可梦伙伴。你可以在“我的设置”中更换或移除图片。',
-  'home.avatar.generation':
-    '宝可梦头像由多层插画图形组合而成，无需照片或图像生成模型。栖息地与工作徽章来自对你在各项目中最近最多 50 条符合条件的请求进行英文关键词匹配。',
-  'home.avatar.character': '你的宝可梦伙伴',
-  'home.avatar.characterDescription':
+  'avatarGuide.title': '头像是如何生成的',
+  'avatarGuide.choice': '上传的个人图片优先作为头像；没有上传图片时，使用你的宝可梦伙伴。',
+  'avatarGuide.generation':
+    '宝可梦头像由多层插画图形组合而成，无需照片或图像生成模型。在“新建任务”页上，它的栖息地与工作徽章来自对你在各项目中最近最多 50 条符合条件的请求进行英文关键词匹配。在本页，你的伙伴保持默认栖息地，不显示徽章。',
+  'avatarGuide.character': '你的宝可梦伙伴',
+  'avatarGuide.characterDescription':
     '账号会分配皮卡丘、妙蛙种子、小火龙、杰尼龟、伊布、耿鬼或胖丁，并保持固定的姿态与表情。轮廓、耳朵、尾巴与面容逐层组合，保留宝可梦熟悉的配色。',
-  'home.avatar.theme': '栖息地配色',
-  'home.avatar.themeDescription':
+  'avatarGuide.theme': '栖息地配色',
+  'avatarGuide.themeDescription':
     '背景、光环与平台的配色反映最常出现的工作领域，为你的伙伴构建一个小小的栖息地。',
-  'home.avatar.badges': '工作徽章轨道',
-  'home.avatar.badgesDescription':
+  'avatarGuide.badges': '工作徽章轨道',
+  'avatarGuide.badgesDescription':
     '右上角最大的徽章表示最常见的工作领域，左侧徽章表示第二常见的领域，下方的小徽章表示其他近期领域。它们反映工作主题，不表示技能水平或成就。',
-  'home.avatar.default': '默认栖息地',
-  'home.avatar.defaultDescription':
+  'avatarGuide.default': '默认栖息地',
+  'avatarGuide.defaultDescription':
     '未识别到工作领域时，伙伴使用账号固定的默认栖息地与装饰细节，不显示工作徽章。',
-  'home.avatar.legend': '工作领域的配色与徽章',
-  'home.avatar.legend.backend': '代码括号 · 蓝色 · 后端与 API',
-  'home.avatar.legend.frontend': '窗口 · 玫瑰色 · 前端与界面',
-  'home.avatar.legend.testing': '对勾 · 绿色 · 测试',
-  'home.avatar.legend.debugging': '虫子 · 金色 · 可靠性与调试',
-  'home.avatar.legend.security': '盾牌 · 紫色 · 安全',
-  'home.avatar.legend.data': '数据库 · 青色 · 数据与存储',
-  'home.avatar.legend.deployment': '云朵 · 桃色 · 部署与基础设施',
-  'home.avatar.controls':
-    '栖息地与徽章在每次打开页面时根据你最近的请求计算，不会保存，也不受记忆设置影响；宝可梦及其姿态与表情始终不变。',
+  'avatarGuide.legend': '工作领域的配色与徽章',
+  'avatarGuide.legend.backend': '代码括号 · 蓝色 · 后端与 API',
+  'avatarGuide.legend.frontend': '窗口 · 玫瑰色 · 前端与界面',
+  'avatarGuide.legend.testing': '对勾 · 绿色 · 测试',
+  'avatarGuide.legend.debugging': '虫子 · 金色 · 可靠性与调试',
+  'avatarGuide.legend.security': '盾牌 · 紫色 · 安全',
+  'avatarGuide.legend.data': '数据库 · 青色 · 数据与存储',
+  'avatarGuide.legend.deployment': '云朵 · 桃色 · 部署与基础设施',
+  'avatarGuide.controls':
+    '栖息地与徽章在每次打开“新建任务”时根据你最近的请求计算，不会保存，也不受记忆设置影响；宝可梦及其姿态与表情始终不变。',
 
   'settings.navigation': '设置',
   'settings.resizeNavigation': '调整设置导航宽度',
@@ -625,6 +624,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'composer.subheadingFirstVisit':
     '描述一个任务。Agent 在隔离沙箱里改你仓库的副本，你让它开 PR 时再开。',
   'composer.subheadingTemporary': '描述一个任务。Agent 在一个从空目录开始的隔离沙箱里工作。',
+  'composer.placeholder': '描述一个任务，例如：“给设置页加一个深色模式开关”',
   'temporaryWorkspace.name': '从空白开始',
   'temporaryWorkspace.option': '从空白开始',
   'temporaryWorkspace.optionHint':

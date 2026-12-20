@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getAgentConfig, listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
+import {
+  getGlobalEnvironment,
+  listEnvironments,
+  type EnvironmentConfig,
+} from '@/lib/api/environments';
+import { getInsights } from '@/lib/api/insights';
+import { listMcpConnections } from '@/lib/api/mcp';
+import { listKeptModels } from '@/lib/api/modelConnections';
+import { listSkills } from '@/lib/api/skills';
+import { listSshServers } from '@/lib/api/sshServers';
+import { getUserProfile } from '@/lib/api/userProfile';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+
+import { githubAccessUrl, leaveFor } from '../githubAccess';
+import { TaskComposer } from './TaskComposer';
+
+// What New task offers before anything is typed: a task box named on itself
+// with an example of a task, the caret already in it where a keyboard is at
+// hand, one way to connect GitHub, and new models as one line under the box
+// rather than a panel above it.
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/',
+}));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useAuth: () => ({ state: { user: { id: 'alice' } } }),
+}));
+vi.mock('@/lib/api/agents', () => ({
+  createAgentJob: vi.fn(),
+  createGitHubRepository: vi.fn(),
+  getAgentConfig: vi.fn(),
+  listAgentConversations: vi.fn(),
+  listRepoBranches: vi.fn(),
+}));
+vi.mock('@/lib/api/environments', () => ({
+  listEnvironments: vi.fn(),
+  getGlobalEnvironment: vi.fn(),
+}));
+vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
+vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
+vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
+vi.mock('@/lib/api/mcp', () => ({
+  listMcpConnections: vi.fn(),
+  getMcpConnectionCapabilities: vi.fn(),
+}));
+vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
+vi.mock('@/lib/api/modelConnections', async (original) => ({
+  ...(await original<typeof import('@/lib/api/modelConnections')>()),
+  listKeptModels: vi.fn(),
+}));
+vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
+
+const GLOBALS: EnvironmentConfig = {
+  id: null,
+  name: 'Global',
+  repo: null,
+  revision: 3,
+  variables: [],
+  setup_script: '',
+  start_script: '',
+  verify_script: '',
+  actions: [],
+};
+
+function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
+  return agentConfig({
+    repos: ['owner/repository'],
+    runtimes: ['claude-code'],
+    ...offering(['model-a']),
+    default_model: 'model-a',
+    default_model_connection_id: TEST_CONNECTION,
+    github_connected: true,
+    github_install_url: null,
+    ...overrides,
+  });
+}
+
+// Nobody connected, and a deployment App to connect to.
+const disconnected = () =>
+  config({ repos: [], github_connected: false, github_install_url: '/settings/integrations' });
+
+/** A device whose main pointer is fine (a mouse) or not (a touch screen). */
+function pointer(fine: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((media: string) => ({
+      matches: fine && media === '(pointer: fine)',
+      media,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+const taskBox = () => screen.findByRole('textbox', { name: 'What should the agent do?' });
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.mocked(getInsights).mockRejectedValue(new Error('unavailable'));
+  vi.mocked(getUserProfile).mockRejectedValue(new Error('unavailable'));
+  vi.mocked(listSkills).mockResolvedValue([]);
+  vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
+  vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
+  vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals: GLOBALS });
+  vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
+  vi.mocked(listKeptModels).mockResolvedValue([]);
+  vi.mocked(getAgentConfig).mockResolvedValue(config());
+  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe('the task box', () => {
+  it('is named on itself in the heading’s words and shows what a task looks like', async () => {
+    render(<TaskComposer />);
+    const box = await taskBox();
+    expect(box).toHaveAttribute('aria-label', 'What should the agent do?');
+    expect(box).not.toHaveAttribute('aria-labelledby');
+    expect(box).toHaveAttribute(
+      'placeholder',
+      'Describe a task, e.g. “Add a dark-mode toggle to the settings page”',
+    );
+    // The page's heading stays, and the box is named the same.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'What should the agent do?',
+    );
+    // The keys hint, which the box points at, is still beside it.
+    expect(box).toHaveAccessibleDescription(/Enter to run · Shift \+ Enter for a new line/);
+  });
+
+  it('takes the caret on arrival where a mouse is at hand', async () => {
+    pointer(true);
+    render(<TaskComposer />);
+    const box = await taskBox();
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('puts the caret after a draft it restored, so typing carries on from there', async () => {
+    const first = render(<TaskComposer initialRepo="owner/repository" />);
+    fireEvent.change(await taskBox(), { target: { value: 'Fix the flaky test' } });
+    first.unmount();
+
+    pointer(true);
+    render(<TaskComposer initialRepo="owner/repository" />);
+    const box = (await taskBox()) as HTMLTextAreaElement;
+    expect(box).toHaveValue('Fix the flaky test');
+    await waitFor(() => expect(box).toHaveFocus());
+    expect([box.selectionStart, box.selectionEnd]).toEqual([18, 18]);
+  });
+
+  // A draft with nowhere to run asks where first, as Enter would have.
+  it('leaves the caret to the repository menu a returning draft opens', async () => {
+    const first = render(<TaskComposer />);
+    fireEvent.change(await taskBox(), { target: { value: 'Fix the flaky test' } });
+    first.unmount();
+
+    pointer(true);
+    render(<TaskComposer />);
+    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    await waitFor(() => expect(within(menu).getByRole('searchbox')).toHaveFocus());
+    expect(await taskBox()).not.toHaveFocus();
+  });
+
+  it('leaves the caret out on a touch screen, where focus would open the keyboard over the page', async () => {
+    pointer(false);
+    render(<TaskComposer />);
+    const box = await taskBox();
+    await screen.findByRole('button', { name: /^Repository:/ });
+    expect(box).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('leaves focus alone when the owner reached something else first', async () => {
+    pointer(true);
+    render(
+      <>
+        <button type="button">Search</button>
+        <TaskComposer />
+      </>,
+    );
+    const search = screen.getByRole('button', { name: 'Search' });
+    search.focus();
+    const box = await taskBox();
+    await screen.findByRole('button', { name: /^Repository:/ });
+    expect(box).not.toHaveFocus();
+    expect(search).toHaveFocus();
+  });
+
+  // Chromium focuses a link it clicks, and the sidebar's New task link stays
+  // mounted through the client-side navigation, so it still has focus when
+  // the page is ready. That is how the owner arrived, not a control they
+  // reached on the page.
+  it('takes the caret from the sidebar link that opened New task', async () => {
+    pointer(true);
+    const page = (content: ReactNode) => (
+      <>
+        <nav>
+          <a href="#new-task">New task</a>
+        </nav>
+        {content}
+      </>
+    );
+    const { rerender } = render(page(<p>Archived</p>));
+    const link = screen.getByRole('link', { name: 'New task' });
+    link.focus();
+    rerender(page(<TaskComposer />));
+    const box = await taskBox();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(link).not.toHaveFocus();
+  });
+
+  // Arriving while GitHub is unavailable, the box is disabled. When a later
+  // recheck brings it back, the owner may be reading further down: the caret
+  // and the scroll that focus brings would jump the page under them.
+  it('leaves the caret out when GitHub comes back after the owner arrived', async () => {
+    pointer(true);
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getAgentConfig)
+        .mockResolvedValueOnce(
+          config({
+            github_connected: false,
+            github_install_url: null,
+            github_load_status: 'unavailable',
+          }),
+        )
+        .mockResolvedValue(config({ github_load_status: 'ready' }));
+      await act(async () => {
+        render(<TaskComposer />);
+      });
+      expect(screen.getByRole('textbox')).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
+      expect(box).toBeEnabled();
+      expect(box).not.toHaveFocus();
+      expect(document.body).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('around the task box', () => {
+  it('offers to connect GitHub once, in the repository menu', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
+    render(<TaskComposer />);
+    const box = await taskBox();
+
+    const connect = { name: 'Connect GitHub to use a repository' };
+    expect(screen.queryAllByRole('button', connect)).toHaveLength(0);
+    expect(screen.queryAllByRole('link', connect)).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    expect(screen.getAllByRole('button', connect)).toEqual([
+      within(menu).getByRole('button', connect),
+    ]);
+    expect(box).toBeEnabled();
+  });
+
+  // Connecting is for a repository, so the trip back asks where to run the
+  // task instead of keeping the temporary workspace it was leaving.
+  it('connects GitHub from the repository menu, and comes back asking where to run the task', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
+    vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
+    const view = render(<TaskComposer initialRepo="owner/repository" />);
+    fireEvent.change(await taskBox(), { target: { value: 'Fix the flaky test' } });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(
+      within(menu).getByRole('button', { name: 'Connect GitHub to use a repository' }),
+    );
+    // The menu closes; the page says it is on its way.
+    expect(await screen.findByText('Opening GitHub…')).toHaveAttribute('role', 'status');
+
+    // Straight to GitHub, noting where to come back to and what was written.
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
+    );
+    expect(githubAccessUrl).toHaveBeenCalledWith('connect');
+    expect(JSON.parse(sessionStorage.getItem('agents.github.return')!).value).toBe(
+      '/?repo=owner%2Frepository',
+    );
+    expect(JSON.parse(sessionStorage.getItem('agents.composer.draft:alice')!).value).toMatchObject({
+      task: 'Fix the flaky test',
+      repo: '',
+    });
+
+    view.unmount();
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ repos: ['owner/other'] }));
+    render(<TaskComposer />);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    expect(within(dialog).getByRole('searchbox')).toHaveFocus();
+    expect(await taskBox()).toHaveValue('Fix the flaky test');
+  });
+
+  it('counts new models in one line under the task box that links to Settings › Models', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_models: true }));
+    vi.mocked(listKeptModels).mockResolvedValue([
+      {
+        connection_id: 'mconn_1',
+        connection_name: 'Example',
+        models: ['kept-b', 'kept-c'],
+        room: 14,
+      },
+    ]);
+    render(<TaskComposer />);
+    const box = await taskBox();
+
+    const line = await screen.findByRole('link', { name: /^2 new models available/ });
+    expect(line).toHaveAttribute('href', '/settings/models#settings-connections');
+    expect(line).toHaveTextContent('2 new models available · Review');
+    // Below the box and its controls, and no panel above it.
+    const run = screen.getByRole('button', { name: /^Run/ });
+    expect(run.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'New models are available' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add kept/ })).toBeNull();
+  });
+});

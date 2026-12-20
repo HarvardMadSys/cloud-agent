@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useAuth, useT } from '@/components/providers';
 import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { APIError } from '@/lib/utils/errors';
+import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
@@ -147,7 +148,10 @@ export function ProfileSettings() {
         {t('settings.profile.title')}
       </h2>
       {state.user?.id ? (
-        <ProfileEditor key={state.user.id} userId={state.user.id} heading={heading} />
+        <>
+          <ProfileEditor key={state.user.id} userId={state.user.id} heading={heading} />
+          <AvatarGuide />
+        </>
       ) : (
         <p className="text-sm text-muted">{t('settings.profile.signIn')}</p>
       )}

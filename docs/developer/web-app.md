@@ -129,6 +129,34 @@ UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
 fields need the single-job detail read. The page carries no waiting messages:
 read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
+## New task
+
+The new-task page (`/`) is for its task box. In a 1084 x 685 window the box
+starts in the top third, with its controls and **Run** above the fold, and a
+414px phone shows the whole box on its first screen. Above the box are only
+the heading, with the avatar beside it, and what must be dealt with before a
+task can run: the model set-up notice and GitHub's unavailable or
+no-repository steps. The keys hint, the new-models line, the Getting started
+checklist and the suggestions are below it.
+
+The box carries its own `aria-label`, in the heading's words, and a placeholder
+with an example task. Where the main pointer is fine (`(pointer: fine)`), the
+caret starts in the box, after any restored draft, unless focus has moved since
+the page opened, such as to the repository menu a returning draft opens. On a
+touch screen it does not, so no on-screen keyboard covers the page on arrival.
+In Chromium the sidebar link that opened the page still has focus, and the
+caret moves from it all the same. When GitHub is unavailable as the page loads,
+the caret stays out of the box, also after GitHub comes back.
+Before GitHub is connected, **Connect GitHub to use a repository** is offered
+in the repository menu and nowhere else on the page; for a newcomer, the
+**Getting started** checklist under the box is the other way in.
+
+[`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
+measures the first screen in Chromium, with a first visit, no GitHub and new
+models on offer. Sources: [`TaskComposer.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskComposer.tsx),
+[`useFocusOnArrival.ts`](../../apps/frontend/src/components/features/agents/composer/useFocusOnArrival.ts)
+and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
+
 ## Conversation view
 
 ### The turn the page shows
@@ -516,12 +544,16 @@ name.
 
 When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
-the owner's connection cards and the composer offer each one none of the
-owner's connections lists, with an **Add** button. The Models page asks
+the owner's connection cards offer each one none of the owner's connections
+lists, with an **Add** button. The new-task composer counts them in one line
+under the task box, *3 new models available · Review*, which links to
+`/settings/models#settings-connections`; its **Not now** sets the models it
+counted aside in that browser. The Models page asks
 `GET /v1/agent/model-connections/kept-models` only while one of the owner's
 enabled connections is `relayed`, which every answer about a connection
 carries, so a save that makes one eligible counts at once. The composer asks
-only while `/v1/agent/config` says `kept_models`. **Add** sends `{model}` to
+only while `/v1/agent/config` says `kept_models`, and not while the owner runs
+on their own subscription. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
 
@@ -653,6 +685,10 @@ scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
 `{focus_areas, suggestions, avatar}`. Everything is drawn locally as SVG; no
 identifier or request text is embedded, and no image service or model is
 used.
+
+New task shows the avatar at 56px beside its heading. **How your avatar is
+generated**, under **My Settings → Profile**, explains the companion, its
+habitat and the work-area badges (`AvatarGuide.tsx`).
 
 An owner uploads or removes the photo, with their names, under **My Settings →
 Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:

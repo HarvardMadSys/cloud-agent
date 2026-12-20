@@ -305,3 +305,16 @@ it('requires a draft, a model on a connection, and enabled controls to start rew
   expect(screen.getByRole('checkbox')).toBeDisabled();
   expect(rewrite).not.toHaveBeenCalled();
 });
+
+// Nested in its label alone, the checkbox was read out by some assistive
+// tools as its value, "on".
+it('names the clarification checkbox by the label beside it, tied by id', () => {
+  render(<PromptRewrite {...initial} onApply={vi.fn()} />);
+  const box = screen.getByRole('checkbox', { name: 'Ask clarification questions first' });
+  expect(box.id).not.toBe('');
+  const label = [...document.querySelectorAll('label')].find((each) => each.htmlFor === box.id);
+  expect(label).toHaveTextContent('Ask clarification questions first');
+  expect(box).not.toHaveAccessibleName('on');
+  fireEvent.click(label!);
+  expect(box).toBeChecked();
+});

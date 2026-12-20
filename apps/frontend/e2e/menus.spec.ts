@@ -291,6 +291,45 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   await expect(footer).toBeVisible();
 });
 
+// The command list leaves the caret in the box: the owner types `/` and goes
+// on typing. On a short touch screen, where neither side of the box has room
+// for all of it, the list stays beside the box, shorter, and scrolls. Only a
+// menu that takes focus, such as the repository list above, covers the box.
+test.describe('on a short touch screen', () => {
+  test.use({ viewport: { width: 414, height: 600 }, isMobile: true, hasTouch: true });
+
+  test('the command list leaves the line with the caret uncovered', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await settled(page);
+    const box = page.getByRole('textbox', { name: 'What should the agent do?' });
+    await expect(page.getByRole('button', { name: /^Repository:/ })).toBeVisible();
+    await box.tap();
+    await page.keyboard.type('/');
+    const list = page.getByRole('listbox', { name: 'Commands' });
+    await expect(list).toBeVisible();
+    await expect(box).toBeFocused();
+
+    const field = (await box.boundingBox())!;
+    const panel = (await list.locator('..').boundingBox())!;
+    expect(
+      panel.y + panel.height <= field.y || panel.y >= field.y + field.height,
+      `the list (${panel.y}–${panel.y + panel.height}) overlaps the box (${field.y}–${field.y + field.height})`,
+    ).toBe(true);
+    // What is under the first line, where the `/` was typed, is the box.
+    expect(
+      await box.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return document.elementFromPoint(bounds.left + 20, bounds.top + 20) === element;
+      }),
+    ).toBe(true);
+    // The list is shorter than it wants and scrolls to its last command.
+    const last = list.getByRole('option').last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+  });
+});
+
 test('a real containing block does not displace the task actions menu', async ({
   page,
   request,
