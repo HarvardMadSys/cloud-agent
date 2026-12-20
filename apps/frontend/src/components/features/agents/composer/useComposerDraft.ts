@@ -14,7 +14,7 @@ import {
 
 import { forgetComposerDraft } from '../githubReturn';
 
-interface ComposerDraftSnapshot {
+export interface ComposerDraftSnapshot {
   readonly scope: string;
   readonly value: string;
   readonly revision: number;
@@ -31,6 +31,14 @@ export interface ComposerDraftStore {
   setValue: Dispatch<SetStateAction<string>>;
   capture: () => ComposerDraftSnapshot;
   acknowledge: (sent: ComposerDraftSnapshot) => void;
+  /**
+   * The draft went out with a send the page shows elsewhere: the box is empty
+   * at once, while storage keeps the text until `acknowledge` or `restore`,
+   * so a reload during the send still has it.
+   */
+  hold: (sent: ComposerDraftSnapshot) => void;
+  /** The held send failed: its text is the draft again, ahead of anything typed since. */
+  restore: (sent: ComposerDraftSnapshot) => void;
   subscribe: (onChange: () => void) => () => void;
 }
 
@@ -38,6 +46,16 @@ interface DraftEntry {
   snapshot: ComposerDraftSnapshot;
   storageKey: string | null;
   persisted: boolean;
+  /** The draft a send took from the box, until that send is answered. */
+  held: ComposerDraftSnapshot | null;
+}
+
+/** Whether nothing was typed since `sent`: the draft is still it, or the box its send emptied. */
+function unchangedSince(entry: DraftEntry | undefined, sent: ComposerDraftSnapshot): boolean {
+  if (!entry) return false;
+  const { snapshot } = entry;
+  if (snapshot.revision === sent.revision) return snapshot.value === sent.value;
+  return entry.held === sent && snapshot.revision === sent.revision + 1 && snapshot.value === '';
 }
 
 /** Every key `composerDraftStorageKey` gives one account starts with this. */
@@ -134,6 +152,8 @@ export function updateStoredComposerDraft(
     storageKey,
     snapshot: { scope: storageKey, value: update(stored.value), revision: stored.revision + 1 },
     persisted: stored.persisted,
+    // Written from outside any composer, so no send of its is out.
+    held: null,
   });
 }
 
@@ -316,6 +336,7 @@ export function useComposerDraftStore({
       snapshot: { scope, value: saved.value, revision: saved.revision },
       storageKey,
       persisted: saved.persisted,
+      held: null,
     });
   }
 
@@ -342,12 +363,9 @@ export function useComposerDraftStore({
   const acknowledge = useCallback(
     (sent: ComposerDraftSnapshot) => {
       const current = entries.current.get(sent.scope);
-      if (
-        !current ||
-        current.snapshot.revision !== sent.revision ||
-        current.snapshot.value !== sent.value
-      )
-        return;
+      const unchanged = unchangedSince(current, sent);
+      if (current?.held === sent) current.held = null;
+      if (!current || !unchanged) return;
 
       if (current.persisted && current.storageKey) {
         const saved = readDraft(current.storageKey);
@@ -371,8 +389,37 @@ export function useComposerDraftStore({
     [rerender],
   );
 
+  const hold = useCallback(
+    (sent: ComposerDraftSnapshot) => {
+      const current = entries.current.get(sent.scope);
+      if (!current || !unchangedSince(current, sent)) return;
+      // Not persisted: storage keeps the text until the send is answered.
+      current.held = sent;
+      current.snapshot = { scope: sent.scope, value: '', revision: sent.revision + 1 };
+      if (activeScope.current === sent.scope) rerender();
+    },
+    [rerender],
+  );
+
+  const restore = useCallback(
+    (sent: ComposerDraftSnapshot) => {
+      const current = entries.current.get(sent.scope);
+      if (current?.held !== sent) return;
+      current.held = null;
+      const typed = current.snapshot.value;
+      current.snapshot = {
+        scope: sent.scope,
+        value: typed.trim() ? `${sent.value}\n\n${typed}` : sent.value,
+        revision: current.snapshot.revision + 1,
+      };
+      persist(current);
+      if (activeScope.current === sent.scope) rerender();
+    },
+    [rerender],
+  );
+
   return useMemo(
-    () => ({ setValue, capture, acknowledge, subscribe }),
-    [setValue, capture, acknowledge, subscribe],
+    () => ({ setValue, capture, acknowledge, hold, restore, subscribe }),
+    [setValue, capture, acknowledge, hold, restore, subscribe],
   );
 }

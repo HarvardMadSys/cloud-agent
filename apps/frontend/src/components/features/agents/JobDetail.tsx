@@ -12,7 +12,7 @@ import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobComposerSettings';
 import { useJobConversation } from './job-detail/useJobConversation';
-import { useConversationQueue } from './job-detail/useConversationQueue';
+import { useConversationQueue, useOutgoingMessage } from './job-detail/useConversationQueue';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
@@ -313,20 +313,18 @@ export function JobDetail({
       // Commands use their own operation and are never queued as messages.
       if (await command()) return null;
       if (settings.inheritedUnavailable) return null;
-      // One request whatever the conversation is doing: idle, the message is
-      // the next turn when this returns; busy, it waits in the queue above the
-      // composer. ``queue.apply`` shows the card or, for a turn, moves to it.
-      const result = await attachments.whileSending(
-        submitThreadMessage(threadId, {
-          prompt,
-          ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
-          ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-          // Omitted controls inherit the parent's model, source and effort: the
-          // latest turn's, which need not be the one on screen.
-          ...composerOverrides(inherited, choice, effort),
-        }),
-      );
-      draft.acknowledge(snapshot);
+      // One request whatever the conversation is doing: idle, the message is the
+      // next turn, which ``outgoing`` shows until the page does; busy, it waits in
+      // the queue above the composer. ``queue.apply`` shows the card or moves to the turn.
+      const request = submitThreadMessage(threadId, {
+        prompt,
+        ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
+        ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
+        // Omitted controls inherit the parent's model, source and effort: the
+        // latest turn's, which need not be the one on screen.
+        ...composerOverrides(inherited, choice, effort),
+      });
+      const result = await attachments.whileSending(outgoing.send(snapshot, request));
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return result;
       queue.apply(result);
       // The queued message retains its uploads; the next draft starts without them.
@@ -505,6 +503,7 @@ export function JobDetail({
   }, [activityVisible, closeActivity, setWorkspaceOpen]);
   // The conversation's waiting messages, and the page moved to each new turn.
   const queue = useConversationQueue(job, scroll.followLatest);
+  const outgoing = useOutgoingMessage({ job, queue, draft, followLatest: scroll.followLatest });
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
   const conversationBusy = isActiveConversationState(job.conversationState);
@@ -685,6 +684,7 @@ export function JobDetail({
                     signIn={signInAgain.outcome}
                     inPane={subagentPane.inPane}
                     laterTurn={parentTurn !== undefined}
+                    outgoing={outgoing.shown}
                   />
                 </SubagentLinks.Provider>
               )}

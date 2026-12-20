@@ -231,6 +231,29 @@ its Esc hint, which its tooltip still gives. Where even those controls do not
 fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
 controls still wrap onto a second row.
 
+### A sent follow-up
+
+A follow-up that starts the next turn appears at the end of the transcript as
+soon as it is sent, dimmed and marked **Sending…** until the server has it, and
+the message box empties at once. The browser keeps the text as the chat's
+draft until the server answers, so a reload during the send still has it. A
+failed send puts the text back in the box, ahead of anything typed since, with
+the reason under the box. Sent again unchanged, it reuses the request's
+idempotency key, so a send that did reach the server is not made twice. The
+message stays at the end of the transcript until the page has read the new
+turn, whose own copy then replaces it. A message sent while a turn runs stays
+in the box until the server answers, and then shows in the queue above the
+box.
+
+The new turn's workspace status cannot be read until a host takes the turn:
+the server answers `available: false`. Until the turn leaves the queue, or a
+read of it finds the workspace, the header's **Changes** count and the
+previous turn's **View changes** keep the status the previous turn read.
+
+Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features/agents/job-detail/useConversationQueue.ts),
+[`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
+and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts).
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at

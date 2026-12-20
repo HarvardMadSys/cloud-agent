@@ -280,3 +280,70 @@ describe('a draft read by its composer alone', () => {
     expect(shown()).toBe('');
   });
 });
+
+describe('a draft held while its send is out', () => {
+  function useDraft(threadId = 'chat') {
+    const draft = useComposerDraftStore({ userId: 'alice', threadId });
+    return { ...draft, value: useComposerDraftValue(draft) };
+  }
+  const saved = () =>
+    JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'chat')) ?? 'null')?.value;
+
+  it('empties the box at once and keeps the text in storage until the send lands', () => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const sent = result.current.capture();
+    act(() => result.current.hold(sent));
+    expect(result.current.value).toBe('');
+    // A reload during the send still has the text.
+    expect(saved()).toBe('Send this once');
+    expect(renderHook(() => useDraft()).result.current.value).toBe('Send this once');
+
+    act(() => result.current.acknowledge(sent));
+    expect(result.current.value).toBe('');
+    expect(saved()).toBe('');
+  });
+
+  it('puts a failed send back in the box, ahead of what was typed since', () => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const first = result.current.capture();
+    act(() => result.current.hold(first));
+    act(() => result.current.restore(first));
+    expect(result.current.value).toBe('Send this once');
+    expect(saved()).toBe('Send this once');
+    // Answered already: a late acknowledgement leaves the text that came back.
+    act(() => result.current.acknowledge(first));
+    expect(result.current.value).toBe('Send this once');
+
+    const second = result.current.capture();
+    act(() => result.current.hold(second));
+    act(() => result.current.setValue('And this'));
+    act(() => result.current.restore(second));
+    expect(result.current.value).toBe('Send this once\n\nAnd this');
+    expect(saved()).toBe('Send this once\n\nAnd this');
+  });
+
+  it('keeps what was typed while a held send was out once it lands', () => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const sent = result.current.capture();
+    act(() => result.current.hold(sent));
+    act(() => result.current.setValue('Next message'));
+    act(() => result.current.acknowledge(sent));
+    expect(result.current.value).toBe('Next message');
+    act(() => result.current.restore(sent));
+    expect(result.current.value).toBe('Next message');
+  });
+
+  it('holds nothing when the draft changed after it was captured', () => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const sent = result.current.capture();
+    act(() => result.current.setValue('Edited before the send'));
+    act(() => result.current.hold(sent));
+    expect(result.current.value).toBe('Edited before the send');
+    act(() => result.current.restore(sent));
+    expect(result.current.value).toBe('Edited before the send');
+  });
+});

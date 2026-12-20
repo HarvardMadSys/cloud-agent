@@ -24,6 +24,7 @@ import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { AgentEvent, AgentJob } from '../types';
+import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -223,6 +224,7 @@ export function JobTranscript({
   signIn,
   inPane,
   laterTurn,
+  outgoing = null,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -251,6 +253,8 @@ export function JobTranscript({
   inPane?: (event: AgentEvent) => boolean;
   /** The page shows an earlier turn at its own URL: the conversation has a later one. */
   laterTurn: boolean;
+  /** A sent message whose turn the page does not show yet, drawn where that turn will start. */
+  outgoing?: OutgoingMessageView | null;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -496,6 +500,7 @@ export function JobTranscript({
         />
         {usage.belowTurn ? <div className="mt-2">{usage.belowTurn}</div> : null}
       </section>
+      <OutgoingMessage message={outgoing} />
     </div>
   );
 }

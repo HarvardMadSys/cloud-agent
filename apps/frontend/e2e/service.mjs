@@ -81,6 +81,12 @@ function usage(counts = {}) {
 function frame(event, data, id) {
   return `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
+/** A conversation's turns, oldest first. */
+function turnsOf(jobs, threadId) {
+  return [...jobs.values()]
+    .filter((item) => item.thread_id === threadId)
+    .sort((a, b) => a.turn_no - b.turn_no);
+}
 
 export function createFixture() {
   let state;
@@ -115,6 +121,10 @@ export function createFixture() {
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
+      // A follow-up's send, and the first conversation read of the turn it starts.
+      delayMessage: false,
+      delayThread: false,
+      messages: [],
       // Each job's stored events, as `/thread/events` serves them; a spec sets them.
       threadEvents: {},
       // Each job's workspace changes and runtime token counts; a spec sets them.
@@ -185,6 +195,7 @@ export function createFixture() {
       json(res, {
         creates: state.creates,
         forks: state.forks,
+        messages: state.messages,
         pending: [...held.keys()],
         terminalStreams: state.terminalStreams,
         readReceipts: [...state.readReceipts.values()],
@@ -200,6 +211,7 @@ export function createFixture() {
         return true;
       }
       held.delete(key);
+      if (!fail) pending.commit?.();
       json(
         pending.res,
         fail ? { detail: 'Delayed operation failed' } : pending.value,
@@ -372,9 +384,51 @@ export function createFixture() {
     } else if (/^\/v1\/agent\/jobs\/[^/]+$/.test(api)) {
       const value = state.jobs.get(api.split('/').at(-1));
       json(res, value ?? { detail: 'Unknown job' }, value ? 200 : 404);
+    } else if (/^\/v1\/agent\/threads\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
+      // A follow-up on an idle conversation: the next turn, waiting for a host.
+      const threadId = api.split('/')[4];
+      const input = await body(req);
+      const key = req.headers['idempotency-key'];
+      const fingerprint = JSON.stringify(input);
+      const prior = state.receipts.get(key);
+      if (prior && prior.fingerprint !== fingerprint) {
+        json(
+          res,
+          { detail: { error: { type: 'idempotency_conflict', message: 'Different submission' } } },
+          409,
+        );
+        return true;
+      }
+      const latest = turnsOf(state.jobs, threadId).at(-1);
+      const value = prior?.value ?? {
+        pending: null,
+        job: {
+          ...latest,
+          id: `followup-${state.messages.length + 1}`,
+          task_prompt: input.prompt,
+          parent_job_id: latest.id,
+          turn_no: latest.turn_no + 1,
+          state: 'queued',
+          conversation_state: 'queued',
+        },
+      };
+      // A held send lands only when it is released without failing.
+      const commit = () => {
+        if (prior) return;
+        state.receipts.set(key, { fingerprint, value });
+        state.jobs.set(value.job.id, value.job);
+        state.messages.push({ id: value.job.id, key, prompt: input.prompt });
+      };
+      if (state.delayMessage) {
+        state.delayMessage = false;
+        held.set('message', { res, value, commit });
+      } else {
+        commit();
+        json(res, value, 201);
+      }
     } else if (/^\/v1\/agent\/threads\/[^/]+\/messages$/.test(api)) {
       const threadId = api.split('/')[4];
-      const value = [...state.jobs.values()].find((item) => item.thread_id === threadId);
+      const value = turnsOf(state.jobs, threadId).at(-1);
       json(res, {
         thread_id: threadId,
         pending_messages: [],
@@ -388,11 +442,13 @@ export function createFixture() {
     else if (/^\/v1\/agent\/jobs\/[^/]+\/usage$/.test(api))
       json(res, usage(state.usage[api.split('/')[4]]));
     else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
-      const changes = state.changes[api.split('/')[4]] ?? [];
+      // A turn no host has taken has no workspace to ask yet.
+      const queued = state.jobs.get(api.split('/')[4])?.state === 'queued';
+      const changes = queued ? [] : (state.changes[api.split('/')[4]] ?? []);
       json(res, {
-        available: true,
-        revision: 'a'.repeat(64),
-        branch: 'main',
+        available: !queued,
+        revision: queued ? null : 'a'.repeat(64),
+        branch: queued ? '' : 'main',
         changes,
         change_count: changes.length,
       });
@@ -409,21 +465,24 @@ export function createFixture() {
       });
     } else if (/\/thread$/.test(api)) {
       const value = state.jobs.get(api.split('/')[4]);
-      json(res, {
+      const jobs = turnsOf(state.jobs, value.thread_id);
+      const thread = {
         thread_id: value.thread_id,
         title: value.title,
         repo: value.repo,
-        jobs: [value],
-        messages: [
-          {
-            id: 1,
-            role: 'user',
-            content: value.task_prompt,
-            job_id: value.id,
-            created_at: timestamp,
-          },
-        ],
-      });
+        jobs,
+        messages: jobs.map((item, index) => ({
+          id: index + 1,
+          role: 'user',
+          content: item.task_prompt,
+          job_id: item.id,
+          created_at: timestamp,
+        })),
+      };
+      if (state.delayThread && value.turn_no > 1) {
+        state.delayThread = false;
+        held.set('thread', { res, value: thread });
+      } else json(res, thread);
     } else if (/\/thread\/events$/.test(api)) {
       const after = Number(url.searchParams.get('after') ?? 0);
       const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(

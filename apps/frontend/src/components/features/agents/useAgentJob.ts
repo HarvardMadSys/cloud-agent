@@ -1,18 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  getAgentJob,
-  getAgentJobGitMetadata,
-  listAllAgentThreadEvents,
-  streamAgentJob,
-} from '@/lib/api/agents';
-import type {
-  AgentJobApi,
-  AgentGitWorkspaceMetadataApi,
-  AgentThreadApi,
-  AgentThreadEventApi,
-} from '@/lib/api/agents';
+import { getAgentJob, listAllAgentThreadEvents, streamAgentJob } from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import { useStreamLog } from './conversation/useStreamLog';
 import { resumeAfter, type HeldThreadLog } from './conversation/threadHistory';
@@ -28,6 +18,7 @@ import { applyAgentLifecycleEvent } from './agentLifecycle';
 import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
 import { overlayPushed, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from './agentPush';
 import { usePushedJobReads } from './usePushedJobReads';
+import { useTurnGitMetadata } from './workspace/useTurnGitMetadata';
 
 /**
  * The ceiling of the first pause before a turn's event stream is opened again,
@@ -95,9 +86,6 @@ export function useAgentJob(
   const [api, setApi] = useState<AgentJobApi | null>(null);
   // The live turn's rows and the whole conversation's rows, kept append-only.
   const { log, ops: stream } = useStreamLog(jobId);
-  const [gitMetadata, setGitMetadata] = useState<AgentGitWorkspaceMetadataApi | null | undefined>(
-    undefined,
-  );
   const [thread, setThread] = useState<AgentThreadApi | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +154,6 @@ export function useAgentJob(
       }
       seen.current = new Map();
       seenScope.current = { jobId, reads };
-      setGitMetadata(undefined);
     }
     const read = {
       jobId,
@@ -286,22 +273,10 @@ export function useAgentJob(
   }, [active, jobId, reads, readThread, stream, tick]);
 
   // The detail path reads only a cheap status fingerprint. The full patch and
-  // log belong to the Git panel. Avoid inspecting the prior turn under a new URL.
+  // log belong to the Git panel. Avoid inspecting the prior turn under a new URL;
+  // its status stays on screen until the new turn has its own.
   const state = api?.id === jobId ? api.state : undefined;
-  useEffect(() => {
-    if (!active || !jobId || !state) return undefined;
-    let cancelled = false;
-    getAgentJobGitMetadata(jobId)
-      .then((workspace) => {
-        if (!cancelled) setGitMetadata(workspace);
-      })
-      .catch(() => {
-        if (!cancelled) setGitMetadata(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [active, jobId, state, tick]);
+  const gitMetadata = useTurnGitMetadata({ active, jobId, threadId: api?.thread_id, state, tick });
 
   // Live events. Terminal jobs have nothing more to say, so no stream is
   // opened for them at all.
