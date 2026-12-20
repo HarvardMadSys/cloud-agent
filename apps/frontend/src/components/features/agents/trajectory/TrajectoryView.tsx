@@ -757,10 +757,7 @@ export function TrajectoryView({
   }, [focused, range, steps, visible]);
 
   function download() {
-    saveFile(
-      new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-      'session-log.ndjson',
-    );
+    saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), 'task-log.ndjson');
   }
 
   if (allSteps.length === 0 && !subagentFilter) {

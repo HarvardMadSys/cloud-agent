@@ -80,7 +80,7 @@ async function openFiles(page: Page, files: Record<string, File>) {
   });
   await page.goto('/source');
   await page.getByRole('button', { name: 'Open workspace' }).click();
-  const workspace = page.getByRole('region', { name: 'Job workspace' });
+  const workspace = page.getByRole('region', { name: 'Task workspace' });
   const views = workspace.getByRole('tablist', { name: 'Workspace views' });
   await views.getByRole('tab', { name: 'Files' }).click();
   return { workspace, views };

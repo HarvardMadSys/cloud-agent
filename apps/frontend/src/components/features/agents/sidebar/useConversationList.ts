@@ -242,7 +242,7 @@ export function useConversationList({
       } catch (cause) {
         if (current()) {
           failedRead.current = true;
-          setError(failureText(cause, 'Could not load conversations'));
+          setError(failureText(cause, 'Could not load tasks'));
         }
       } finally {
         if (activeRequest.current === controller) activeRequest.current = null;

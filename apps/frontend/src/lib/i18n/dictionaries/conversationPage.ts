@@ -16,11 +16,11 @@ export const conversationPageEn = {
   'conversationPage.usageUnavailable': 'Token totals are unavailable.',
   'conversationPage.reportedByAgent': 'Reported by agent.',
   'conversationPage.reportedByAgentTitle':
-    'Only model calls the agent can tie to this turn are counted; Codex subagent work that continues after the turn is not.',
-  'conversationPage.forked': 'Conversation forked',
-  'conversationPage.forkFailed': 'Could not fork the conversation',
+    'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',
+  'conversationPage.forked': 'Task forked',
+  'conversationPage.forkFailed': 'Could not fork the task',
   'conversationPage.forkSharedConfirm':
-    'This creates another chat sharing the same workspace. Concurrent edits can conflict or overwrite each other. Continue?',
+    'This creates another task sharing the same workspace. Concurrent edits can conflict or overwrite each other. Continue?',
   'conversationPage.stopFailed': 'Could not stop this run',
   'conversationPage.loadingTerminal': 'Loading terminal…',
   'conversationPage.loadingFiles': 'Loading files…',

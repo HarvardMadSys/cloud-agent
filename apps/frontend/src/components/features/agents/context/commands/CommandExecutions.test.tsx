@@ -191,10 +191,10 @@ describe('CommandExecutions', () => {
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(3);
     // A retry is labelled as another attempt, not a tool step.
-    expect(within(items[0]).getByText('T1 · A1')).toBeInTheDocument();
-    expect(within(items[0]).getByText('T1 · A1').closest('[title]')).toHaveAttribute(
+    expect(within(items[0]).getByText('R1 · A1')).toBeInTheDocument();
+    expect(within(items[0]).getByText('R1 · A1').closest('[title]')).toHaveAttribute(
       'title',
-      'Turn 1, attempt 1 (a retry is another attempt).',
+      'Run 1, attempt 1 (a retry is another attempt).',
     );
   });
 
@@ -214,7 +214,7 @@ describe('CommandExecutions', () => {
 
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'j1', turnNo: 1, eventId: 1 });
-    fireEvent.click(within(details).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenCalledWith('j1', 1);
   });
 
@@ -336,7 +336,7 @@ describe('CommandExecutions', () => {
     expect(
       within(section).getByText('Covering the newest 500 of 900 recorded executions.'),
     ).toBeInTheDocument();
-    expect(within(section).getByText(/2 fork-copied turns/)).toBeInTheDocument();
+    expect(within(section).getByText(/Runs copied: 2\./)).toBeInTheDocument();
     expect(
       within(section).getByText(/Command format not recognized for: goose/),
     ).toBeInTheDocument();
@@ -367,7 +367,7 @@ describe('CommandExecutions', () => {
     );
     renderSection();
     expect(
-      await screen.findByText('No commands are recorded for this conversation yet.'),
+      await screen.findByText('No commands are recorded for this task yet.'),
     ).toBeInTheDocument();
   });
 

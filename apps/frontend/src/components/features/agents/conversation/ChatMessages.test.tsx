@@ -105,7 +105,7 @@ describe("a first run's milestones", () => {
     );
 
     const label = screen.getByText('Preparing workspace');
-    expect(screen.getByText(/Creating an isolated sandbox for this session/)).toBeInTheDocument();
+    expect(screen.getByText(/Creating an isolated sandbox for this task/)).toBeInTheDocument();
     // The explanation belongs to the row, which keeps its place for navigation.
     expect(label.closest('[data-block-key="ajob_1:event:2"]')).toHaveTextContent(
       /Creating an isolated sandbox/,
@@ -665,7 +665,7 @@ describe('grouped tool calls', () => {
       'ajob_1:activity:1:delegate',
       'ajob_1:e2',
     ]);
-    expect(screen.queryByRole('region', { name: 'Task activity' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'To-do activity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
     expect(screen.queryByText('Started in background.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
@@ -678,7 +678,7 @@ describe('grouped tool calls', () => {
     expect(details.querySelectorAll('[data-block-key]')).toHaveLength(0);
 
     rerender(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
-    expect(screen.getByRole('region', { name: 'Task activity' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Subagent activity' })).toBeVisible();
   });
 
@@ -762,7 +762,7 @@ describe('grouped tool calls', () => {
     const groups = screen.getAllByRole('list', { name: 'Tool calls' });
     expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([2, 2, 1]);
     const delegation = screen.getByRole('region', { name: 'Subagent activity' });
-    const plan = screen.getByRole('region', { name: 'Task activity' });
+    const plan = screen.getByRole('region', { name: 'To-do activity' });
     expect(delegation).toBeVisible();
     expect(delegation).toHaveAttribute('data-block-key', 'ajob_1:e3');
     expect(within(delegation).getByText('Review tests')).toBeVisible();
@@ -1040,7 +1040,7 @@ describe('transcript work details', () => {
         renderEvent={renderEvent}
       />,
     );
-    expect(screen.getByRole('region', { name: 'Task activity' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
     expect(screen.getByText('Inspect coverage')).toBeVisible();
     expect(screen.getByText('Plan recorded.')).toBeVisible();
   });

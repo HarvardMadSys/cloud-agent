@@ -1352,7 +1352,7 @@ describe('lifecycle noise', () => {
       .events.filter((e) => e.kind === 'lifecycle')
       .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
 
-    expect(texts).toEqual(['Reusing this conversation\u2019s workspace']);
+    expect(texts).toEqual(['Reusing this task\u2019s workspace']);
   });
 });
 

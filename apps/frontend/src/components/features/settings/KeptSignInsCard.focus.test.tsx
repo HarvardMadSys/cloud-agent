@@ -81,7 +81,7 @@ it('moves focus to the next row’s Forget, else the one before, else the line s
 
   await forgotten(codex);
   // The card stays to say so, and that line takes focus.
-  const card = screen.getByRole('region', { name: 'Sign-ins kept for your chats' });
-  expect(card).toHaveTextContent('No sign-ins are kept for your chats now.');
+  const card = screen.getByRole('region', { name: 'Sign-ins kept for your tasks' });
+  expect(card).toHaveTextContent('No sign-ins are kept for your tasks now.');
   expect(screen.getByRole('status')).toHaveFocus();
 });

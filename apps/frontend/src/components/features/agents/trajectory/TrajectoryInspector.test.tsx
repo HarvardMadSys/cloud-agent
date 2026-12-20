@@ -198,7 +198,7 @@ describe('TrajectoryInspector', () => {
 
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
     expect(tabs).toEqual(['Summary', 'Preview', 'Raw']);
-    expect(screen.getByText(/Assistant · Turn 7 · Step 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Assistant · Run 7 · Step 1/)).toBeInTheDocument();
     const tokens = screen.getByText('Output tokens').closest('div') as HTMLElement;
     expect(within(tokens).getByText('120')).toBeInTheDocument();
     expect(screen.getByText('msg_1')).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('TrajectoryInspector', () => {
 
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
     expect(tabs).toEqual(['Summary', 'Payload', 'Result', 'Schema', 'Timing']);
-    expect(screen.getByText(/Tool · Turn 7/)).toBeInTheDocument();
+    expect(screen.getByText(/Tool · Run 7/)).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(screen.getByText('Hierarchy')).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe('TrajectoryInspector', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Assistant message ›' }));
 
-    expect(screen.getByText(/Assistant · Turn 7 · Step 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Assistant · Run 7 · Step 1/)).toBeInTheDocument();
   });
 
   it('refuses to invent a hierarchy when no parent identity was recorded', () => {
@@ -307,7 +307,7 @@ describe('TrajectoryInspector', () => {
     // Two readings for one call id name no single duration, so the tab falls
     // back to the interval the stored records bracket instead of picking one.
     await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText('Session timestamps')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Agent session timestamps')).toBeInTheDocument());
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('2s');
     expect(screen.queryByText('350ms')).not.toBeInTheDocument();
     expect(screen.queryByText('900ms')).not.toBeInTheDocument();
@@ -456,7 +456,7 @@ describe('TrajectoryInspector', () => {
     renderEventStep();
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/Event · Turn 7/)).toBeInTheDocument();
+    expect(screen.getByText(/Event · Run 7/)).toBeInTheDocument();
     expect(screen.getByText('Attempt ID').nextElementSibling).toHaveTextContent(/^48213$/);
     expect(screen.queryByText('Attempt')).not.toBeInTheDocument();
   });
@@ -552,7 +552,7 @@ describe('TrajectoryInspector in Chinese', () => {
       </LocaleProvider>,
     );
 
-    expect(screen.getByText('运行 ID').nextElementSibling).toHaveTextContent(/^48213$/);
+    expect(screen.getByText('尝试 ID').nextElementSibling).toHaveTextContent(/^48213$/);
     expect(screen.queryByText('运行')).not.toBeInTheDocument();
   });
 
@@ -573,7 +573,7 @@ describe('TrajectoryInspector in Chinese', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['摘要', '载荷', '结果', 'Schema', '计时']);
-    expect(screen.getByText(/^工具 · 第 7 轮 · 第 \d+ 步$/)).toBeInTheDocument();
+    expect(screen.getByText(/^工具 · 第 7 次运行 · 第 \d+ 步$/)).toBeInTheDocument();
     expect(screen.getByText('状态')).toBeInTheDocument();
     expect(screen.getByText('已完成')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '关闭详情' })).toHaveAttribute(
@@ -583,7 +583,7 @@ describe('TrajectoryInspector in Chinese', () => {
 
     fireEvent.click(within(tabs).getByRole('tab', { name: '计时' }));
     expect(await screen.findByText('计时来源')).toBeInTheDocument();
-    expect(screen.getByText('会话时间戳')).toBeInTheDocument();
+    expect(screen.getByText('Agent 会话时间戳')).toBeInTheDocument();
   });
 
   it('names a subagent’s steps and the way back to its call in Chinese', async () => {

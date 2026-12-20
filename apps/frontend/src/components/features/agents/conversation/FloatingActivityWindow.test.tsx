@@ -32,7 +32,7 @@ function Harness({ visible = true, bottom = 100 }: { visible?: boolean; bottom?:
 }
 
 function panel() {
-  return screen.getByRole('region', { name: 'Tasks and subagents' });
+  return screen.getByRole('region', { name: 'To-dos and subagents' });
 }
 
 function box() {
@@ -46,11 +46,11 @@ function box() {
 }
 
 function moveHandle() {
-  return screen.getByRole('button', { name: 'Move tasks and subagents' });
+  return screen.getByRole('button', { name: 'Move to-dos and subagents' });
 }
 
 function resizeHandle(edge: string) {
-  return screen.getByRole('button', { name: `Resize tasks and subagents from ${edge}` });
+  return screen.getByRole('button', { name: `Resize to-dos and subagents from ${edge}` });
 }
 
 function drag(handle: HTMLElement, dx: number, dy: number) {
@@ -147,7 +147,7 @@ describe('FloatingActivityWindow', () => {
     // Resizing from bottom right anchors the opposite edges.
     expect(adjusted).toEqual({ left: 400, top: 116, width: 424, height: 520 });
     view.rerender(<Harness visible={false} />);
-    expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'To-dos and subagents' })).not.toBeInTheDocument();
     view.rerender(<Harness />);
     expect(box()).toEqual(adjusted);
     fireEvent.doubleClick(moveHandle());
@@ -163,8 +163,8 @@ describe('FloatingActivityWindow', () => {
     fireEvent.keyDown(resizeHandle('bottom right'), { key: 'ArrowDown', shiftKey: true });
     expect(box()).toEqual({ left: 536, top: 32, width: 400, height: 544 });
     const previous = box();
-    drag(within(panel()).getByRole('button', { name: 'Close tasks and subagents' }), -100, 100);
-    drag(within(panel()).getByRole('region', { name: 'Tasks and subagents details' }), -100, 100);
+    drag(within(panel()).getByRole('button', { name: 'Close to-dos and subagents' }), -100, 100);
+    drag(within(panel()).getByRole('region', { name: 'To-dos and subagents details' }), -100, 100);
     expect(box()).toEqual(previous);
   });
 
@@ -172,7 +172,7 @@ describe('FloatingActivityWindow', () => {
     const view = render(<Harness />);
     drag(moveHandle(), -200, 100);
     const floating = box();
-    fireEvent.click(screen.getByRole('button', { name: 'Maximize tasks and subagents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize to-dos and subagents' }));
     expect(panel()).toHaveAttribute('data-maximized', 'true');
     expect(panel().style).toMatchObject({
       left: '16px',
@@ -181,23 +181,23 @@ describe('FloatingActivityWindow', () => {
       bottom: '16px',
     });
     expect(panel().style.width).toBe('');
-    expect(screen.queryByRole('button', { name: 'Move tasks and subagents' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Resize tasks and subagents/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move to-dos and subagents' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Resize to-dos and subagents/ })).toBeNull();
 
     // Escape restores; hiding keeps the maximized state for the next open.
-    const restore = screen.getByRole('button', { name: 'Restore tasks and subagents' });
+    const restore = screen.getByRole('button', { name: 'Restore to-dos and subagents' });
     fireEvent.keyDown(restore, { key: 'Escape' });
     expect(panel()).not.toHaveAttribute('data-maximized');
     expect(box()).toEqual(floating);
-    fireEvent.click(screen.getByRole('button', { name: 'Maximize tasks and subagents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize to-dos and subagents' }));
     view.rerender(<Harness visible={false} />);
     view.rerender(<Harness />);
     expect(panel()).toHaveAttribute('data-maximized', 'true');
 
-    fireEvent.doubleClick(screen.getByText('Tasks & subagents'));
+    fireEvent.doubleClick(screen.getByText('To-dos & subagents'));
     expect(box()).toEqual(floating);
-    fireEvent.click(screen.getByRole('button', { name: 'Maximize tasks and subagents' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restore tasks and subagents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize to-dos and subagents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore to-dos and subagents' }));
     expect(box()).toEqual(floating);
     expect(moveHandle()).toBeInTheDocument();
   });

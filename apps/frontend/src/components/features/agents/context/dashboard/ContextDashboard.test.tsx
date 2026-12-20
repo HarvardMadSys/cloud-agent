@@ -388,7 +388,7 @@ describe('ContextDashboard', () => {
     show();
     const trend = card('Context Trend');
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 4 · turn 2 · 4k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 4 · run 2 · 4k')).toBeInTheDocument();
     expect(within(strip).getByText(/0 written · 0 uncached/)).toHaveAttribute(
       'title',
       expect.stringMatching(/billing, not more content/),
@@ -396,8 +396,8 @@ describe('ContextDashboard', () => {
     // The browser's own navigation moves the trend's strip too.
     const browser = card('Context Browser');
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · turn 2 · 3k')).toBeInTheDocument();
-    expect(await within(browser).findByText('Request 3 · turn 2')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(await within(browser).findByText('Request 3 · run 2')).toBeInTheDocument();
     // No second full-width detail panel.
     expect(screen.getAllByRole('group', { name: 'Request details' })).toHaveLength(1);
   });
@@ -489,23 +489,23 @@ describe('ContextDashboard', () => {
       </LocaleProvider>,
     );
     const trend = card('Context Trend');
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     // Request 5 is turn 3's first request, not the turn's last (request 6).
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 3 · 2 requests/)).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · turn 3 · 5k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · run 3 · 5k')).toBeInTheDocument();
     // Arrow keys move turn columns, and select that turn's own last request.
     fireEvent.keyDown(within(trend).getByRole('group', { name: /Context of 130 columns/ }), {
       key: 'ArrowRight',
     });
-    expect(within(trend).getByText(/Turn 4 · 2 requests/)).toBeInTheDocument();
-    expect(within(strip).getByText('Request 8 · turn 4 · 8k')).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 4 · Requests 2/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 8 · run 4 · 8k')).toBeInTheDocument();
     // The browser shows the same exact request.
     expect(
-      await within(card('Context Browser')).findByText('Request 8 · turn 4'),
+      await within(card('Context Browser')).findByText('Request 8 · run 4'),
     ).toBeInTheDocument();
   });
 
@@ -513,7 +513,7 @@ describe('ContextDashboard', () => {
     show();
     const trend = card('Context Trend');
     expect(within(trend).getByRole('group', { name: /Context of 4 columns/ })).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByRole('group', { name: /Context of 2 columns/ })).toBeInTheDocument();
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
@@ -521,11 +521,11 @@ describe('ContextDashboard', () => {
     // Turn 2's column stands for request 4 (its last); going back one request
     // keeps the chart on turn 2 but shows request 3 exactly.
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · turn 2 · 3k')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 2 · 2 requests/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 2 · Requests 2/)).toBeInTheDocument();
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 2 · turn 1 · 2k')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 1 · 2 requests/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 2 · run 1 · 2k')).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 1 · Requests 2/)).toBeInTheDocument();
     // Nothing to move along on an empty chart: no selection is made.
     cleanup();
     show({ data: { ...view(), requests: [], latest: null, peak: null } });
@@ -667,7 +667,7 @@ describe('ContextDashboard', () => {
       </LocaleProvider>,
     );
     // No request was picked: the append only advanced the default latest one.
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 1–14 of 14')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     // The turns the original step range covered, not the appended turn 14.
@@ -729,11 +729,11 @@ describe('ContextDashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
     // The whole conversation still shows; the saved range now contains request 3.
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText('Request 3 · turn 1 · 3k')).toBeInTheDocument();
+    expect(within(trend).getByText('Request 3 · run 1 · 3k')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 3 · turn 1'),
+      await within(card('Context Browser')).findByText('Request 3 · run 1'),
     ).toBeInTheDocument();
   });
 

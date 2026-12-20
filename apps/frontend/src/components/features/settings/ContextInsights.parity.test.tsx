@@ -188,7 +188,7 @@ afterEach(() => {
 it('searches the whole range on the server, and later pages keep the search', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
   show();
-  const box = await screen.findByRole('searchbox', { name: 'Search conversations' });
+  const box = await screen.findByRole('searchbox', { name: 'Search tasks' });
   fireEvent.change(box, { target: { value: 'log' } });
   fireEvent.change(box, { target: { value: 'login' } });
   await act(async () => {
@@ -199,7 +199,7 @@ it('searches the whole range on the server, and later pages keep the search', as
   expect(
     vi.mocked(getContextInsights).mock.calls.filter((call) => call[0].filters?.q === 'log'),
   ).toHaveLength(0);
-  expect(await screen.findByText('2 conversations match')).toBeInTheDocument();
+  expect(await screen.findByText('Matching tasks: 2')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
   await waitFor(() =>
@@ -238,11 +238,11 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
   show();
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by project' }));
   expect(screen.queryByRole('link', { name: 'Conversation a' })).not.toBeInTheDocument();
-  const groups = screen.getAllByRole('button', { name: 'List conversations' });
+  const groups = screen.getAllByRole('button', { name: 'List tasks' });
   expect(groups).toHaveLength(2);
   const bucket = groups[1].closest('li')!;
   expect(within(bucket).getByText('No repository')).toBeInTheDocument();
-  expect(bucket).toHaveTextContent('1 conversations · 2 turns · 4 requests · 1 compactions');
+  expect(bucket).toHaveTextContent('Tasks 1 · Runs 2 · Requests 4 · Compactions 1');
   fireEvent.click(groups[1]);
   await waitFor(() =>
     expect(lastFilters()).toEqual(expect.objectContaining({ temporary: true, repo: null })),
@@ -253,9 +253,9 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
 it('tells each day of the heatmap and lists the conversations of a chosen day', async () => {
   show();
   const busy = await screen.findByRole('button', {
-    name: '2026-10-28: 48K input tokens over 6 requests, in 3 turns across 2 conversations, 1 compactions',
+    name: '2026-10-28: input tokens 48K · requests 6 · runs 3 · tasks 2 · compactions 1',
   });
-  expect(screen.getByTitle('2026-10-25: no turns')).toBeInTheDocument();
+  expect(screen.getByTitle('2026-10-25: no runs')).toBeInTheDocument();
   fireEvent.click(busy);
   await waitFor(() =>
     expect(lastFilters()).toEqual(expect.objectContaining({ day: '2026-10-28' })),
@@ -274,7 +274,7 @@ it('analyses recorded content only, not the reported input the history already s
   expect(within(chart).getByText('≈2,400 · 80%')).toBeInTheDocument();
   expect(
     within(chart).getByText(
-      '3 of 4 turns read · 1 turns have clipped records and are undercounted',
+      'Runs read: 3 of 4 · Runs with clipped records, which are undercounted: 1',
     ),
   ).toBeInTheDocument();
   // The estimate says it is not billed usage and where the reported tokens are.

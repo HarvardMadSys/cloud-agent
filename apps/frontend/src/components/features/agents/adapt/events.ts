@@ -310,7 +310,7 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   // A resident turn skipped the clone: the tree is the one this conversation
   // has been building. Saying "repository ready" either way told the owner
   // their thread had been rebuilt when it had not.
-  workspace_reused: 'Reusing this conversation\u2019s workspace',
+  workspace_reused: 'Reusing this task\u2019s workspace',
   // No repository: nothing was cloned, and the tree starts empty.
   workspace_created: 'Empty workspace ready',
   context_restored: 'Previous work restored',

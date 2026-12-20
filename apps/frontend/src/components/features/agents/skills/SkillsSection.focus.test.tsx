@@ -75,7 +75,7 @@ describe('the skill pressed keeps focus', () => {
     const answer = held<api.SkillApi>();
     vi.mocked(api.updateSkill).mockReturnValue(answer.promise);
     render(<SkillsSection />);
-    const toggle = await screen.findByRole('switch', { name: 'Auto-use Code review in new chats' });
+    const toggle = await screen.findByRole('switch', { name: 'Auto-use Code review in new tasks' });
     pressWhileBusy(toggle, api.updateSkill);
     await act(async () => answer.resolve({ ...skill, revision: 2, default_enabled: true }));
     expect(toggle).toBeChecked();
@@ -89,7 +89,7 @@ describe('the skill pressed keeps focus', () => {
     render(<SkillsSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'View Code review' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Code review' }));
-    const choice = await dialog.findByRole('checkbox', { name: /Use by default in new chats/ });
+    const choice = await dialog.findByRole('checkbox', { name: /Use by default in new tasks/ });
     pressWhileBusy(choice, api.updateSkill);
     await act(async () => answer.resolve({ ...skill, revision: 2, default_enabled: true }));
     expect(choice).toBeChecked();
@@ -118,7 +118,7 @@ describe('the skill pressed keeps focus', () => {
     const answer = held<api.SkillApi>();
     vi.mocked(api.createSkill).mockReturnValue(answer.promise);
     render(<SkillsSection />);
-    await screen.findByRole('switch', { name: 'Auto-use Code review in new chats' });
+    await screen.findByRole('switch', { name: 'Auto-use Code review in new tasks' });
     fireEvent.click(screen.getByRole('button', { name: 'Create skill' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Create skill' }));
     const name = dialog.getByLabelText('Name');
@@ -152,7 +152,7 @@ describe('the skill pressed keeps focus', () => {
     const answer = held<api.SkillImportPreviewApi>();
     vi.mocked(api.previewSkillImport).mockReturnValue(answer.promise);
     render(<SkillsSection />);
-    await screen.findByRole('switch', { name: 'Auto-use Code review in new chats' });
+    await screen.findByRole('switch', { name: 'Auto-use Code review in new tasks' });
     fireEvent.click(screen.getByRole('button', { name: 'Import skill' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Import skill' }));
     fireEvent.change(dialog.getByLabelText(/^GitHub URL/), {

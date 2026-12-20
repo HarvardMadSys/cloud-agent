@@ -213,7 +213,7 @@ describe('SshServersSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(deleteSshServer).not.toHaveBeenCalled();
-    expect(screen.getByText(/Delete gpu\? Chats lose access at once/)).toBeInTheDocument();
+    expect(screen.getByText(/Delete gpu\? Tasks lose access at once/)).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));

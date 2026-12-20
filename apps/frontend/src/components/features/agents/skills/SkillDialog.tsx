@@ -172,9 +172,9 @@ export function SkillDefault({
         className={`mt-1 accent-gray-900 dark:accent-gray-100 ${SKILL_BUSY}`}
       />
       <span>
-        Use by default in new chats
+        Use by default in new tasks
         <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
-          Choose different skills in each conversation.
+          Choose different skills in each task.
         </span>
       </span>
     </label>

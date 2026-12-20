@@ -149,7 +149,7 @@ describe('GoalBar', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Forked conversation — the goal will not continue on its own',
+      'Forked task — the goal will not continue on its own',
     );
     expect(screen.getByRole('status')).toHaveTextContent(
       'copied from another conversation; resume it to start working',

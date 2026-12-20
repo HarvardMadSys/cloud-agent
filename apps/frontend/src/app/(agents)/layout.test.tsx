@@ -141,7 +141,7 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
     collapsed ? null : settingsNavigation ? (
       <aside id="agents-sidebar" data-testid="settings-sidebar-stub">
         <Link href={settingsNavigation.backHref} onClick={(event) => event.preventDefault()}>
-          Back to chats
+          Back to tasks
         </Link>
         {headerAction}
         <Link href="/settings/plugins" onClick={(event) => event.preventDefault()}>
@@ -601,7 +601,7 @@ describe('AgentsLayout mobile task list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand settings navigation' }));
     expect(screen.getByTestId('settings-sidebar-stub')).toBeVisible();
     expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveFocus());
     fireEvent.click(screen.getByRole('link', { name: 'Plugins & MCPs' }));
     expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toBeVisible();
@@ -933,12 +933,12 @@ describe('AgentsLayout product navigation', () => {
     expect(nav().querySelector('a[href=""]')).toBeNull();
   });
 
-  it('marks Agents as the current page inside the task app', () => {
+  it('marks Tasks as the current page inside the task app', () => {
     pathname = '/job-1';
 
     renderLayout();
 
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
@@ -949,9 +949,9 @@ describe('AgentsLayout product navigation', () => {
 
     expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
 
-    // And Agents is a way back rather than a label: it was a bare <span>, so
+    // And Tasks is a way back rather than a label: it was a bare <span>, so
     // the only route off this page was the browser's back button.
-    const agents = screen.getByRole('link', { name: 'Agents' });
+    const agents = screen.getByRole('link', { name: 'Tasks' });
     expect(agents).not.toHaveAttribute('aria-current');
     expect(agents).toHaveAttribute('href', '/');
   });
@@ -979,7 +979,7 @@ describe('AgentsLayout product navigation', () => {
       renderLayout();
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
+      expect(screen.getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
       fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
       expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
@@ -1007,7 +1007,7 @@ describe('AgentsLayout product navigation', () => {
         <p>settings</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute(
       'href',
       '/?repo=owner%2Frepo',
     );
@@ -1027,21 +1027,21 @@ describe('AgentsLayout product navigation', () => {
         <p>settings</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/job-1');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/job-1');
     pathname = '/settings/plugins';
     view.rerender(
       <AgentsLayout>
         <p>plugins</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/job-1');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/job-1');
     userId = 'bob';
     view.rerender(
       <AgentsLayout>
         <p>plugins</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/');
   });
 });
 

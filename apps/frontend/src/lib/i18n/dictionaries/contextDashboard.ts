@@ -9,7 +9,7 @@ export const contextDashboardEn = {
   'dashboard.browser.noMatch': 'No item in this category matches.',
   'dashboard.notRecorded': 'not recorded',
   'dashboard.notRecordedTip':
-    'Every request carries it, but nothing measured it for these turns: they ran before the request meter, or on the provider’s own host. It has no share here.',
+    'Every request carries it, but nothing measured it for these runs: they ran before the request meter, or on the provider’s own host. It has no share here.',
   'dashboard.cat.system_prompt': 'System prompt',
   'dashboard.cat.tool_schemas': 'Tool schemas',
   'dashboard.cat.user': 'User messages',
@@ -27,19 +27,19 @@ export const contextDashboardEn = {
   'dashboard.tokens.basis': 'What the ring counts',
   'dashboard.tokens.recorded': 'Estimated',
   'dashboard.tokens.recordedTip':
-    'Stored text by category, each item once, and the system prompt and tool schemas the latest turn’s requests sent, estimated from characters.',
+    'Stored text by category, each item once, and the system prompt and tool schemas the latest run’s requests sent, estimated from characters.',
   'dashboard.tokens.provider': 'Reported',
   'dashboard.tokens.providerTip':
-    'The input and output the agents reported for every turn, summed: the same counts as each turn’s usage line. Text the conversation kept counts again in each request.',
+    'The input and output the agents reported for every run, summed: the same counts as each run’s usage line. Text the task kept counts again in each request.',
   'dashboard.tokens.recordedSub': 'estimated',
   'dashboard.tokens.providerSub': 'reported',
   'dashboard.tokens.items': '{count} items',
   'dashboard.tokens.recordedNote':
-    'Estimate from stored text; {read} of {turns} turns read. Not a bill and not what a request sent.',
-  'dashboard.tokens.providerNote.one': 'Exact, as the agents reported them over {count} turn.',
-  'dashboard.tokens.providerNote.other': 'Exact, as the agents reported them over {count} turns.',
+    'Estimate from stored text; runs read: {read} of {turns}. Not a bill and not what a request sent.',
+  'dashboard.tokens.providerNote.one': 'Exact, as the agents reported them over {count} run.',
+  'dashboard.tokens.providerNote.other': 'Exact, as the agents reported them over {count} runs.',
   'dashboard.tokens.unreported':
-    'This conversation’s agent does not report token counts, so none are shown.',
+    'This task’s agent does not report token counts, so none are shown.',
   'dashboard.tokens.notReported': 'Not reported',
   'dashboard.tokens.truncated': 'Some stored records were clipped, so the estimate is low.',
   'dashboard.tokens.input': 'Input',
@@ -93,9 +93,9 @@ export const contextDashboardEn = {
   'dashboard.window.noRecorded': 'No recorded composition for this request.',
 
   'dashboard.trend.title': 'Context Trend',
-  'dashboard.trend.granularity': 'Per request or per turn',
+  'dashboard.trend.granularity': 'Per request or per run',
   'dashboard.trend.step': 'Step',
-  'dashboard.trend.turn': 'Turn',
+  'dashboard.trend.turn': 'Run',
   'dashboard.trend.mode': 'Totals or changes',
   'dashboard.trend.total': 'Total',
   'dashboard.trend.delta': 'Delta',
@@ -112,10 +112,10 @@ export const contextDashboardEn = {
   'dashboard.trend.adaptiveTip': 'Fit the scale to the requests shown.',
   'dashboard.trend.overview': 'Overview',
   'dashboard.trend.overviewTip':
-    'Fit the whole conversation in the plot. Turning Overview off restores the range you were browsing.',
+    'Fit the whole task in the plot. Turning Overview off restores the range you were browsing.',
   'dashboard.trend.aria': 'Context of {count} columns. Left and right arrows choose one.',
-  'dashboard.trend.tipStep': 'Request {index} · turn {turn}',
-  'dashboard.trend.tipTurn': 'Turn {turn} · {requests} requests',
+  'dashboard.trend.tipStep': 'Request {index} · run {turn}',
+  'dashboard.trend.tipTurn': 'Run {turn} · Requests {requests}',
   'dashboard.trend.observed': 'observed',
   'dashboard.trend.noCategories': 'No recorded categories for this request.',
   'dashboard.trend.stepTime': 'Step time {ms} (events)',
@@ -134,7 +134,7 @@ export const contextDashboardEn = {
   'dashboard.browser.base': 'Compare with the previous',
   'dashboard.browser.previous': 'Previous request',
   'dashboard.browser.next': 'Next request',
-  'dashboard.browser.request': 'Request {index} · turn {turn}',
+  'dashboard.browser.request': 'Request {index} · run {turn}',
   'dashboard.browser.totals':
     'Observed {observed} (reported) · reconstructed ≈{estimate} (estimate)',
   'dashboard.browser.bar': 'Reconstructed composition',
@@ -144,10 +144,10 @@ export const contextDashboardEn = {
   'dashboard.browser.added': '{count} new since the compared request',
   'dashboard.browser.new': 'new',
   'dashboard.browser.prefix.measuredTip':
-    'Measured as the request was sent, ahead of the conversation; its text is not stored.',
+    'Measured as the request was sent, ahead of the messages; its text is not stored.',
   'dashboard.browser.prefix.tools': '{count} tools',
   'dashboard.browser.prefix.toolList': 'Tool schemas by size',
   'dashboard.browser.prefix.omitted': '{count} smaller tools are not listed.',
   'dashboard.browser.prefix.others':
-    'This turn’s requests also sent {count} other prefixes (delegated agents, titles), not shown here.',
+    'This run’s requests also sent other prefixes (delegated agents, titles), not shown here: {count}.',
 } as const;

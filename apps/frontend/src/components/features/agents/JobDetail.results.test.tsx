@@ -237,24 +237,24 @@ describe('recorded results in the conversation', () => {
     const git = screen.getByRole('tab', { name: /^Git/ });
     expect(git).toHaveAttribute('aria-selected', 'true');
     expect(git).toHaveFocus();
-    expect(await screen.findByRole('region', { name: 'Recorded changes · Turn 1' })).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'Recorded changes · Run 1' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
     await waitFor(() => expect(opener).toHaveFocus());
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
   it('opens a historical file from its producing turn without fetching the shared live diff', async () => {
     const props = fixture();
     render(<JobDetail {...props} />);
-    const historical = screen.getByRole('region', { name: 'Turn 1' });
-    const result = within(historical).getByRole('region', { name: 'Recorded turn results' });
+    const historical = screen.getByRole('region', { name: 'Run 1' });
+    const result = within(historical).getByRole('region', { name: 'Recorded run results' });
     expect(result).toHaveAttribute('data-recorded-job-id', 'history-turn');
     expect(within(result).queryByText('src/live-workspace.tsx')).not.toBeInTheDocument();
     fireEvent.click(
       within(result).getByRole('button', { name: 'Open recorded diff for src/history.tsx' }),
     );
-    const recorded = await screen.findByRole('region', { name: 'Recorded changes · Turn 1' });
+    const recorded = await screen.findByRole('region', { name: 'Recorded changes · Run 1' });
     expect(recorded).toHaveTextContent('src/history.tsx');
     expect(recorded).toHaveTextContent('+history-turn recorded content');
     expect(recorded).not.toHaveTextContent('live workspace content');
@@ -268,7 +268,7 @@ describe('recorded results in the conversation', () => {
     fireEvent.click(within(recorded).getByRole('button', { name: 'Back to current workspace' }));
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('current-turn'));
     expect(
-      screen.queryByRole('region', { name: 'Recorded changes · Turn 1' }),
+      screen.queryByRole('region', { name: 'Recorded changes · Run 1' }),
     ).not.toBeInTheDocument();
   });
 
@@ -300,7 +300,7 @@ describe('recorded results in the conversation', () => {
     ]);
     render(<JobDetail {...props} />);
 
-    const historical = screen.getByRole('region', { name: 'Turn 1' });
+    const historical = screen.getByRole('region', { name: 'Run 1' });
     expect(
       await within(historical).findByRole('button', { name: 'Open example.com.png' }),
     ).toBeInTheDocument();
@@ -324,8 +324,8 @@ describe('recorded results in the conversation', () => {
     ]);
     render(<JobDetail {...props} />);
     for (const number of [1, 2]) {
-      const turn = screen.getByRole('region', { name: `Turn ${number}` });
-      const result = within(turn).getByRole('region', { name: 'Recorded turn results' });
+      const turn = screen.getByRole('region', { name: `Run ${number}` });
+      const result = within(turn).getByRole('region', { name: 'Recorded run results' });
       expect(within(result).getByRole('link', { name: 'Open pull request' })).toHaveAttribute(
         'href',
         `https://github.com/owner/repository/pull/${number}`,
@@ -346,8 +346,8 @@ describe('recorded results in the conversation', () => {
     expect(props.job.prUrl).toBe('https://github.com/owner/repository/pull/3');
     render(<JobDetail {...props} />);
     for (const number of [1, 2]) {
-      const turn = screen.getByRole('region', { name: `Turn ${number}` });
-      const result = within(turn).getByRole('region', { name: 'Recorded turn results' });
+      const turn = screen.getByRole('region', { name: `Run ${number}` });
+      const result = within(turn).getByRole('region', { name: 'Recorded run results' });
       expect(
         within(result).queryByRole('link', { name: 'Open pull request' }),
       ).not.toBeInTheDocument();
@@ -362,7 +362,7 @@ describe('recorded results in the conversation', () => {
     }));
     render(<JobDetail {...props} events={clippedEvents} />);
     expect(props.job.diffFiles).toContain('src/live-workspace.tsx');
-    expect(screen.queryByRole('region', { name: 'Recorded turn results' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Recorded run results' })).not.toBeInTheDocument();
   });
 
   it.each(['thread', 'account'] as const)(
@@ -374,7 +374,7 @@ describe('recorded results in the conversation', () => {
         screen.getByRole('button', { name: 'Open recorded diff for src/history.tsx' }),
       );
       expect(
-        await screen.findByRole('region', { name: 'Recorded changes · Turn 1' }),
+        await screen.findByRole('region', { name: 'Recorded changes · Run 1' }),
       ).toBeInTheDocument();
       rerender(
         <JobDetail
@@ -387,7 +387,7 @@ describe('recorded results in the conversation', () => {
       );
       await waitFor(() =>
         expect(
-          screen.queryByRole('region', { name: 'Recorded changes · Turn 1' }),
+          screen.queryByRole('region', { name: 'Recorded changes · Run 1' }),
         ).not.toBeInTheDocument(),
       );
     },

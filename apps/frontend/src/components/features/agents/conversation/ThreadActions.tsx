@@ -154,7 +154,7 @@ export function ThreadActions({
       const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
       saveFile(
         new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-        `session-log-${job.threadId}.ndjson`,
+        `task-log-${job.threadId}.ndjson`,
       );
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) close();

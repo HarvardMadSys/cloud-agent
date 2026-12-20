@@ -8,7 +8,7 @@
 export const trajectoryEn = {
   'trajectory.region': 'Trajectory',
   'trajectory.noEvents':
-    'This conversation stored no events. A thread that ran before event capture, or one whose first turn never started, has nothing to show here.',
+    'This task stored no events. A task that ran before event capture, or one whose first run never started, has nothing to show here.',
   'trajectory.overview': 'Execution overview',
   'trajectory.steps.one': '{count} step',
   'trajectory.steps.other': '{count} steps',
@@ -51,7 +51,7 @@ export const trajectoryEn = {
   'trajectory.allAgents': 'All agents',
   'trajectory.inRange': '{count} of {total} · Clear',
   'trajectory.matching': '{count} of {total}',
-  'trajectory.sessionLog': 'Session log',
+  'trajectory.sessionLog': 'Task log',
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
@@ -70,7 +70,7 @@ export const trajectoryEn = {
   'trajectory.waiting': 'Waiting',
   'trajectory.noSubagentSteps': 'No steps were recorded for this subagent.',
   'trajectory.noSteps':
-    'No execution steps recorded yet. Runtime records for a turn are in Run details.',
+    'No execution steps recorded yet. Runtime records for a run are in Run details.',
   'trajectory.noMatch': 'No step matches “{query}”.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
@@ -81,13 +81,13 @@ export const trajectoryEn = {
     'Tool time counts overlapping calls once. Other work includes model work and overhead.',
   'trajectory.time.approximate': '≈ uses message timing, including event-processing delay.',
   'trajectory.time.partial': '≥ marks a partial total; — means unavailable.',
-  'trajectory.time.byAttempt': 'By turn and attempt ({count})',
-  'trajectory.time.turnAttempt': 'Turn / attempt',
+  'trajectory.time.byAttempt': 'By run and attempt ({count})',
+  'trajectory.time.turnAttempt': 'Run / attempt',
   'trajectory.time.executionColumn': 'Execution',
 
   'stepDetails.title': 'Step details',
   'stepDetails.gone': 'This step is no longer in the stored trajectory.',
-  'stepDetails.heading': '{kind} · Turn {turn} · Step {step}',
+  'stepDetails.heading': '{kind} · Run {turn} · Step {step}',
   'stepDetails.kind.user': 'User',
   'stepDetails.kind.assistant': 'Assistant',
   'stepDetails.kind.tool': 'Tool',
@@ -98,7 +98,7 @@ export const trajectoryEn = {
   'stepDetails.toolStep': '{tool} · Step {step}',
   'stepDetails.close': 'Close details',
   'stepDetails.closeTitle': 'Close details (Esc)',
-  'stepDetails.runTurn': 'Run · Turn {turn}',
+  'stepDetails.runTurn': 'Run {turn}',
   'stepDetails.runDetails': 'Run details',
   'stepDetails.resize': 'Resize step details',
   'stepDetails.views': 'Step detail views',
@@ -118,7 +118,7 @@ export const trajectoryEn = {
   'stepDetails.records': 'Records',
   'stepDetails.event': 'Event',
   'stepDetails.userInput': 'User input',
-  'stepDetails.inputOnTurn': 'This input is recorded on the turn, rather than as a runtime event.',
+  'stepDetails.inputOnTurn': 'This input is recorded on the run, rather than as a runtime event.',
   'stepDetails.eventType': 'Event type',
   'stepDetails.status': 'Status',
   'stepDetails.recordedAt': 'Recorded at',
@@ -155,7 +155,7 @@ export const trajectoryEn = {
   'stepDetails.finished': 'Finished',
   'stepDetails.timingSource': 'Timing source',
   'stepDetails.hooks': 'Tool execution hooks',
-  'stepDetails.sessionTimestamps': 'Session timestamps',
+  'stepDetails.sessionTimestamps': 'Agent session timestamps',
   'stepDetails.hookNote':
     'The duration comes from the sandbox hooks that bracket the call. The exact start and finish boundaries are not exposed here.',
   'stepDetails.ambiguousNote':
@@ -220,43 +220,43 @@ export const trajectoryEn = {
   'stepDetails.permissionNote':
     "The permission mode is the CLI's own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.",
 
-  'runDetails.summary': 'Turn {number} summary',
+  'runDetails.summary': 'Run {number} summary',
   'runDetails.notRecorded': 'Status not recorded',
   'runDetails.elapsed': 'Elapsed',
   'runDetails.failureMissing':
     'The run stopped before it could finish. No failure details were recorded.',
   'runDetails.followUp': 'Review these details before sending a follow-up to try again.',
   'runDetails.signInRequired':
-    'This chat’s agent is not signed in. Sign in from the failed message or from the chat’s Terminal tab.',
+    'This task’s agent is not signed in. Sign in from the failed message or from the task’s Terminal tab.',
   'runDetails.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
   'runDetails.contextLost':
-    'We couldn’t reconnect this chat. You can review its conversation and available files. Start a new chat to continue.',
+    'We couldn’t reconnect this task. You can review its messages and available files. Start a new task to continue.',
   'runDetails.repositoryLimit':
     'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
   'runDetails.siteMisconfigured':
-    'An admin needs to finish setting up the site before you try another turn.',
-  'runDetails.restart': 'Restart in a new session',
+    'An admin needs to finish setting up the site before you try another run.',
+  'runDetails.restart': 'Restart in a new task',
   'runDetails.restarting': 'Restarting…',
-  'runDetails.restartFailed': 'Could not restart in a new session',
+  'runDetails.restartFailed': 'Could not restart in a new task',
   'runDetails.loadUsageFailed': 'Could not load usage',
   'runDetails.loadingUsage': 'Loading usage…',
   'runDetails.noUsage': 'Usage was not recorded.',
-  'runDetails.usageTitle': 'Turn {number} usage',
+  'runDetails.usageTitle': 'Run {number} usage',
   'runDetails.cost': 'Cost',
   'runDetails.reported': 'Reported by the runtime',
   'runDetails.inputTokens': 'Input tokens',
   'runDetails.cacheRead': 'Cache read',
   'runDetails.usageNote':
     'The runtime counters are the harness’ own report and can differ from your provider’s bill.',
-  'runDetails.events.one': '{count} stored event for Turn {number}, grouped by attempt.',
-  'runDetails.events.other': '{count} stored events for Turn {number}, grouped by attempt.',
-  'runDetails.noEvents': 'This turn stored no events.',
+  'runDetails.events.one': '{count} stored event for Run {number}, grouped by attempt.',
+  'runDetails.events.other': '{count} stored events for Run {number}, grouped by attempt.',
+  'runDetails.noEvents': 'This run stored no events.',
   'runDetails.attemptEvents.one': 'Attempt {attempt} · {count} event',
   'runDetails.attemptEvents.other': 'Attempt {attempt} · {count} events',
   'runDetails.attemptIdEvents.one': 'Attempt ID {id} · {count} event',
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.exportNote':
-    'This export covers Turn {number} only. The Session log button on the trajectory list exports the whole conversation.',
+    'This export covers Run {number} only. The Task log button on the trajectory list exports the whole task.',
   'runDetails.runtime': 'Runtime',
   'runDetails.reasoning': 'Reasoning effort',
   'runDetails.attempts': 'Attempts',
@@ -266,6 +266,6 @@ export const trajectoryEn = {
   'runDetails.workspace': 'Workspace',
   'runDetails.openDiff': 'Open current Git diff',
   'runDetails.diffNote':
-    'The workspace diff is the current shared workspace, not this turn’s changes.',
+    'The workspace diff is the current shared workspace, not this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
 };

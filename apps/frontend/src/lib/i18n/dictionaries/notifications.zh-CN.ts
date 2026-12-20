@@ -5,8 +5,8 @@ import type { notificationsEn } from './notifications';
 
 export const notificationsZhCN: Record<keyof typeof notificationsEn, string> = {
   'notifications.question': 'Agent 需要你的回答',
-  'notifications.succeeded': 'Agent 已完成本轮任务',
-  'notifications.failed': 'Agent 本轮任务失败',
-  'notifications.cancelled': 'Agent 本轮任务已取消',
-  'notifications.untitled': 'Agent 任务',
+  'notifications.succeeded': '运行已完成',
+  'notifications.failed': '运行失败',
+  'notifications.cancelled': '运行已取消',
+  'notifications.untitled': '未命名任务',
 };

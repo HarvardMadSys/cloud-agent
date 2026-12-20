@@ -131,7 +131,7 @@ describe('follow-up loading', () => {
     fixture.job = null;
     fixture.loading = true;
     render(<AgentJobPage />);
-    expect(screen.getByText('Loading job…')).toBeInTheDocument();
+    expect(screen.getByText('Loading task…')).toBeInTheDocument();
   });
 
   it('opens the newest turn in place of an earlier one, keeping the query', () => {
@@ -157,7 +157,7 @@ describe('follow-up loading', () => {
     fixture.id = 'job-b';
     fixture.loading = true;
     view.rerender(<AgentJobPage />);
-    expect(screen.queryByText('Loading job…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
     expect(screen.getByText('Open conversation')).toBe(conversation);
 
     fixture.job = { ...completed, id: 'job-b', turnNo: 2, state: 'queued' };
@@ -168,7 +168,7 @@ describe('follow-up loading', () => {
     fixture.id = completed.id;
     fixture.loading = true;
     view.rerender(<AgentJobPage />);
-    expect(screen.queryByText('Loading job…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
     fixture.job = completed;
     fixture.loading = false;
     view.rerender(<AgentJobPage />);
@@ -206,7 +206,7 @@ describe('in Chinese', () => {
     expect(screen.getByText('No such agent job: job-a')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(fixture.reload).toHaveBeenCalledOnce();
-    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '返回任务' })).toHaveAttribute('href', '/');
   });
 
   it('says a task that is not there was not found', async () => {
@@ -214,6 +214,6 @@ describe('in Chinese', () => {
     page();
     expect(await screen.findByRole('heading', { name: '未找到此任务' })).toBeInTheDocument();
     expect(screen.getByText('它可能已被清理，或者链接已过期。')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '返回任务' })).toHaveAttribute('href', '/');
   });
 });

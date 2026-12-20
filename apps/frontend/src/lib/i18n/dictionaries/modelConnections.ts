@@ -85,9 +85,9 @@ export const modelConnectionsEn = {
   'connections.disable': 'Disable',
   'connections.delete': 'Delete',
   'connections.confirmDelete':
-    'Delete {name}? Chats using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
+    'Delete {name}? Tasks using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
   'connections.confirmDisable':
-    'Disable {name}? Its running agent processes will stop and its queued turns cannot start until it is enabled.',
+    'Disable {name}? Its running agent processes will stop and its queued runs cannot start until it is enabled.',
   'connections.confirm': 'Confirm',
   'connections.agents': 'Works with {agents}',
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',

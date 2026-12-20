@@ -404,7 +404,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     const details = within(first).getByLabelText('Execution details');
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 601 });
-    fireEvent.click(within(details).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
 
     // This card's heading, too, renders before its files have loaded.
@@ -412,7 +412,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     expect(await within(files).findByText(/of 1 recorded operations shown/)).toBeInTheDocument();
     fireEvent.click(within(files).getAllByRole('button', { name: 'Step' })[0]);
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 10 });
-    fireEvent.click(within(files).getAllByRole('button', { name: 'Turn' })[0]);
+    fireEvent.click(within(files).getAllByRole('button', { name: 'Run' })[0]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);
   });
 

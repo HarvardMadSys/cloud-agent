@@ -35,17 +35,17 @@ describe('TurnRail', () => {
   it('puts one named mark on the rail per turn and reports only the turn a mark addresses', () => {
     const onNavigate = vi.fn();
     render(<TurnRail entries={ENTRIES} activeKey="t2" onNavigate={onNavigate} />);
-    const rail = screen.getByRole('navigation', { name: 'Conversation turns' });
+    const rail = screen.getByRole('navigation', { name: 'Runs in this task' });
     expect(within(rail).getAllByRole('button')).toHaveLength(3);
-    expect(within(rail).getByRole('button', { name: 'Go to turn 2' })).toHaveAttribute(
+    expect(within(rail).getByRole('button', { name: 'Go to run 2' })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    expect(within(rail).getByRole('button', { name: 'Go to turn 1' })).not.toHaveAttribute(
+    expect(within(rail).getByRole('button', { name: 'Go to run 1' })).not.toHaveAttribute(
       'aria-current',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Go to turn 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to run 3' }));
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(onNavigate).toHaveBeenCalledWith('t3');
   });
@@ -53,7 +53,7 @@ describe('TurnRail', () => {
   it('associates a focused turn with its preview without moving the transcript', () => {
     const onNavigate = vi.fn();
     render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={onNavigate} />);
-    const mark = screen.getByRole('button', { name: 'Go to turn 3' });
+    const mark = screen.getByRole('button', { name: 'Go to run 3' });
     fireEvent.focus(mark);
     const preview = screen.getByRole('tooltip');
     expect(mark).toHaveAttribute('aria-describedby', preview.id);
@@ -70,7 +70,7 @@ describe('TurnRail', () => {
     fireEvent.focus(marks[2]);
     const tabbable = marks.filter((mark) => mark.getAttribute('tabindex') === '0');
     expect(tabbable).toHaveLength(1);
-    expect(tabbable[0]).toHaveAccessibleName('Go to turn 3');
+    expect(tabbable[0]).toHaveAccessibleName('Go to run 3');
 
     act(() => marks[0].focus());
     fireEvent.keyDown(marks[0], { key: 'ArrowDown' });
@@ -124,7 +124,7 @@ describe('TurnRail', () => {
     window.addEventListener('keydown', onKeyDown);
     try {
       render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
-      fireEvent.pointerOver(screen.getByRole('button', { name: 'Go to turn 2' }));
+      fireEvent.pointerOver(screen.getByRole('button', { name: 'Go to run 2' }));
       expect(screen.getByRole('tooltip')).toBeInTheDocument();
 
       fireEvent.keyDown(document, { key: 'Escape' });
@@ -145,7 +145,7 @@ describe('TurnRail', () => {
     window.addEventListener('keydown', onKeyDown);
     try {
       render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
-      const mark = screen.getByRole('button', { name: 'Go to turn 2' });
+      const mark = screen.getByRole('button', { name: 'Go to run 2' });
       fireEvent.pointerOver(mark);
       fireEvent.pointerOut(mark, { relatedTarget: document.body });
       act(() => {
@@ -168,7 +168,7 @@ describe('TurnRail', () => {
     vi.useFakeTimers();
     try {
       render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
-      const mark = screen.getByRole('button', { name: 'Go to turn 2' });
+      const mark = screen.getByRole('button', { name: 'Go to run 2' });
       fireEvent.pointerOver(mark);
       fireEvent.pointerOut(mark, { relatedTarget: document.body });
 

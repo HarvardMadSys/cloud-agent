@@ -4,5 +4,5 @@ export const notFoundEn = {
   'notFound.title': 'Page not found',
   'notFound.body':
     'Nothing is at this address. The link may be incomplete, or the page may have moved.',
-  'notFound.home': 'Go to Agents',
+  'notFound.home': 'Go to tasks',
 } as const;

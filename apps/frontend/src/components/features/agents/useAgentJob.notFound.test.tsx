@@ -92,5 +92,5 @@ it('still reports any other failure, which a retry can get past', async () => {
 
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.job).toBeNull();
-  expect(result.current.error).toBe('could not load the job');
+  expect(result.current.error).toBe('could not load the task');
 });

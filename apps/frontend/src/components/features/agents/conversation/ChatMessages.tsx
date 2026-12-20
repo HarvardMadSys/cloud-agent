@@ -680,7 +680,7 @@ export function HistoryTurn({
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
 
   return (
-    <section aria-label={`Turn ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
+    <section aria-label={`Run ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
       {turn.promptCard !== null ? (
         <UserMessage text={turn.promptCard} blockKey={`${jobId}:prompt`} />
       ) : null}
@@ -702,7 +702,7 @@ export function HistoryTurn({
             }
           />
         ))}
-      <div aria-label={`Turn ${turn.displayNo} agent activity`} className="mt-2">
+      <div aria-label={`Run ${turn.displayNo} agent activity`} className="mt-2">
         <EventList
           events={turn.events}
           jobId={jobId}

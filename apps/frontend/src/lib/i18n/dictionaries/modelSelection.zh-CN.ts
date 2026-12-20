@@ -19,8 +19,8 @@ export const modelSelectionZhCN = {
   'picker.noResults': '没有匹配的选项',
   'composer.model': '模型',
   'composer.reasoning': '推理强度',
-  'composer.reasoningForTurn': '本轮推理强度',
-  'composer.modelForTurn': '本轮模型',
+  'composer.reasoningForTurn': '本次运行的推理强度',
+  'composer.modelForTurn': '本次运行的模型',
   'effort.auto': '自动',
   'effort.autoOnly': '仅自动',
   'effort.unknown':

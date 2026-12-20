@@ -28,7 +28,7 @@ export const commandExecutionsEn = {
   'executions.rail.failedTip': 'failed ÷ settled; running and unknown are not in the denominator.',
   'executions.rail.cumulative': 'cumulative duration',
   'executions.rail.cumulativeTip':
-    'The sum of the durations actually available, not the session’s wall time.',
+    'The sum of the durations actually available, not the task’s wall time.',
   'executions.rail.background': 'background',
   'executions.rail.programs': 'Programs · {count}',
   'executions.rail.programsScope':
@@ -52,14 +52,14 @@ export const commandExecutionsEn = {
   'executions.noExit': 'no exit code recorded',
   'executions.background': 'background',
   'executions.superseded': 'From an attempt a retry replaced',
-  'executions.turnAttempt': 'T{turn} · A{attempt}',
-  'executions.turnAttemptTip': 'Turn {turn}, attempt {attempt} (a retry is another attempt).',
+  'executions.turnAttempt': 'R{turn} · A{attempt}',
+  'executions.turnAttemptTip': 'Run {turn}, attempt {attempt} (a retry is another attempt).',
   'executions.duration.eventsTip':
     'Call to result as the platform received them; includes harness lag and can overstate parallel calls.',
   'executions.duration.none': 'no timing recorded',
 
   'executions.openStep': 'Open step',
-  'executions.openTurn': 'Open turn',
+  'executions.openTurn': 'Open run',
   'executions.expand': 'Show {command}',
   'executions.collapse': 'Hide details',
   'executions.details.command': 'Command',
@@ -76,7 +76,7 @@ export const commandExecutionsEn = {
   'executions.details.commandTruncated': 'The recorded command is longer than shown.',
   'executions.details.fields': 'Execution details',
 
-  'executions.empty': 'No commands are recorded for this conversation yet.',
+  'executions.empty': 'No commands are recorded for this task yet.',
   'executions.noMatch': 'No commands match the current filters.',
   'executions.loadError': 'Command executions could not be read.',
   'executions.retry': 'Try again',
@@ -85,7 +85,7 @@ export const commandExecutionsEn = {
   'executions.coveragePartial':
     'Some results were not read within the bound, so a late outcome may be missing.',
   'executions.coverageCopied':
-    '{count} fork-copied turns are another conversation’s commands and are not counted here.',
+    'Runs copied by a fork hold another task’s commands and are not counted here. Runs copied: {count}.',
   'executions.unsupported':
     'Command format not recognized for: {runtimes}. Those executions are not shown.',
   'executions.page.showMore': 'Show more',

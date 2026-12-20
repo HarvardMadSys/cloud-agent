@@ -50,7 +50,7 @@ function card(job: AgentJob) {
 it('says in Chinese that a run failed without a recorded reason, and what to do', async () => {
   card(turn('failed'));
   expect(await screen.findByText('运行失败')).toBeInTheDocument();
-  expect(screen.getByText('本轮在完成前停止，未记录失败详情。')).toBeInTheDocument();
+  expect(screen.getByText('这次运行在完成前停止，未记录失败详情。')).toBeInTheDocument();
   expect(screen.getByText('请先查看失败详情，再发送后续消息重试。')).toBeInTheDocument();
 });
 

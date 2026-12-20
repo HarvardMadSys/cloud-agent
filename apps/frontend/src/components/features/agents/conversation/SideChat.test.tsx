@@ -755,8 +755,8 @@ describe('Side Chat review regressions', () => {
     jobs.push({ ...next, id: 'side-external', task_prompt: 'From another window' });
     render(<SideChat {...props()} />);
     expect(await screen.findByText('From another window')).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Turn 1' })).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Turn 3' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Run 1' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Run 3' })).not.toBeInTheDocument();
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
   it('reports invalid external turns without sending to them', async () => {
@@ -796,7 +796,7 @@ describe('Side Chat review regressions', () => {
     render(<SideChat {...props()} />);
     await screen.findByText(next.task_prompt);
     expect(screen.queryByText(/publication snapshot pending/)).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Turn 1' }).querySelector('.mb-6.mt-3')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Run 1' }).querySelector('.mb-6.mt-3')).toBeNull();
   });
 });
 

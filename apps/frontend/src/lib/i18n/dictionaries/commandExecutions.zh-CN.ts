@@ -25,7 +25,7 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.rail.failed': '失败',
   'executions.rail.failedTip': '失败 ÷ 已结算；运行中与未知不计入分母。',
   'executions.rail.cumulative': '合计耗时',
-  'executions.rail.cumulativeTip': '实际可用耗时的总和，不是会话的墙钟时间。',
+  'executions.rail.cumulativeTip': '实际可用耗时的总和，不是任务的墙钟时间。',
   'executions.rail.background': '后台',
   'executions.rail.programs': '程序分布 · {count}',
   'executions.rail.programsScope':
@@ -50,13 +50,13 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.background': '后台',
   'executions.superseded': '来自被重试替换的尝试',
   'executions.turnAttempt': 'T{turn} · A{attempt}',
-  'executions.turnAttemptTip': '第 {turn} 轮，第 {attempt} 次尝试（重试会另起一次尝试）。',
+  'executions.turnAttemptTip': '第 {turn} 次运行，第 {attempt} 次尝试（重试会另起一次尝试）。',
   'executions.duration.eventsTip':
     '从调用到结果按平台接收时间计算；含工具链延迟，并行调用可能高估。',
   'executions.duration.none': '未记录耗时',
 
   'executions.openStep': '定位步骤',
-  'executions.openTurn': '定位轮次',
+  'executions.openTurn': '定位运行',
   'executions.expand': '展开 {command}',
   'executions.collapse': '收起详情',
   'executions.details.command': '命令',
@@ -72,14 +72,15 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.details.commandTruncated': '记录的命令比显示的更长。',
   'executions.details.fields': '执行详情',
 
-  'executions.empty': '本会话还没有记录到命令执行。',
+  'executions.empty': '本任务还没有记录到命令执行。',
   'executions.noMatch': '没有匹配当前筛选条件的命令。',
   'executions.loadError': '命令执行读取失败。',
   'executions.retry': '重试',
   'executions.coverage': '覆盖最近 {covered} 次执行，共记录 {total} 次。',
   'executions.coverageAll': '共记录 {total} 次执行。',
   'executions.coveragePartial': '结果读取达到上限，较晚的结果可能遗漏。',
-  'executions.coverageCopied': '另有 {count} 个 fork 复制轮次属于其他会话的命令，未计入此处。',
+  'executions.coverageCopied':
+    'Fork 复制来的运行属于其他任务的命令，未计入此处。复制的运行：{count} 次。',
   'executions.unsupported': '无法识别以下运行时的命令格式：{runtimes}。这些执行未显示。',
   'executions.page.showMore': '显示更多',
   'executions.page.range': '显示第 {from}–{to} 条，共 {total} 条。',

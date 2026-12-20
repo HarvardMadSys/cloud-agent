@@ -131,7 +131,7 @@ describe('McpSessionPanel', () => {
         }),
       ),
     );
-    expect(await screen.findByText('Off for this conversation')).toBeInTheDocument();
+    expect(await screen.findByText('Off for this task')).toBeInTheDocument();
   });
 
   it('enables a previously empty selection with every tool allowed', async () => {
@@ -485,7 +485,7 @@ describe('McpSessionPanel', () => {
   });
 
   it.each([
-    ['applied', 'Always allow was saved for this conversation.'],
+    ['applied', 'Always allow was saved for this task.'],
     ['discarded', 'Always allow was not applied because the connection or permissions changed.'],
   ] as const)(
     'loads the server-owned %s permission outcome after reopening',

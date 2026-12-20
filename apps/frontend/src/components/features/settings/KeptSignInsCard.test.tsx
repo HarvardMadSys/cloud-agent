@@ -37,7 +37,7 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     vi.mocked(listKeptSignIns).mockResolvedValue([codex, grok]);
     render(<KeptSignInsCard />);
 
-    const card = await screen.findByRole('region', { name: 'Sign-ins kept for your chats' });
+    const card = await screen.findByRole('region', { name: 'Sign-ins kept for your tasks' });
     expect(card).toHaveTextContent(/encrypted/);
     expect(within(card).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     fireEvent.click(

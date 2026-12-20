@@ -282,7 +282,7 @@ describe('sidebar navigation interactions', () => {
       'href',
       '/settings/teams',
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/a');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/a');
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Search tasks' })).not.toBeInTheDocument();
     await act(async () => {
@@ -933,7 +933,7 @@ describe('sidebar navigation interactions', () => {
     render(
       <>
         <AgentsSidebar />
-        <dialog open aria-label="Task details">
+        <dialog open aria-label="To-do details">
           <input aria-label="Task title" />
         </dialog>
       </>,
@@ -947,7 +947,7 @@ describe('sidebar navigation interactions', () => {
     expect(input).toHaveFocus();
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
 
-    screen.getByRole('dialog', { name: 'Task details' }).removeAttribute('open');
+    screen.getByRole('dialog', { name: 'To-do details' }).removeAttribute('open');
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Search tasks' })).toHaveFocus(),

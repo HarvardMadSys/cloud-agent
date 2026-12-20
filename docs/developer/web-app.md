@@ -191,7 +191,7 @@ conversation, and a reload opens the newest turn with the footer's counts and
 The rail sits in the Chat column's right gutter when the conversation has at
 least two visible turns, the column is at least 720px wide, the reading area
 at least 200px high, and the pointer is fine. Trajectory and Context have
-none, and the rail hides while a subagent's conversation or the **Tasks and
+none, and the rail hides while a subagent's conversation or the **To-dos and
 subagents** window is open. The current mark shows the turn being read, not
 the running one; it is the longest and has the most contrast. Mark length
 shows interaction state only, never message length, duration or tokens. Marks
@@ -199,8 +199,8 @@ stay 24px apart; when they do not fit, the rail scrolls on its own and fades
 at each end that has more marks.
 
 Each mark is one turn, however many attempts, messages and tool calls it
-holds. The rail lists the turns the page has loaded, and **Load older
-conversation history** adds earlier turns.
+holds. The rail lists the turns the page has loaded, and **Load older history**
+adds earlier turns.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without
@@ -288,10 +288,10 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   composer, and Side Chat after its turns. It hides while a retry row is the
   last row, since that row says what is happening.
 
-### Tasks and subagents
+### To-dos and subagents
 
-The **Tasks and subagents** window shows the selected turn and attempt's
-latest task list and delegated agents, when either has recorded data. A
+The **To-dos and subagents** window shows the selected turn and attempt's
+latest to-do list and delegated agents, when either has recorded data. A
 subagent's reply, under **Returned to the main agent**, comes from:
 
 - Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
@@ -353,7 +353,7 @@ duration, number of calls, type and model, the instructions it was given, and
 its own transcript: reasoning, messages and calls. Each box scrolls on its own
 and follows its newest record while the reader is at its end. While the pane
 shows, Chat leaves the subagents' own calls to it, keeping the calls that
-started them, and the **Tasks and subagents** window shows only the task list.
+started them, and the **To-dos and subagents** window shows only the to-do list.
 A box's arrow opens the subagent's conversation in Chat, and the box shows
 **Current** while it is open.
 
@@ -361,7 +361,7 @@ The workspace and the inspector take the right-hand region while they are
 open, and opening the pane closes them. Closing the pane lasts while the
 conversation stays open; the next conversation, or a reload, opens it again.
 Its width is resizable and kept in the browser (`agents.subagents.width`). On a
-narrower screen the **Tasks and subagents** window lists the subagents instead
+narrower screen the **To-dos and subagents** window lists the subagents instead
 (`SubagentPane.tsx`, `JobSubagentPane.tsx`).
 
 ### The turn footer

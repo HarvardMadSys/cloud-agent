@@ -6,9 +6,9 @@
 
 export const integrationsEn = {
   'integrations.sourceControl': 'Source Control',
-  'integrations.githubDescription': 'Connect GitHub for agent jobs and enhanced codebase context',
-  'integrations.gitlabDescription':
-    'Agent jobs and merge requests on GitLab are not supported yet.',
+  'integrations.githubDescription':
+    'Connect GitHub for tasks on your repositories and enhanced codebase context',
+  'integrations.gitlabDescription': 'Tasks and merge requests on GitLab are not supported yet.',
   'integrations.loadingStatus': 'Loading connection status…',
   'integrations.statusUnavailable': 'Connection status is unavailable',
   'integrations.loadingProvider': 'Loading {name}',
@@ -19,7 +19,7 @@ export const integrationsEn = {
   'integrations.repositories.one': '{count} repository',
   'integrations.repositories.other': '{count} repositories',
   'integrations.gitlabDiscoveryOnly':
-    'Project discovery only; Agent jobs and merge requests are not supported yet.',
+    'Project discovery only; tasks and merge requests are not supported yet.',
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',

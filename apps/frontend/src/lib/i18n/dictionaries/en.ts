@@ -217,13 +217,13 @@ export const en = {
   'environment.status.preparing': 'Preparing',
   'environment.status.ready': 'Ready',
   'environment.status.failed': 'Preparation failed',
-  'environment.pendingHint': 'Preparation starts with the first turn or when a terminal opens.',
+  'environment.pendingHint': 'Preparation starts with the first run or when a terminal opens.',
   'environment.failedStep': '{phase} failed',
   'environment.retryPreparation': 'Retry preparation',
-  'environment.skipStart': 'Skip the start script next turn',
+  'environment.skipStart': 'Skip the start script next run',
   'environment.skipHint':
-    'After this turn ends, your next turn can proceed without the start script. Services it starts may be unavailable.',
-  'environment.skipArmed': 'Your next turn will skip the start script once.',
+    'After this run ends, your next run can proceed without the start script. Services it starts may be unavailable.',
+  'environment.skipArmed': 'Your next run will skip the start script once.',
   'environment.archived':
     'This environment has been removed. The workspace keeps the version it started with.',
   'environment.newVersionAvailable':
@@ -238,7 +238,7 @@ export const en = {
   'environment.runtimeVariables': 'Current runtime variables',
   'environment.refreshRuntime': 'Update runtime variables',
   'environment.runtimeHint':
-    'Takes the latest saved variable values from the next turn. Installed dependencies and scripts stay as they are; running services keep their current values.',
+    'Takes the latest saved variable values from the next run. Installed dependencies and scripts stay as they are; running services keep their current values.',
   'environment.editSaved': 'Edit saved environment',
   'environment.openTeamSaved': 'Open team environment',
   'environment.createForRepository': 'Create an environment for this repository',
@@ -265,13 +265,13 @@ export const en = {
   'nav.skipToWorkspace': 'Skip to workspace',
   'nav.status': 'Status',
   'nav.docs': 'Documentation',
-  'nav.agents': 'Agents',
+  'nav.agents': 'Tasks',
   'nav.admin': 'Admin',
   'nav.logOut': 'Log out',
   'nav.logOutFailed': 'Could not log out. You are still signed in; try again.',
   'nav.switchAccount': 'Switch account',
   'session.switchedElsewhere':
-    'Agents switched to another account in a different tab, so this tab went back to the start.',
+    'You switched to another account in a different tab, so this tab went back to the start.',
   'nav.account': 'Account menu',
   'nav.help': 'Help',
   'nav.docsNamed': '{name} Docs',
@@ -281,7 +281,7 @@ export const en = {
 
   'shell.renderError.title': 'This page could not be displayed',
   'shell.renderError.body':
-    'Something on it failed to render. Retry, or open another chat or page.',
+    'Something on it failed to render. Retry, or open another task or page.',
 
   // ── Sidebar ─────────────────────────────────────────────────────────────
   'sidebar.pinned': 'Pinned',
@@ -375,7 +375,7 @@ export const en = {
   // ── Settings ────────────────────────────────────────────────────────────
   'settings.navigation': 'Settings',
   'settings.resizeNavigation': 'Resize settings navigation',
-  'settings.backToChats': 'Back to chats',
+  'settings.backToChats': 'Back to tasks',
   'settings.collapseNavigation': 'Collapse settings navigation',
   'settings.expandNavigation': 'Expand settings navigation',
   'settings.personalDescription': 'Manage your profile and notifications.',
@@ -393,7 +393,7 @@ export const en = {
   'settings.environmentsDescription':
     'Manage repository environments, setup scripts, and personal variables.',
   'settings.helpDescription':
-    'Connect a model and a repository, prepare its environment, and start your first chat.',
+    'Connect a model and a repository, prepare its environment, and start your first task.',
   'settings.helpEnvironment': 'Optional: set up a repository environment',
   'settings.title': 'My Settings',
   'settings.shortcuts.title': 'Keyboard shortcuts',
@@ -401,12 +401,12 @@ export const en = {
     'Customize navigation shortcuts. Changes apply immediately and are saved for your account in this browser.',
   'settings.shortcuts.recordingHelp':
     'Click a shortcut and press {modifier} with a letter, optionally with Shift. Press Esc to cancel.',
-  'settings.shortcuts.search': 'Search chats',
+  'settings.shortcuts.search': 'Search tasks',
   'settings.shortcuts.searchHelp': 'Focus search while the task list is expanded.',
   'settings.shortcuts.sidebar': 'Toggle task list',
   'settings.shortcuts.sidebarHelp': 'Expand or collapse the sidebar.',
   'settings.shortcuts.workspace': 'Toggle workspace',
-  'settings.shortcuts.workspaceHelp': 'Open or close the workspace in a chat.',
+  'settings.shortcuts.workspaceHelp': 'Open or close the workspace in a task.',
   'settings.shortcuts.change': 'Change shortcut for {action}',
   'settings.shortcuts.record': 'New shortcut for {action}',
   'settings.shortcuts.pressKeys': 'Press your shortcut…',
@@ -418,10 +418,10 @@ export const en = {
   'settings.shortcuts.reserved':
     'This combination is reserved for editing or browser controls. Choose another.',
   'settings.shortcuts.conflict': 'Already used by “{action}”. Choose another shortcut.',
-  'settings.shortcuts.builtIn': 'Built-in chat shortcuts',
+  'settings.shortcuts.builtIn': 'Built-in shortcuts',
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',
-  'settings.shortcuts.sendNow': 'Send now (steer a running turn when available)',
+  'settings.shortcuts.sendNow': 'Send now (steer the run in progress when available)',
   'settings.shortcuts.stop':
     'Stop a run (outside inputs, or in an empty message box; panels and menus close first)',
   'settings.profile.title': 'Profile',
@@ -467,7 +467,7 @@ export const en = {
   'settings.memory.paused': 'Off: tasks do not see these memories and agents save no new ones.',
   'settings.memory.nativeImport': 'Import Claude Code notes',
   'settings.memory.nativeImportHint':
-    "On by default: the notes Claude Code keeps in this repository's tasks become memories here after each turn. Anything that runs in a task's sandbox can write such a note, so turn this off for a repository you do not trust.",
+    "On by default: the notes Claude Code keeps in this repository's tasks become memories here after each run. Anything that runs in a task's sandbox can write such a note, so turn this off for a repository you do not trust.",
   'settings.memory.addLabel': 'New memory',
   'settings.memory.addPlaceholder': 'A rule to follow from now on, such as: Reply in Chinese.',
   'settings.memory.add': 'Add',
@@ -513,13 +513,13 @@ export const en = {
   ...modelSelectionEn,
   'settings.notifications.title': 'Notifications',
   'settings.notifications.description':
-    'Get browser notifications when an agent asks a question or finishes a turn. Keep the app open to receive them.',
+    'Get browser notifications when an agent asks a question or finishes a run. Keep the app open to receive them.',
   'settings.notifications.enable': 'Enable notifications',
   'settings.notifications.enabling': 'Enabling…',
   'settings.notifications.disable': 'Disable notifications',
   'settings.notifications.events': 'Notify me about',
   'settings.notifications.questions': 'Agent questions',
-  'settings.notifications.turns': 'Turn completions',
+  'settings.notifications.turns': 'Finished runs',
   'settings.notifications.enabled': 'Browser notifications are enabled for this account.',
   'settings.notifications.off': 'Browser notifications are off.',
   'settings.notifications.unsupported':
@@ -533,20 +533,20 @@ export const en = {
   ...taskListEn,
 
   'sessionArchive.badge': 'Archived',
-  'sessionArchive.back': 'Archived sessions',
-  'sessionArchive.title': 'This session is archived',
+  'sessionArchive.back': 'Archived tasks',
+  'sessionArchive.title': 'This task is archived',
   'sessionArchive.body':
-    'You can read the conversation and browse files. Unarchive to continue working.',
+    'You can read the messages and browse files. Unarchive to continue working.',
   'sessionArchive.running':
     'This run is still active. Archiving does not stop it. Unarchive to send another message.',
   'sessionArchive.contextLost':
-    'You can unarchive and review this conversation, but we couldn’t reconnect it. Start a new chat to continue working.',
+    'You can unarchive and review this task, but we couldn’t reconnect it. Start a new task to continue working.',
   'sessionArchive.restore': 'Unarchive',
   'sessionArchive.continue': 'Unarchive and continue',
   'sessionArchive.restoring': 'Unarchiving…',
-  'sessionArchive.restoreFailed': 'Could not unarchive this session.',
+  'sessionArchive.restoreFailed': 'Could not unarchive this task.',
   'sessionArchive.terminal':
-    'Unarchive this session to use its terminal. Git and files remain available for viewing.',
+    'Unarchive this task to use its terminal. Git and files remain available for viewing.',
 
   'settings.appearance.title': 'Appearance',
   'settings.appearance.light': 'Light',
@@ -561,14 +561,14 @@ export const en = {
   'settings.gettingStarted.shown': 'Shown',
 
   // ── Conversation turn navigation ────────────────────────────────────────
-  'turnNavigation.rail': 'Conversation turns',
+  'turnNavigation.rail': 'Runs in this task',
   'turnNavigation.emptyPreview': 'No message text',
-  'turnNavigation.turn': 'Turn {turn}',
+  'turnNavigation.turn': 'Run {turn}',
   'turnNavigation.attempt': 'Attempt {attempt}',
-  'turnNavigation.jump': 'Go to turn {turn}',
+  'turnNavigation.jump': 'Go to run {turn}',
   'turnNavigation.backToBottom': 'Back to bottom',
   'turnNavigation.newContent': 'New content below',
-  'turnNavigation.unavailable': 'That turn could not be located.',
+  'turnNavigation.unavailable': 'That run could not be located.',
   'turnNavigation.state.queued': 'Queued',
   'turnNavigation.state.running': 'Running',
   'turnNavigation.state.needsReview': 'Completed',
@@ -681,7 +681,7 @@ export const en = {
   'composer.repositoryRefreshing': 'Refreshing…',
   'repositoryCreate.title': 'Create repository',
   'repositoryCreate.description':
-    'Create a repository in your personal GitHub account before starting a conversation.',
+    'Create a repository in your personal GitHub account before starting a task.',
   'repositoryCreate.name': 'Repository name',
   'repositoryCreate.repositoryDescription': 'Description (optional)',
   'repositoryCreate.visibility': 'Visibility',
@@ -713,7 +713,7 @@ export const en = {
   'composer.workflowRepository': 'Choose a repository and branch, or start from scratch.',
   'composer.workflowAgent': 'Select the coding agent and model you want to work with.',
   'composer.workflowReviewTitle': 'Review',
-  'composer.workflowReview': 'Follow progress, review the changes, and continue the conversation.',
+  'composer.workflowReview': 'Follow progress, review the changes, and continue the task.',
   'composer.loadConfigFailed': 'could not load config',
   'composer.startFailed': 'could not start the task',
 
@@ -767,7 +767,7 @@ export const en = {
   'attach.skills': 'Skills',
   'attach.skillsDefaults': 'defaults',
   'plugins.title': 'Plugins',
-  'plugins.description': 'Install {runtime} plugins when this conversation’s sandbox starts.',
+  'plugins.description': 'Install {runtime} plugins when this task’s sandbox starts.',
   'plugins.dismiss': 'Dismiss plugin dialog',
   'plugins.plugin': 'Plugin',
   'plugins.package': 'npm package',
@@ -815,7 +815,7 @@ export const en = {
   'goal.activeWaiting': 'Waiting for next round',
   'goal.activeRepairing': 'Updating report',
   'goal.paused': 'Paused',
-  'goal.pausedFork': 'Forked conversation — the goal will not continue on its own',
+  'goal.pausedFork': 'Forked task — the goal will not continue on its own',
   'goal.pausedRunning': 'The round already running will finish; use Stop to end it now.',
   'goal.pauseHint': 'Stops the goal after the round in flight; use Stop to interrupt it now.',
   'goal.complete': 'Complete',
@@ -830,8 +830,8 @@ export const en = {
   // reader: the name is the verb, the tooltip is the consequence.
   'goal.resumeHint': 'Continue the goal and queue its next round',
   'goal.editHint': 'Change the objective; the round in flight is left alone',
-  'goal.clearHint': 'Remove the goal and stop future rounds; the chat and its history stay',
-  'goal.clearConfirm': 'Clear this goal? Future rounds stop; the chat and its history stay.',
+  'goal.clearHint': 'Remove the goal and stop future rounds; the task and its history stay',
+  'goal.clearConfirm': 'Clear this goal? Future rounds stop; the task and its history stay.',
   // The one bound that exists is one the owner wrote, and nothing in the
   // product edits it. So Resume is what lifts it, and the band says so.
   'goal.limitResumeLifts':
@@ -848,19 +848,19 @@ export const en = {
   'goal.needsObjective': 'Add what “done” means — e.g. /goal make the unit tests pass',
   // Why a goal stopped, one phrase per reason the platform records.
   'goal.pauseUser': 'you paused it',
-  'goal.pauseFork': 'this conversation was forked',
+  'goal.pauseFork': 'this task was forked',
   'goal.pauseNeedsInput': 'the agent needs input from you',
   'goal.pauseRoundLimit': 'all rounds used',
   'goal.pauseExecutionFailed': 'a round failed',
   'goal.pauseCancelled': 'a round was cancelled',
   'goal.pauseReportInvalid': 'the completion report could not be read',
   'goal.pauseReportUnavailable': "the agent's final message could not be read",
-  'goal.pauseRuntimeUnsupported': 'this session cannot report goal progress',
+  'goal.pauseRuntimeUnsupported': 'this task’s agent cannot report goal progress',
   'goal.pauseContextLost': 'the sandbox context was lost',
   'goal.pauseAccessDenied': 'the repository is no longer accessible',
   'goal.pauseQuotaUnavailable': 'the inference quota is unavailable',
   'goal.pauseSchedulingFailed': 'the next round could not be scheduled',
-  'goal.pauseArchived': 'the conversation was archived',
+  'goal.pauseArchived': 'the task was archived',
   'goal.pauseUnknown': 'it stopped',
   // A goal round is the platform's own turn, not something the user typed.
   'goal.turnWork': 'Round {round} · automatic',
@@ -892,7 +892,7 @@ export const en = {
   'firstRun.started':
     'The agent runs in the cloud and keeps going if you close this page. A blue dot appears next to the task when it finishes.',
   'firstRun.preparing':
-    'Creating an isolated sandbox for this session. The first turn is slower; replies reuse it.',
+    'Creating an isolated sandbox for this task. The first run is slower; later runs reuse it.',
   'firstRun.checkedOut':
     'Your repository is cloned into the sandbox. The agent only edits this copy.',
   'firstRun.workspaceCreated':
@@ -905,15 +905,15 @@ export const en = {
   'queue.region': 'Queued messages',
   'queue.countOne': '1 pending',
   'queue.countMany': '{count} pending',
-  'queue.afterThisTurn': 'sent after this turn',
-  'queue.steerHint': '{keys} to add to this turn',
+  'queue.afterThisTurn': 'sent after this run',
+  'queue.steerHint': '{keys} to add to this run',
   'queue.state.editing': 'Editing',
   'queue.state.refused': 'Not sent',
   'queue.state.sending': 'Adding',
   'queue.state.sendingTitle':
-    'Goes in before its next tool call; if this turn answers first, it is sent as the next turn.',
+    'Goes in before its next tool call; if this run answers first, it starts the next run.',
   'queue.paused.stopped': 'Paused: stopped',
-  'queue.paused.failed': 'Paused: the last turn failed',
+  'queue.paused.failed': 'Paused: the last run failed',
   'queue.paused.archived': 'Paused: archived',
   'queue.resume': 'Continue',
   'queue.resumeLabel': 'Continue sending queued messages',
@@ -921,17 +921,17 @@ export const en = {
   'queue.editLabel': 'Edit queued message',
   'queue.delete': 'Delete',
   'queue.deleteLabel': 'Delete queued message',
-  'queue.sendNow': 'Add to this turn',
-  'queue.sendNowLabel': 'Add to the turn in progress',
+  'queue.sendNow': 'Add to this run',
+  'queue.sendNowLabel': 'Add to the run in progress',
   'queue.sendNowFiles':
-    'A message with files goes as a turn of its own; it cannot join the running one.',
-  'queue.notDelivered.turnEnded': 'The turn just ended; this message goes next.',
+    'A message with files starts a run of its own; it cannot join the run in progress.',
+  'queue.notDelivered.turnEnded': 'The run just ended; this message goes next.',
   'queue.notDelivered.unreachable':
-    'Could not reach the host running this turn; it will be sent when the turn ends.',
-  'queue.notDelivered.other': 'The turn did not take it; it will be sent when the turn ends.',
-  'queue.sendNowRefused.notRunning': 'This turn is stopping; the message stays in line.',
+    'Could not reach the host of this run; it will be sent when the run ends.',
+  'queue.notDelivered.other': 'The run did not take it; it will be sent when the run ends.',
+  'queue.sendNowRefused.notRunning': 'This run is stopping; the message stays in line.',
   'queue.sendNowRefused.unsupported':
-    'This conversation cannot take messages mid-turn; it will be sent when the turn ends.',
+    'This task cannot take messages mid-run; it will be sent when the run ends.',
   'queue.save': 'Save',
   'queue.saving': 'Saving…',
   'queue.cancelEdit': 'Cancel',
@@ -1098,7 +1098,7 @@ export const en = {
   'ssh.rotate': 'New key',
   'ssh.delete': 'Delete',
   'ssh.deleteConfirm':
-    'Delete {name}? Chats lose access at once. Remove its key from the server’s ~/.ssh/authorized_keys too.',
+    'Delete {name}? Tasks lose access at once. Remove its key from the server’s ~/.ssh/authorized_keys too.',
   'ssh.deleted': '{name} deleted. Remove its key line from the server’s authorized_keys.',
   'ssh.formAddTitle': 'Add SSH server',
   'ssh.formEditTitle': 'Edit {name}',
@@ -1126,7 +1126,7 @@ export const en = {
   'ssh.fingerprintHint': 'On the server, run: {command}',
   'ssh.verify': 'Confirm and test login',
   'ssh.verifying': 'Logging in…',
-  'ssh.verified': '{name} is ready. Turn it on for a chat from the + menu.',
+  'ssh.verified': '{name} is ready. Turn it on for a task from the + menu.',
   'ssh.rotateHint':
     'Install the new key, then test it. The old key keeps working until the new one logs in; remove the old line afterwards.',
   'ssh.testNewKey': 'Test the new key',
