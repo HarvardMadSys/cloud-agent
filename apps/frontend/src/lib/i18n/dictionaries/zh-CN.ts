@@ -546,6 +546,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'conversation.state.running': '运行中',
   'conversation.state.idle': '空闲',
   'conversation.state.failed': '失败',
+  'conversation.state.signIn': '等待登录',
   'conversation.executionHistory': '执行记录（{count}）',
   'conversation.viewingExecution': '正在查看第 {number} 次执行',
   'conversation.executionHistoryHint': '选择一次历史执行，查看当时的活动记录。',

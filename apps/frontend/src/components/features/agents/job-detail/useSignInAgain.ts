@@ -86,25 +86,46 @@ export function useSignInAgain({
 
   const target = chatSignIn(config, job.modelConnectionId, job.runtime);
   const offered =
+    Boolean(target) &&
     job.state === 'failed' &&
     job.failureCause === 'subscription_sign_in_required' &&
     !job.archivedAt &&
     !hasLostContext(job);
+  const kind = offered ? resendOf(job, queue) : 'manual';
+  const onSignIn = () => {
+    resend.current =
+      kind === 'auto' ? { threadId: job.threadId, jobId: job.id, prompt: job.prompt ?? '' } : null;
+    panels.requestSignIn();
+  };
+  useSignInFirst(job, offered && kind === 'auto', onSignIn);
   if (!target || !offered) return { outcome: undefined, signedIn };
-  const kind = resendOf(job, queue);
   const outcome: OutcomeSignIn = {
     agent: target.agent,
     account: target.account,
     resend: kind,
-    onSignIn: () => {
-      resend.current =
-        kind === 'auto'
-          ? { threadId: job.threadId, jobId: job.id, prompt: job.prompt ?? '' }
-          : null;
-      panels.requestSignIn();
-    },
+    onSignIn,
   };
   return { outcome, signedIn };
+}
+
+/**
+ * Sign-in comes before the agent's session: a turn this page watched start,
+ * that ended because its agent was not signed in and whose message goes again
+ * by itself, opens the sign-in at once, as its card's button would. Only once
+ * per turn, and never for a turn that had already ended when the page opened
+ * it, so going back to an old chat does not open its Terminal tab.
+ */
+function useSignInFirst(job: AgentJob, ready: boolean, start: () => void): void {
+  const watched = useRef(new Set<string>());
+  const started = useRef(new Set<string>());
+  const latestStart = useRef(start);
+  latestStart.current = start;
+  if (job.state === 'queued' || job.state === 'running') watched.current.add(job.id);
+  useEffect(() => {
+    if (!ready || !watched.current.has(job.id) || started.current.has(job.id)) return;
+    started.current.add(job.id);
+    latestStart.current();
+  }, [ready, job.id]);
 }
 
 /**

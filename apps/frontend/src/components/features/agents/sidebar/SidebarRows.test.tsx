@@ -103,6 +103,36 @@ describe('conversation status in sidebar rows', () => {
       else expect(screen.getByLabelText('Unread result')).toBeInTheDocument();
     },
   );
+
+  it('shows a chat whose agent waits for its owner’s sign-in as waiting, not failed', () => {
+    render(
+      <TaskRow
+        row={{
+          key: 'conversation-1',
+          job: {
+            ...JOB,
+            state: 'failed',
+            conversationState: 'failed',
+            failureCause: 'subscription_sign_in_required',
+          },
+          jobIds: [JOB.id],
+          archived: false,
+          lastActivityAt: null,
+        }}
+        activeKey={null}
+        isUnread={() => false}
+        onRead={vi.fn()}
+        archiving={null}
+        pinning={null}
+        deleting={null}
+        onArchive={vi.fn()}
+        onSetPinned={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Waiting for sign-in')).toHaveClass('bg-status-warning');
+    expect(screen.queryByLabelText('Failed')).not.toBeInTheDocument();
+  });
 });
 
 describe('sessions waiting for human review', () => {

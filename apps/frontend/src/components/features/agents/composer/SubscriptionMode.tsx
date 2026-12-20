@@ -1,10 +1,12 @@
 'use client';
 
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import type { SubscriptionSignInTarget } from '../workspace/SubscriptionSignIn';
 import { ModelNotices } from './ModelConnectionNotice';
-import { modelsModeName } from './providedModels';
+import { chatSignIn, modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
 // The new-task composer's own-subscription mode (`ComposerMode`), kept apart
@@ -13,7 +15,9 @@ import type { ComposerModes } from './useComposerMode';
 // runs on, where its sign-in happens, and the way back. The box names what the
 // other mode runs on where one name covers it (`modelsModeName`), the
 // deployment's provider for most owners, and says "a model connection" only
-// where none does.
+// where none does. Signing in comes before the agent starts: the box says so,
+// for the agent chosen, unless the owner's sign-in to it is kept for their
+// chats, which then start signed in.
 
 type Modes = Pick<ComposerModes, 'mode' | 'hintId' | 'switchMode' | 'subscriptionOffered'>;
 
@@ -42,32 +46,70 @@ export function SubscriptionModeOffer({ modes, hidden }: { modes: Modes; hidden:
 export function ComposerModeNotices({
   config,
   modes,
+  connectionId,
 }: {
   config: AgentConfigApi | null;
-  modes: Modes;
+  modes: Modes & Pick<ComposerModes, 'runtime'>;
+  /** The source of the model chosen: a subscription's id in this mode. */
+  connectionId?: string | null;
 }) {
-  if (modes.mode !== 'subscription') return <ModelNotices config={config} />;
+  const subscription = modes.mode === 'subscription';
+  const signIn = subscription ? chatSignIn(config, connectionId, modes.runtime) : undefined;
+  const signedIn = useKeptSignIn(signIn);
+  if (!subscription) return <ModelNotices config={config} />;
   return (
     <SubscriptionModeBox
       descriptionId={modes.hintId}
       modelsName={modelsModeName(config)}
+      signIn={signIn}
+      signedIn={signedIn}
       onLeave={() => modes.switchMode('models')}
     />
   );
 }
 
+/**
+ * Whether the owner's sign-in to the chosen agent is kept for their chats, so
+ * that a new chat starts signed in. False until the list answers, and where it
+ * cannot: the box then says sign-in comes first, which a kept sign-in only skips.
+ */
+function useKeptSignIn(signIn: SubscriptionSignInTarget | undefined): boolean {
+  const runtime = signIn?.kept ? signIn.runtime : null;
+  const [kept, setKept] = useState<{ runtime: string; signedIn: boolean } | null>(null);
+  useEffect(() => {
+    if (!runtime) return;
+    const controller = new AbortController();
+    listKeptSignIns(controller.signal)
+      .then((list) =>
+        setKept({ runtime, signedIn: list.some((entry) => entry.runtime === runtime) }),
+      )
+      .catch(() => {
+        // Unknown: the box says sign-in comes first, which stays true enough.
+      });
+    return () => controller.abort();
+  }, [runtime]);
+  return runtime !== null && kept?.runtime === runtime && kept.signedIn;
+}
+
 function SubscriptionModeBox({
   descriptionId,
   modelsName,
+  signIn,
+  signedIn,
   onLeave,
 }: {
   descriptionId: string;
   /** What the other mode runs on, where one name covers it. */
   modelsName: string | null;
+  /** The agent chosen and the account it signs in to, once a model is chosen. */
+  signIn: SubscriptionSignInTarget | undefined;
+  /** The owner's sign-in to that agent is kept for their chats. */
+  signedIn: boolean;
   onLeave: () => void;
 }) {
   const t = useT();
   const headingId = useId();
+  const names = signIn ? { agent: signIn.agent, account: signIn.account } : null;
   return (
     <section
       aria-labelledby={headingId}
@@ -79,7 +121,10 @@ function SubscriptionModeBox({
       <p id={descriptionId} className="text-sm leading-6 text-muted">
         {modelsName
           ? t('subscription.modeDescriptionNamed', { name: modelsName })
-          : t('subscription.modeDescription')}
+          : t('subscription.modeDescription')}{' '}
+        {names
+          ? t(signedIn ? 'subscription.modeSignedIn' : 'subscription.modeSignInFirstNamed', names)
+          : t('subscription.modeSignInFirst')}
       </p>
       <div className="flex flex-wrap gap-2 pt-2">
         {/* A name is the owner's or the deployment's, of any length: it wraps. */}

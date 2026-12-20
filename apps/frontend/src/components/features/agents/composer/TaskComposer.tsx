@@ -624,7 +624,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       </div>
 
-      <ComposerModeNotices config={config} modes={modes} />
+      <ComposerModeNotices config={config} modes={modes} connectionId={connectionId} />
 
       {locked ? (
         <div className="mt-5">

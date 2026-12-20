@@ -98,7 +98,13 @@ export function TaskRow({
   const isActive = key === activeKey;
   const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
-  const stateLabel = t(CONVERSATION_STATE_KEYS[conversationState]);
+  // A chat whose agent is waiting for its owner's sign-in has not gone wrong:
+  // signing in is its next step.
+  const awaitingSignIn =
+    conversationState === 'failed' && job.failureCause === 'subscription_sign_in_required';
+  const stateLabel = t(
+    awaitingSignIn ? 'conversation.state.signIn' : CONVERSATION_STATE_KEYS[conversationState],
+  );
   const review = useSessionReview(job);
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
@@ -149,9 +155,11 @@ export function TaskRow({
                   ? 'h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none'
                   : conversationState === 'queued'
                     ? 'h-1.5 w-1.5 rounded-full bg-muted/60'
-                    : conversationState === 'failed'
-                      ? 'h-1.5 w-1.5 rounded-full bg-status-error'
-                      : 'h-1.5 w-1.5 rounded-full border border-muted/60'
+                    : awaitingSignIn
+                      ? 'h-1.5 w-1.5 rounded-full bg-status-warning'
+                      : conversationState === 'failed'
+                        ? 'h-1.5 w-1.5 rounded-full bg-status-error'
+                        : 'h-1.5 w-1.5 rounded-full border border-muted/60'
               }
             />
           )}

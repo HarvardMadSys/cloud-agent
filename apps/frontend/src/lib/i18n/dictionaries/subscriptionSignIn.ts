@@ -9,9 +9,15 @@ export const subscriptionSignInEn = {
   'subscription.modeUse': 'Run on your own subscription',
   'subscription.modeTitle': 'Your own subscription',
   'subscription.modeDescription':
-    'The agent runs on your own plan with its vendor, not on a model connection. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on a model connection.',
   'subscription.modeDescriptionNamed':
-    'The agent runs on your own plan with its vendor, not on {name}. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on {name}.',
+  'subscription.modeSignInFirst':
+    'You sign in before the agent starts: once you send, the chat opens on the agent’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignInFirstNamed':
+    'You sign in to {account} before {agent} starts: once you send, the chat opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignedIn':
+    'Your {account} sign-in for {agent} is kept for your chats, so your message runs at once.',
   'subscription.modeLeave': 'Use a model connection instead',
   'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',
@@ -31,6 +37,9 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
   'subscription.signInAntigravity':
     'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
+  'subscription.startTitle': 'Sign in to {account} to start {agent}',
+  'subscription.startRuns':
+    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
   'subscription.failedTitle': '{agent} is not signed in to {account} in this chat',
   'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',

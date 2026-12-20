@@ -578,6 +578,7 @@ export const en = {
   'conversation.state.running': 'Running',
   'conversation.state.idle': 'Idle',
   'conversation.state.failed': 'Failed',
+  'conversation.state.signIn': 'Waiting for sign-in',
   'conversation.executionHistory': 'Execution history ({count})',
   'conversation.viewingExecution': 'Viewing execution {number}',
   'conversation.executionHistoryHint': 'Select a past execution to view its recorded activity.',
