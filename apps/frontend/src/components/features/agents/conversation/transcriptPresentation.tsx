@@ -79,6 +79,7 @@ export function TranscriptPresentationControl({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const label = t('transcript.display', { mode: t(`transcript.${value}`) });
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
@@ -104,6 +105,7 @@ export function TranscriptPresentationControl({
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
+        title={label}
         className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-muted aria-expanded:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         <svg
@@ -119,11 +121,10 @@ export function TranscriptPresentationControl({
           <circle cx="17" cy="12" r="2" />
           <circle cx="8" cy="18" r="2" />
         </svg>
-        {/* On a phone the label pushed the run controls onto a third header
-            row; the icon stays, and the label remains the button's name. */}
-        <span className="max-sm:sr-only">
-          {t('transcript.display', { mode: t(`transcript.${value}`) })}
-        </span>
+        {/* In a narrow header the label pushed the run controls onto another
+            row; the icon stays, and the label remains the button's name
+            (`.agent-conversation-label`, globals.css). */}
+        <span className="agent-conversation-label">{label}</span>
         <svg
           aria-hidden="true"
           className="h-3 w-3 shrink-0"

@@ -435,6 +435,7 @@ describe('grouped tool calls', () => {
       tool: 'Bash',
       detail: 'npm test',
       input: { command: 'npm test' },
+      resultState: 'waiting',
       attemptNo: 1,
       sourceEventId: 4,
     };
@@ -479,7 +480,9 @@ describe('grouped tool calls', () => {
     expect(reasoning).toHaveAttribute('open');
     expect(screen.getByText('Review the results.')).toBeVisible();
     expect(screen.getByText('Project documentation')).toBeVisible();
-    expect(screen.getByText('Waiting for the tool result…')).toBeVisible();
+    expect(
+      screen.getByText('Still running. The result appears here when the call ends.'),
+    ).toBeVisible();
 
     rerender(
       <EventList
@@ -492,7 +495,9 @@ describe('grouped tool calls', () => {
     );
     expect(screen.getByRole('button', { name: 'Hide tool calls' })).toBe(hide);
     expect(screen.getByText('Tests passed')).toBeVisible();
-    expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Still running. The result appears here when the call ends.'),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByRole('listitem')[0]).toBe(firstChip);
     expect(screen.getByLabelText('Agent reasoning')).toBe(reasoning);
     expect(reasoning).toHaveAttribute('open');

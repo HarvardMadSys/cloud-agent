@@ -79,7 +79,7 @@ export function JobDetailHeader({
       ) : null}
       <div className="agent-conversation-toolbar flex flex-col">
         <div className="agent-conversation-context flex min-w-0 items-center gap-2 py-1.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <div className="agent-conversation-title flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
             <h1
               title={title}
               className="max-w-full truncate text-sm font-semibold tracking-tight text-foreground"
@@ -87,7 +87,10 @@ export function JobDetailHeader({
               {title}
             </h1>
             {!isTemporaryWorkspace(job.repo) && (
-              <span className="min-w-0 truncate text-xs text-muted" title={job.repo}>
+              <span
+                className="agent-conversation-repo min-w-0 truncate text-xs text-muted"
+                title={job.repo}
+              >
                 {job.repo}
               </span>
             )}
@@ -175,7 +178,7 @@ export function JobDetailHeader({
                 {!stopping ? (
                   <kbd
                     aria-hidden="true"
-                    className="rounded bg-white/15 px-1 text-[10px] dark:bg-gray-900/15"
+                    className="agent-conversation-shortcut rounded bg-white/15 px-1 text-[10px] dark:bg-gray-900/15"
                   >
                     Esc
                   </kbd>

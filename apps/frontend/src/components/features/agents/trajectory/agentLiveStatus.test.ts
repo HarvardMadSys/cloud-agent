@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayJob } from '../adapt/jobAdapter';
-import { agentLiveStatus } from './agentLiveStatus';
+import { agentLiveStatus, liveStatusReader } from './agentLiveStatus';
 import { jobRow } from '@/test/agentJobs';
 
 const job = jobRow({ id: 'job', state: 'running', current_attempt_id: 2 });
@@ -267,6 +267,8 @@ describe('live agent status', () => {
     expect(agentLiveStatus(job, events)).toEqual({
       note: 'Running tool call',
       startedAt: later,
+      // The call still running, named and timed by its own start.
+      tool: { call: expect.objectContaining({ id: 'b', at: end }) },
     });
 
     events.push(timedEvent(7, 'tool_result', end, { tool_use_id: 'b', is_error: true }));
@@ -338,7 +340,11 @@ describe('live agent status', () => {
       expect(agentLiveStatus(job, events)).toEqual({ note: 'Waiting for LLM response' });
 
       events.push(timedEvent(3, 'tool_use', end, { id: 'a' }));
-      expect(agentLiveStatus(job, events)).toEqual({ note: 'Running tool call', startedAt: end });
+      expect(agentLiveStatus(job, events)).toEqual({
+        note: 'Running tool call',
+        startedAt: end,
+        tool: { call: expect.objectContaining({ id: 'a', at: end }) },
+      });
     },
   );
 
@@ -353,6 +359,68 @@ describe('live agent status', () => {
         timedEvent(3, 'lifecycle', later, { phase: 'turn_started' }),
       ]),
     ).toEqual({ note: 'Waiting for LLM response', startedAt: later });
+  });
+
+  it('names the newest call still running, by its command, and the one before once it returns', () => {
+    const events = [
+      timedEvent(1, 'tool_use', start, { id: 'a', name: 'Bash', input: { command: 'npm test' } }),
+      timedEvent(2, 'tool_use', later, { id: 'b', name: 'Read', input: { file_path: 'a.ts' } }),
+    ];
+    expect(agentLiveStatus(job, events)?.tool?.call).toMatchObject({
+      id: 'b',
+      tool: 'Read',
+      input: { file_path: 'a.ts' },
+      at: later,
+    });
+    events.push(timedEvent(3, 'tool_result', end, { tool_use_id: 'b' }));
+    expect(agentLiveStatus(job, events)).toMatchObject({
+      note: 'Running tool call',
+      startedAt: start,
+      tool: { call: { id: 'a', tool: 'Bash', input: { command: 'npm test' }, at: start } },
+    });
+    // A call recorded again keeps the start it was first recorded with.
+    events.push(timedEvent(4, 'tool_use', end, { id: 'a', name: 'Bash' }));
+    expect(agentLiveStatus(job, events)?.tool?.call.at).toBe(start);
+    events.push(timedEvent(5, 'tool_result', end, { tool_use_id: 'a' }));
+    expect(agentLiveStatus(job, events)?.tool).toBeUndefined();
+  });
+
+  it('keeps what a running Codex command printed so far, for that command only', () => {
+    const delta = (id: number, itemId: string, text: string) =>
+      timedEvent(id, 'raw', later, {
+        protocol: 'codex-app-server',
+        notification: {
+          method: 'item/commandExecution/outputDelta',
+          params: { itemId, delta: text },
+        },
+      });
+    const events = [
+      timedEvent(1, 'tool_use', start, { id: 'cmd', name: 'commandExecution', input: 'make' }),
+      delta(2, 'cmd', 'step 1\n'),
+      delta(3, 'other', 'not this call\n'),
+      delta(4, 'cmd', 'step 2\n'),
+    ];
+    expect(agentLiveStatus(job, events)).toMatchObject({
+      note: 'Running tool call',
+      startedAt: start,
+      tool: { call: { id: 'cmd', at: start }, output: 'step 1\nstep 2\n' },
+    });
+    // Only the end of a long output is kept.
+    events.push(delta(5, 'cmd', 'x'.repeat(5000)));
+    const output = agentLiveStatus(job, events)?.tool?.output ?? '';
+    expect(output).toHaveLength(2000);
+    expect(output.endsWith('x')).toBe(true);
+    events.push(timedEvent(6, 'tool_result', end, { tool_use_id: 'cmd', exit_code: 0 }));
+    expect(agentLiveStatus(job, events)?.tool).toBeUndefined();
+  });
+
+  it('keeps the named call’s identity while nothing about it changes', () => {
+    const reader = liveStatusReader(job)!;
+    reader.read(timedEvent(1, 'tool_use', start, { id: 'a', name: 'Bash' }));
+    const named = reader.status()?.tool;
+    reader.read(timedEvent(2, 'usage', later, { output_tokens: 10 }));
+    reader.read(timedEvent(3, 'tool_result', later, { tool_use_id: 'unrelated' }));
+    expect(reader.status()?.tool).toBe(named);
   });
 
   it('clears settled timing and ignores late activity before the job state catches up', () => {

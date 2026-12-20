@@ -78,6 +78,6 @@ describe('the call log of Detailed', () => {
     ]);
     expect(failed.querySelectorAll('pre')[1]).toHaveClass('text-rose-700');
     expect(failed).toHaveTextContent('Call failed');
-    expect(waiting).toHaveTextContent('Waiting for the tool result…');
+    expect(waiting).toHaveTextContent('Still running. The result appears here when the call ends.');
   });
 });

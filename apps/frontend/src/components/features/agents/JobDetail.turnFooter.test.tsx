@@ -270,7 +270,7 @@ describe('the footer every turn ends with', () => {
     ).toBeInTheDocument();
   });
 
-  it('says a running turn is in progress beside its call count, with View execution at the right', async () => {
+  it('leaves saying a running turn is in progress to the transcript’s status line, above its call count', async () => {
     render(
       <JobDetail
         {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
@@ -280,7 +280,12 @@ describe('the footer every turn ends with', () => {
     await waitFor(() =>
       expect(within(footer).getByRole('button', { name: '3 tool calls' })).toBeInTheDocument(),
     );
-    expect(within(footer).getByText('In progress')).toBeInTheDocument();
+    // One line says what the agent is doing: the transcript's, which names the
+    // newest call still running. The footer does not say it a second time.
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      'Running npm test -- 3',
+    );
+    expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     // Not a box around the count alone: the count is a line of the footer.
     const count = within(footer).getByRole('button', { name: '3 tool calls' });

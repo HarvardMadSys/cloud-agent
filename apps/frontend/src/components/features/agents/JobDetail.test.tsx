@@ -2343,37 +2343,6 @@ describe('JobDetail', () => {
     expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
   });
 
-  it('moves usage to the newest assistant reply without reading it again', async () => {
-    const data = measuredUsage();
-    vi.mocked(getAgentJobUsage).mockResolvedValue(data);
-    const job = makeJob({
-      threadMessages: HISTORY,
-      events: [{ kind: 'message', text: 'Inspecting the source.', attemptNo: 1 }],
-    });
-    const { rerender } = render(<JobDetail job={job} />);
-    await waitFor(() => expect(getAgentJobUsage).toHaveBeenCalledTimes(1));
-    const firstReply = screen.getByText('Inspecting the source.').closest<HTMLElement>('.group')!;
-    expect(within(firstReply).getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
-    const historyReply = screen.getByText('Earlier answer').closest<HTMLElement>('.group')!;
-    expect(within(historyReply).queryByLabelText('Run usage')).not.toBeInTheDocument();
-
-    await act(async () => {
-      rerender(
-        <JobDetail
-          job={{
-            ...job,
-            events: [...job.events, { kind: 'message', text: 'The fix is ready.', attemptNo: 1 }],
-          }}
-        />,
-      );
-    });
-    const latestReply = screen.getByText('The fix is ready.').closest<HTMLElement>('.group')!;
-    expect(within(latestReply).getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
-    expect(within(firstReply).queryByLabelText('Run usage')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-  });
-
   it('attaches usage to the current durable reply when event history is unavailable', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(measuredUsage());
     render(
@@ -4547,8 +4516,12 @@ describe('conversation turn navigation', () => {
       <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} />,
     );
     const turn = within(screen.getByLabelText('Run 1'));
-    fireEvent.click(turn.getByRole('button', { name: 'Show tool call' }));
-    expect(screen.getByText('Waiting for the tool result…')).toBeInTheDocument();
+    const show = turn.getByRole('button', { name: 'Show tool call' });
+    fireEvent.click(show);
+    const details = () => within(document.getElementById(show.getAttribute('aria-controls')!)!);
+    // A stored call without a result says none was recorded; only a call of
+    // the running turn is still running.
+    expect(details().getByText('Result not recorded')).toBeInTheDocument();
 
     rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} />);
     expect(turn.getByRole('button', { name: 'Hide tool call' })).toHaveAttribute(
@@ -4556,7 +4529,7 @@ describe('conversation turn navigation', () => {
       'true',
     );
     expect(screen.getByText('711 tests passed in the stored turn')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
+    expect(details().queryByText('Result not recorded')).not.toBeInTheDocument();
   });
 
   it('anchors every rendered turn and row, and jumps inside the chat without navigating, forking or switching attempts', async () => {

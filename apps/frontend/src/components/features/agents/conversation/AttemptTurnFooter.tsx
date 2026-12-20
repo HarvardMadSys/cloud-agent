@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
 
 import { toAttemptTelemetry } from '../adapt/resources';
-import { TurnFooter } from './TurnFooter';
+import { TurnFooter, type TurnFooterVariant } from './TurnFooter';
 import type { FooterDisclosure } from './useFooterDisclosure';
 import type { AgentJob } from '../types';
 
@@ -14,13 +14,13 @@ import type { AgentJob } from '../types';
 export function AttemptTurnFooter({
   job,
   attemptNo,
-  inProgress = false,
+  variant = 'settled',
   disclosure,
 }: {
   job: AgentJob;
   attemptNo: number;
-  /** The shown attempt is still running (see `TurnFooter`). */
-  inProgress?: boolean;
+  /** Whether the shown attempt is still running, and who says so (see `TurnFooter`). */
+  variant?: TurnFooterVariant;
   /** What the reader opened in it, kept by a parent it moves under. */
   disclosure?: FooterDisclosure;
 }) {
@@ -68,7 +68,7 @@ export function AttemptTurnFooter({
       <TurnFooter
         job={selectedJob}
         attemptNo={attemptNo}
-        variant={inProgress ? 'inProgress' : 'settled'}
+        variant={variant}
         disclosure={disclosure}
       />
       {enabled && !result ? (

@@ -80,7 +80,7 @@ export const taskPageEn = {
   'transcript.call': 'Tool call',
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
-  'transcript.waitingResult': 'Waiting for the tool result…',
+  'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
   'transcript.resultMoreLines': '… +{count} lines',
   'transcript.resultFewerLines': 'Show fewer lines',
   'transcript.sendFailed': 'Could not send the message.',

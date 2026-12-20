@@ -3,10 +3,10 @@ import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig'
 import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
+import { getAgentJobUsage, type AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from './adapt/transcriptFold';
 import { JobDetail } from './JobDetail';
@@ -162,5 +162,46 @@ describe("the agent's live status", () => {
 
     expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
     expect(screen.queryByLabelText('Agent activity')).not.toBeInTheDocument();
+  });
+});
+
+describe('a running turn’s token counts', () => {
+  it('sit below the turn while it runs, and under its newest reply once it settles', async () => {
+    vi.mocked(getAgentJobUsage)
+      .mockClear()
+      .mockResolvedValue({
+        runtime: {
+          source: 'runtime',
+          input_tokens: 1200,
+          output_tokens: 80,
+          cache_read_tokens: null,
+        },
+      });
+    const { rerender } = render(<JobDetail job={running(ANSWERING)} />);
+    const usage = await screen.findByLabelText('Run usage');
+    expect(usage).toHaveTextContent('80 output tokens');
+    // While the turn runs its counts arrive and change, so they sit below the
+    // turn's footer, not under a reply above the rows still being added.
+    const reply = (text: string) => screen.getByText(text).closest<HTMLElement>('.group')!;
+    expect(within(reply('Let me look at the tests.')).queryByLabelText('Run usage')).toBeNull();
+    const footer = document.querySelector('[data-block-key="ajob_1:footer"]')!;
+    expect(footer.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const answered = [...ANSWERING, event(5, 'message', { text: 'The fix is ready.' })];
+    rerender(<JobDetail job={running(answered)} />);
+    expect(within(reply('The fix is ready.')).queryByLabelText('Run usage')).toBeNull();
+    expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+
+    const settled = { ...running(answered), liveNote: undefined };
+    rerender(<JobDetail job={{ ...settled, state: 'done', conversationState: 'idle' }} />);
+    await waitFor(() =>
+      expect(within(reply('The fix is ready.')).getByLabelText('Run usage')).toHaveTextContent(
+        '80 output tokens',
+      ),
+    );
+    expect(within(reply('Let me look at the tests.')).queryByLabelText('Run usage')).toBeNull();
+    expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
   });
 });

@@ -182,7 +182,7 @@ describe('a tool call chip', () => {
     expect(within(details).getByText('Result not recorded')).toBeVisible();
     expect(within(details).getByText('Pairing unknown')).toBeVisible();
     expect(within(details).getByText('Cancelled')).toBeVisible();
-    expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Still running/)).not.toBeInTheDocument();
   });
 
   it("heads each call's details with its duration and, beside its output, how it ended", () => {

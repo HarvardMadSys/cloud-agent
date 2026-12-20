@@ -8,8 +8,8 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
-import { LiveAgentStatus } from './LiveAgentStatus';
-import type { LiveNote } from '../trajectory/agentLiveStatus';
+import { LiveAgentStatus, latestOutputLines } from './LiveAgentStatus';
+import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
 import type { AgentJob } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
 
@@ -148,6 +148,114 @@ describe('LiveAgentStatus', () => {
   });
 });
 
+/** A call the status names, recorded as started at `at`. */
+function running(call: Partial<LiveTool['call']>, output?: string): Partial<AgentJob> {
+  return {
+    liveNote: 'Running tool call',
+    // When the note began: before this call, which started later.
+    liveNoteStartedAt: '2026-10-10T12:00:00Z',
+    liveTool: {
+      call: { kind: 'tool_use', tool: 'Bash', detail: '', sourceEventId: 7, ...call },
+      ...(output === undefined ? {} : { output }),
+    },
+  };
+}
+
+describe('the running call', () => {
+  it('names the command and times it from the call’s own start', () => {
+    const command = 'for i in 1 2 3; do echo $i; sleep 10; done';
+    render(
+      <LiveAgentStatus
+        job={job(running({ id: 'loop', input: { command }, at: '2026-10-10T12:00:46Z' }))}
+      />,
+    );
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent(`Running ${command}`);
+    expect(status).toHaveAttribute('title', `Running ${command}`);
+    expect(status.querySelector('code')).toHaveTextContent(command);
+    // Not since the note began (58s), and not since the page drew it (0s).
+    expect(screen.getByRole('timer')).toHaveTextContent(/^12s$/);
+  });
+
+  it('names a call that runs no command by its summary, and restarts the timer for the next call', () => {
+    const { rerender } = render(
+      <LiveAgentStatus
+        job={job(
+          running({
+            id: 'a',
+            tool: 'Read',
+            input: { file_path: 'src/app.ts' },
+            at: '2026-10-10T12:00:50Z',
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      'Running Read: src/app.ts',
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent(/^8s$/);
+    rerender(
+      <LiveAgentStatus
+        job={job(running({ id: 'b', input: { command: 'npm test' }, at: '2026-10-10T12:00:58Z' }))}
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      'Running npm test',
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent(/^0s$/);
+  });
+
+  it('says the note for a call the transcript does not draw', () => {
+    render(<LiveAgentStatus job={job(running({ tool: '', at: '2026-10-10T12:00:50Z' }))} />);
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      /^Running tool call$/,
+    );
+  });
+
+  it('shows the latest output lines in a box of fixed height, outside the announced status', () => {
+    const { rerender } = render(
+      <LiveAgentStatus job={job(running({ id: 'loop', input: { command: 'make' } }))} />,
+    );
+    expect(screen.queryByRole('group', { name: 'Latest output' })).not.toBeInTheDocument();
+
+    rerender(
+      <LiveAgentStatus
+        job={job(running({ id: 'loop', input: { command: 'make' } }, 'one\ntwo\nthree\nfour\n'))}
+      />,
+    );
+    const output = screen.getByRole('group', { name: 'Latest output' });
+    expect([...output.children].map((line) => line.textContent)).toEqual(['two', 'three', 'four']);
+    expect(output).toHaveClass('h-14', 'overflow-hidden');
+    // Output changes often; only the status line is a live region.
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).not.toContainElement(output);
+    expect(output.closest('[aria-live]')).toBeNull();
+  });
+});
+
+describe('a running call’s latest output lines', () => {
+  it('keeps the last lines, without trailing blank ones', () => {
+    expect(latestOutputLines('a\nb\nc\nd\n\n')).toEqual(['b', 'c', 'd']);
+    expect(latestOutputLines('only')).toEqual(['only']);
+    expect(latestOutputLines('\n\n')).toEqual([]);
+  });
+
+  it('reads colours and carriage returns as a terminal shows them', () => {
+    const escape = String.fromCharCode(27);
+    expect(latestOutputLines(`${escape}[32mok${escape}[0m\n10%\r50%\r100%\n`)).toEqual([
+      'ok',
+      '100%',
+    ]);
+  });
+
+  // A pty ends its lines with CRLF, and a progress bar ends its chunk with the
+  // "\r" it redraws after.
+  it('keeps lines that end in a carriage return', () => {
+    expect(latestOutputLines('build ok\r\ntest ok\r\n')).toEqual(['build ok', 'test ok']);
+    expect(latestOutputLines('step 1\n10%\r50%\r')).toEqual(['step 1', '50%']);
+  });
+});
+
 describe('the live note in Chinese', () => {
   it.each<[LiveNote, string]>([['Running tool call', '正在运行工具调用']])(
     'says %s in the reader’s language',
@@ -164,4 +272,19 @@ describe('the live note in Chinese', () => {
       localStorage.clear();
     },
   );
+
+  it('says which command runs, and labels its output', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LiveAgentStatus job={job(running({ input: { command: 'npm test' } }, 'ok\n'))} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status', { name: 'Agent 状态' })).toHaveTextContent(
+      '正在运行 npm test',
+    );
+    expect(screen.getByRole('group', { name: '最新输出' })).toHaveTextContent('ok');
+    localStorage.clear();
+  });
 });
