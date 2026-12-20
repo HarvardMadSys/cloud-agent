@@ -28,6 +28,7 @@ A not-found or unknown answer is none of these and never completes a release.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -42,6 +43,8 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
+
+logger = logging.getLogger(__name__)
 
 #: The raw state of a resource taken as ended because its own lease ran out.
 EXPIRED_NOT_FOUND = "expired_not_found"
@@ -254,6 +257,7 @@ class ComputeRelease:
             await self.reconciler._save_observation(operation, allocation, observation)
             await self.released(operation, release_evidence(operation, observation))
             return
+        await self.release_unacquired(operation, allocation)
         await self.reconciler.repository.observe_allocation(
             allocation_id=allocation["id"],
             observation={
@@ -269,6 +273,31 @@ class ComputeRelease:
             NEVER_CREATED,
             "No provider resource exists for this server, so it was released locally.",
         )
+
+    async def release_unacquired(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> None:
+        """Have the provider free what the acquisition set aside before any resource.
+
+        A retryable failure makes the release wait and try again. A refusal no
+        retry can change, such as a removed account, is logged and the release
+        goes on: waiting would keep the server forever.
+        """
+        provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
+        try:
+            await provider.release_unacquired(self.reconciler._intent(operation, allocation))
+        except (ProviderError, ComputeSecretError) as exc:
+            # An unknown outcome may have freed nothing: only a refusal moves on.
+            if getattr(exc, "retryable", False) or getattr(exc, "code", "") == "result_unknown":
+                raise
+            logger.warning(
+                "Provider could not free what an acquisition set aside",
+                extra={
+                    "event": "compute_unacquired_release_skipped",
+                    "allocation_id": allocation["id"],
+                    "reason": getattr(exc, "code", "credential_unavailable"),
+                },
+            )
 
     async def provider_resource(self, allocation: dict[str, Any]) -> ResourceRef | None:
         """The provider resource of this allocation, or None if none was ever named.

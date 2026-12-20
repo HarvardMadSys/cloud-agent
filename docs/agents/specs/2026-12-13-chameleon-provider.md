@@ -55,10 +55,17 @@ sees no change.
    `virtual:floatingip` on the public network. It tries each node type in the
    configured order; a refusal for lack of hosts (Blazar answers HTTP 500
    "Not enough hosts available", creating nothing) moves to the next type.
-   A refusal for lack of public IPs ("Not enough floating IPs available") is
-   named as such and ends the attempt, since no other type can fix it; the
-   operation waits and tries again like any capacity refusal.
-   The receipt saves the lease ID, its reservation IDs and the resolved IDs.
+   A refusal for lack of public IPs ("Not enough floating IPs available") ends
+   that attempt, since no other type can fix it. A site keeps its reservable
+   floating IPs apart from those a project allocates on demand, so acquire
+   then allocates one from Neutron's pool (`POST /v2.0/floatingips`, with the
+   description `cloud-agent allocation <allocation ID>`) and leases the host
+   alone, trying the node types again. When Neutron has none either (pool
+   empty or quota used up, HTTP 409), the server waits and tries again like
+   any capacity refusal, named as having no public IP, and no host is
+   reserved. An IP whose lease was then refused is deleted at once.
+   The receipt saves the lease ID, its reservation IDs and the resolved IDs,
+   and for an on-demand IP the mode and its description.
 2. **advance**, once the lease is `ACTIVE` and has no instance, mints the
    one-time registration token and boots the instance with the host
    reservation as its scheduler hint, cloud-init user data that installs the
@@ -68,7 +75,7 @@ sees no change.
    and no second instance is booted until ten minutes pass without one
    appearing, since another boot would void the first node's token.
 3. **advance**, once the instance is `ACTIVE`, associates the reserved
-   floating IP with its port.
+   floating IP, or the server's on-demand one, with its port.
 4. **inspect** reports the node once the instance exists and its SSH address
    once the floating IP is on it; registration and deployment then proceed as
    for CloudLab.
@@ -88,6 +95,20 @@ the lease is gone, and with it the instance and floating IP, so inspect and
 release report it terminated: an expired or purged lease needs no
 administrator. From any other project, a 404 may mean lost visibility and
 proves nothing.
+
+**An on-demand IP outlives its lease.** Blazar frees only what a lease
+reserved, so the server finds its on-demand IP by the description, among the
+project's floating IPs on the public network, never by a server-side filter,
+and touches no IP without it. Release deletes it after the lease; a lease that
+ended on its own is never released, so the first read that finds the lease
+gone deletes it, and reports the server terminated only once it is gone. An
+allocation whose answer was lost is looked for again before another is
+requested; a second one that appears anyway is deleted with the server. A server retired before any lease
+existed has nothing that names the IP: release then asks the provider to free
+what the acquisition set aside (`release_unacquired`), which deletes the IPs
+with the allocation's description. A retryable failure makes the release wait;
+a refusal no retry can change, such as a removed account, is logged and the
+release goes on.
 
 **Attach.** Release deletes the whole lease, so only a lease that reserves
 exactly one host can be attached; its single instance is then the lease's

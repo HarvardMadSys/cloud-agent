@@ -254,6 +254,18 @@ class ComputeProvider(ABC):
         """
         return False
 
+    async def release_unacquired(self, intent: OperationIntent) -> None:
+        """Free what an acquisition set aside before its resource existed.
+
+        A provider may allocate something for a server ahead of the resource
+        that will name it, as Chameleon allocates a public IP on demand before
+        the lease. Release of a server with no resource calls this: it frees
+        only what carries the allocation's own mark, and raises a retryable
+        ProviderError when that cannot be confirmed yet. Most providers set
+        nothing aside.
+        """
+        return
+
     async def extend(self, ref: ResourceRef, request: ExtendRequest) -> ProviderReceipt:
         """Request the fixed expiration target and preserve its actual observed result."""
         raise UnsupportedCapability("extend")

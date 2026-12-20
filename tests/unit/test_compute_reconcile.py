@@ -213,6 +213,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         ),
         inspect=AsyncMock(return_value=observed()),
         recover_acquire=AsyncMock(return_value=AcquisitionResolution(outcome="unknown")),
+        release_unacquired=AsyncMock(),
         extend=AsyncMock(
             return_value=ProviderReceipt(
                 outcome="confirmed", resource=REF, observation=observed(expires=TARGET)

@@ -692,6 +692,16 @@ its end, so renewal and replacement work as for CloudLab within those limits.
 **Retire/release** deletes the lease, which removes the instance and the
 floating IP.
 
+A site's reservable floating IPs run out separately from the ones a project
+allocates on demand. When the lease cannot reserve one, the server allocates a
+floating IP from the public network on demand instead and leases the host
+alone. That IP is not the lease's: it carries the description
+`cloud-agent allocation <server ID>`, and the control plane deletes it when it
+releases the server or first finds the lease ended. It never touches a
+floating IP without that description. When neither kind is free, the server
+waits and tries again, saying it has no public IP, and reserves no host
+meanwhile.
+
 A lease name you choose under Advanced must not already be taken in the
 project. If a lease create times out, the control plane looks for exactly one
 lease with the saved name and adopts it. With none or several it leaves the outcome
