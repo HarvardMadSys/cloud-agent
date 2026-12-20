@@ -406,18 +406,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1116
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/present.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 962
+            "max": 1111
           }
         ]
       }

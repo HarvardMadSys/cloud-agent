@@ -42,30 +42,25 @@ import {
   ATTACHED_STAGE_NOTE,
   GAP_NOTE,
   LISTED_OPERATIONS,
-  MEASUREMENTS_PATH,
   MIN_PERCENTILE_SAMPLES,
   SERVER_SIDE_NOTE,
   TRUNCATED_STAGE_NOTE,
   coverageLine,
   duration,
-  filterChips,
   measuredBetween,
-  namesRecords,
   operationLabel,
   operationName,
-  parseAttemptId,
   partialReasons,
   producerLabel,
   sampleResult,
-  selectionFromQuery,
-  selectionQuery,
   timelineRows,
   timingRows,
   type FormattedDuration,
-  type MeasurementSelection,
   type TimelineRow,
 } from './present';
 import { runLabel } from './runLabel';
+import { MEASUREMENTS_PATH, filterChips, namesRecords, parseAttemptId } from './selection';
+import { selectionFromQuery, selectionQuery, type MeasurementSelection } from './selection';
 
 //: The catalogue is a bounded page, not the whole history.
 const RUN_LIMIT = 50;
