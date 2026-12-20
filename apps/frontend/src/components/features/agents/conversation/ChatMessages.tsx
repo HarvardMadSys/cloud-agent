@@ -6,7 +6,6 @@ import toast from 'react-hot-toast';
 import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
-export { ThreadTurn } from './ThreadTurn';
 import type { Translator } from '@/lib/i18n/translate';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import {
@@ -34,8 +33,6 @@ import {
   type LifecycleEvent,
 } from './transcriptStatus';
 import { TurnActionRow } from './TurnActionRow';
-
-export type { InspectTranscriptEvent } from './ToolCallChip';
 
 /** One row of a transcript: an event, a run of reasoning and calls, or a subagent's start. */
 type TranscriptRow = {

@@ -7,8 +7,6 @@ import { useT } from '@/components/providers';
 import { useFirstRun, type FirstRunStep } from '../firstRun';
 import { ArrowIcon, SkipControl, StepAction, stepLabel, useSkip } from '../GettingStartedSteps';
 
-export { UNDO_SKIP_MS } from '../GettingStartedSteps';
-
 // One quiet row above Settings for someone who has not started a task yet:
 // the next thing to do, how far along they are, and a way to put it away.
 //

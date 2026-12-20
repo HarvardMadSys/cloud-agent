@@ -43,8 +43,6 @@ import { stepLabel, stepSearchText } from './trajectoryStepText';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 
-export { type InspectorSelection, type RunTab, type StepTab } from './trajectoryInspectorTabs';
-
 /**
  * The sandbox's own measurement of the selected call.
  *

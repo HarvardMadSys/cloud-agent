@@ -15,7 +15,6 @@ import {
   type AgentThreadApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
-
 import {
   PUSH_BATCH_MS,
   PUSH_FALLBACK_POLL_MS,
@@ -24,7 +23,8 @@ import {
   resetAgentPush,
   setAgentPushLive,
 } from './agentPush';
-import { buildTrajectorySteps, turnContextFromJobs } from './trajectory/trajectorySteps';
+import { buildTrajectorySteps } from './trajectory/trajectorySteps';
+import { turnContextFromJobs } from './trajectory/conversationSteps';
 import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJobs';
 import { AgentReadProvider } from './AgentReadProvider';
 import { jobRow } from '@/test/agentJobs';

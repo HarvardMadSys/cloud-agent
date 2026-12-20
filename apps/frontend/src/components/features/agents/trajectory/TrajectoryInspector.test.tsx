@@ -12,12 +12,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow } from '@/test/agentJobs';
 
-import {
-  TrajectoryInspector,
-  type InspectorSelection,
-  type RunTab,
-  type StepTab,
-} from './TrajectoryInspector';
+import { TrajectoryInspector } from './TrajectoryInspector';
+import type { InspectorSelection, RunTab, StepTab } from './trajectoryInspectorTabs';
 import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 import type { AgentJob } from '../types';
 

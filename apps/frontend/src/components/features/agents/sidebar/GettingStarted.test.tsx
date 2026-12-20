@@ -19,7 +19,8 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { FirstRunProvider, NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
-import { GettingStarted, UNDO_SKIP_MS } from './GettingStarted';
+import { GettingStarted } from './GettingStarted';
+import { UNDO_SKIP_MS } from '../GettingStartedSteps';
 import { onGitHubAccessRequest } from '../githubReturn';
 
 const nav = vi.hoisted(() => ({ pathname: '/', push: vi.fn() }));
