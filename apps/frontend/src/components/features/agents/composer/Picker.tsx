@@ -179,12 +179,15 @@ function useDismissOutside(
 /**
  * The button that opens the menu. Assistive technology names it by `label`
  * and describes it by the value. On screen the value follows `lead`: the label
- * on a wide control, or a short word such as "Reasoning:".
+ * on a wide control, or a short word such as "Reasoning:". A compact control's
+ * word shows from the `sm` width up: on a phone it would push the composer's
+ * Send to a row of its own, and the button's name still says what it is.
  */
 function PickerTrigger({
   id,
   label,
   lead,
+  leadFromSm,
   shown,
   value,
   visible,
@@ -197,6 +200,7 @@ function PickerTrigger({
   id: string;
   label: string;
   lead: string | undefined;
+  leadFromSm: boolean;
   shown: string;
   value: string;
   visible: boolean;
@@ -228,7 +232,7 @@ function PickerTrigger({
       className={classes.button}
     >
       {lead ? (
-        <span aria-hidden className="shrink-0 text-muted">
+        <span aria-hidden className={`shrink-0 text-muted ${leadFromSm ? 'hidden sm:inline' : ''}`}>
           {lead}
         </span>
       ) : null}
@@ -384,6 +388,7 @@ export function Picker({
         id={id}
         label={label}
         lead={!compact && variant !== 'field' ? label : prefix}
+        leadFromSm={compact}
         shown={shown}
         value={value}
         visible={visible}
