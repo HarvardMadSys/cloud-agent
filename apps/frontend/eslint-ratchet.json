@@ -275,12 +275,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"],
-      "rules": {
-        "complexity": ["error", 17]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
         "complexity": ["error", 38]

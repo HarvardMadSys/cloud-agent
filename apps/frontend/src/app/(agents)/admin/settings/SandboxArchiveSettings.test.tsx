@@ -80,6 +80,38 @@ describe('sandbox archive settings card', () => {
     );
   });
 
+  it('says when no server can apply the revision, and counts a single server', () => {
+    const view = render(
+      <SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />,
+    );
+    expect(
+      screen.getByText('No active server is available to apply this revision.'),
+    ).toBeInTheDocument();
+
+    const runner = { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 };
+    view.rerender(
+      <SandboxArchiveSettingsCard
+        settings={settings()}
+        hosts={[runner] as AgentRunnerHost[]}
+        busy={false}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/^Applied on/)).toHaveTextContent(/^Applied on 1 of 1 server\.$/);
+
+    view.rerender(
+      <SandboxArchiveSettingsCard
+        settings={settings()}
+        hosts={[{ ...runner, sandbox_archive_settings_applied_revision: 6 }] as AgentRunnerHost[]}
+        busy={false}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/^Applied on/)).toHaveTextContent(
+      /^Applied on 0 of 1 server\. Waiting for runner-a\.$/,
+    );
+  });
+
   it('saves another bucket under the fixed prefix and refuses an invalid name', () => {
     const onSave = vi.fn();
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={onSave} />);

@@ -166,6 +166,31 @@ function refusedBucket(
     : undefined;
 }
 
+/**
+ * How far the saved revision has reached: how many servers applied it, then
+ * the names of those still waiting, if any.
+ */
+function rolloutStatus(
+  hosts: AgentRunnerHost[],
+  revision: number,
+): { rolloutText: string; pendingText: string } {
+  const appliedHosts = hosts.filter(
+    (host) => host.sandbox_archive_settings_applied_revision === revision,
+  );
+  const pendingHosts = hosts.filter(
+    (host) => host.sandbox_archive_settings_applied_revision !== revision,
+  );
+  const rolloutText =
+    hosts.length === 0
+      ? 'No active server is available to apply this revision.'
+      : `Applied on ${appliedHosts.length} of ${hosts.length} ${hosts.length === 1 ? 'server' : 'servers'}.`;
+  const pendingText =
+    pendingHosts.length > 0
+      ? ` Waiting for ${pendingHosts.map((host) => host.host).join(', ')}.`
+      : '';
+  return { rolloutText, pendingText };
+}
+
 export default function SandboxArchiveSettingsCard({
   settings,
   hosts = [],
@@ -239,20 +264,7 @@ export default function SandboxArchiveSettingsCard({
   const limitsPending =
     numericFields.some(({ key }) => draft[key] !== editor.saved[key] || errors[key]) ||
     errors.form !== undefined;
-  const appliedHosts = hosts.filter(
-    (host) => host.sandbox_archive_settings_applied_revision === settings.revision,
-  );
-  const pendingHosts = hosts.filter(
-    (host) => host.sandbox_archive_settings_applied_revision !== settings.revision,
-  );
-  const rolloutText =
-    hosts.length === 0
-      ? 'No active server is available to apply this revision.'
-      : `Applied on ${appliedHosts.length} of ${hosts.length} ${hosts.length === 1 ? 'server' : 'servers'}.`;
-  const pendingText =
-    pendingHosts.length > 0
-      ? ` Waiting for ${pendingHosts.map((host) => host.host).join(', ')}.`
-      : '';
+  const { rolloutText, pendingText } = rolloutStatus(hosts, settings.revision);
 
   return (
     <section
