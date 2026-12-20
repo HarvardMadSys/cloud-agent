@@ -540,7 +540,7 @@ export const en = {
   'sessionArchive.running':
     'This run is still active. Archiving does not stop it. Unarchive to send another message.',
   'sessionArchive.contextLost':
-    'You can unarchive and review this task, but we couldn’t reconnect it. Start a new task to continue working.',
+    'You can unarchive and review this task, but it can’t take more messages. Continue its work in a new task.',
   'sessionArchive.restore': 'Unarchive',
   'sessionArchive.continue': 'Unarchive and continue',
   'sessionArchive.restoring': 'Unarchiving…',

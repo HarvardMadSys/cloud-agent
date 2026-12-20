@@ -505,7 +505,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'sessionArchive.body': '可以查看消息和浏览文件。恢复任务后即可继续工作。',
   'sessionArchive.running': '这次运行仍在进行，归档不会停止它。恢复任务后可发送新消息。',
   'sessionArchive.contextLost':
-    '可以取消归档并查看任务，但我们未能重新连接此任务。请新建任务继续工作。',
+    '可以取消归档并查看此任务，但它无法再接收消息。请在新任务中继续它的工作。',
   'sessionArchive.restore': '恢复任务',
   'sessionArchive.continue': '恢复并继续',
   'sessionArchive.restoring': '正在恢复…',

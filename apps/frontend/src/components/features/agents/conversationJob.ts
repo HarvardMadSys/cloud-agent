@@ -25,6 +25,43 @@ export function hasLostContext(job: Pick<AgentJob, 'nativeState' | 'contextStatu
   return job.nativeState === 'lost' || job.contextStatus === 'lost';
 }
 /**
+ * What ended a lost chat's native session, as far as the turn's own fields
+ * say, or `undefined` while the session is intact.
+ *
+ * `contextStatus` is this turn's attempt's: the host stamps it `new`, `live`
+ * or `restored` as the attempt runs, and it becomes `lost` only when the
+ * turn's own end lost the session. `nativeState` is the chat's state now.
+ * - `stop`: the turn was stopped, and its agent did not end the stopped turn
+ *   itself, so the session could not be kept.
+ * - `run`: the turn ended some other way before its session was saved.
+ * - `sandbox`: the turn ran and kept the session, and nothing ran after it,
+ *   so the sandbox itself was lost later: deleted, or lost with its server.
+ * - `unknown`: the turn never ran, or a later turn exists.
+ */
+export function lostContextCause(
+  job: Pick<AgentJob, 'state' | 'nativeState' | 'contextStatus'>,
+  laterTurn = false,
+): 'stop' | 'run' | 'sandbox' | 'unknown' | undefined {
+  if (job.contextStatus === 'lost') return job.state === 'cancelled' ? 'stop' : 'run';
+  if (job.nativeState !== 'lost') return undefined;
+  return job.contextStatus && !laterTurn ? 'sandbox' : 'unknown';
+}
+/**
+ * The chat's sandbox stopped while idle, with its agent's session saved. Its
+ * next message starts the same container again (or restores it from its
+ * checkpoint on another server) and resumes that session, files included.
+ */
+export function sandboxAsleep(
+  job: Pick<AgentJob, 'nativeState' | 'residentState' | 'state' | 'conversationState'>,
+): boolean {
+  return (
+    job.nativeState === 'ready' &&
+    job.residentState === 'stopped' &&
+    !isActiveJobState(job.state) &&
+    !isActiveConversationState(job.conversationState)
+  );
+}
+/**
  * Why a turn that did not finish stopped: the runner's own note, or for a
  * failure without one, `missing` (in the reader's language where the caller
  * has a translator).

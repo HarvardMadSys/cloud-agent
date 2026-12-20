@@ -1727,9 +1727,9 @@ describe('JobDetail', () => {
     });
     const { rerender } = render(<JobDetail job={archived} />);
     expect(screen.getByRole('button', { name: 'Unarchive' })).toBeInTheDocument();
-    expect(screen.getByText(/we couldn’t reconnect it/)).toBeInTheDocument();
+    expect(screen.getByText(/but it can’t take more messages/)).toBeInTheDocument();
     rerender(<JobDetail job={{ ...archived, archivedAt: null }} />);
-    expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeDisabled();
+    expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
   });
 
   it('shows live agent activity while reading either chat or trajectory', () => {
@@ -2276,8 +2276,8 @@ describe('JobDetail', () => {
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
-    expect(within(outcome).getByText(/We couldn’t reconnect this task/)).toBeInTheDocument();
-    expect(within(outcome).getByRole('link', { name: 'New task' })).toHaveAttribute('href', '/');
+    expect(within(outcome).getByText(/session was lost, so this task can’t/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Continue in a new task' })).toBeInTheDocument();
     expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
@@ -3725,9 +3725,9 @@ describe('JobDetail', () => {
   it('does not offer a follow-up after an admitted turn lost native context', () => {
     render(<JobDetail job={makeJob({ state: 'cancelled', contextStatus: 'lost' })} />);
 
-    expect(screen.getByText(/We couldn’t reconnect this task/i)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
+    expect(screen.getByText(/stopped before it could save its session/i)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Send|Queue)$/ })).toBeNull();
     expect(screen.queryByText(/restores any saved changes/i)).toBeNull();
   });
 

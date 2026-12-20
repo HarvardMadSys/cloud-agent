@@ -41,6 +41,7 @@ import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerTodos, type ComposerTodosProps } from './ComposerTodos';
 import { SkillSelectionDialog } from './LazyPanels';
+import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { effortOverride } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
@@ -69,13 +70,8 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
 }
 
 /** The standing note under the follow-up box: what the next message runs with. */
-export function runtimeNote(
-  job: AgentJob,
-  contextLost: boolean,
-  t: ReturnType<typeof useT>,
-): string {
+export function runtimeNote(job: AgentJob, t: ReturnType<typeof useT>): string {
   const runtime = job.runtime;
-  if (contextLost) return t('composer.runtimeNew', { runtime });
   // A chat stopped before it ran saved nothing to restore.
   if (job.state === 'cancelled' && workspaceStarted(job)) {
     return t('composer.runtimeRestores', { runtime });
@@ -169,6 +165,8 @@ export function JobComposer({
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
+  // No message box: an archived task offers Unarchive, a lost one a new task.
+  const closed = isArchived || contextLost;
   const submitting = submission !== null;
   const {
     config,
@@ -242,22 +240,19 @@ export function JobComposer({
         {/* Its own card above the composer rather than inside it: the
                     queue is what the conversation will send next, not part of
                     the message being written. */}
-        <PendingMessageQueue
-          queue={queue}
-          disabled={isArchived || contextLost}
-          liveTurn={inherited}
-        />
+        <PendingMessageQueue queue={queue} disabled={closed} liveTurn={inherited} />
         {todo ? <ComposerTodos {...todo} /> : null}
+        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} />
         <div
           className={
-            isArchived
+            closed
               ? undefined
               : `ui-composer rounded-2xl ${dropping ? 'border-accent/40 ring-4 ring-accent/[0.08]' : ''}`
           }
         >
           {job.goal ? (
             <GoalBar
-              attached={!isArchived}
+              attached={!closed}
               onCleared={() => followUpBox.current?.focus()}
               threadId={threadId}
               goal={job.goal}
@@ -306,12 +301,13 @@ export function JobComposer({
                 )}
               </button>
             </div>
+          ) : contextLost ? (
+            <ContinueInNewTask job={job} />
           ) : (
             <form
               onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
               onDragOver={(event) => {
-                if (contextLost || submitting || !event.dataTransfer.types.includes('Files'))
-                  return;
+                if (submitting || !event.dataTransfer.types.includes('Files')) return;
                 event.preventDefault();
                 setDropping(true);
               }}
@@ -322,7 +318,7 @@ export function JobComposer({
               onDrop={(event) => {
                 event.preventDefault();
                 setDropping(false);
-                if (contextLost || submitting) return;
+                if (submitting) return;
                 setReadingFiles(true);
                 void filesFromDataTransfer(event.dataTransfer)
                   .then((dropped) => droppedFiles(dropped, setActionError, t))
@@ -345,7 +341,7 @@ export function JobComposer({
               <AttachmentStrip
                 entries={attachments.entries}
                 onRemove={attachments.remove}
-                disabled={contextLost || submitting}
+                disabled={submitting}
               />
               <ComposerTextarea
                 textareaRef={followUpBoxRef}
@@ -353,7 +349,7 @@ export function JobComposer({
                 {...escapeStopsRunMark(attachments.entries.length)}
                 rows={2}
                 onPaste={(event) => {
-                  if (contextLost || submitting) return;
+                  if (submitting) return;
                   attachments.onPaste(event);
                 }}
                 onChange={(event) => {
@@ -380,19 +376,16 @@ export function JobComposer({
                 aria-autocomplete="list"
                 aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
                 aria-activedescendant={goalCommand.activeId}
-                disabled={contextLost}
-                placeholder={t(
-                  contextLost ? 'composer.contextLost' : 'composer.followUpPlaceholder',
-                )}
+                placeholder={t('composer.followUpPlaceholder')}
                 aria-label={t('composer.followUp')}
-                aria-describedby={`${noteId}-note ${noteId}-queued`}
+                aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
                 className="block max-h-[30vh] min-h-14 w-full resize-y rounded-t-2xl border-0 bg-transparent px-4 pb-1 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
               />
               <ComposerOptionsPanel options={options}>
                 <PromptRewrite
                   {...settings.rewrite}
                   value={followUp}
-                  disabled={contextLost || submitting}
+                  disabled={submitting}
                   sending={submission === 'draft'}
                   onApply={setFollowUp}
                   onActiveChange={setRewriting}
@@ -400,7 +393,7 @@ export function JobComposer({
                 />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
-                  {runtimeNote(job, contextLost, t)}
+                  {runtimeNote(job, t)}
                   {modelPicker ? '' : ` · ${inheritedLabel}`}
                   {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
                   {steerNote(queue.canSendNow, otherModel, apple, t)}
@@ -422,7 +415,7 @@ export function JobComposer({
                   }}
                   mcpBlockedReason={mcpBlockedReason}
                   onMcpPermissions={permissions.open}
-                  disabled={contextLost || submitting}
+                  disabled={submitting}
                 />
                 <ComposerOptionsButton options={options} />
                 <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
@@ -454,7 +447,6 @@ export function JobComposer({
                         : undefined
                     }
                     disabled={
-                      contextLost ||
                       inheritedUnavailable ||
                       !followUp.trim() ||
                       submitting ||

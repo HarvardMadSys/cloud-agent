@@ -126,9 +126,10 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'outcome.failedFollowUp': '请先查看失败详情，再发送后续消息重试。',
   'outcome.repositoryLimit': '发送后续消息仍会失败。请管理员提高仓库导入限制，或使用更小的仓库。',
   'outcome.siteMisconfigured': '站点配置有误',
-  'outcome.contextLost':
-    '无法重新连接此任务。仍可查看消息和可用的工作区文件；若要继续，请开始新任务。',
-  'outcome.newChat': '新建任务',
+  'outcome.lostAtStop': 'Agent 在保存会话之前就被停止了，因此此任务无法继续。',
+  'outcome.lostAtEnd': '这次运行在 Agent 保存会话之前就结束了，因此此任务无法继续。',
+  'outcome.sandboxLost': '此任务的沙箱已被删除，或随其所在的服务器一起丢失，因此此任务无法继续。',
+  'outcome.contextLost': '此任务的 Agent 会话已丢失，因此此任务无法继续。',
   'outcome.viewChanges': '查看更改',
   'outcome.workspaceNow': '显示的是工作区现在的状态，之后的运行可能已经改动过。',
   'sideChat.new': '新建侧聊',

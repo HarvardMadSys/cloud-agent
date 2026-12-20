@@ -119,6 +119,25 @@ function persist(entry: DraftEntry): void {
 }
 
 /**
+ * Change an account's stored draft for one chat from outside its composer, as
+ * the next revision, for the composer that opens it next to read. `update`
+ * gets the stored text, or '' when there is none.
+ */
+export function updateStoredComposerDraft(
+  userId: string,
+  threadId: string,
+  update: (value: string) => string,
+): void {
+  const storageKey = composerDraftStorageKey(userId, threadId);
+  const stored = readDraft(storageKey);
+  persist({
+    storageKey,
+    snapshot: { scope: storageKey, value: update(stored.value), revision: stored.revision + 1 },
+    persisted: stored.persisted,
+  });
+}
+
+/**
  * The mounted composers. A composer left while its send was out is not the
  * one on screen when that send answers: the chat opened again read the draft
  * before the answer, so the one that sent tells these that it went.

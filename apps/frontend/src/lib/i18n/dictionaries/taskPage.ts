@@ -135,9 +135,14 @@ export const taskPageEn = {
   'outcome.repositoryLimit':
     'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
   'outcome.siteMisconfigured': 'Site misconfigured',
-  'outcome.contextLost':
-    'We couldn’t reconnect this task. You can still review the messages and any available workspace files. Start a new task to continue.',
-  'outcome.newChat': 'New task',
+  // Why a task's agent session is lost (`lostContextCause`); the box below offers a new task.
+  'outcome.lostAtStop':
+    'The agent was stopped before it could save its session, so this task can’t continue.',
+  'outcome.lostAtEnd':
+    'This run ended before the agent could save its session, so this task can’t continue.',
+  'outcome.sandboxLost':
+    'This task’s sandbox was deleted, or lost with the server it ran on, so this task can’t continue.',
+  'outcome.contextLost': 'This task’s agent session was lost, so this task can’t continue.',
   'outcome.viewChanges': 'View changes',
   // Under an earlier run: its Git view and download read the workspace now.
   'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',

@@ -1,6 +1,7 @@
 import type { AgentPluginInputApi } from '@/lib/api/agents';
 import { readDraftPlugins } from '@/lib/pluginConfiguration';
 import type { ComposerMode } from './providedModels';
+import { updateStoredComposerDraft } from './useComposerDraft';
 
 /** What New task keeps of an unsent task between visits. */
 interface NewTaskDraft {
@@ -22,6 +23,29 @@ interface NewTaskDraft {
   effort: string;
   branch: string;
   plugins: AgentPluginInputApi[];
+}
+
+/** What a task that can take no more messages hands the New task that continues it. */
+export interface CarriedTask {
+  repo: string;
+  runtime: string;
+  chosenModel: string;
+  chosenModelConnectionId: string;
+  effort: string;
+  branch: string;
+}
+
+/**
+ * Put a task's repository, branch, agent, model and reasoning level in New
+ * task's saved draft, for the next visit to open with. The owner's unsent
+ * text and plugins stay; the mode follows the carried model's source.
+ */
+export function carryIntoNewTask(userId: string, carried: CarriedTask): void {
+  // `TaskComposer`'s own draft, which it reads with `readNewTaskDraft`.
+  updateStoredComposerDraft(userId, 'new-task', (saved) => {
+    const kept = readNewTaskDraft(saved);
+    return JSON.stringify({ task: kept?.task ?? '', plugins: kept?.plugins ?? [], ...carried });
+  });
 }
 
 export function readNewTaskDraft(value: string): NewTaskDraft | null {

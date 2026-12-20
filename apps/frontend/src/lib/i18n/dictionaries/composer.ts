@@ -14,8 +14,15 @@ export const composerEn = {
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
   'composer.followUpPlaceholder': 'Message or run a task, / commands',
-  'composer.contextLost': 'Unable to reconnect this task',
-  'composer.runtimeNew': 'Start a new task · {runtime}',
+  // Above the box while the sandbox is stopped for inactivity (`TaskContinuity.tsx`).
+  'composer.sandboxAsleep':
+    'This task’s sandbox stopped after a period of inactivity. Your next message restarts it with its files and conversation.',
+  // In place of the box once the agent's session is lost.
+  'composer.continueRepository':
+    'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',
+  'composer.continueScratch':
+    'This task can’t take more messages. A new task keeps its agent and model, in a new temporary workspace without this conversation or these files.',
+  'composer.continueInNewTask': 'Continue in a new task',
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
   'composer.runtimeInherits': 'Inherits {runtime}',
   'composer.todos': 'To-dos',
