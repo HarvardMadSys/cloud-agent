@@ -49,7 +49,7 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.noExit': '未记录退出码',
   'executions.background': '后台',
   'executions.superseded': '来自被重试替换的尝试',
-  'executions.turnAttempt': 'T{turn} · A{attempt}',
+  'executions.turnAttempt': 'R{turn} · A{attempt}',
   'executions.turnAttemptTip': '第 {turn} 次运行，第 {attempt} 次尝试（重试会另起一次尝试）。',
   'executions.duration.eventsTip':
     '从调用到结果按平台接收时间计算；含工具链延迟，并行调用可能高估。',
