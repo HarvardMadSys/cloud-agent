@@ -12,6 +12,8 @@ import {
   getAdminTeam,
   listAdminTeamAudit,
   personLabel,
+  personName,
+  UNNAMED_PERSON,
   type AdminTeamAuditEvent,
   type AdminTeamDetail,
   type AdminTeamPerson,
@@ -28,7 +30,8 @@ const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as cons
 const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;
 
 function Person({ person }: { person: AdminTeamPerson }) {
-  const label = personLabel(person);
+  const name = personName(person);
+  const label = name ?? UNNAMED_PERSON;
   // The People view finds an account by its id; it holds the account's actions.
   const account = `/admin/users?q=${encodeURIComponent(person.user_id)}`;
   // Whatever the label did not already say: the email, then the account id.
@@ -39,9 +42,12 @@ function Person({ person }: { person: AdminTeamPerson }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={person.avatar_data_url} alt="" className="h-8 w-8 shrink-0 rounded-full" />
       <div className="min-w-0">
+        {/* Unnamed people's links would all read the same, so theirs also
+            name what tells them apart. */}
         <Link
           href={account}
-          className="ui-focus-ring block truncate rounded text-foreground hover:underline"
+          aria-label={name ? undefined : `${label} (${person.email || person.user_id})`}
+          className={`ui-focus-ring block truncate rounded hover:underline ${name ? 'text-foreground' : 'text-muted'}`}
         >
           {label}
         </Link>

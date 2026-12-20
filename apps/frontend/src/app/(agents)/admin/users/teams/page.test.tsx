@@ -83,6 +83,29 @@ describe('Admin → Teams', () => {
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('calls an owner with no profile name Unnamed user, over the email or else the id', async () => {
+    const owner = team().owner;
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [
+        // As the server sends it: the email stands in for the missing name.
+        team({ owner: { ...owner, display_name: 'bob@example.com', email: 'bob@example.com' } }),
+        team({
+          id: 'ateam_2',
+          name: 'Data',
+          owner: { ...owner, user_id: '01CAROL', display_name: '', email: null },
+        }),
+      ],
+      next_before: null,
+    });
+    render(<AdminTeamsPage />);
+    const ownerCell = async (name: string) =>
+      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
+    expect(await ownerCell('Platform')).toHaveTextContent(/^Unnamed userbob@example\.com$/);
+    const carol = await ownerCell('Data');
+    expect(carol).toHaveTextContent(/^Unnamed user01CAROL$/);
+    expect(within(carol).getByText('01CAROL')).toHaveClass('font-mono');
+  });
+
   it('names the member count of a team of one in the singular', async () => {
     vi.mocked(listAdminTeams).mockResolvedValue({
       teams: [team({ member_count: 1 }), team({ id: 'ateam_2', name: 'Data', member_count: 0 })],

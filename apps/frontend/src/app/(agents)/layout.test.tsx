@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob } from '@/lib/api/agents';
@@ -279,10 +279,13 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(toggle()).toHaveAccessibleName('Expand task list');
   });
 
+  // Tasks, Admin and Settings share one shell: the open list (Settings'
+  // navigation there) holds the toggle and the account menu, the header holds
+  // them while it is folded, and one remembered choice folds it in every area.
   it.each(['0', '1'])(
-    'folds the task list away on every Admin visit and keeps the task app preference %s',
-    (preference) => {
-      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, preference);
+    'keeps one shell across Tasks, Admin and Settings at preference %s',
+    (folded) => {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, folded);
       const page = (route: string) => {
         pathname = route;
         return (
@@ -291,27 +294,30 @@ describe('AgentsLayout sidebar collapse', () => {
           </AgentsLayout>
         );
       };
-      const view = render(page('/admin/hosts'));
+      const view = render(page('/job-1'));
+      const listToggle = () =>
+        screen.getByRole('button', { name: /^(Collapse|Expand) (task list|settings navigation)$/ });
+      for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
+        view.rerender(page(route));
+        const list = document.getElementById('agents-sidebar');
+        if (folded === '0') {
+          expect(list).toContainElement(listToggle());
+          expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
+        } else {
+          expect(list).toBeNull();
+          expect(screen.getByRole('banner')).toContainElement(listToggle());
+          expect(screen.getByRole('banner')).toContainElement(
+            screen.getByTestId('account-menu-header'),
+          );
+        }
+      }
 
-      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(toggle()).toHaveAccessibleName('Expand task list');
-
-      // Opened on one admin page, it stays open on the next one...
-      fireEvent.click(toggle());
-      expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-      view.rerender(page('/admin/users'));
-      expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-      expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
-
-      // ...the task app keeps its own choice...
-      view.rerender(page('/job-1'));
-      if (preference === '0') expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-      else expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-
-      // ...and the next visit to Admin starts folded again.
+      // Folding or opening it on Admin is the choice every area keeps.
       view.rerender(page('/admin/hosts'));
-      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
+      fireEvent.click(toggle());
+      expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
+      view.rerender(page('/job-1'));
+      expect(screen.queryByTestId('sidebar-stub') !== null).toBe(folded === '1');
     },
   );
 
@@ -933,27 +939,35 @@ describe('AgentsLayout product navigation', () => {
     expect(nav().querySelector('a[href=""]')).toBeNull();
   });
 
-  it('marks Tasks as the current page inside the task app', () => {
-    pathname = '/job-1';
-
-    renderLayout();
-
-    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
-  });
-
-  it.each(['/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
+  // Every page lights exactly one area: `page` on the page its item links to,
+  // `true` anywhere else in the area. Settings, reached from the account
+  // menu, is an area of its own rather than none.
+  it.each([
+    ['/', 'Tasks', 'page'],
+    ['/job-1', 'Tasks', 'true'],
+    ['/archived', 'Tasks', 'true'],
+    ['/admin/users', 'Admin', 'page'],
+    ['/admin/runs/job-1', 'Admin', 'true'],
+    ['/settings/my-settings', 'My settings', 'page'],
+    ['/settings/plugins', 'My settings', 'true'],
+  ])('lights one area on %s: %s, as aria-current %s', (route, area, current) => {
     pathname = route;
 
     renderLayout();
 
-    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
-
-    // And Tasks is a way back rather than a label: it was a bare <span>, so
-    // the only route off this page was the browser's back button.
-    const agents = screen.getByRole('link', { name: 'Tasks' });
-    expect(agents).not.toHaveAttribute('aria-current');
-    expect(agents).toHaveAttribute('href', '/');
+    const items = ['Tasks', 'Admin', 'My settings'].map((name) =>
+      within(nav()).getByRole('link', { name }),
+    );
+    expect(items.map((item) => item.getAttribute('href'))).toEqual([
+      '/',
+      '/admin/users',
+      '/settings/my-settings',
+    ]);
+    for (const item of items) {
+      const lit = item.textContent === area;
+      expect(item.getAttribute('aria-current')).toBe(lit ? current : null);
+      expect(item.classList.contains('bg-surface-raised')).toBe(lit);
+    }
   });
 
   it.each(['/archived'])(
@@ -980,6 +994,10 @@ describe('AgentsLayout product navigation', () => {
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
+      expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
       expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
@@ -1058,6 +1076,10 @@ describe('AgentsLayout permissions', () => {
     );
     expect(screen.getByText('private workspace')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+    // The switch still says where the account is, between the two areas it has.
+    const areas = within(screen.getByRole('navigation', { name: 'Product navigation' }));
+    expect(areas.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
+    expect(areas.getByRole('link', { name: 'My settings' })).not.toHaveAttribute('aria-current');
   });
 
   it.each([undefined, { allowed: false, permissions: [] }] as const)(

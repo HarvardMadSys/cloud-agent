@@ -51,13 +51,15 @@ function TeamRow({
             value={member}
             disabled={busy}
             onValueChange={setMember}
-            options={team.members.map((m) => ({
-              value: m.user_id,
-              label:
-                m.role === 'admin'
-                  ? t('adminAccounts.teams.teamAdmin', { label: m.label ?? m.user_id })
-                  : (m.label ?? m.user_id),
-            }))}
+            options={team.members.map((m) => {
+              // A member with no sign-in label is Unnamed user, with the id
+              // that tells two of them apart.
+              const label = m.label ?? t('adminAccounts.unnamedWithId', { id: m.user_id });
+              return {
+                value: m.user_id,
+                label: m.role === 'admin' ? t('adminAccounts.teams.teamAdmin', { label }) : label,
+              };
+            })}
           />
           <button
             className="ui-button ui-button-secondary"

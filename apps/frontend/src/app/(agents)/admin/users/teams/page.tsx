@@ -13,7 +13,9 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   listAdminTeams,
-  personLabel,
+  personName,
+  UNNAMED_PERSON,
+  type AdminTeamPerson,
   type AdminTeamStateFilter,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
@@ -64,6 +66,21 @@ function nothingFound(state: AdminTeamStateFilter, query: string): string {
   const kind = state === 'all' ? '' : `${state} `;
   if (query) return `No ${kind}team matches “${query}”.`;
   return state === 'all' ? 'No teams yet.' : `No ${kind}teams.`;
+}
+
+/** A team's owner: their name, or Unnamed user, over their email or account id. */
+function Owner({ owner }: { owner: AdminTeamPerson }) {
+  const name = personName(owner);
+  return (
+    <>
+      <div className={name ? 'text-foreground' : 'text-muted'}>{name ?? UNNAMED_PERSON}</div>
+      {owner.email ? (
+        <div className="text-xs text-muted">{owner.email}</div>
+      ) : (
+        !name && <div className="font-mono text-xs text-muted">{owner.user_id}</div>
+      )}
+    </>
+  );
 }
 
 function AdminTeams() {
@@ -241,10 +258,7 @@ function AdminTeams() {
                       <div className="font-mono text-xs text-muted">{team.id}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="text-foreground">{personLabel(team.owner)}</div>
-                      {team.owner.email && team.owner.display_name !== team.owner.email && (
-                        <div className="text-xs text-muted">{team.owner.email}</div>
-                      )}
+                      <Owner owner={team.owner} />
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       <Link

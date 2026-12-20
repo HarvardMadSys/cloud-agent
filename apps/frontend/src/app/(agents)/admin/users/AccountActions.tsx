@@ -10,6 +10,7 @@ import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
 
 const LABELS: Record<AccountAction, TranslationKey> = {
@@ -154,7 +155,7 @@ export function ActionEditor({
       setBusy(false);
     }
   }
-  const label = account.identity?.label ?? account.email ?? account.id;
+  const label = accountLabel(account, t);
   return (
     <section
       className="mt-3 space-y-3 rounded-lg border border-border bg-surface p-4"

@@ -72,7 +72,8 @@ function detail(): AdminTeamDetail {
         departed_at: null,
       },
       {
-        ...person('bob', '', 'bob@example.com'),
+        // As the server sends someone with no profile name: the email in its place.
+        ...person('bob', 'bob@example.com', 'bob@example.com'),
         role: 'admin',
         state: 'active',
         joined_at: AT,
@@ -133,9 +134,12 @@ describe('Admin → Teams → one team', () => {
     expect(within(rows[2]).getByText(/^Removed/)).toBeInTheDocument();
     // Every departure is listed, so none is counted.
     expect(members).not.toHaveTextContent(/Showing the latest/);
-    // bob has no profile name, so his email names him; carol has neither.
-    expect(within(rows[1]).getAllByText('bob@example.com')).toHaveLength(1);
-    expect(within(rows[2]).getByText('carol')).toBeInTheDocument();
+    // bob and carol have no profile name: each is Unnamed user, over bob's
+    // email and id, or carol's id alone. No id stands in for a name.
+    expect(within(rows[1]).getByText('Unnamed user')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('bob@example.com · bob')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Unnamed user')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('carol')).toHaveClass('font-mono');
     expect(screen.getByRole('region', { name: 'Waiting to join (1)' })).toHaveTextContent('Dave');
     expect(screen.getByText('1 open · 3 claimed · 2 expired · 0 revoked')).toBeInTheDocument();
     // The team's members, and each person, open in the People view.
@@ -143,10 +147,14 @@ describe('Admin → Teams → one team', () => {
       'href',
       '/admin/users?team=ateam_1',
     );
-    expect(within(rows[1]).getByRole('link', { name: 'bob@example.com' })).toHaveAttribute(
+    expect(
+      within(rows[1]).getByRole('link', { name: 'Unnamed user (bob@example.com)' }),
+    ).toHaveAttribute('href', '/admin/users?q=bob');
+    expect(within(rows[2]).getByRole('link', { name: 'Unnamed user (carol)' })).toHaveAttribute(
       'href',
-      '/admin/users?q=bob',
+      '/admin/users?q=carol',
     );
+    expect(within(rows[0]).getByRole('link', { name: 'Alice' })).toBeInTheDocument();
 
     const history = screen.getByRole('region', { name: 'History' });
     expect(history).toHaveTextContent('removed carol@example.com');

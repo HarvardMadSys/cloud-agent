@@ -104,7 +104,19 @@ export function listAdminTeamAudit(
   return read(`/admin/agent/teams/${encodeURIComponent(teamId)}/audit-events${suffix}`, signal);
 }
 
-/** The name a page shows for someone: profile name, email, then the bare id. */
+/** What an admin page calls someone who has no name: never their bare id. */
+export const UNNAMED_PERSON = 'Unnamed user';
+
+/**
+ * Someone's own name, or null when they have none. The server fills
+ * `display_name` with the email of a person without a profile name.
+ */
+export function personName(person: AdminTeamPerson): string | null {
+  const name = person.display_name.trim();
+  return name && name !== person.email ? name : null;
+}
+
+/** Someone in a sentence: their name, else their email, else Unnamed user. */
 export function personLabel(person: AdminTeamPerson): string {
-  return person.display_name || person.email || person.user_id;
+  return personName(person) ?? (person.email || UNNAMED_PERSON);
 }

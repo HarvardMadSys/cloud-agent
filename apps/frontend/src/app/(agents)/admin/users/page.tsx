@@ -15,6 +15,7 @@ import { ActionEditor, ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
+import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters, type UserFilters } from './filters';
 import { SMALL_BUTTON, Toolbar } from './Toolbar';
 import { AccountFacts, UserTable } from './UserTable';
@@ -174,9 +175,7 @@ function PeopleView() {
           key={`${account.id}:${account.waitlist.version}`}
           account={account}
           onCancel={() => setOpenId(null)}
-          onErased={(result) =>
-            setErasure({ label: account.identity?.label ?? account.email ?? account.id, result })
-          }
+          onErased={(result) => setErasure({ label: accountLabel(account, t), result })}
           onDone={() => {
             refresh();
             if (account.id === state.user?.id) void refreshUser();

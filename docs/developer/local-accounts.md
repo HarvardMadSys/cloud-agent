@@ -14,6 +14,11 @@ team ([Teams](operations.md#teams)). The account pages follow the
 administrator's language (English or Simplified Chinese); most other admin
 pages are English only.
 
+In **People** and **Teams**, an account without a name of its own is
+**Unnamed user**, shown with its email, login name or phone, or with its account
+ID when it has none of them. The audit log names an account it recorded without
+a name the same way, beside its short ID.
+
 ## How a request is admitted
 
 Every protected owner or administration request, and `/v1/session/me`, reads
