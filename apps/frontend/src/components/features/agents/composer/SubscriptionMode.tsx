@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { ModelNotices } from './ModelConnectionNotice';
+import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
@@ -18,7 +18,11 @@ import type { ComposerModes } from './useComposerMode';
 
 type Modes = Pick<ComposerModes, 'mode' | 'plan' | 'hintId' | 'switchMode' | 'canLeavePlan'>;
 
-/** Above the composer: what the owner's model connections need, which a plan does not use. */
+/**
+ * Above the composer: what the owner's model connections need before anything
+ * can run, which a plan does not use. New models a connection could add are
+ * one line below the composer (`KeptModelsNotice`).
+ */
 export function ComposerModeNotices({
   config,
   modes,
@@ -26,7 +30,7 @@ export function ComposerModeNotices({
   config: AgentConfigApi | null;
   modes: Pick<ComposerModes, 'mode'>;
 }) {
-  return modes.mode === 'subscription' ? null : <ModelNotices config={config} />;
+  return modes.mode === 'subscription' ? null : <ModelConnectionNotice config={config} />;
 }
 
 /** The way back's words: the one name the other mode runs on, or the generic one. */

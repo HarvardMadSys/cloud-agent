@@ -383,7 +383,7 @@
   .ui-avatar-glow::before {
     content: '';
     position: absolute;
-    inset: -56px;
+    inset: -20px;
     z-index: -1;
     border-radius: 9999px;
     background: radial-gradient(closest-side, rgb(var(--ui-accent) / 0.13), transparent);

@@ -44,6 +44,7 @@ export function PromptRewrite({ disabled = false, hidden = false, ...source }: P
 
 function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: boolean }) {
   const t = useT();
+  const clarifyId = useId();
   const asking = rewrite.pending && !rewrite.questions.length;
   return (
     <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
@@ -71,16 +72,21 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         </svg>
         {t('rewrite.button')}
       </button>
-      <label className="flex min-h-7 cursor-pointer items-center gap-2 text-xs text-muted [@media(pointer:coarse)]:min-h-11">
+      {/* Tied to its label by id, not only by nesting, so every reader
+          names it by its words rather than by its value, "on". */}
+      <span className="flex min-h-7 items-center gap-2 text-xs text-muted [@media(pointer:coarse)]:min-h-11">
         <input
+          id={clarifyId}
           type="checkbox"
           checked={rewrite.clarify}
           disabled={disabled || rewrite.active}
           onChange={(event) => rewrite.setClarify(event.target.checked)}
-          className="accent-accent disabled:cursor-not-allowed"
+          className="cursor-pointer accent-accent disabled:cursor-not-allowed"
         />
-        {t('rewrite.clarify')}
-      </label>
+        <label htmlFor={clarifyId} className="cursor-pointer">
+          {t('rewrite.clarify')}
+        </label>
+      </span>
       {rewrite.pending ? (
         <span role="status" className="text-xs text-muted">
           {t(rewrite.clarify && asking ? 'rewrite.asking' : 'rewrite.generating')}

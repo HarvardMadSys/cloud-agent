@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
@@ -9,15 +9,11 @@ import {
   addConnectionModel,
   listKeptModels,
   type KeptModelOffer,
-  type ModelConnection,
 } from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
 
 import { DISMISSED_KEPT_MODELS, KeptModelsNotice } from './KeptModelsNotice';
-import {
-  announceModelConnectionsChanged,
-  MODEL_CONNECTIONS_CHANGED,
-} from './modelConnectionEvents';
+import { announceModelConnectionsChanged } from './modelConnectionEvents';
 
 vi.mock('@/lib/api/modelConnections', () => ({
   listKeptModels: vi.fn(),
@@ -44,69 +40,54 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
+/** The line's link, by what it says. */
+const review = (count: string) =>
+  screen.findByRole('link', { name: new RegExp(`^${count} available\\s+Review$`) });
+
 beforeEach(() => {
   localStorage.clear();
   vi.mocked(listKeptModels).mockReset().mockResolvedValue([OFFER]);
-  vi.mocked(addConnectionModel)
-    .mockReset()
-    .mockResolvedValue({ id: 'mconn_1' } as ModelConnection);
+  vi.mocked(addConnectionModel).mockReset();
 });
 
 afterEach(cleanup);
 
 describe('KeptModelsNotice', () => {
-  it('offers the new models where tasks start, adds one to the connection and tells the composer to read its models again', async () => {
-    const changed = vi.fn();
-    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    render(<KeptModelsNotice config={config()} />);
-    const notice = await screen.findByRole('region', { name: 'New models are available' });
-    // Its title says what these are: one connection's models get no title of their own.
-    expect(within(notice).getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
-      'Your provider keeps these models for this service.',
-    );
-    expect(notice).not.toHaveTextContent('Also available');
-    expect(notice).not.toHaveTextContent('Example Inference');
-    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: 'Open model settings' })).toHaveAttribute(
-      'href',
-      '/settings/models#settings-connections',
-    );
+  it('counts the new models in one line that sends the owner to Settings › Models to add them', async () => {
+    const { container } = render(<KeptModelsNotice config={config()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
-
-    await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_1', 'kept-b'));
-    await waitFor(() => expect(changed).toHaveBeenCalled());
-    window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
+    const link = await review('2 new models');
+    expect(link).toHaveAttribute('href', '/settings/models#settings-connections');
+    // One line: no Add here, and what adding costs is said where models are added.
+    expect(container.querySelectorAll('p')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent('hourly checks');
+    expect(container).not.toHaveTextContent('Example Inference');
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+    expect(addConnectionModel).not.toHaveBeenCalled();
   });
 
-  it('names each connection when it offers models for more than one', async () => {
+  it('counts a model offered for two connections once, and says one model in the singular', async () => {
     vi.mocked(listKeptModels).mockResolvedValue([
-      OFFER,
+      { ...OFFER, models: ['kept-b'] },
       {
+        ...OFFER,
         connection_id: 'mconn_2',
         connection_name: 'Second Inference',
         models: ['kept-b'],
-        room: 14,
       },
     ]);
     render(<KeptModelsNotice config={config()} />);
 
-    const second = await screen.findByRole('group', { name: 'Second Inference' });
-    expect(second).toHaveTextContent('Second Inference');
-    expect(screen.getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
-      'Example Inference',
-    );
-    expect(screen.getByRole('region')).not.toHaveTextContent('Also available');
-
-    fireEvent.click(within(second).getByRole('button', { name: 'Add kept-b' }));
-    await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_2', 'kept-b'));
+    expect(await review('1 new model')).toBeInTheDocument();
   });
 
-  it('sets the shown models aside in this browser, and still shows a newer one', async () => {
+  it('sets the counted models aside in this browser, and still shows a newer one', async () => {
     const { unmount } = render(<KeptModelsNotice config={config()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+    await review('2 new models');
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
 
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(DISMISSED_KEPT_MODELS) ?? '[]')).toEqual([
       'kept-b',
       'kept-c',
@@ -117,15 +98,15 @@ describe('KeptModelsNotice', () => {
       { ...OFFER, models: ['kept-b', 'kept-c', 'kept-d'] },
     ]);
     render(<KeptModelsNotice config={config()} />);
-    expect(await screen.findByRole('button', { name: 'Add kept-d' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add kept-b' })).not.toBeInTheDocument();
+    expect(await review('1 new model')).toBeInTheDocument();
   });
 
   it.each([
-    ['the deployment has turned connections off', { model_connections_enabled: false }],
-    ['no connection of the owner\u2019s could take one', { kept_models: false }],
-  ])('reads nothing while %s', (_, overrides) => {
-    const { container } = render(<KeptModelsNotice config={config(overrides)} />);
+    ['the deployment has turned connections off', { model_connections_enabled: false }, false],
+    ['no connection of the owner\u2019s could take one', { kept_models: false }, false],
+    ['the agent runs on its owner\u2019s own plan', {}, true],
+  ])('reads nothing while %s', (_, overrides, hidden) => {
+    const { container } = render(<KeptModelsNotice config={config(overrides)} hidden={hidden} />);
     expect(container).toBeEmptyDOMElement();
     expect(listKeptModels).not.toHaveBeenCalled();
   });

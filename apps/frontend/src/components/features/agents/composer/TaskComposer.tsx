@@ -50,6 +50,8 @@ import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
+import { KeptModelsNotice } from './KeptModelsNotice';
+import { useFocusOnArrival } from './useFocusOnArrival';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
@@ -148,7 +150,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
   // Which trip to GitHub is starting: connecting, or adding repository access.
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
-  const headingId = useId();
   const keyboardHintId = useId();
   const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
@@ -374,6 +375,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
+  useFocusOnArrival(taskBox, !loading && !locked);
 
   /**
    * Go to GitHub for one step and come back here with the draft intact.
@@ -562,35 +564,35 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   if (loading) {
     return (
-      <section
-        aria-busy="true"
-        className="mx-auto w-full max-w-3xl px-4 pb-8 pt-8 sm:px-6 md:pt-10"
-      >
+      <section aria-busy="true" className="mx-auto w-full max-w-3xl px-4 pb-8 pt-4 sm:px-6 md:pt-8">
         <div
           aria-hidden="true"
-          className="mx-auto h-[152px] w-[152px] rounded-[32px] bg-surface-hover motion-safe:animate-pulse"
+          className="mx-auto h-14 w-14 rounded-2xl bg-surface-hover motion-safe:animate-pulse"
         />
-        <p aria-live="polite" className="mt-4 text-center text-sm text-muted">
+        <p aria-live="polite" className="mt-2 text-center text-sm text-muted">
           {t('common.loading')}
         </p>
         <div
           aria-hidden="true"
-          className="mt-5 h-40 rounded-xl border border-border bg-surface-muted motion-safe:animate-pulse"
+          className="mt-5 h-60 rounded-xl border border-border bg-surface-muted motion-safe:animate-pulse"
         />
       </section>
     );
   }
 
   return (
-    <section className="ui-enter mx-auto w-full max-w-3xl px-4 pb-8 pt-6 sm:px-6 md:pt-10">
+    // The task box is the page: it starts in the first third of a laptop's
+    // screen with its controls and Run above the fold, and on a phone's first
+    // screen. So the avatar sits beside the heading, and only what must come
+    // first (a model to set up, GitHub to wait for) is drawn above the box.
+    <section className="ui-enter mx-auto w-full max-w-3xl px-4 pb-8 pt-4 sm:px-6 md:pt-8">
       <div className="ui-welcome-enter">
-        <UserAvatar view={userProfile.view} />
-        <h1
-          id={headingId}
-          className="text-balance text-center text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.75rem]"
-        >
-          {t('composer.heading')}
-        </h1>
+        <div className="flex items-center justify-center gap-3">
+          <UserAvatar view={userProfile.view} />
+          <h1 className="min-w-0 text-balance text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.75rem]">
+            {t('composer.heading')}
+          </h1>
+        </div>
         <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-5 text-muted">
           {temporary && firstVisit
             ? t('composer.subheadingTemporary')
@@ -694,15 +696,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-autocomplete="list"
           aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
           aria-activedescendant={goalCommand.activeId}
-          // No placeholder: the heading above already asks the question, and
-          // an example task read as a suggestion to run it.
+          // Named on the box itself, in the heading's words. The placeholder
+          // shows what a task looks like; it goes at the first key, so it is
+          // never run as one.
           id={NEW_TASK_PROMPT_ID}
           disabled={locked}
-          aria-labelledby={headingId}
+          aria-label={t('composer.heading')}
+          placeholder={t('composer.placeholder')}
           aria-describedby={modes.describedBy(
             temporary ? `${temporaryNoticeId} ${keyboardHintId}` : keyboardHintId,
           )}
-          className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
+          className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
         <PromptRewrite
@@ -832,23 +836,18 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       ) : null}
 
-      {disconnected && canConnect ? (
-        // Never in the way: a task runs without it, in a temporary workspace.
-        <p className="mt-3 text-center text-xs leading-5">
-          <button
-            type="button"
-            onClick={() => void goToGitHub('connect')}
-            disabled={leaving === 'connect'}
-            className="ui-focus-ring rounded font-medium text-accent hover:underline disabled:cursor-wait disabled:opacity-70"
-          >
-            {leaving === 'connect' ? t('connect.leaving') : t('temporaryWorkspace.connect')}
-          </button>
+      {/* Connecting GitHub is offered once, in the repository menu, where a
+          repository is chosen; a task runs without it meanwhile. */}
+      {leaving === 'connect' ? (
+        <p role="status" className="mt-3 text-center text-xs leading-5 text-muted">
+          {t('connect.leaving')}
         </p>
       ) : null}
 
       <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
         {t('composer.keyboardHint')}
       </p>
+      <KeptModelsNotice config={config} hidden={modes.mode === 'subscription'} />
 
       <GettingStartedChecklist />
       {userId ? (

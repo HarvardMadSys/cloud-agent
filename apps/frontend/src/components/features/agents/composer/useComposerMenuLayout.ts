@@ -2,6 +2,48 @@
 
 import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
 
+/**
+ * The least height a panel is usable in: a search box, a row or two and a
+ * footer. A panel that asks for less needs only what it asks for.
+ */
+const USABLE_HEIGHT = 200;
+
+/** Where a panel can go, in the coordinates `getBoundingClientRect` uses. */
+export interface ComposerMenuRoom {
+  /** Top and bottom of the visible area the panel must stay inside. */
+  top: number;
+  bottom: number;
+  /** Top and bottom of the box the panel is anchored to. */
+  anchorTop: number;
+  anchorBottom: number;
+  /** The height the panel would take unconstrained. */
+  wanted: number;
+}
+
+export function composerMenuStyle(room: ComposerMenuRoom): CSSProperties {
+  const above = room.anchorTop - room.top - 8;
+  const below = room.bottom - room.anchorBottom - 8;
+  // Below when there is more room there and the panel would not fit
+  // above. A composer near the top of the page left a tall panel, such as
+  // the repository list, three rows of space above it.
+  const placeBelow = (above < 120 || room.wanted > above) && below > above;
+  const side = placeBelow ? below : above;
+  if (side < Math.min(room.wanted, USABLE_HEIGHT)) {
+    // Neither side has room: a short window with the composer high on the
+    // page, where New task puts it. The panel covers the composer from the top
+    // of the visible area down, rather than cutting off its footer.
+    return {
+      maxHeight: Math.max(0, Math.floor(room.bottom - room.top)),
+      top: `${Math.round(room.top - room.anchorTop)}px`,
+      bottom: 'auto',
+    };
+  }
+  return {
+    maxHeight: Math.max(0, Math.floor(side)),
+    ...(placeBelow ? { top: 'calc(100% + 8px)', bottom: 'auto' } : {}),
+  };
+}
+
 /** Keep the anchored panel inside the visible conversation, including on resize. */
 export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivElement>) {
   const [style, setStyle] = useState<CSSProperties>();
@@ -24,17 +66,16 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
         }
       }
       const bounds = anchor!.getBoundingClientRect();
-      const above = bounds.top - top - 8;
-      const below = bottom - bounds.bottom - 8;
-      // Below when there is more room there and the panel would not fit
-      // above. A composer near the top of the page left a tall panel, such as
-      // the repository list, three rows of space above it.
-      const placeBelow = (above < 120 || wantedHeight(panel.current) > above) && below > above;
-      const maxHeight = Math.max(0, Math.floor(placeBelow ? below : above));
-      setStyle({
-        maxHeight,
-        ...(placeBelow ? { top: 'calc(100% + 8px)', bottom: 'auto' } : {}),
-      });
+      setStyle(
+        composerMenuStyle({
+          top,
+          bottom,
+          // A panel's `top` is measured from inside the anchor's border.
+          anchorTop: bounds.top + anchor!.clientTop,
+          anchorBottom: bounds.bottom,
+          wanted: wantedHeight(panel.current),
+        }),
+      );
     }
     update();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
