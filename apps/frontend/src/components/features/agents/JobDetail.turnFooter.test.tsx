@@ -283,6 +283,27 @@ describe('the footer every turn ends with', () => {
     expect(within(footer).getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
   });
 
+  it('says a running turn is in progress before its first tool call, and a queued one not', async () => {
+    const { rerender } = render(
+      <JobDetail {...conversation({ state: 'running', conversation_state: 'running' })} />,
+    );
+    expect(await within(footerOf('newest-turn')).findByText('In progress')).toBeInTheDocument();
+
+    // A queued turn says it is waiting to start, and its footer does not
+    // contradict that.
+    rerender(
+      <JobDetail
+        {...conversation({
+          state: 'queued',
+          conversation_state: 'queued',
+          current_attempt_id: null,
+        })}
+      />,
+    );
+    expect(screen.getByText('Waiting to start')).toBeInTheDocument();
+    expect(within(footerOf('newest-turn')).queryByText('In progress')).not.toBeInTheDocument();
+  });
+
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
     render(
       <JobDetail

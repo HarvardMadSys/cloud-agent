@@ -558,6 +558,20 @@ function ProcessObservationTable({
   );
 }
 
+/**
+ * Whether the numbers are floors. A sampler that reported at all but covered
+ * only part of the window makes every number below a floor. Saying so is the
+ * difference between a partial measurement and a wrong one.
+ * Warn only when the gap is material. Binding to a container the daemon
+ * has not finished creating costs a fraction of a second that no threshold
+ * can recover, so a warning at "anything short of perfect" fires on every
+ * healthy turn — and a warning that always fires is one nobody reads.
+ * Missing a tenth of a turn is worth saying; missing two percent is not.
+ */
+function partialCoverage(resources: TurnResources | undefined, statCount: number): boolean {
+  return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
+}
+
 /** The start of a running turn's footer: that it is still going. */
 function InProgress() {
   const t = useT();
@@ -607,8 +621,9 @@ export function TurnFooter({
   attemptNo?: number;
   /**
    * `inProgress` while the shown attempt is the one still running. The footer
-   * is then a line in the turn's action row (`TurnActionRow`) that says so
-   * before what it has counted so far, rather than a box around the count.
+   * is then a line in the turn's action row (`TurnActionRow`) that says so,
+   * whether or not it has counted anything yet, rather than a box around the
+   * count.
    */
   variant?: keyof typeof FRAMES;
 }) {
@@ -633,16 +648,9 @@ export function TurnFooter({
     (processes.length > 0 || resources.processObservationComplete !== true),
   );
   const hasDetails = timings.length > 0 || hasProcessObservation;
-  // A sampler that reported at all but covered only part of the window makes
-  // every number below a floor. Saying so is the difference between a partial
-  // measurement and a wrong one.
-  // Warn only when the gap is material. Binding to a container the daemon
-  // has not finished creating costs a fraction of a second that no threshold
-  // can recover, so a warning at "anything short of perfect" fires on every
-  // healthy turn — and a warning that always fires is one nobody reads.
-  // Missing a tenth of a turn is worth saying; missing two percent is not.
-  const partial = Boolean(resources && resources.coverage < 0.9 && stats.length > 0);
-  if (!duration && stats.length === 0 && !hasDetails) return null;
+  const partial = partialCoverage(resources, stats.length);
+  // A running attempt says so before it has anything to count.
+  if (!frame.lead && !duration && stats.length === 0 && !hasDetails) return null;
   const calls = t(
     timings.length === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other',
     {

@@ -129,7 +129,8 @@ const StoredTurn = memo(StoredTurnView);
  * How the newest turn ends: its measurements, the results it recorded, its
  * card and the footer every turn has. While the shown attempt runs, its
  * measurements say so in the footer, where its actions will be; once it
- * settles they sit above its results.
+ * settles they sit above its results. A queued turn already says it is
+ * waiting to start.
  */
 function CurrentTurnEnd({
   job,
@@ -149,8 +150,7 @@ function CurrentTurnEnd({
   events: AgentEvent[];
   onOpenTerminal: () => void;
 }) {
-  const inProgress =
-    selectedAttemptIsCurrent && (job.state === 'running' || job.state === 'queued');
+  const inProgress = selectedAttemptIsCurrent && job.state === 'running';
   const measurements = (
     <AttemptTurnFooter job={job} attemptNo={attemptNo} inProgress={inProgress} />
   );
