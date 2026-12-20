@@ -64,6 +64,12 @@ function shownPolicy(policy: McpPolicy | undefined): McpPolicy | undefined {
   return policy === 'confirm' ? 'allow' : policy;
 }
 
+/** How many tools a server offers, as "1 tool" or "3 tools". */
+function toolCount(binding: McpBindingApi): string {
+  const count = binding.capabilities.filter((item) => item.kind === 'tool').length;
+  return count === 1 ? '1 tool' : `${count} tools`;
+}
+
 /** The stored selection, typed for the panel's local editing state. */
 function selectionOf(binding: McpBindingApi): Selection {
   return { tools: binding.tools, resources: binding.resources, prompts: binding.prompts };
@@ -690,7 +696,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                       ? 'Off for this task'
                       : !binding.available
                         ? 'Needs attention'
-                        : `${binding.capabilities.filter((item) => item.kind === 'tool').length} tools · Enabled`}
+                        : `${toolCount(binding)} · Enabled`}
                   </p>
                 </div>
                 <button

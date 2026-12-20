@@ -299,6 +299,22 @@ describe('McpSessionPanel', () => {
     );
   });
 
+  it('counts one tool in the singular and more in the plural', async () => {
+    const twoTools: McpBindingApi = {
+      ...binding,
+      connection_id: 5,
+      connection_label: 'Issue tracker',
+      capabilities: [
+        ...binding.capabilities,
+        { kind: 'tool', name: 'open', description: '', input_schema: null, annotations: {} },
+      ],
+    };
+    mockedBindings.mockResolvedValue({ bindings: [binding, twoTools] });
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
+    expect(await screen.findByText('1 tool · Enabled')).toBeInTheDocument();
+    expect(screen.getByText('2 tools · Enabled')).toBeInTheDocument();
+  });
+
   it('offers a direct setup link when there are no servers', async () => {
     mockedBindings.mockResolvedValue({ bindings: [] });
     render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
