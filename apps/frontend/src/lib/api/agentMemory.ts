@@ -1,5 +1,6 @@
 import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk, jsonRequest } from './request';
 
 const MEMORIES = '/v1/agent/memories';
 
@@ -39,20 +40,6 @@ export interface AgentMemoryScope {
   archived_next_cursor?: string | null;
 }
 
-function json(method: string, body: unknown, signal?: AbortSignal): RequestInit {
-  return {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  };
-}
-
-/** Succeed on an empty answer; otherwise raise the API's error. */
-async function emptyOrThrow(response: Response): Promise<void> {
-  if (!response.ok) await jsonOrThrow<never>(response);
-}
-
 function scopeQuery(repo: string | null): string {
   return repo ? `?${new URLSearchParams({ repo })}` : '';
 }
@@ -84,7 +71,7 @@ export async function addMemory(
   const response = await fetchWithAuth(
     config.apiBase,
     MEMORIES,
-    json('POST', { repo, content }, signal),
+    jsonRequest('POST', { repo, content }, signal),
   );
   return jsonOrThrow<AgentMemory>(response);
 }
@@ -98,7 +85,7 @@ export async function updateMemory(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/${encodeURIComponent(memory.id)}`,
-    json('PATCH', { content, repo, expected_version: memory.version }, signal),
+    jsonRequest('PATCH', { content, repo, expected_version: memory.version }, signal),
   );
   return jsonOrThrow<AgentMemory>(response);
 }
@@ -107,9 +94,9 @@ export async function deleteMemory(memory: AgentMemory, signal?: AbortSignal): P
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/${encodeURIComponent(memory.id)}`,
-    json('DELETE', { expected_version: memory.version }, signal),
+    jsonRequest('DELETE', { expected_version: memory.version }, signal),
   );
-  await emptyOrThrow(response);
+  await expectOk(response);
 }
 
 export async function restoreMemory(
@@ -119,7 +106,7 @@ export async function restoreMemory(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/${encodeURIComponent(memory.id)}/restore`,
-    json('POST', { expected_version: memory.version }, signal),
+    jsonRequest('POST', { expected_version: memory.version }, signal),
   );
   return jsonOrThrow<AgentMemory>(response);
 }
@@ -129,7 +116,7 @@ export async function clearMemories(repo: string | null, signal?: AbortSignal): 
     method: 'DELETE',
     signal,
   });
-  await emptyOrThrow(response);
+  await expectOk(response);
 }
 
 export async function setMemoryEnabled(
@@ -140,7 +127,7 @@ export async function setMemoryEnabled(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/settings`,
-    json('PUT', { repo, enabled }, signal),
+    jsonRequest('PUT', { repo, enabled }, signal),
   );
   return jsonOrThrow<AgentMemoryScope>(response);
 }
@@ -154,7 +141,7 @@ export async function setNativeImport(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/settings/native-import`,
-    json('PUT', { repo, enabled }, signal),
+    jsonRequest('PUT', { repo, enabled }, signal),
   );
   return jsonOrThrow<AgentMemoryScope>(response);
 }

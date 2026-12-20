@@ -1,5 +1,6 @@
 import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk } from './request';
 
 export interface SelectedSkillApi {
   id: number;
@@ -72,7 +73,7 @@ export async function deleteSkill(id: number, revision: number): Promise<void> {
   const response = await fetchWithAuth(config.apiBase, `${PATH}/${id}?revision=${revision}`, {
     method: 'DELETE',
   });
-  if (!response.ok) await jsonOrThrow(response);
+  await expectOk(response);
 }
 
 export function previewSkillImport(

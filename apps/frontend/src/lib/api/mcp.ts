@@ -16,6 +16,7 @@
 //    as required, not optional, and callers take them from the read response.
 
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk } from './request';
 import { config } from '@/config/env';
 
 const API_BASE = config.apiBase;
@@ -494,7 +495,7 @@ export async function disconnectMcpConnection(connectionId: number): Promise<voi
   const resp = await fetchWithAuth(API_BASE, `/v1/agent/mcp/connections/${connectionId}`, {
     method: 'DELETE',
   });
-  if (!resp.ok) await jsonOrThrow(resp);
+  await expectOk(resp);
 }
 
 /**

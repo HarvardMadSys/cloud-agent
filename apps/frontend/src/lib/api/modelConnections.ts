@@ -3,6 +3,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
 import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk, jsonOrThrowKeeping, jsonRequest } from './request';
 
 type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
 
@@ -204,6 +205,27 @@ interface ErrorBody {
   taken?: { model?: unknown; connection?: unknown };
 }
 
+interface RefusalBody {
+  error?: ErrorBody;
+  detail?: { error?: ErrorBody };
+}
+
+/** What `connectionJson` keeps from a refusal's error; none when it has no error. */
+function refusalDetails(body: RefusalBody): Record<string, unknown> | undefined {
+  const error = body?.error ?? body?.detail?.error;
+  if (!error) return undefined;
+  const extra: Record<string, unknown> = {};
+  if (Array.isArray(error.models)) extra.models = error.models;
+  if (Array.isArray(error.fields)) {
+    extra.fields = error.fields.map((item) => String(item?.field ?? ''));
+  }
+  if (typeof error.budget === 'boolean') extra.budget = error.budget;
+  if (typeof error.taken?.model === 'string' && typeof error.taken.connection === 'string') {
+    extra.taken = { model: error.taken.model, connection: error.taken.connection };
+  }
+  return extra;
+}
+
 /**
  * `jsonOrThrow`, keeping what a refusal adds: each model's result from a
  * refused verification, which fields an invalid request named (never the
@@ -212,43 +234,13 @@ interface ErrorBody {
  * `models` without prices, and whether its `budget`). The shared
  * error parser keeps only the type and the message.
  */
-export async function connectionJson<T>(resp: Response): Promise<T> {
-  if (resp.ok) return resp.json() as Promise<T>;
-  let error: ErrorBody | undefined;
-  try {
-    const body = (await resp.clone().json()) as {
-      error?: ErrorBody;
-      detail?: { error?: ErrorBody };
-    };
-    error = body?.error ?? body?.detail?.error;
-  } catch {
-    // Not JSON: jsonOrThrow classifies it by status.
-  }
-  try {
-    return await jsonOrThrow<T>(resp);
-  } catch (cause) {
-    if (cause instanceof APIError && error) {
-      const extra: Record<string, unknown> = {};
-      if (Array.isArray(error.models)) extra.models = error.models;
-      if (Array.isArray(error.fields)) {
-        extra.fields = error.fields.map((item) => String(item?.field ?? ''));
-      }
-      if (typeof error.budget === 'boolean') extra.budget = error.budget;
-      if (typeof error.taken?.model === 'string' && typeof error.taken.connection === 'string') {
-        extra.taken = { model: error.taken.model, connection: error.taken.connection };
-      }
-      cause.details = { ...(cause.details ?? {}), ...extra };
-    }
-    throw cause;
-  }
+export function connectionJson<T>(resp: Response): Promise<T> {
+  return jsonOrThrowKeeping<T, RefusalBody>(resp, refusalDetails);
 }
 
 const ROOT = '/v1/agent/model-connections';
 function path(id: string, suffix = '') {
   return `${ROOT}/${encodeURIComponent(id)}${suffix}`;
-}
-function json(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
 export async function listModelConnections(): Promise<ModelConnectionList> {
@@ -257,7 +249,7 @@ export async function listModelConnections(): Promise<ModelConnectionList> {
 
 /** Verify every model, then save; a refusal stores nothing (`refusedModels`). */
 export async function createModelConnection(input: ModelConnectionInput): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(config.apiBase, ROOT, json('POST', input)));
+  return connectionJson(await fetchWithAuth(config.apiBase, ROOT, jsonRequest('POST', input)));
 }
 
 /**
@@ -270,7 +262,9 @@ export async function updateModelConnection(
   id: string,
   changes: Partial<ModelConnectionInput> & { enabled?: boolean },
 ): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(config.apiBase, path(id), json('PATCH', changes)));
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id), jsonRequest('PATCH', changes)),
+  );
 }
 
 /**
@@ -308,13 +302,13 @@ export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOff
  */
 export async function addConnectionModel(id: string, model: string): Promise<ModelConnection> {
   return connectionJson(
-    await fetchWithAuth(config.apiBase, path(id, '/models'), json('POST', { model })),
+    await fetchWithAuth(config.apiBase, path(id, '/models'), jsonRequest('POST', { model })),
   );
 }
 
 export async function deleteModelConnection(id: string): Promise<void> {
   const response = await fetchWithAuth(config.apiBase, path(id), { method: 'DELETE' });
-  if (!response.ok) await jsonOrThrow(response);
+  await expectOk(response);
 }
 
 /**
@@ -335,7 +329,7 @@ export async function discoverModels(
   signal?: AbortSignal,
 ): Promise<string[]> {
   const response = await fetchWithAuth(config.apiBase, `${ROOT}/discover-models`, {
-    ...json('POST', request),
+    ...jsonRequest('POST', request),
     cache: 'no-store',
     signal,
   });
@@ -393,7 +387,7 @@ export async function createModelAccount(): Promise<ModelSignInResult> {
 export async function finishModelSignIn(code: string, state: string): Promise<ModelSignInResult> {
   return connectionJson<ModelSignInResult>(
     await fetchWithAuth(config.apiBase, `${SIGN_IN}/finish`, {
-      ...json('POST', { code, state }),
+      ...jsonRequest('POST', { code, state }),
       cache: 'no-store',
     }),
   ).catch(worded(SIGN_IN_REFUSALS));

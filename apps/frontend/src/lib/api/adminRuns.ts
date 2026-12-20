@@ -1,12 +1,10 @@
-import { config } from '@/config/env';
-
 import type {
   AgentAttemptTelemetryApi,
   AgentJobApiState,
   AgentJobUsageApi,
   RunResourceSummaryApi,
 } from './agents';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson } from './request';
 
 // The admin Runs surface reads the same resource shapes the owner-facing
 // telemetry endpoint returns, so they are defined once beside
@@ -113,19 +111,15 @@ function runPath(jobId: string): string {
   return `${RUNS}/${encodeURIComponent(jobId)}`;
 }
 
-async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return jsonOrThrow<T>(await fetchWithAuth(config.apiBase, path, { signal, cache: 'no-store' }));
-}
-
 export function getAdminRuns(
   filters: AdminRunFilters,
   signal?: AbortSignal,
 ): Promise<AdminRunsPage> {
-  return read(`${RUNS}${query({ ...filters })}`, signal);
+  return getJson(`${RUNS}${query({ ...filters })}`, signal);
 }
 
 export function getAdminRun(jobId: string, signal?: AbortSignal): Promise<AdminRunDetail> {
-  return read(runPath(jobId), signal);
+  return getJson(runPath(jobId), signal);
 }
 
 export function getAdminAttemptResources(
@@ -133,5 +127,5 @@ export function getAdminAttemptResources(
   attemptId: number,
   signal?: AbortSignal,
 ): Promise<AgentAttemptTelemetryApi> {
-  return read(`${runPath(jobId)}/attempts/${attemptId}/resources`, signal);
+  return getJson(`${runPath(jobId)}/attempts/${attemptId}/resources`, signal);
 }

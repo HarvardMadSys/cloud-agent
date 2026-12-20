@@ -1,7 +1,5 @@
-import { config } from '@/config/env';
-
 import type { AdminRun, AdminRunFilters } from './adminRuns';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson } from './request';
 
 interface AdminConversation {
   thread_id: string;
@@ -54,15 +52,11 @@ export function conversationHref(threadId: string, filters: AdminRunFilters = {}
   return `/admin/sessions/${encodeURIComponent(threadId)}${conversationQuery(context)}`;
 }
 
-async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return jsonOrThrow<T>(await fetchWithAuth(config.apiBase, path, { signal, cache: 'no-store' }));
-}
-
 export function getAdminConversations(
   filters: AdminRunFilters,
   signal?: AbortSignal,
 ): Promise<AdminConversationsPage> {
-  return read(`/admin/agent/conversations${conversationQuery(filters)}`, signal);
+  return getJson(`/admin/agent/conversations${conversationQuery(filters)}`, signal);
 }
 
 export function getAdminConversation(
@@ -70,7 +64,7 @@ export function getAdminConversation(
   filters: AdminRunFilters = {},
   signal?: AbortSignal,
 ): Promise<AdminConversationDetail> {
-  return read(
+  return getJson(
     `/admin/agent/conversations/${encodeURIComponent(threadId)}${conversationQuery(filters)}`,
     signal,
   );

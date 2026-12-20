@@ -1,5 +1,6 @@
 import { agentApiBase } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk } from './request';
 import { attachmentFilename } from './agents/workspace';
 
 export interface DatabaseTools {
@@ -138,7 +139,7 @@ export async function downloadDatabaseBackup(
     signal,
     cache: 'no-store',
   });
-  if (!resp.ok) await jsonOrThrow<never>(resp);
+  await expectOk(resp);
   return {
     blob: await resp.blob(),
     filename:

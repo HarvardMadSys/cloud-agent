@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { expectOk } from '../request';
 import { config } from '@/config/env';
 
 const API_BASE = config.apiBase;
@@ -109,7 +110,7 @@ export async function getAgentJobImage(
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/files/image?path=${encodeURIComponent(path)}`,
     { signal },
   );
-  if (!resp.ok) await jsonOrThrow<never>(resp);
+  await expectOk(resp);
   return resp.blob();
 }
 
@@ -180,7 +181,7 @@ export async function downloadAgentWorkspace(
     API_BASE,
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/workspace/archive`,
   );
-  if (!resp.ok) await jsonOrThrow<never>(resp);
+  await expectOk(resp);
   return {
     blob: await resp.blob(),
     filename: attachmentFilename(resp.headers.get('Content-Disposition')) ?? 'workspace.tar.gz',

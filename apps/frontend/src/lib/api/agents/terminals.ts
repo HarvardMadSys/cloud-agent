@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { expectOk } from '../request';
 import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
 import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
@@ -326,7 +327,7 @@ export async function writeAgentTerminalInput(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: bytesToBase64(chunk) }),
     });
-    if (!resp.ok) await jsonOrThrow(resp);
+    await expectOk(resp);
   }
 }
 
@@ -342,7 +343,7 @@ export async function resizeAgentTerminal(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rows, cols }),
   });
-  if (!resp.ok) await jsonOrThrow(resp);
+  await expectOk(resp);
 }
 
 /** Kill a PTY and its process tree. */
@@ -350,7 +351,7 @@ export async function deleteAgentTerminal(jobId: string, terminalId: string): Pr
   const resp = await fetchWithAuth(API_BASE, terminalPath(jobId, terminalId), {
     method: 'DELETE',
   });
-  if (!resp.ok) await jsonOrThrow(resp);
+  await expectOk(resp);
 }
 
 /**

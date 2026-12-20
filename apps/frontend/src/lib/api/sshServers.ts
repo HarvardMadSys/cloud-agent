@@ -1,5 +1,6 @@
 import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
+import { expectOk, jsonRequest } from './request';
 
 const SSH = '/v1/agent/ssh-servers';
 
@@ -61,10 +62,6 @@ export interface SshBindingApi {
   enabled: boolean;
 }
 
-function json(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
-
 function server(id: string, suffix = ''): string {
   return `${SSH}/${encodeURIComponent(id)}${suffix}`;
 }
@@ -75,7 +72,7 @@ export async function listSshServers(): Promise<SshServerListApi> {
 }
 
 export async function createSshServer(input: SshServerInput): Promise<SshServerApi> {
-  const response = await fetchWithAuth(config.apiBase, SSH, json('POST', input));
+  const response = await fetchWithAuth(config.apiBase, SSH, jsonRequest('POST', input));
   return jsonOrThrow<SshServerApi>(response);
 }
 
@@ -86,7 +83,7 @@ export async function updateSshServer(
   const response = await fetchWithAuth(
     config.apiBase,
     server(current.id),
-    json('PATCH', { revision: current.revision, ...changes }),
+    jsonRequest('PATCH', { revision: current.revision, ...changes }),
   );
   return jsonOrThrow<SshServerApi>(response);
 }
@@ -96,7 +93,7 @@ export async function scanSshServer(current: SshServerApi): Promise<SshServerApi
   const response = await fetchWithAuth(
     config.apiBase,
     server(current.id, '/scan'),
-    json('POST', { revision: current.revision }),
+    jsonRequest('POST', { revision: current.revision }),
   );
   return jsonOrThrow<SshServerApi>(response);
 }
@@ -109,7 +106,7 @@ export async function verifySshServer(
   const response = await fetchWithAuth(
     config.apiBase,
     server(current.id, '/verify'),
-    json('POST', { revision: current.revision, fingerprint }),
+    jsonRequest('POST', { revision: current.revision, fingerprint }),
   );
   return jsonOrThrow<SshServerApi>(response);
 }
@@ -118,14 +115,14 @@ export async function rotateSshServerKey(current: SshServerApi): Promise<SshServ
   const response = await fetchWithAuth(
     config.apiBase,
     server(current.id, '/rotate-key'),
-    json('POST', { revision: current.revision }),
+    jsonRequest('POST', { revision: current.revision }),
   );
   return jsonOrThrow<SshServerApi>(response);
 }
 
 export async function deleteSshServer(current: SshServerApi): Promise<void> {
   const response = await fetchWithAuth(config.apiBase, server(current.id), { method: 'DELETE' });
-  if (!response.ok) await jsonOrThrow<never>(response);
+  await expectOk(response);
 }
 
 export async function getSshThreadBindings(threadId: string): Promise<SshBindingApi[]> {
@@ -145,7 +142,7 @@ export async function replaceSshThreadBindings(
   const response = await fetchWithAuth(
     config.apiBase,
     `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
-    json('PUT', { server_ids: serverIds }),
+    jsonRequest('PUT', { server_ids: serverIds }),
   );
   return (await jsonOrThrow<{ bindings: SshBindingApi[] }>(response)).bindings;
 }
