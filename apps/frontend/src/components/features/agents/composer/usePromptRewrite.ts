@@ -15,8 +15,10 @@ export interface RewriteSource {
   model: string;
   /** The connection `model` is on. The rewrite is called there and nowhere else. */
   connectionId: string | null;
-  /** Set while the draft is sent: what a rewrite still had to offer is dropped. */
+  /** Stops a new request and locks the answers; what is shown stays. */
   disabled: boolean;
+  /** Set while the draft is sent: what a rewrite still had to offer is dropped. */
+  sending: boolean;
   hidden: boolean;
   /** Puts text in the draft: the optimized prompt, or the draft it replaced. */
   onApply: (prompt: string) => void;
@@ -56,7 +58,7 @@ function waitingHere(container: HTMLElement | null): boolean {
  * the prompt is edited or sent.
  */
 export function usePromptRewrite(source: RewriteSource) {
-  const { value, model, connectionId, hidden, disabled, onApply } = source;
+  const { value, model, connectionId, hidden, disabled, sending, onApply } = source;
   const [clarify, setClarify] = useState(false);
   const [pending, setPending] = useState(false);
   const [questions, setQuestions] = useState<string[]>([]);
@@ -119,8 +121,8 @@ export function usePromptRewrite(source: RewriteSource) {
 
   // A send takes the draft as it is; a result still to come is not for it.
   useEffect(() => {
-    if (disabled) reset(true);
-  }, [disabled, reset]);
+    if (sending) reset(true);
+  }, [sending, reset]);
 
   useEffect(() => reportActivity(active), [active, reportActivity]);
 

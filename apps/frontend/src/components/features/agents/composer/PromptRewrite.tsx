@@ -12,6 +12,8 @@ interface PromptRewriteProps extends Pick<
   'value' | 'model' | 'connectionId' | 'onApply' | 'onActiveChange' | 'focusDraft'
 > {
   disabled?: boolean;
+  /** Defaults to `disabled`, for a composer that disables its controls only to send. */
+  sending?: boolean;
   hidden?: boolean;
 }
 
@@ -21,9 +23,14 @@ interface PromptRewriteProps extends Pick<
  * to use or set aside; nothing is sent to an agent, and the composer can send
  * the draft as it is at any time.
  */
-export function PromptRewrite({ disabled = false, hidden = false, ...source }: PromptRewriteProps) {
+export function PromptRewrite({
+  disabled = false,
+  sending = disabled,
+  hidden = false,
+  ...source
+}: PromptRewriteProps) {
   const t = useT();
-  const rewrite = usePromptRewrite({ ...source, disabled, hidden });
+  const rewrite = usePromptRewrite({ ...source, disabled, sending, hidden });
   if (hidden) return null;
   return (
     <div ref={rewrite.container} className="space-y-2 px-3 pb-1">

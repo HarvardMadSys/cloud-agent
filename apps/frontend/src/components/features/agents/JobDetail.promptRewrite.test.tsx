@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig } from '@/lib/api/agents';
@@ -54,6 +55,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 }));
 
 const DRAFT = 'Also cover the logout path';
+const PR_URL = 'https://github.com/owner/repository/pull/7';
 const OPTIMIZED = 'Extend the fix to the logout path.\n\n- Add a test for logging out twice.';
 
 const JOB: AgentJob = {
@@ -101,14 +103,44 @@ function preview() {
 }
 
 /** A draft typed, then its optimization started from the prompt options. */
-async function optimizeDraft() {
-  render(<JobDetail job={JOB} />);
+async function optimizeDraft({
+  clarify = false,
+  ...props
+}: Partial<ComponentProps<typeof JobDetail>> & { clarify?: boolean } = {}) {
+  render(<JobDetail job={JOB} {...props} />);
   await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
   fireEvent.change(followUp(), { target: { value: DRAFT } });
   fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
   const trigger = await screen.findByRole('button', { name: 'Automatic prompt optimization' });
   await waitFor(() => expect(trigger).toBeEnabled());
+  if (clarify) {
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
+  }
   await act(async () => fireEvent.click(trigger));
+}
+
+/**
+ * Watch PR pressed, with its request held open: the page is busy sending its
+ * own message, and the draft stays for the owner's next one.
+ */
+async function startWatchingPr() {
+  let finish!: (value: unknown) => void;
+  vi.mocked(submitThreadMessage).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }) as never,
+  );
+  const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
+  await waitFor(() => expect(watch).toBeEnabled());
+  fireEvent.click(watch);
+  await waitFor(() =>
+    expect(submitThreadMessage).toHaveBeenCalledWith(
+      'ajob_1',
+      expect.objectContaining({ require_idle: true, expected_latest_job_id: 'ajob_1' }),
+      expect.anything(),
+    ),
+  );
+  return async () => act(async () => finish({ pending: null, job: { id: 'ajob_child' } }));
 }
 
 beforeEach(() => {
@@ -178,5 +210,42 @@ describe('automatic prompt optimization in a conversation', () => {
     // Sent: the box is empty, and there is nothing left to revert.
     await waitFor(() => expect(followUp()).toHaveValue(''));
     expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the result on offer while Watch PR sends its own message', async () => {
+    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+    await optimizeDraft({ job: { ...JOB, prUrl: PR_URL }, userId: 'alice' });
+    expect(preview()!.textContent).toBe(OPTIMIZED);
+
+    const finish = await startWatchingPr();
+    expect(preview()!.textContent).toBe(OPTIMIZED);
+    expect(followUp()).toHaveValue(DRAFT);
+    await finish();
+    expect(preview()!.textContent).toBe(OPTIMIZED);
+    fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+    expect(followUp()).toHaveValue(OPTIMIZED);
+  });
+
+  it('keeps the clarification questions and the typed answers while Watch PR sends its own message', async () => {
+    vi.mocked(rewritePrompt).mockResolvedValueOnce({
+      kind: 'questions',
+      questions: ['Which logout paths?', 'Should the session survive?'],
+    });
+    await optimizeDraft({ job: { ...JOB, prUrl: PR_URL }, userId: 'alice', clarify: true });
+    fireEvent.change(screen.getByLabelText('Which logout paths?'), {
+      target: { value: 'The menu and the expired token' },
+    });
+
+    const finish = await startWatchingPr();
+    expect(screen.getByLabelText('Which logout paths?')).toHaveValue(
+      'The menu and the expired token',
+    );
+    await finish();
+    expect(screen.getByLabelText('Which logout paths?')).toHaveValue(
+      'The menu and the expired token',
+    );
+    expect(screen.getByLabelText('Should the session survive?')).toBeEnabled();
+    expect(followUp()).toHaveValue(DRAFT);
+    expect(rewritePrompt).toHaveBeenCalledTimes(1);
   });
 });

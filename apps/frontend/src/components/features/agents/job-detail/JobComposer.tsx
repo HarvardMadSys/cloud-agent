@@ -110,7 +110,7 @@ export function JobComposer({
   selectedSkills,
   setChosenSkills,
   mcpBlockedReason,
-  submitting,
+  submitting: submission,
   readingFiles,
   setReadingFiles,
   actionError,
@@ -140,7 +140,8 @@ export function JobComposer({
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
-  submitting: boolean;
+  /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
+  submitting: 'draft' | 'watchPr' | null;
   readingFiles: boolean;
   setReadingFiles: (reading: boolean) => void;
   actionError: string | null;
@@ -168,6 +169,7 @@ export function JobComposer({
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
+  const submitting = submission !== null;
   const {
     config,
     inherited,
@@ -391,6 +393,7 @@ export function JobComposer({
                   {...settings.rewrite}
                   value={followUp}
                   disabled={contextLost || submitting}
+                  sending={submission === 'draft'}
                   onApply={setFollowUp}
                   onActiveChange={setRewriting}
                   focusDraft={() => followUpBox.current?.focus()}
