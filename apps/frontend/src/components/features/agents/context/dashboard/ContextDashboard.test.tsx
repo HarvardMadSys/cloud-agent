@@ -285,6 +285,16 @@ describe('ContextDashboard', () => {
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
   });
 
+  it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
+    show();
+    const timing = card('Timing Stats');
+    expect(
+      await within(timing).findByText(/shorter than the Trajectory’s Recorded execution/),
+    ).toBeInTheDocument();
+    // A phone does not show the line under the composer.
+    expect(within(timing).queryByText(/under the composer/)).not.toBeInTheDocument();
+  });
+
   it('drops a timing reply for the conversation it no longer shows', async () => {
     let resolveFirst: (value: ThreadTimingApi) => void = () => undefined;
     vi.mocked(getThreadContextTiming)

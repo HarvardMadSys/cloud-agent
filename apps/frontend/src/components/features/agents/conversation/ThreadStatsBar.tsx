@@ -10,7 +10,8 @@
 // the chat, it is cut short rather than wrapped under the composer. A screen
 // narrower than the `sm` breakpoint (640 px), a phone, does not draw it: the
 // composer's controls already wrap there, and each line of the sticky block
-// comes out of the transcript's height. The run's header keeps the Context tab.
+// comes out of the transcript's height. The run's header keeps the Trajectory
+// tab, which shows both numbers: Recorded execution and the step count.
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';

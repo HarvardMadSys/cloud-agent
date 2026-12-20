@@ -71,7 +71,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.counts': '{executions} 次执行 · {tools} 次工具调用。',
   'dashboard.timing.unpaired': '{count} 次调用没有结果，也就没有时长。',
   'dashboard.timing.activeNote':
-    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比输入框下方的耗时短；后者从每轮开始算到结束。',
+    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每轮开始算到结束。',
   'dashboard.timing.empty': '还没有带时间的事件。',
 
   'dashboard.window.title': '上下文窗口',

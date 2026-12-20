@@ -71,7 +71,7 @@ export const contextDashboardEn = {
   'dashboard.timing.counts': '{executions} executions · {tools} tool calls.',
   'dashboard.timing.unpaired': '{count} calls had no result and no time.',
   'dashboard.timing.activeNote':
-    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the elapsed time under the composer, which runs from each turn’s start to its end.',
+    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the Trajectory’s Recorded execution, which runs from each turn’s start to its end.',
   'dashboard.timing.empty': 'No timed events yet.',
 
   'dashboard.window.title': 'Context window',
