@@ -380,8 +380,10 @@ and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job
 The line under the composer shows two numbers for the whole conversation, such
 as `3m 44s · 29 steps`, and opens the Context tab, which has the rest. It stays
 on one line: with the workspace open beside the chat it is cut short, not
-wrapped. A number shown in more than one place comes from one function, and two
-numbers that measure different things say which they are:
+wrapped. A screen narrower than 640 px, such as a phone, does not show the line,
+because the composer's controls already take more rows there and the Context
+tab has the same numbers. A number shown in more than one place comes from one
+function, and two numbers that measure different things say which they are:
 
 | Number | Shown in | Source |
 |---|---|---|

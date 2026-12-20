@@ -46,6 +46,13 @@ test.describe('on a phone', () => {
       2,
     );
 
+    // The conversation totals line under the composer is not drawn on a phone,
+    // where it would add a line to the sticky block. It is rendered before the
+    // height below is read, so the reading would include it if it were drawn.
+    const totals = page.getByLabel('Conversation totals', { exact: true });
+    await expect(totals).toBeAttached();
+    await expect(totals).toBeHidden();
+
     const reading = await page.evaluate(() => {
       const region = document.querySelector('[role="region"][aria-label="Task progress"]');
       const composer = document
@@ -149,6 +156,12 @@ test('a desktop window keeps the activity label and shows the build under About,
   await page.keyboard.press('Escape');
   await expect(about).toHaveCount(0);
   await expect(account).toBeFocused();
+});
+
+test('a desktop window keeps the conversation totals under the composer', async ({ page }) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Conversation totals', { exact: true })).toBeVisible();
 });
 
 test('a desktop row fits a long title beside a previous-year date and its actions', async ({

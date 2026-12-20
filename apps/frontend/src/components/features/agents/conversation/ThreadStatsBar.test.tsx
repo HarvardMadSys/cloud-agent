@@ -65,6 +65,15 @@ describe('ThreadStatsBar', () => {
     expect(line).toHaveAttribute('title', expect.stringMatching(/Context has the tokens/));
   });
 
+  it('is not drawn on a phone, where the sticky composer already takes the height', () => {
+    // jsdom applies no media queries; e2e/phone-layout.spec.ts checks the
+    // layout itself at 320 x 568 and 1280 x 720.
+    render(<ThreadStatsBar />);
+
+    const region = screen.getByLabelText('Conversation totals');
+    expect(region).toHaveClass('max-sm:hidden', 'flex');
+  });
+
   it('opens the Context tab, which has the rest of the numbers', () => {
     const open = vi.fn();
     vi.mocked(useOpenThreadContext).mockReturnValue(open);

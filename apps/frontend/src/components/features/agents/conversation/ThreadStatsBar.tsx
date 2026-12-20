@@ -7,7 +7,10 @@
 // output speed and where the time went.
 //
 // It stays one line however narrow the column: with the workspace open beside
-// the chat, it is cut short rather than wrapped under the composer.
+// the chat, it is cut short rather than wrapped under the composer. A screen
+// narrower than the `sm` breakpoint (640 px), a phone, does not draw it: the
+// composer's controls already wrap there, and each line of the sticky block
+// comes out of the transcript's height. The run's header keeps the Context tab.
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -42,7 +45,7 @@ export function ThreadStatsBar() {
   const title = t('threadStats.title');
   return (
     <div
-      className="mt-1.5 flex min-w-0 justify-center px-2 text-[11px] text-muted"
+      className="mt-1.5 flex min-w-0 justify-center px-2 text-[11px] text-muted max-sm:hidden"
       aria-label={t('threadStats.region')}
     >
       {openContext ? (
