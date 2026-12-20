@@ -13,6 +13,7 @@ import { taskPageZhCN } from './taskPage.zh-CN';
 import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
 import { taskListZhCN } from './taskList.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
+import { sidebarTimeZhCN } from './sidebarTime.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -319,12 +320,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'sidebar.moreActionsTask': '更多操作',
   'sidebar.deleteForever': '永久删除…',
   'sidebar.pinFailed': '置顶失败。',
-  'sidebar.justNow': '刚刚',
-  'sidebar.minutesAgo': '{count}分钟',
-  'sidebar.hoursAgo': '{count}小时',
-  'sidebar.daysAgo': '{count}天',
-  'sidebar.dateThisYear': '{month}/{day}',
-  'sidebar.dateOtherYear': '{year}/{month}/{day}',
+  ...sidebarTimeZhCN,
 
   // ── Settings ────────────────────────────────────────────────────────────
   ...homeSuggestionsZhCN,

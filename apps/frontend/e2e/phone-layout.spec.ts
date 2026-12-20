@@ -77,22 +77,76 @@ test.describe('on a phone', () => {
     expect(bounds.height).toBeGreaterThanOrEqual(44);
   });
 
-  test('a conversation row keeps room for its touch actions when touched', async ({ page }) => {
+  test('a conversation row gives its title the width beside More alone', async ({ page }) => {
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
-    const row = page
-      .locator('#agents-sidebar')
-      .getByRole('link', { name: 'Other conversation', exact: true });
+    const sidebar = page.locator('#agents-sidebar');
+    const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
     await expect(row).toBeVisible();
+    // Pin and Archive are in More's menu here. They took 96 px of every row
+    // beside More, and cut a title to about 30 characters.
+    for (const action of ['Pin', 'Archive']) {
+      await expect(
+        sidebar.getByRole('button', { name: `${action} Other conversation`, exact: true }),
+      ).toBeHidden();
+    }
+    const more = sidebar.getByRole('button', {
+      name: 'More actions for Other conversation',
+      exact: true,
+    });
+    await expect(more).toBeVisible();
     const padding = () => row.evaluate((element) => getComputedStyle(element).paddingRight);
-    // Pin, Archive and More always show on a touch screen, so a hovered or
-    // focused title must not run underneath them.
-    expect(await padding()).toBe('144px');
+    // More always shows on a touch screen, so a hovered or focused title must
+    // not run underneath it.
+    expect(await padding()).toBe('48px');
     await row.hover();
-    expect(await padding()).toBe('144px');
+    expect(await padding()).toBe('48px');
     await row.focus();
-    expect(await padding()).toBe('144px');
+    expect(await padding()).toBe('48px');
+    const rowBox = await row.boundingBox();
+    const moreBox = await more.boundingBox();
+    if (!rowBox || !moreBox) throw new Error('Not laid out: the row or its More');
+    expect(rowBox.x + rowBox.width - 48).toBeLessThanOrEqual(moreBox.x);
+  });
+
+  test('a long press on a conversation row opens its menu, not the conversation', async ({
+    page,
+  }) => {
+    await page.goto('/source');
+    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    const sidebar = page.locator('#agents-sidebar');
+    const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+    await expect(row).toBeVisible();
+    const bounds = await row.boundingBox();
+    if (!bounds) throw new Error('Not laid out: the row');
+    const point = { x: bounds.x + bounds.width / 3, y: bounds.y + bounds.height / 2 };
+    // Playwright's touchscreen only taps, so the press goes to Chromium directly.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await page.waitForTimeout(800);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Pin task',
+      'Archive task',
+      'Permanently delete…',
+    ]);
+    await expect(menu.getByRole('menuitem', { name: 'Pin task' })).toBeFocused();
+    const placed = await menu.boundingBox();
+    if (!placed) throw new Error('Not laid out: the row menu');
+    expect(placed.x).toBeGreaterThanOrEqual(0);
+    expect(placed.x + placed.width).toBeLessThanOrEqual(320);
+    await page.waitForTimeout(300);
+    expect(new URL(page.url()).pathname).toBe('/source');
+
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await row.tap();
+    await page.waitForURL('**/other');
   });
 
   test('a conversation row keeps permanent delete in its More menu', async ({ page }) => {
@@ -129,6 +183,39 @@ test.describe('on a phone', () => {
     await expect(dialog).toBeHidden();
     await expect(more).toBeFocused();
   });
+});
+
+test('a narrow window keeps More alone on a row, with Pin and Archive in its menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 404, height: 685 });
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await expect(row).toBeVisible();
+  await expect(
+    sidebar.getByRole('button', { name: 'Pin Other conversation', exact: true }),
+  ).toBeHidden();
+  expect(await row.evaluate((element) => getComputedStyle(element).paddingRight)).toBe('48px');
+  const more = sidebar.getByRole('button', {
+    name: 'More actions for Other conversation',
+    exact: true,
+  });
+  await expect(more).toBeVisible();
+  await more.focus();
+  await page.keyboard.press('ArrowDown');
+  const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Pin task',
+    'Archive task',
+    'Permanently delete…',
+  ]);
+  await expect(menu.getByRole('menuitem', { name: 'Pin task' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
 });
 
 test('a desktop window keeps the activity label and shows the build under About, not in a footer', async ({

@@ -13,6 +13,7 @@ import { taskPageEn } from './taskPage';
 import { homeSuggestionsEn } from './homeSuggestions';
 import { taskListEn } from './taskList';
 import { gettingStartedEn } from './gettingStarted';
+import { sidebarTimeEn } from './sidebarTime';
 
 /**
  * The source dictionary.
@@ -335,12 +336,7 @@ export const en = {
   'sidebar.moreActionsTask': 'More actions',
   'sidebar.deleteForever': 'Permanently delete…',
   'sidebar.pinFailed': 'Could not pin the task.',
-  'sidebar.justNow': 'now',
-  'sidebar.minutesAgo': '{count}m',
-  'sidebar.hoursAgo': '{count}h',
-  'sidebar.daysAgo': '{count}d',
-  'sidebar.dateThisYear': '{month}/{day}',
-  'sidebar.dateOtherYear': '{month}/{day}/{year}',
+  ...sidebarTimeEn,
 
   // ── Homepage profile ────────────────────────────────────────────────────
   ...homeSuggestionsEn,

@@ -126,7 +126,8 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
+        "src/components/features/agents/sidebar/SidebarRows.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -164,8 +165,7 @@
     {
       "files": [
         "src/components/features/agents/mcp/McpAddDialog.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/sidebar/SidebarRows.tsx"
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
       ],
       "rules": {
         "complexity": ["error", 27]
@@ -498,7 +498,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1127
+            "max": 1123
           }
         ]
       }
@@ -509,7 +509,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1041
+            "max": 1037
           }
         ]
       }

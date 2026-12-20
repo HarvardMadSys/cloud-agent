@@ -41,6 +41,19 @@ describe('activityLabel', () => {
     expect(activityLabel(ago(2 * DAY), now, zh)).toBe('2天');
   });
 
+  it('has a phrase for a label, in the reader’s language', () => {
+    expect(activityLabel(ago(20_000), now, en, 'ago')).toBe('just now');
+    expect(activityLabel(ago(3 * MINUTE), now, en, 'ago')).toBe('3m ago');
+    expect(activityLabel(ago(14 * HOUR), now, en, 'ago')).toBe('14h ago');
+    expect(activityLabel(ago(2 * DAY), now, en, 'ago')).toBe('2d ago');
+    expect(activityLabel(ago(30 * DAY), now, en, 'ago')).toMatch(/^8\/1[12]$/);
+    expect(activityLabel(ago(20_000), now, zh, 'ago')).toBe('刚刚');
+    expect(activityLabel(ago(3 * MINUTE), now, zh, 'ago')).toBe('3分钟前');
+    expect(activityLabel(ago(14 * HOUR), now, zh, 'ago')).toBe('14小时前');
+    expect(activityLabel(ago(2 * DAY), now, zh, 'ago')).toBe('2天前');
+    expect(activityLabel(null, now, en, 'ago')).toBeNull();
+  });
+
   it('shows nothing rather than a wrong time', () => {
     expect(activityLabel(null, now, en)).toBeNull();
     expect(activityLabel(undefined, now, en)).toBeNull();

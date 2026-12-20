@@ -109,14 +109,20 @@ describe('conversation status in sidebar rows', () => {
     },
   );
 
-  it('draws done, stopped, failed and running differently, and reads each with its row', () => {
-    const drawn = (['done', 'cancelled', 'failed', 'running'] as const).map((state) => {
-      const conversationState =
-        state === 'failed' ? 'failed' : state === 'running' ? 'running' : 'idle';
+  it('draws every state differently, and reads each with its row', () => {
+    const states = [
+      ['done', 'idle'],
+      ['cancelled', 'idle'],
+      ['failed', 'failed'],
+      ['running', 'running'],
+      ['done', 'queued'],
+      ['running', 'idle'],
+    ] as const;
+    const drawn = states.map(([state, conversationState]) => {
       const { unmount } = render(
         <TaskRow
           row={{
-            key: `conversation-${state}`,
+            key: `conversation-${state}-${conversationState}`,
             job: { ...JOB, title: `Task ${state}`, state, conversationState },
             jobIds: [JOB.id],
             archived: false,
@@ -136,11 +142,65 @@ describe('conversation status in sidebar rows', () => {
       const link = screen.getByRole('link', { name: `Task ${state}` });
       const icon = screen.getByRole('img');
       expect(link).toHaveAccessibleDescription(icon.getAttribute('aria-label') ?? '');
+      // The unread mark is a filled dot. A state drawn as a filled dot or
+      // square (stopped, queued) read as one, so every glyph is drawn in lines.
+      const filled = [icon, ...icon.querySelectorAll('*')].filter((element) =>
+        /(^|\s)bg-/.test(element.getAttribute('class') ?? ''),
+      );
+      expect(filled).toEqual([]);
       const html = icon.outerHTML.replace(/ id="[^"]*"| aria-label="[^"]*"| title="[^"]*"/g, '');
       unmount();
       return html;
     });
-    expect(new Set(drawn).size).toBe(4);
+    expect(new Set(drawn).size).toBe(states.length);
+  });
+
+  describe('with the time the conversation last moved', () => {
+    const NOW = Date.parse('2026-12-20T12:00:00Z');
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ['cancelled', 'idle', 14 * HOUR, 'Stopped · 14h ago'],
+      ['done', 'idle', 3 * MINUTE, 'Done · 3m ago'],
+      ['failed', 'failed', 2 * 24 * HOUR, 'Failed · 2d ago'],
+      ['running', 'running', 20_000, 'Running · just now'],
+      ['done', 'queued', 5 * MINUTE, 'Queued · 5m ago'],
+    ] as const)(
+      'labels a %s turn in a %s chat with its state and time',
+      (state, conversationState, age, label) => {
+        render(
+          <TaskRow
+            row={{
+              key: 'conversation-1',
+              job: { ...JOB, state, conversationState },
+              jobIds: [JOB.id],
+              archived: false,
+              lastActivityAt: new Date(NOW - age).toISOString(),
+            }}
+            activeKey={null}
+            isUnread={() => false}
+            onRead={vi.fn()}
+            archiving={null}
+            pinning={null}
+            deleting={null}
+            onArchive={vi.fn()}
+            onSetPinned={vi.fn()}
+            onDelete={vi.fn()}
+          />,
+        );
+        // The name for screen readers, the tooltip for a mouse, and the
+        // description the row's link is read with.
+        const icon = screen.getByRole('img', { name: label });
+        expect(icon).toHaveAttribute('title', label);
+        expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(label);
+      },
+    );
   });
 
   it('shows a chat whose agent waits for its owner’s sign-in as waiting, not failed', () => {
@@ -170,7 +230,9 @@ describe('conversation status in sidebar rows', () => {
       />,
     );
     expect(
-      screen.getByRole('img', { name: 'Waiting for sign-in' }).querySelector('.bg-status-warning'),
+      screen
+        .getByRole('img', { name: 'Waiting for sign-in' })
+        .querySelector('svg.text-status-warning'),
     ).not.toBeNull();
     expect(screen.queryByLabelText('Failed')).not.toBeInTheDocument();
   });
