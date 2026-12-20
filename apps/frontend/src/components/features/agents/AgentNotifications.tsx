@@ -89,13 +89,13 @@ function readReceipts(userId: string): string[] {
  * Where a watcher had read the owner's notification state to: the clock it
  * compares completions with, and the cursor of its last complete reading.
  */
-export interface NotificationSeed {
+interface NotificationSeed {
   epoch: number;
   cursor: string;
 }
 
 /** How the watcher of the tab leading an account hands over to the next one. */
-export interface NotificationHandover {
+interface NotificationHandover {
   /** The previous leading tab's last reading, once, when this tab took over. */
   takeOver(): NotificationSeed | undefined;
   /** This watcher finished a reading, and every notice it found was claimed. */

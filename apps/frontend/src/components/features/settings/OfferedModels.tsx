@@ -14,13 +14,13 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
-export interface AddFailure {
+interface AddFailure {
   key: TranslationKey;
   values?: Record<string, string>;
 }
 
 /** What a refused add says. Nothing was added, whatever the reason. */
-export function addFailure(cause: unknown, model: string): AddFailure {
+function addFailure(cause: unknown, model: string): AddFailure {
   const taken = takenModel(cause);
   if (taken) {
     return {
@@ -58,20 +58,12 @@ export function OfferedModels({
   add,
   onAdded,
   disabled = false,
-  heading,
   focusName,
 }: {
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
   onAdded?: (connection: ModelConnection | undefined, model: string) => void;
   disabled?: boolean;
-  /**
-   * The group's title. Left out, it says the models are also available on
-   * the connection, as under a connection's own models in Settings → Models.
-   * `null` shows none, for a notice whose own title says what these are; the
-   * connection's name still names the group for assistive technology.
-   */
-  heading?: string | null;
   /** Names each model's Add (`data-focus`), for focus to go to once the card is drawn anew. */
   focusName?: (model: string) => string;
 }) {
@@ -104,15 +96,10 @@ export function OfferedModels({
     }
   }
 
-  const title =
-    heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
+  const title = t('connections.kept.title', { name: offer.connection_name });
   return (
-    <div
-      role="group"
-      aria-label={title ?? offer.connection_name}
-      className="mt-3 min-w-0 space-y-2"
-    >
-      {title ? <p className="text-sm font-medium">{title}</p> : null}
+    <div role="group" aria-label={title} className="mt-3 min-w-0 space-y-2">
+      <p className="text-sm font-medium">{title}</p>
       <p className="text-xs leading-5 text-muted">
         {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
       </p>

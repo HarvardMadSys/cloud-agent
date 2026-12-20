@@ -24,7 +24,7 @@ import type {
  * structural update.
  */
 export const PROMPT_PREVIEW_LIMIT = 50;
-export const RESPONSE_PREVIEW_LIMIT = 120;
+const RESPONSE_PREVIEW_LIMIT = 120;
 
 /** One turn as the transcript renders it. */
 export interface ConversationTurnDescription {
@@ -92,14 +92,14 @@ export interface ConversationTurnNavigationEntry {
 }
 
 /** Which conversation, and how much of it, the page is currently showing. */
-export interface ConversationNavigationScope {
+interface ConversationNavigationScope {
   /** Identity that outlives the individual turn: a follow-up keeps it. */
   conversationKey: string;
   /** Newest turn the page renders; older links stop the ladder here. */
   throughJobId: string;
 }
 
-export interface ConversationTurnOptions {
+interface ConversationTurnOptions {
   /**
    * Display attempt the transcript renders, or 0 for "every attempt". The
    * preview follows the same filter, so the card cannot describe a run the

@@ -23,7 +23,7 @@ export interface DomainRange {
 }
 
 /** One step, projected into the active domain. */
-export interface TimelineSpan extends DomainRange {
+interface TimelineSpan extends DomainRange {
   /** The step's stable key; selection is by this, never by position. */
   key: string;
   /** Position in the step list, for ordering the ledger's focus. */
@@ -45,7 +45,7 @@ export interface TimelineSpan extends DomainRange {
 }
 
 /** Where a turn starts in the active domain. */
-export interface TimelineTurnBoundary {
+interface TimelineTurnBoundary {
   turnNo: number;
   at: number;
 }

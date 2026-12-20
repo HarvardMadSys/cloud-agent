@@ -14,7 +14,7 @@ export type ContainerState =
   | 'deleting'
   | 'unavailable';
 
-export interface OwnerContainerChat {
+interface OwnerContainerChat {
   thread_id: string;
   /** The chat's latest turn, which a chat link opens. */
   job_id: string | null;
@@ -23,7 +23,7 @@ export interface OwnerContainerChat {
 }
 
 /** The latest Docker sample of a running container. */
-export interface OwnerContainerReading {
+interface OwnerContainerReading {
   cpu_cores: number | null;
   memory_bytes: number | null;
   sampled_at: string;

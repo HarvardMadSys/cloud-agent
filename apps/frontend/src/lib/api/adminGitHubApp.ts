@@ -5,13 +5,13 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 const MANIFEST = '/admin/agent/source-control/github-app/manifest';
 
 /** Where GitHub's App-creation pages live, and the only place the manifest is posted. */
-export const GITHUB_WEB = 'https://github.com';
+const GITHUB_WEB = 'https://github.com';
 
 /** The setup page, where GitHub sends the administrator back; reached by a full page load. */
 export { GITHUB_APP_SETUP_PATH } from '@/config/contentSecurityPolicy';
 
 /** The App to create on GitHub. */
-export interface GitHubAppManifestRequest {
+interface GitHubAppManifestRequest {
   name: string;
   /** An organization's login; empty creates the App on the administrator's own account. */
   organization: string;
@@ -22,7 +22,7 @@ export interface GitHubAppManifestRequest {
 }
 
 /** Post `manifest` as the form field of that name to `action_url`. */
-export interface GitHubAppManifestStart {
+interface GitHubAppManifestStart {
   action_url: string;
   manifest: string;
 }

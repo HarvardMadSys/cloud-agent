@@ -18,11 +18,7 @@ type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
  * Codex threads outlive a turn, so only the turn and attempt that started one
  * are read.
  */
-export function subagentScope(
-  events: readonly StoredEvent[],
-  jobId: string,
-  agent: OverviewSubagent,
-) {
+function subagentScope(events: readonly StoredEvent[], jobId: string, agent: OverviewSubagent) {
   const source = events.find((event) => event.id === agent.sourceEvent.sourceEventId);
   return {
     inScope: (event: StoredEvent) =>

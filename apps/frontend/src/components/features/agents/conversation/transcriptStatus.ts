@@ -117,7 +117,7 @@ export function setupRun(
 }
 
 /** Milliseconds between two recorded times, when both parse and run forwards. */
-export function recordedSpan(from?: string | null, to?: string | null): number | undefined {
+function recordedSpan(from?: string | null, to?: string | null): number | undefined {
   const start = Date.parse(from ?? '');
   const end = Date.parse(to ?? '');
   return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;

@@ -30,7 +30,7 @@ export interface SiteBranding {
 }
 
 /** A label by UI locale (`en`, `zh-CN`), as the deployment wrote it. */
-export type LocalizedText = Readonly<Record<string, string>>;
+type LocalizedText = Readonly<Record<string, string>>;
 
 export interface TeamMember {
   name: string;
@@ -46,7 +46,7 @@ export interface TeamMember {
  * The deployment's own public content, from the site files it mounts on the
  * control plane rather than from Admin. Absent when it declared none.
  */
-export interface SiteContent {
+interface SiteContent {
   /** The footer's GitHub link; empty hides it. */
   sourceUrl: string;
   /** The Team page; empty hides its footer link. */

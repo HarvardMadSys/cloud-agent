@@ -34,7 +34,7 @@ async function servedVersion(): Promise<string> {
  * least `DEPLOYMENT_CHECK_GAP_MS` apart, nothing asks on a timer, and a page
  * rendered without a version never asks.
  */
-export function useNewerDeployment(): boolean {
+function useNewerDeployment(): boolean {
   const { deployment } = useSiteConfig();
   // The version this page's code came with. A later render of the layout can
   // carry the new server's version while the code stays the old one.

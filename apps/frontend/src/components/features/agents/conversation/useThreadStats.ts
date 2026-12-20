@@ -66,7 +66,7 @@ export function nextReadDelay({ now, lastRead, owed, downSince }: RefreshClock):
 /** Whether the totals have been read: still loading, failed with none held, or ready. */
 export type ThreadStatsStatus = 'loading' | 'failed' | 'ready';
 
-export interface ThreadStats {
+interface ThreadStats {
   /** The conversation's totals; null unless ready, and null for a thread that has none. */
   stats: AgentThreadStatsApi | null;
   /**

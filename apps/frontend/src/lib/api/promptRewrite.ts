@@ -8,7 +8,7 @@ export interface PromptClarificationAnswer {
   answer: string;
 }
 
-export interface RewritePromptRequest {
+interface RewritePromptRequest {
   prompt: string;
   /** The model the composer has selected, and the connection it is on. */
   model: string;

@@ -8,7 +8,7 @@
 // white of the books and the outline becomes the page's surface. The marks are
 // their owners' trademarks, shown here to thank them, as the link names do.
 
-export type SupporterId = 'seas' | 'nvidia' | 'google' | 'lambda';
+type SupporterId = 'seas' | 'nvidia' | 'google' | 'lambda';
 
 // `ink` is the text colour, `shade` a lighter tone of it, and `ground` the
 // page's surface, which a mark draws over its own darker parts.

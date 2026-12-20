@@ -136,7 +136,7 @@ export interface ComputeRotation {
   } | null;
 }
 
-export interface ComputeNode {
+interface ComputeNode {
   id: string;
   address?: string | null;
   port?: number | null;
@@ -197,7 +197,7 @@ export interface ServerRequest {
   sandbox_storage_path?: string;
 }
 
-export interface DeploymentProfileRequest {
+interface DeploymentProfileRequest {
   id: string;
   label: string;
   deployment_sha: string;
@@ -464,7 +464,7 @@ export interface CloudLabAutoscalingConfiguration {
   host_key_source?: 'registration';
 }
 
-export interface CloudLabSlotPolicy {
+interface CloudLabSlotPolicy {
   cpu_reservation_fraction: number;
   cpu_per_slot: number;
   memory_reserve_gib: number;
@@ -493,7 +493,7 @@ export interface CloudLabAutoscalingPolicy {
   scale_down_enabled: boolean;
 }
 
-export interface CloudLabAutoscalingRuntime {
+interface CloudLabAutoscalingRuntime {
   generation: number;
   pressure_since: string | null;
   idle_since: string | null;
@@ -508,7 +508,7 @@ export interface CloudLabAutoscalingRuntime {
   slot_status: CloudLabAutoscalingSlotStatus[];
 }
 
-export interface CloudLabAutoscalingSlotStatus {
+interface CloudLabAutoscalingSlotStatus {
   allocation_id: string;
   host: string | null;
   desired_slots: number | null;
@@ -545,7 +545,7 @@ export interface CloudLabAutoscalingMember {
   moving_out?: boolean;
 }
 
-export interface CloudLabProfileReservation {
+interface CloudLabProfileReservation {
   deployment_profile: string;
   allocation_id: string | null;
   created_at: string;
@@ -560,7 +560,7 @@ export interface CloudLabAutoscalingSnapshot {
   observed_at?: string;
 }
 
-export interface CloudLabPreferredNode {
+interface CloudLabPreferredNode {
   node_type: string;
   site: string;
   available: number;
@@ -584,9 +584,9 @@ export interface CloudLabPreferredNodesSnapshot {
   };
 }
 
-export type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
+type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
 
-export interface UpdateCloudLabAutoscalingRequest {
+interface UpdateCloudLabAutoscalingRequest {
   expected_revision: number;
   policy: CloudLabAutoscalingPolicyWrite;
 }

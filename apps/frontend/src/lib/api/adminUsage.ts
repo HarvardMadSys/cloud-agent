@@ -6,9 +6,9 @@ import { fetchWithAuth, jsonOrThrow } from './client';
 const USAGE = '/admin/agent/usage';
 
 /** Known metric sums. An unreported metric stays null and is never a zero. */
-export type AdminUsageTotals = AgentUsageTotalsApi;
+type AdminUsageTotals = AgentUsageTotalsApi;
 
-export type AdminUsageUnknownRows = Record<Exclude<keyof AdminUsageTotals, 'calls'>, number>;
+type AdminUsageUnknownRows = Record<Exclude<keyof AdminUsageTotals, 'calls'>, number>;
 
 export interface AdminUsageAggregate {
   run_count: number;
@@ -24,7 +24,7 @@ export interface AdminUsageAggregate {
   refreshing_runs: number;
 }
 
-export interface AdminUsageGroup {
+interface AdminUsageGroup {
   /** The complete stored identity; null is only an unknown configured model. */
   key: string | null;
   usage: AdminUsageAggregate;
@@ -45,7 +45,7 @@ export interface AdminUsageDay {
   usage: AdminUsageAggregate;
 }
 
-export interface AdminUsageSelection {
+interface AdminUsageSelection {
   since: string;
   until: string;
   time_basis: 'job_created_at';

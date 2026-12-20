@@ -85,7 +85,7 @@ export type AdminSandboxState =
   | 'cold'
   | 'restoring';
 
-export type AdminSandboxDeletionState = 'none' | 'pending' | 'archived' | 'deleted' | 'failed';
+type AdminSandboxDeletionState = 'none' | 'pending' | 'archived' | 'deleted' | 'failed';
 
 export interface AdminSandboxMember {
   thread_id: string;
@@ -102,7 +102,7 @@ export interface AdminSandboxMember {
 }
 
 /** The newest restorable checkpoint a host reported. Restore uses it later. */
-export interface AdminSandboxCheckpoint {
+interface AdminSandboxCheckpoint {
   id: string;
   generation: number;
   host: string;
@@ -114,7 +114,7 @@ export interface AdminSandboxCheckpoint {
   durations_ms: Record<string, number>;
 }
 
-export interface AdminSandboxDeletionAttempt {
+interface AdminSandboxDeletionAttempt {
   correlation_id: string;
   request_id: string;
   host_id: string;
@@ -152,14 +152,14 @@ export interface AdminSandboxDetail {
   deletion_attempts: AdminSandboxDeletionAttempt[];
 }
 
-export interface AdminSandboxStopRequest {
+interface AdminSandboxStopRequest {
   generation: number;
   container_id: string;
   last_activity_at: string;
 }
 
 /** Only a cold sandbox, which its checkpoint holds, may name no container. */
-export interface AdminSandboxDeleteRequest {
+interface AdminSandboxDeleteRequest {
   generation: number;
   container_id: string | null;
   last_activity_at: string;
@@ -188,7 +188,7 @@ export interface AdminSandboxTrajectory {
   latest_checkpoint?: AdminSandboxCheckpoint | null;
 }
 
-export interface AdminSandboxInventoryRequest {
+interface AdminSandboxInventoryRequest {
   generation: number;
   container_id: string | null;
   last_activity_at: string;

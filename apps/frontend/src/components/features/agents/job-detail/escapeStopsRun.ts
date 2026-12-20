@@ -2,7 +2,7 @@
  * Marks the conversation's message box, where Escape stops the running turn
  * while the box is empty. Fields otherwise keep Escape for themselves.
  */
-export const ESCAPE_STOPS_RUN_ATTRIBUTE = 'data-escape-stops-run';
+const ESCAPE_STOPS_RUN_ATTRIBUTE = 'data-escape-stops-run';
 
 /**
  * The message box's mark, given how many attachments the composer holds. A

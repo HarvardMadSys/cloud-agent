@@ -28,7 +28,7 @@ export interface ReadingAnchor {
 }
 
 /** What the reader can see besides the reading line. */
-export interface ReadingView {
+interface ReadingView {
   /** Bottom of the visible area, in content coordinates. */
   bottom: number;
   /** The anchor the reader had before this one. */
@@ -38,7 +38,7 @@ export interface ReadingView {
 type AnchorTurn = Pick<TurnBox, 'key' | 'top' | 'skipped'>;
 
 /** Which attempt the transcript is showing, and for which turn. */
-export interface AttemptSelection {
+interface AttemptSelection {
   jobId: string;
   /** Display number of the selected attempt; 0 means "every attempt". */
   attemptNo: number;

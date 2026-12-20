@@ -23,7 +23,7 @@ export function announcePaneResize(): void {
 }
 
 /** Which side of the resizer the pane being sized sits on. */
-export type PaneSide = 'start' | 'end';
+type PaneSide = 'start' | 'end';
 
 export type ResizablePaneOptions = {
   /** localStorage key holding the last width, in CSS pixels. */
@@ -41,7 +41,7 @@ export type ResizablePaneOptions = {
   siblingMinWidth?: number;
 };
 
-export type PaneResizerProps = {
+type PaneResizerProps = {
   role: 'separator';
   'aria-orientation': 'vertical';
   'aria-valuenow': number;

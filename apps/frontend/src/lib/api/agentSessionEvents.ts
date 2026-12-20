@@ -1,6 +1,6 @@
-export const AGENT_SESSIONS_CHANGED = 'agents:sessions-changed';
+const AGENT_SESSIONS_CHANGED = 'agents:sessions-changed';
 
-export interface AgentSessionsChange {
+interface AgentSessionsChange {
   threadIds: string[];
   archived?: boolean;
   title?: string;

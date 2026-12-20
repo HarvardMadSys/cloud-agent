@@ -21,7 +21,7 @@ export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
 
 /** How a call ended, from its recorded result alone. */
-export function callOutcome(event: ToolUseEvent): CallOutcome {
+function callOutcome(event: ToolUseEvent): CallOutcome {
   const state = event.resultState;
   if (state === 'unknown') return 'unknown';
   if (state === 'cancelled') return 'cancelled';

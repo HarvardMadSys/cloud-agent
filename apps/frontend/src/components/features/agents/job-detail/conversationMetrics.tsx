@@ -57,7 +57,7 @@ export interface ConversationMetrics {
 }
 
 /** The attempts the elapsed time sums, for the trajectory's time breakdown to show as well. */
-export interface ConversationAttempts {
+interface ConversationAttempts {
   /** The turn rows the attempts were read for. */
   jobs: AgentJobApi[];
   attempts: AttemptTiming[];
@@ -69,7 +69,7 @@ const Metrics = createContext<ConversationMetrics | null>(null);
 const Attempts = createContext<ConversationAttempts | null>(null);
 
 /** What a count of the trajectory's steps found. */
-export interface StepTally {
+interface StepTally {
   /** The steps the trajectory lists. */
   count: number;
   /** The turns (job ids) the projection holds steps of, runtime records included. */
