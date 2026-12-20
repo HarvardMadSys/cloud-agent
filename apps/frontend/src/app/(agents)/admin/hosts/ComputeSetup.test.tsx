@@ -13,7 +13,6 @@ import type {
 } from '@/lib/api/compute';
 
 import ComputeSetup from './ComputeSetup';
-import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/compute', () => ({
   getComputeAutomaticSetup: vi.fn(),
@@ -21,6 +20,7 @@ vi.mock('@/lib/api/compute', () => ({
   saveComputeDeploymentProfile: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
+  setComputeSshKey: vi.fn(),
 }));
 
 const sshConnection = (id: string, name: string): ComputeConnection => ({
@@ -37,6 +37,13 @@ const connections: ComputeConnection[] = [
   sshConnection('control-key', 'Control-plane administration'),
   { ...sshConnection('portal', 'CloudLab portal'), provider_id: 'cloudlab' },
 ];
+// Settings names the one SSH key every machine, this node included, signs in with.
+const named: ComputeCatalog = {
+  secret_store_configured: false,
+  deployment_profiles: [],
+  providers: [],
+  ssh_connection_id: 'control-key',
+};
 const savedParameters: Omit<AutomaticComputeSetupRequest, 'request_id'> = {
   control: {
     connection_id: 'control-key',
@@ -60,7 +67,6 @@ function fillAutomaticSetup() {
   fireEvent.change(screen.getByLabelText('SSH username'), {
     target: { value: 'operator' },
   });
-  chooseOption(screen.getByLabelText('SSH key'), 'Control-plane administration');
   fireEvent.change(screen.getByLabelText('Sandbox network pool'), {
     target: { value: '172.29.0.0/16' },
   });
@@ -99,13 +105,15 @@ describe('Server setup', () => {
       machine_defaults: machineDefaults,
     });
     const saved = vi.fn();
-    render(<ComputeSetup connections={connections} onSaved={saved} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.getByLabelText('SSH address')).toHaveValue('service-node.example.org');
     expect(screen.queryByLabelText('Release bundle')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Host environment')).not.toBeInTheDocument();
-    expect(optionNames(screen.getByLabelText('SSH key'))).not.toContain('CloudLab portal');
+    // No key is chosen here: setup signs in with the one key Settings names.
+    expect(screen.getByText('Control-plane administration')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'SSH key' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Server setup capacity')).toHaveValue(2);
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
 
@@ -129,7 +137,7 @@ describe('Server setup', () => {
   });
 
   it('offers automatic and manual setup as two named alternatives', async () => {
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     const automatic = screen.getByRole('button', { name: 'Automatic setup' });
     const manual = screen.getByRole('button', { name: 'Manual setup' });
     expect(screen.getByLabelText('Server setup method')).toContainElement(manual);
@@ -156,7 +164,7 @@ describe('Server setup', () => {
         },
       ],
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Redeploy the control plane with a Host release bundle.',
     );
@@ -170,7 +178,7 @@ describe('Server setup', () => {
   // A control in a closed section cannot be focused: the browser would show
   // nothing and Save would silently do nothing.
   it('opens the collapsed tunnel credentials a manual setup still needs', async () => {
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Manual setup' }));
     for (const [label, value] of [
       ['Profile ID', 'primary-kata'],
@@ -198,7 +206,7 @@ describe('Server setup', () => {
       blocked_reasons: [],
       machine_defaults: machineDefaults,
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
@@ -220,7 +228,9 @@ describe('Server setup', () => {
       blocked_reasons: [],
       machine_defaults: machineDefaults,
     });
-    const known = render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    const known = render(
+      <ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />,
+    );
     // Not yet read: nothing claims the deployment has no address.
     expect(screen.queryByText(/does not name an SSH address/)).toBeNull();
     expect(await screen.findByText('service-node.example.org')).toBeVisible();
@@ -238,7 +248,7 @@ describe('Server setup', () => {
       blocked_reasons: [],
       machine_defaults: { control: { address: '  ' } },
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     expect(await screen.findByText(/does not name an SSH address for this node/)).toBeVisible();
     await waitFor(() =>
       expect(screen.getByText('Different SSH address or port').closest('details')).toHaveAttribute(
@@ -255,7 +265,7 @@ describe('Server setup', () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValue(
       new Error('Connection timed out.'),
     );
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     fillAutomaticSetup();
@@ -288,7 +298,7 @@ describe('Server setup', () => {
         }),
     );
     const saved = vi.fn();
-    render(<ComputeSetup connections={connections} onSaved={saved} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
@@ -296,6 +306,7 @@ describe('Server setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
     expect(screen.getByRole('button', { name: 'Configuring server setup…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Manual setup' })).toBeDisabled();
+    await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalled());
     rejectRequest(new Error('The selected SSH account needs passwordless sudo.'));
     expect(await screen.findByRole('alert')).toHaveTextContent('needs passwordless sudo');
     expect(saved).not.toHaveBeenCalled();
@@ -310,10 +321,10 @@ describe('Server setup', () => {
       defaults: savedParameters,
       pending_request_id: 'setup-pending',
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
-    expect(screen.getByLabelText('SSH key')).toHaveTextContent('Control-plane administration');
+    expect(screen.getByText('Control-plane administration')).toBeVisible();
     expect(screen.getByLabelText('Sandbox network pool')).toHaveValue('172.29.0.0/16');
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
     fireEvent.click(retry);
@@ -329,7 +340,9 @@ describe('Server setup', () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
       new Error('Connection timed out.'),
     );
-    const initial = render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    const initial = render(
+      <ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />,
+    );
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
@@ -347,7 +360,9 @@ describe('Server setup', () => {
     });
 
     const saved = vi.fn();
-    const restored = render(<ComputeSetup connections={connections} onSaved={saved} />);
+    const restored = render(
+      <ComputeSetup catalog={named} connections={connections} onSaved={saved} />,
+    );
     const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
     expect(screen.getByLabelText('Sandbox DNS server')).toHaveValue('1.1.1.1');
@@ -357,7 +372,7 @@ describe('Server setup', () => {
     expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0]).toEqual(original);
     restored.unmount();
 
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
@@ -374,7 +389,7 @@ describe('Server setup', () => {
       pending_request_id: null,
     });
     const saved = vi.fn();
-    render(<ComputeSetup connections={connections} onSaved={saved} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.getByLabelText('Protected infrastructure networks')).toHaveValue(
@@ -406,7 +421,7 @@ describe('Server setup', () => {
       defaults: savedParameters,
       pending_request_id: 'setup-stuck',
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    render(<ComputeSetup catalog={named} connections={connections} onSaved={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Start new setup' }));
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
@@ -501,8 +516,12 @@ describe('the SSH key automatic setup reaches this node with', () => {
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.queryByText(/under Connections/)).not.toBeInTheDocument();
-    expect(screen.getByText('Add an SSH key for this node below.')).toBeVisible();
-    expect(screen.getByLabelText('SSH key')).toHaveTextContent('Add a new SSH key…');
+    expect(
+      screen.getByText(
+        'Add an SSH key for this node below. Every server then signs in with it too.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('A new key, added below')).toBeVisible();
     fillMachineAndNetwork();
     fireEvent.change(screen.getByLabelText('SSH private key'), {
       target: { value: 'private-key-input' },
@@ -522,9 +541,11 @@ describe('the SSH key automatic setup reaches this node with', () => {
       secret: 'private-key-input',
     });
     expect(api.validateComputeConnection).toHaveBeenCalledWith('new-key');
+    // The key it adds becomes the one every server signs in with.
+    expect(api.setComputeSshKey).toHaveBeenCalledWith('new-key');
     expect(keySaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'verified' }));
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('SSH key')).toHaveTextContent('Control-plane key');
+    expect(screen.getByText('Control-plane key')).toBeVisible();
     const request = { ...savedParameters, request_id: expect.any(String) };
     expect(api.createAutomaticComputeSetup).toHaveBeenLastCalledWith({
       ...request,
@@ -534,6 +555,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     fireEvent.click(configure);
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(api.saveComputeConnection).toHaveBeenCalledOnce();
+    expect(api.setComputeSshKey).toHaveBeenCalledOnce();
     const [first, retry] = vi.mocked(api.createAutomaticComputeSetup).mock.calls;
     expect(retry[0]).toEqual(first[0]);
   });
@@ -544,7 +566,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     const saved = vi.fn();
     render(
       <ComputeSetup
-        catalog={catalog}
+        catalog={{ ...catalog, ssh_connection_id: 'control-key' }}
         connections={[unverified(key)]}
         onConnectionSaved={vi.fn()}
         onSaved={saved}
@@ -552,13 +574,14 @@ describe('the SSH key automatic setup reaches this node with', () => {
     );
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
-    expect(screen.queryByText('Add an SSH key for this node below.')).toBeNull();
+    expect(screen.queryByText(/Add an SSH key for this node below/)).toBeNull();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fillAutomaticSetup();
     fireEvent.click(configure);
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(api.validateComputeConnection).toHaveBeenCalledWith('control-key');
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
+    expect(api.setComputeSshKey).not.toHaveBeenCalled();
     expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
       ...savedParameters,
       request_id: expect.any(String),
@@ -580,32 +603,33 @@ describe('the SSH key automatic setup reaches this node with', () => {
         host_keys: [hostKey(['[control.example.org]:2222'])],
       },
     ];
-    render(
+    const setup = (id: string) => (
       <ComputeSetup
-        catalog={catalog}
+        catalog={{ ...catalog, ssh_connection_id: id }}
         connections={keys}
         onConnectionSaved={vi.fn()}
         onSaved={vi.fn()}
-      />,
+      />
     );
+    const { rerender } = render(setup('bare-key'));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
     fireEvent.change(screen.getByLabelText('SSH address'), {
       target: { value: 'control.example.org' },
     });
-    const choose = (name: string) => chooseOption(screen.getByLabelText('SSH key'), name);
+    // Settings → Compute names the key; the warning follows it.
+    const choose = (id: string) => rerender(setup(id));
 
-    choose('Bare key');
     expect(screen.getByText(/^Bare key has no verified host keys\. Setup checks/)).toBeVisible();
-    choose('Other key');
+    choose('other-key');
     expect(
       screen.getByText(
         /^None of the verified host keys on Other key is for control\.example\.org\./,
       ),
     ).toBeVisible();
     // On port 22 an entry for port 2222 is not this machine's; on 2222 it is.
-    choose('Control-plane administration');
+    choose('control-key');
     expect(screen.getByText(/is for control\.example\.org\. Setup checks/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('SSH port'), {
       target: { value: '2222' },
@@ -623,19 +647,19 @@ describe('the SSH key automatic setup reaches this node with', () => {
       },
       { ...sshConnection('garbled-key', 'Garbled key'), host_keys: [], unreadable_host_keys: 2 },
     ];
-    render(
+    const setup = (id: string) => (
       <ComputeSetup
-        catalog={catalog}
+        catalog={{ ...catalog, ssh_connection_id: id }}
         connections={keys}
         onConnectionSaved={vi.fn()}
         onSaved={vi.fn()}
-      />,
+      />
     );
+    const { rerender } = render(setup('other-key'));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
     );
     const address = screen.getByLabelText('SSH address');
-    chooseOption(screen.getByLabelText('SSH key'), 'Other key');
 
     fireEvent.change(address, { target: { value: '[2001:db8::1]' } });
     expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
@@ -645,7 +669,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
       target: { value: '' },
     });
     expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
-    chooseOption(screen.getByLabelText('SSH key'), 'Garbled key');
+    rerender(setup('garbled-key'));
     expect(
       screen.getByText(/^None of the verified host keys on Garbled key can be read\. Setup checks/),
     ).toBeVisible();

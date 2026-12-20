@@ -50,7 +50,6 @@ class MemoryResources:
                 "min_hosts": 0,
                 "max_hosts": 0,
                 "connection_id": None,
-                "ssh_connection_id": None,
                 "configuration": {},
                 "deployment_profiles": [],
                 "sandbox_storage_path": None,
@@ -86,6 +85,8 @@ class MemoryResources:
         self.allocations: dict[str, dict[str, Any]] = {}
         self.operations: dict[str, dict[str, Any]] = {}
         self.defaults: dict[str, dict[str, Any]] = {}
+        #: The one SSH key every server signs in with.
+        self.key: str | None = None
         self.audit_rows: list[dict[str, Any]] = []
 
     async def list_deployment_profiles(self):
@@ -116,12 +117,18 @@ class MemoryResources:
         return self.defaults.get(provider_id, {})
 
     async def set_provider_defaults(self, provider_id, defaults):
-        # As the store does: a sign-in key is saved only while it is a saved SSH key.
-        named = defaults.get("ssh_connection_id")
-        if named and (self.connections.get(named) or {}).get("provider_id") != "existing_ssh":
-            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
         self.defaults[provider_id] = defaults
         return defaults
+
+    async def sign_in_key(self):
+        return self.key
+
+    async def set_sign_in_key(self, connection_id):
+        # As the store does: only a saved SSH key is named.
+        if (self.connections.get(connection_id) or {}).get("provider_id") != "existing_ssh":
+            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+        self.key = connection_id
+        return connection_id
 
     async def list_connections(self):
         return list(self.connections.values())
@@ -501,7 +508,8 @@ async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_
     assert body["policy"]["revision"] == 0
     assert body["policy"]["enabled"] is False
     assert body["policy"]["connection_id"] is None
-    assert body["policy"]["ssh_connection_id"] is None
+    # Autoscaled servers sign in with the one key in Settings; the policy names none.
+    assert "ssh_connection_id" not in body["policy"]
     assert body["policy"]["deployment_profiles"] == []
     assert body["policy"]["slot_policy"] == {
         "formula_version": 1,
@@ -614,7 +622,6 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
         "min_hosts": 1,
         "max_hosts": 1,
         "connection_id": "cloudlab-verified",
-        "ssh_connection_id": "ssh-verified",
         "configuration": {
             "project": "research",
             "profile_project": "templates",
@@ -631,6 +638,16 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
         "scale_down_enabled": True,
     }
 
+    # No SSH key named in Settings: autoscaled servers would have none to sign in with.
+    keyless = await client.put(
+        "/admin/agent/compute-autoscaling/cloudlab",
+        headers=ADMIN,
+        json={"expected_revision": 0, "policy": policy},
+    )
+    assert keyless.status_code == 422
+    assert keyless.json()["detail"]["code"] == "ssh_connection_required"
+
+    repo.key = "ssh-verified"
     response = await client.put(
         "/admin/agent/compute-autoscaling/cloudlab",
         headers=ADMIN,
@@ -877,7 +894,6 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
     assert saved.status_code == 200
     effective = {
         **defaults,
-        "ssh_connection_id": "",
         "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
         "node_type_binding": "phystype",
     }
@@ -892,7 +908,7 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
 
 
 @pytest.mark.asyncio
-async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_name(compute_api):
+async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api):
     client, repo, app = compute_api
     commands = app.state.compute_commands
     cloudlab = commands.registry.get("cloudlab")
@@ -905,7 +921,16 @@ async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_n
                 ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
                 fields=cloudlab.fields,
             ),
-            *(entry for entry in commands.registry.entries.values() if entry.id != "cloudlab"),
+            compute_registry.ComputeProviderRegistration(
+                id="existing_ssh",
+                label="Existing SSH server",
+                provider=NoProviderCalls(),
+                credential_kind="ssh_key",
+                fields=(
+                    {"key": "address", "label": "Address", "type": "text"},
+                    {"key": "username", "label": "SSH user", "type": "text"},
+                ),
+            ),
         ]
     )
     body = {
@@ -924,9 +949,7 @@ async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_n
     assert "Settings → Compute" in unset.json()["detail"]["message"]
 
     unknown = await client.put(
-        "/admin/agent/compute-defaults/cloudlab",
-        headers=ADMIN,
-        json={"ssh_connection_id": "no-such-key"},
+        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "no-such-key"}
     )
     assert unknown.status_code == 404, unknown.text
     repo.connections["node-key"] = {
@@ -940,14 +963,15 @@ async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_n
         "revision": 1,
     }
     saved = await client.put(
-        "/admin/agent/compute-defaults/cloudlab",
-        headers=ADMIN,
-        json={"ssh_connection_id": "node-key"},
+        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
     )
     assert saved.status_code == 200, saved.text
+    assert saved.json() == {"ssh_connection_id": "node-key"}
+    assert repo.audit_rows[-1]["action"] == "agent.compute.ssh_key.set"
+    assert repo.audit_rows[-1]["details"] == {"connection_id": "node-key"}
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
-    (listed,) = [p for p in catalog["providers"] if p["id"] == "cloudlab"]
-    assert listed["ssh_connection_id"] == "node-key"
+    assert catalog["ssh_connection_id"] == "node-key"
+    assert all("ssh_connection_id" not in provider for provider in catalog["providers"])
 
     response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
@@ -955,6 +979,25 @@ async def test_new_cloudlab_servers_sign_in_with_the_one_key_cloudlab_defaults_n
     assert allocation["ssh_connection_id"] == "node-key"
     assert allocation["configuration"]["ssh_credential_ref"] == "node-key"
     assert "canary" not in response.text
+
+    # An existing SSH server names no key: it signs in with the same one.
+    machine = {
+        "name": "Lab machine",
+        "request_id": "one-key-machine",
+        "provider_id": "existing_ssh",
+        "mode": "attach",
+        "configuration": {"address": "lab.example", "username": "agent"},
+        "deployment_profile": "kata",
+    }
+    named = await client.post(
+        "/admin/agent/servers", headers=ADMIN, json={**machine, "connection_id": "node-key"}
+    )
+    assert named.status_code == 422, named.text
+    response = await client.post("/admin/agent/servers", headers=ADMIN, json=machine)
+    assert response.status_code == 202, response.text
+    (added,) = [a for a in repo.allocations.values() if a["provider_id"] == "existing_ssh"]
+    assert added["connection_id"] == "node-key"
+    assert added["configuration"]["known_hosts_ref"] == "node-key:known_hosts"
 
 
 @pytest.mark.asyncio
@@ -1043,7 +1086,7 @@ def test_every_field_settings_owns_is_a_saved_provider_default(provider_id, defa
     )
     owned = {field["key"] for field in registry.get(provider_id).fields if field.get("setting")}
     # The sign-in SSH key is no configuration field: the catalog names it beside them.
-    assert owned == set(defaults.model_fields) - {"duration", "ssh_connection_id"}
+    assert owned == set(defaults.model_fields) - {"duration"}
 
 
 @pytest.mark.asyncio

@@ -61,7 +61,6 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 "min_hosts",
                 "max_hosts",
                 "connection_id",
-                "ssh_connection_id",
                 "configuration",
                 "deployment_profiles",
                 "sandbox_storage_path",
@@ -306,7 +305,6 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 await self._require_verified_connections(
                     conn,
                     (policy.get("connection_id"), provider),
-                    (policy.get("ssh_connection_id"), "existing_ssh"),
                     allow_missing=True,
                 )
             for profile_id in selected:
@@ -355,20 +353,19 @@ class AutoscalingMixin(ComputeRepositoryBase):
             updated = await conn.fetchrow(
                 """UPDATE agent_cloudlab_autoscaling_policy SET
                    enabled=$2,min_hosts=$3,max_hosts=$4,connection_id=$5,
-                   ssh_connection_id=$6,configuration=$7::jsonb,
-                   deployment_profiles=$8::text[],sandbox_storage_path=$9,
-                   renewal_policy=$10::jsonb,slot_policy=$11::jsonb,
-                   scale_up_sustain_seconds=$12,scale_down_idle_seconds=$13,
-                   cooldown_seconds=$14,scale_down_enabled=$15,
-                   revision=revision+1,updated_by=$16,updated_at=NOW(),
-                   provider_id=$17
+                   configuration=$6::jsonb,
+                   deployment_profiles=$7::text[],sandbox_storage_path=$8,
+                   renewal_policy=$9::jsonb,slot_policy=$10::jsonb,
+                   scale_up_sustain_seconds=$11,scale_down_idle_seconds=$12,
+                   cooldown_seconds=$13,scale_down_enabled=$14,
+                   revision=revision+1,updated_by=$15,updated_at=NOW(),
+                   provider_id=$16
                    WHERE id AND revision=$1 RETURNING *""",
                 expected_revision,
                 policy["enabled"],
                 policy["min_hosts"],
                 policy["max_hosts"],
                 policy.get("connection_id"),
-                policy.get("ssh_connection_id"),
                 _json(policy.get("configuration", {})),
                 selected,
                 policy.get("sandbox_storage_path"),
@@ -464,10 +461,15 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
             if not policy["enabled"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_DISABLED)
+            # Every server signs in with the one SSH key named in Settings; it
+            # is read under the policy lock a change to it takes.
+            sign_in_key = await conn.fetchval(
+                "SELECT compute_defaults ->> 'ssh_connection_id' FROM agent_runner_policy WHERE id"
+            )
             await self._require_verified_connections(
                 conn,
                 (policy.get("connection_id"), policy.get("provider_id", "cloudlab")),
-                (policy.get("ssh_connection_id"), "existing_ssh"),
+                (sign_in_key, "existing_ssh"),
             )
             await conn.execute(
                 """UPDATE agent_cloudlab_autoscaling_profile_reservations r
@@ -549,7 +551,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
             configuration.update(
                 {
                     "credential_ref": policy["connection_id"],
-                    "ssh_credential_ref": policy["ssh_connection_id"],
+                    "ssh_credential_ref": sign_in_key,
                     "host_key_source": "registration",
                 }
             )
@@ -566,7 +568,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 allocation_id,
                 allocation.get("name") or f"Autoscaled server {allocation_id[:8]}",
                 policy["connection_id"],
-                policy["ssh_connection_id"],
+                sign_in_key,
                 _json(configuration),
                 _json(profile),
                 _json(policy.get("renewal_policy") or {}),

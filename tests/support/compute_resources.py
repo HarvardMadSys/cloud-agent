@@ -119,10 +119,17 @@ async def autoscale_acquisition(
                VALUES ('cancel-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('cancel-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
+        # Autoscaled servers sign in with the one key every server does.
+        await conn.execute(
+            """UPDATE agent_runner_policy SET compute_defaults=
+               jsonb_set(compute_defaults,'{ssh_connection_id}',to_jsonb($1::text))
+               WHERE id""",
+            "cancel-ssh",
+        )
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=0,max_hosts=1,
-                   connection_id='cancel-cloudlab',ssh_connection_id='cancel-ssh',
+                   connection_id='cancel-cloudlab',
                    deployment_profiles=ARRAY['cancel-route']"""
         )
         await conn.execute(

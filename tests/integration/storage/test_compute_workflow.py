@@ -156,10 +156,17 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
                VALUES ('pool-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('pool-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
+        # Autoscaled servers sign in with the one key every server does.
+        await conn.execute(
+            """UPDATE agent_runner_policy SET compute_defaults=
+               jsonb_set(compute_defaults,'{ssh_connection_id}',to_jsonb($1::text))
+               WHERE id""",
+            "pool-ssh",
+        )
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=1,max_hosts=2,
-                   connection_id='pool-cloudlab',ssh_connection_id='pool-ssh',
+                   connection_id='pool-cloudlab',
                    deployment_profiles=ARRAY['route-a','route-b'],renewal_policy=$1::jsonb""",
             json.dumps(policy.model_dump(mode="json")),
         )

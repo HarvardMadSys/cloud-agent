@@ -48,6 +48,8 @@ export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
 /** The Compute tab's sections, as its links and Settings search name them. */
 export const SETUP_SECTION = 'compute-setting-setup';
 export const ACCOUNTS_SECTION = 'compute-setting-accounts';
+/** The one SSH key every server and Server setup's machine sign in with. */
+export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
 /** A provider's saved defaults in the Compute tab, such as CloudLab's. */
 export function providerSettingsSection(providerId: string): string {
   return `compute-setting-${providerId}`;

@@ -532,7 +532,9 @@ class CloudLabAutoscaler:
         # experiment or lease; the adapter derives it when none is given.
         supplied.pop("name", None)
         supplied["credential_ref"] = policy["connection_id"]
-        ssh_connection_id = policy.get("ssh_connection_id")
+        # Every server signs in with the one SSH key named in Settings; the
+        # repository reads it again where it records the server.
+        ssh_connection_id = await self.repository.sign_in_key()
         if ssh_connection_id:
             supplied["ssh_credential_ref"] = ssh_connection_id
             if supplied.get("host_key_source") == "known_hosts":

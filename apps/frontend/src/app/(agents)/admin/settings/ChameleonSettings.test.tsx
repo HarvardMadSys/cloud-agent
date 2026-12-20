@@ -12,9 +12,6 @@ vi.mock('@/lib/api/compute', () => ({
 import { getChameleonDefaults, saveChameleonDefaults } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 
-import { chooseOption } from '@/components/ui/__tests__/select';
-import type { ComputeConnection } from '@/lib/api/compute';
-
 import ChameleonSettings from './ChameleonSettings';
 
 const getDefaults = vi.mocked(getChameleonDefaults);
@@ -28,7 +25,6 @@ const defaults = {
   network: 'sharednet1',
   public_network: 'public',
   ssh_username: 'cc',
-  ssh_connection_id: '',
 };
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
@@ -83,21 +79,6 @@ describe('Chameleon defaults', () => {
     fireEvent.submit(save().closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('from 1 to 72 hours');
     expect(saveDefaults).not.toHaveBeenCalled();
-  });
-
-  it('saves the one saved SSH key new servers sign in with', async () => {
-    saveDefaults.mockImplementation(async (sent) => ({ defaults: sent }));
-    const keys = [{ id: 'node-key', name: 'Node key', provider_id: 'existing_ssh' }];
-    render(<ChameleonSettings sshKeys={keys as ComputeConnection[]} />);
-    await screen.findByDisplayValue('CC-Ubuntu24.04');
-    expect(screen.queryByText('SSH public key')).not.toBeInTheDocument();
-
-    chooseOption(screen.getByLabelText('Chameleon sign-in SSH key'), 'Node key');
-    fireEvent.click(save());
-
-    await waitFor(() =>
-      expect(saveDefaults).toHaveBeenCalledWith({ ...defaults, ssh_connection_id: 'node-key' }),
-    );
   });
 
   it('leaves the upper bound to the control plane until the catalog gives it', async () => {

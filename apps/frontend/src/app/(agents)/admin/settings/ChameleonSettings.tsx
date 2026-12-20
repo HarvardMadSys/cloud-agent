@@ -6,13 +6,11 @@ import {
   getChameleonDefaults,
   saveChameleonDefaults,
   type ChameleonDefaults,
-  type ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
-import SignInKeyField from './SignInKeyField';
 
 /** Where the section is, for links that open Settings → Compute at it. */
 export const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
@@ -46,13 +44,10 @@ export default function ChameleonSettings({
   onAccessDenied,
   onSaved,
   maxDuration,
-  sshKeys = [],
 }: {
   onAccessDenied?: (cause: unknown) => void;
   onSaved?: () => void;
   maxDuration?: number;
-  /** The saved SSH keys, one of which new servers sign in with. */
-  sshKeys?: ComputeConnection[];
 }) {
   const [saved, setSaved] = useState<ChameleonDefaults | null>(null);
   const [draft, setDraft] = useState<ChameleonDefaults | null>(null);
@@ -183,7 +178,6 @@ export default function ChameleonSettings({
               draft={draft}
               nodeTypes={nodeTypes}
               maxDuration={maxDuration}
-              sshKeys={sshKeys}
               onChange={(update) => setDraft((current) => current && { ...current, ...update })}
               onNodeTypes={(value) => {
                 setNodeTypes(value);
@@ -212,14 +206,12 @@ function DefaultsFields({
   draft,
   nodeTypes,
   maxDuration,
-  sshKeys,
   onChange,
   onNodeTypes,
 }: {
   draft: ChameleonDefaults;
   nodeTypes: string;
   maxDuration?: number;
-  sshKeys: ComputeConnection[];
   onChange: (update: Partial<ChameleonDefaults>) => void;
   onNodeTypes: (value: string) => void;
 }) {
@@ -292,7 +284,7 @@ function DefaultsFields({
 
       <SettingsSection
         title="Access"
-        description="The user and the one SSH key the control plane signs in with."
+        description="The user the control plane signs in as, with the SSH key in Settings → Compute."
       >
         <section className="ui-card space-y-4 p-5">
           <label className="block max-w-xl space-y-2 text-sm">
@@ -309,13 +301,6 @@ function DefaultsFields({
             />
             <span className={hintClass}>cc on Chameleon&apos;s own images.</span>
           </label>
-          <SignInKeyField
-            id="chameleon-setting-ssh_connection_id"
-            providerLabel="Chameleon"
-            keys={sshKeys}
-            value={draft.ssh_connection_id}
-            onChange={(next) => onChange({ ssh_connection_id: next })}
-          />
         </section>
       </SettingsSection>
     </>

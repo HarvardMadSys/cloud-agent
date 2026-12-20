@@ -56,12 +56,17 @@ class MemoryRepository:
         self.defaults: dict[str, dict[str, Any]] = {}
         self.yield_on_insert = False
         self.activation_calls = 0
+        #: The one SSH key every machine signs in with.
+        self.key: str | None = "control-key"
 
     async def get_connection(self, connection_id: str) -> dict[str, Any] | None:
         return deepcopy(self.connections.get(connection_id))
 
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         return deepcopy(self.defaults.get(provider_id, {}))
+
+    async def sign_in_key(self) -> str | None:
+        return self.key
 
     async def set_provider_defaults(self, provider_id: str, defaults: dict[str, Any]) -> None:
         # As the store does: Server setup's request only while its key exists.
@@ -225,7 +230,6 @@ def request(**updates: Any) -> AutomaticDeploymentSetup:
         {
             "request_id": "prepare-one",
             "control": {
-                "connection_id": "control-key",
                 "address": "control.example.org",
                 "username": "operator",
             },
@@ -338,9 +342,10 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     assert (await harness.commands().catalog())["deployment_profiles"] == []
     interrupted_status = await harness.commands().automatic_setup_status()
     assert interrupted_status["pending_request_id"] == "prepare-one"
-    assert interrupted_status["defaults"] == request().model_dump(
-        mode="json", exclude={"request_id"}
-    )
+    # The saved request names the one key the machine signed in with.
+    expected = request().model_dump(mode="json", exclude={"request_id"})
+    expected["control"]["connection_id"] = "control-key"
+    assert interrupted_status["defaults"] == expected
     assert "machine_defaults" not in interrupted_status
 
     result = await harness.restart().create(request())
@@ -382,6 +387,18 @@ async def test_responses_expose_only_profile_names_and_credentials_are_encrypted
         assert SANDBOX_MANAGER_TOKEN not in json.dumps(
             {key: value for key, value in row.items() if key != "source_bundle"}
         )
+
+
+@pytest.mark.asyncio
+async def test_setup_signs_in_with_the_one_key_and_asks_for_it_when_none_is_named(
+    harness: Harness,
+) -> None:
+    harness.repository.key = None
+    with pytest.raises(ComputeRefusal) as refused:
+        await harness.commands().create_automatic_setup(request())
+    assert refused.value.code == "ssh_connection_required"
+    assert "Settings → Compute" in str(refused.value)
+    assert harness.repository.profiles == {}
 
 
 @pytest.mark.asyncio

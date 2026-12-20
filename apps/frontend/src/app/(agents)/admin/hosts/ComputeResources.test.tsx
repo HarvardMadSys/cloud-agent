@@ -19,7 +19,7 @@ import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeResources from './ComputeResources';
-import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { chooseOption } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/compute', () => ({
   getComputeProviders: vi.fn(),
@@ -53,6 +53,7 @@ vi.mock('./CloudLabAutoscaling', () => ({
 
 const catalog: ComputeCatalog = {
   secret_store_configured: true,
+  ssh_connection_id: 'ssh-account',
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],
   providers: [
     {
@@ -70,7 +71,6 @@ const catalog: ComputeCatalog = {
       modes: ['provision', 'attach'],
       capabilities: { extend: true, import: true },
       requires_ssh_connection: true,
-      ssh_connection_id: 'ssh-account',
       fields: [
         { key: 'project', label: 'Project', type: 'text', modes: ['provision'], required: true },
         { key: 'profile', label: 'Profile', type: 'text', modes: ['provision'], required: true },
@@ -377,31 +377,20 @@ describe('server acquisition UI', () => {
     },
   );
 
-  it('requires a choice when several keys are saved, then reuses the chosen key', async () => {
+  it('asks for no key when several are saved: the machine signs in with the one Settings names', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
-    renderAdd(vi.fn(), catalog, [
+    renderAdd(vi.fn(), { ...catalog, ssh_connection_id: 'other-key' }, [
       ...connections,
       { ...connections[0], id: 'other-key', name: 'Other key' },
     ]);
     fillSshForm();
-    const picker = screen.getByRole('combobox', { name: 'Use SSH key' });
-    expect(picker).toHaveTextContent('Select…');
-    chooseOption(picker, 'Other key');
     expect(screen.queryByRole('combobox', { name: 'Use SSH key' })).not.toBeInTheDocument();
-    expect(screen.getByText('Other key')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Change SSH key' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Change SSH key' }));
-    const again = screen.getByRole('combobox', { name: 'Use SSH key' });
-    expect(again).toHaveFocus();
-    // Keys are added in Settings, never here.
-    expect(optionNames(again)).toEqual(['Select…', 'Lab key', 'Other key']);
-    chooseOption(again, 'Other key');
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    await waitFor(() =>
-      expect(api.createComputeServer).toHaveBeenCalledWith(
-        expect.objectContaining({ connection_id: 'other-key' }),
-      ),
+    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
+      'Every server signs in with Other key.',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    await waitFor(() => expect(api.createComputeServer).toHaveBeenCalled());
+    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty('connection_id');
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
   });
 
@@ -524,7 +513,7 @@ describe('server acquisition UI', () => {
     expect(screen.queryByText(/No server setup is configured/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
     // Only tracked: no sign-in SSH key is needed, or shown.
-    expect(screen.queryByRole('region', { name: 'CloudLab settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'SSH key' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import resource' })).toBeEnabled();
     expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Import resource' }));
@@ -549,7 +538,7 @@ describe('server acquisition UI', () => {
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('No server setup is configured.');
     expect(screen.queryByRole('button', { name: 'Import resource' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'CloudLab settings' })).toHaveTextContent('Lab key');
+    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mnt/unused-data');
   });
 
@@ -1550,8 +1539,8 @@ describe('resource dashboard', () => {
     fireEvent.change(within(dialog).getByLabelText('Sandbox storage path'), {
       target: { value: '/mnt/user-data' },
     });
-    // The only saved key is the choice; no key is typed here.
-    expect(within(dialog).getByText('Lab key')).toBeVisible();
+    // The one key Settings names; no key is chosen or typed here.
+    expect(within(dialog).getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
     expect(within(dialog).queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
     await within(dialog).findByText('Try again');
@@ -1561,7 +1550,7 @@ describe('resource dashboard', () => {
     expect(vi.mocked(api.createComputeServer).mock.calls[1][0]).toEqual(
       vi.mocked(api.createComputeServer).mock.calls[0][0],
     );
-    expect(vi.mocked(api.createComputeServer).mock.calls[0][0].connection_id).toBe('ssh-account');
+    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty('connection_id');
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
     expect(local).not.toHaveBeenCalled();
     local.mockRestore();

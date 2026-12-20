@@ -9,7 +9,6 @@ from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
-    SIGN_IN_KEY_PROVIDERS,
     ComputeRepositoryBase,
     _json,
     _optional_row,
@@ -257,17 +256,50 @@ class ProfilesMixin(ComputeRepositoryBase):
         value = defaults.get(provider_id)
         return dict(value) if isinstance(value, dict) else {}
 
+    async def sign_in_key(self) -> str | None:
+        """The saved SSH key every server signs in with, if one is named."""
+        async with self._pool.acquire() as conn:
+            named = await conn.fetchval(
+                "SELECT compute_defaults ->> 'ssh_connection_id' FROM agent_runner_policy WHERE id"
+            )
+        return named or None
+
+    async def set_sign_in_key(self, connection_id: str) -> str:
+        """Name the saved SSH key every server signs in with.
+
+        A removal holds the runner policy shared while it checks that nothing
+        names the key, so it either finishes first and this refuses, or sees
+        the key named here and refuses itself.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
+            if not await conn.fetchval(
+                """SELECT 1 FROM agent_compute_connections
+                   WHERE id=$1 AND provider_id='existing_ssh'""",
+                connection_id,
+            ):
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            await conn.execute(
+                """UPDATE agent_runner_policy
+                SET compute_defaults=jsonb_set(
+                        compute_defaults, '{ssh_connection_id}', to_jsonb($1::text)
+                    ),
+                    updated_at=NOW()
+                WHERE id""",
+                connection_id,
+            )
+        return connection_id
+
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:
         """Replace one provider's defaults without disturbing other providers.
 
         Server setup's saved request, which names the control-plane machine's
-        SSH key, and a provider's defaults, which name the SSH key its new
-        servers sign in with, are saved only while that key exists. A removal
-        holds the runner policy shared (through ``lock_compute_entry``) while
-        it checks that nothing names the key, so it either finishes first and
-        this refuses, or sees these defaults. The key is read at the path the
+        SSH key, is saved only while that key exists. A removal holds the
+        runner policy shared (through ``lock_compute_entry``) while it checks
+        that nothing names the key, so it either finishes first and this
+        refuses, or sees these defaults. The key is read at the path the
         removal checks, so no writer can leave the check out.
         """
         async with self._pool.acquire() as conn, conn.transaction():
@@ -293,15 +325,7 @@ class ProfilesMixin(ComputeRepositoryBase):
 
 
 def _named_ssh_key(provider_id: str, defaults: dict[str, Any]) -> str | None:
-    """The SSH key saved defaults name.
-
-    Server setup's request names it at ``request.control.connection_id``; a
-    provider's defaults name the key its new servers sign in with at
-    ``ssh_connection_id``.
-    """
-    if provider_id in SIGN_IN_KEY_PROVIDERS:
-        named = defaults.get("ssh_connection_id")
-        return named if isinstance(named, str) and named else None
+    """The SSH key saved defaults name: Server setup's, at ``request.control.connection_id``."""
     if provider_id != "automatic_setup":
         return None
     request = defaults.get("request")

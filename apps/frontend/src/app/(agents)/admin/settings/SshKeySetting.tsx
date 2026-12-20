@@ -1,0 +1,111 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import { Select } from '@/components/ui/Select';
+import { setComputeSshKey, type ComputeConnection } from '@/lib/api/compute';
+import { getErrorMessage } from '@/lib/utils/errors';
+
+import { primaryClass } from '../hosts/compute-ui';
+import SshKeyFacts from '../hosts/SshKeyFacts';
+
+/**
+ * The one saved SSH key every machine signs in with: CloudLab, Chameleon and
+ * auto-scaled servers, existing SSH servers and this node in Server setup. A
+ * new cloud node is given its public half; an existing machine must hold it
+ * already, so the key's public half is shown to install. Servers already added
+ * keep the key they were added with.
+ */
+export default function SshKeySetting({
+  current,
+  keys,
+  onSaved,
+}: {
+  /** The key named now, from the catalog. */
+  current: string | null;
+  /** The saved SSH keys. */
+  keys: ComputeConnection[];
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState(current ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  // A key named elsewhere, as Server setup names one it adds, replaces the draft.
+  useEffect(() => setDraft(current ?? ''), [current]);
+  const named = keys.some((key) => key.id === draft);
+  const chosen = keys.find((key) => key.id === draft);
+
+  async function save() {
+    if (!draft || busy) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await setComputeSshKey(draft);
+      setSaved(true);
+      onSaved();
+    } catch (reason) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <label className="block max-w-xl space-y-2 text-sm">
+        <span className="font-medium">SSH key</span>
+        <Select
+          id="compute-setting-ssh_connection_id"
+          aria-label="SSH key every server signs in with"
+          className="ui-input min-h-11 w-full"
+          value={draft}
+          onValueChange={(next) => {
+            setDraft(next);
+            setSaved(false);
+          }}
+          options={[
+            {
+              value: '',
+              label: keys.length ? 'Select a saved SSH key' : 'No SSH key is saved yet',
+            },
+            ...(draft && !named ? [{ value: draft, label: 'A key that is no longer saved' }] : []),
+            ...keys.map((key) => ({ value: key.id, label: key.name })),
+          ]}
+        />
+        <span className="block text-xs text-gray-500 dark:text-gray-400">
+          {keys.length
+            ? 'Add or generate keys under Accounts & SSH keys below.'
+            : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}
+        </span>
+      </label>
+      {chosen && <SshKeyFacts connection={chosen} />}
+      {error && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+          Every server now signs in with {chosen?.name ?? 'this key'}.
+        </p>
+      )}
+      <div className="flex items-center justify-end">
+        <button
+          type="submit"
+          className={`${primaryClass} min-h-11 px-5`}
+          disabled={busy || !draft || draft === (current ?? '')}
+        >
+          {busy ? 'Saving…' : 'Save SSH key'}
+        </button>
+      </div>
+    </form>
+  );
+}

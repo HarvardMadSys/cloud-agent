@@ -98,6 +98,8 @@ async def check_api(monkeypatch):
         "status": "unverified",
         "revision": 1,
     }
+    # Every server signs in with the one key named in Settings.
+    repo.key = "machine-key"
     machine = Machine()
     configuration = ComputeConfiguration(observation_seconds=75)
     commands = ComputeCommands(
@@ -119,7 +121,6 @@ async def check_api(monkeypatch):
 def check_body(**over: Any) -> dict[str, Any]:
     return {
         "provider_id": "existing_ssh",
-        "connection_id": "machine-key",
         "configuration": {"address": "machine.example", "port": 2222, "username": "agent"},
         "sandbox_storage_path": "/home/agent/cloud-agent",
         **over,
@@ -154,8 +155,8 @@ async def test_a_machine_without_sudo_or_a_mounted_disk_is_told_both_before_it_i
     }
     assert "sudo" in BOOTSTRAP_REASONS["privileged_deploy"]
     assert "mount point" in BOOTSTRAP_REASONS["data_mount_unavailable"]
-    # The machine is read with the key and host keys of the selected
-    # connection, at the address it would be added with; it is only read.
+    # The machine is read with the one SSH key and its host keys, at the
+    # address it would be added with; it is only read.
     connections = {connection for connection, _ in machine.calls}
     assert [
         (item.address, item.port, item.username, item.credential_ref, item.known_hosts_ref)
@@ -268,15 +269,27 @@ async def test_an_answer_the_check_cannot_read_is_a_reason_not_a_fault(check_api
         (check_body(sandbox_storage_path="/var/lib/docker"), 422),
         (check_body(configuration={"address": "machine.example", "username": "agent;id"}), 422),
         (check_body(configuration={"address": "machine.example", "shell": "x"}), 422),
-        (check_body(connection_id="missing"), 404),
+        (check_body(connection_id="machine-key"), 422),
         (check_body(request_id="check-a"), 422),
     ],
-    ids=["cloudlab", "storage", "username", "unknown-field", "connection", "extra-field"],
+    ids=["cloudlab", "storage", "username", "unknown-field", "named-key", "extra-field"],
 )
 async def test_invalid_input_is_refused_before_the_machine_is_reached(check_api, body, status):
     client, repo, machine = check_api
     response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=body)
     assert response.status_code == status, response.text
+    assert not machine.calls
+    assert_nothing_recorded(repo)
+
+
+@pytest.mark.asyncio
+async def test_a_check_asks_for_the_one_key_when_settings_name_none(check_api):
+    client, repo, machine = check_api
+    repo.key = None
+    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "ssh_connection_required"
+    assert "Settings → Compute" in response.json()["detail"]["message"]
     assert not machine.calls
     assert_nothing_recorded(repo)
 

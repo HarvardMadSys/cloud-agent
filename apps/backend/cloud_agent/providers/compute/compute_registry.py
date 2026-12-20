@@ -139,13 +139,6 @@ class ComputeProviderRegistration:
             "connection_fields": self.connection_fields,
             "secret_label": self.secret_label,
             "requires_ssh_connection": self.ssh_credential_fields is not None,
-            # The SSH key every new server signs in with, from the provider's
-            # saved defaults: Add server shows it and never asks for one.
-            **(
-                {"ssh_connection_id": effective.get("ssh_connection_id") or None}
-                if self.ssh_credential_fields is not None
-                else {}
-            ),
         }
 
     def validate_secret(

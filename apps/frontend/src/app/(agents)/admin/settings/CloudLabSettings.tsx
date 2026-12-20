@@ -8,14 +8,12 @@ import {
   getCloudLabDefaults,
   saveCloudLabDefaults,
   type CloudLabDefaults,
-  type ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
-import SignInKeyField from './SignInKeyField';
 
 function AccessDenied() {
   return (
@@ -34,15 +32,9 @@ interface CloudLabSettingsProps {
   onAccessDenied?: (cause: unknown) => void;
   /** After a save, so forms that start from these defaults can read them again. */
   onSaved?: () => void;
-  /** The saved SSH keys, one of which new servers sign in with. */
-  sshKeys?: ComputeConnection[];
 }
 
-export default function CloudLabSettings({
-  onAccessDenied,
-  onSaved,
-  sshKeys = [],
-}: CloudLabSettingsProps) {
+export default function CloudLabSettings({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return <AccessDenied />;
@@ -52,12 +44,11 @@ export default function CloudLabSettings({
       key={state.user?.id ?? 'admin'}
       onAccessDenied={onAccessDenied}
       onSaved={onSaved}
-      sshKeys={sshKeys}
     />
   );
 }
 
-function CloudLabSettingsForm({ onAccessDenied, onSaved, sshKeys = [] }: CloudLabSettingsProps) {
+function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
   const [saved, setSaved] = useState<CloudLabDefaults | null>(null);
   const [draft, setDraft] = useState<CloudLabDefaults | null>(null);
   const [nodeTypes, setNodeTypes] = useState('');
@@ -146,8 +137,8 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved, sshKeys = [] }: CloudLa
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">CloudLab defaults</h2>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
           Set up CloudLab once for every new CloudLab server: its project, template, node types and
-          SSH access. Add server uses these and does not ask for them again; only the initial
-          duration can change per server.
+          SSH user. Add server uses these and does not ask for them again; only the initial duration
+          can change per server.
         </p>
       </div>
       {error && (
@@ -247,7 +238,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved, sshKeys = [] }: CloudLa
 
             <SettingsSection
               title="Machine template and access"
-              description="Customize the machine template and SSH access used for new servers."
+              description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
             >
               <section className="ui-card space-y-4 p-5">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -308,13 +299,6 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved, sshKeys = [] }: CloudLa
                     onChange={(event) => updateDraft({ ssh_username: event.target.value })}
                   />
                 </label>
-                <SignInKeyField
-                  id="cloudlab-setting-ssh_connection_id"
-                  providerLabel="CloudLab"
-                  keys={sshKeys}
-                  value={draft.ssh_connection_id}
-                  onChange={(next) => updateDraft({ ssh_connection_id: next })}
-                />
               </section>
             </SettingsSection>
 

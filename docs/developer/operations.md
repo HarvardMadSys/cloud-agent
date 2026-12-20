@@ -149,8 +149,9 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. In **Admin → Settings → Compute**, configure **Server setup** and add the
-   SSH key or cloud account the first server uses. Then, on **Admin →
+3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
+   the SSH key every server signs in with, and add the cloud account the first
+   cloud server uses. Then, on **Admin →
    Servers**, add the server with **Add server**, which writes the host's
    configuration ([Compute resources](operations-compute.md)).
 4. Run the usual deployment command.

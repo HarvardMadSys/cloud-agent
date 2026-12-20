@@ -1,10 +1,9 @@
 'use client';
 
-import { Select } from '@/components/ui/Select';
 import type { ComputeProvider } from '@/lib/api/compute';
 
 import { inputClass } from './compute-ui';
-import { CredentialFields, initialCredential, NEW_CREDENTIAL } from './ComputeCredentials';
+import { CredentialFields, initialCredential, SSH_KEY_SECTION } from './ComputeCredentials';
 
 /** The name a key added in Server setup is saved under. */
 export const NEW_KEY_NAME = 'Control-plane key';
@@ -19,8 +18,8 @@ type ControlMachine = { connection_id: string; address: string; port: string; us
 export default function ThisNodeFields({
   control,
   onChange,
-  choice,
-  keyOptions,
+  keyName,
+  addingKey,
   keyWarning,
   sshProvider,
   newKey,
@@ -29,8 +28,10 @@ export default function ThisNodeFields({
 }: {
   control: ControlMachine;
   onChange: (control: ControlMachine) => void;
-  choice: string;
-  keyOptions: { value: string; label: string }[];
+  /** The one SSH key every machine signs in with, if one is named. */
+  keyName: string | null;
+  /** None is named: the form adds one, which becomes it. */
+  addingKey: boolean;
   keyWarning: string | null;
   sshProvider?: ComputeProvider;
   newKey: ReturnType<typeof initialCredential>;
@@ -69,21 +70,20 @@ export default function ThisNodeFields({
             onChange={(event) => onChange({ ...control, username: event.target.value })}
           />
         </label>
-        <label className="block text-sm">
+        <div className="block text-sm">
           <span className="mb-1 block font-medium">SSH key</span>
-          <Select
-            className={inputClass}
-            required
-            value={choice}
-            onValueChange={(next) => onChange({ ...control, connection_id: next })}
-            options={[
-              { value: '', label: 'Select the SSH key that signs in to this node' },
-              ...keyOptions,
-            ]}
-          />
-        </label>
+          <p className="flex min-h-11 items-center">
+            {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Every server signs in with this key.{' '}
+            <a className="underline underline-offset-2" href={`#${SSH_KEY_SECTION}`}>
+              Change it under SSH key
+            </a>
+          </p>
+        </div>
       </div>
-      {choice === NEW_CREDENTIAL && sshProvider && (
+      {addingKey && sshProvider && (
         <CredentialFields
           provider={sshProvider}
           value={newKey}

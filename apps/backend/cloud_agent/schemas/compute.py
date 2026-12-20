@@ -69,9 +69,6 @@ class CloudLabDefaults(ComputeRequest):
     profile_project: str = Field(default="", max_length=128)
     profile_name: str = Field(default="", max_length=128)
     ssh_username: str = Field(default="", max_length=64, pattern=r"^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$")
-    #: The saved SSH key the control plane signs in to every new server with.
-    #: Its public half is the key CloudLab installs for the SSH user.
-    ssh_connection_id: str = Field(default="", max_length=128)
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
         default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES),
         max_length=MAX_CLOUDLAB_NODE_TYPES,
@@ -109,9 +106,6 @@ class ChameleonDefaults(ComputeRequest):
     ssh_username: str = Field(
         default=DEFAULT_CHAMELEON_SSH_USER, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
     )
-    #: The saved SSH key the control plane signs in to every new server with;
-    #: cloud-init installs its public half for the SSH user.
-    ssh_connection_id: str = Field(default="", max_length=128)
 
     @field_validator("node_types")
     @classmethod
@@ -193,7 +187,6 @@ class CloudLabAutoscalingPolicy(ComputeRequest):
     min_hosts: int = Field(default=0, ge=0, le=8)
     max_hosts: int = Field(default=0, ge=0, le=8)
     connection_id: str | None = Field(default=None, min_length=1, max_length=128)
-    ssh_connection_id: str | None = Field(default=None, min_length=1, max_length=128)
     configuration: dict[str, Any] = Field(default_factory=dict)
     deployment_profiles: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]] = Field(
         default_factory=list, max_length=8
@@ -225,12 +218,8 @@ class CloudLabAutoscalingPolicy(ComputeRequest):
             raise ValueError("automatic node rotation is not supported by autoscaling v1")
         if self.max_hosts > len(self.deployment_profiles):
             raise ValueError("maximum hosts exceeds reserved deployment profiles")
-        if self.enabled and (
-            self.max_hosts < 1 or self.connection_id is None or self.ssh_connection_id is None
-        ):
-            raise ValueError(
-                "enabled autoscaling requires capacity and provider and SSH connections"
-            )
+        if self.enabled and (self.max_hosts < 1 or self.connection_id is None):
+            raise ValueError("enabled autoscaling requires capacity and a provider account")
         return self
 
 
@@ -293,10 +282,19 @@ class AddDeploymentProfile(ComputeRequest):
         return payload
 
 
-class SetupMachine(ComputeRequest):
-    """A stable infrastructure machine reached through an existing verified key."""
+class SignInKey(ComputeRequest):
+    """The one saved SSH key every server and Server setup's machine sign in with."""
 
-    connection_id: str = Field(min_length=1, max_length=128)
+    ssh_connection_id: str = Field(min_length=1, max_length=128)
+
+
+class SetupMachine(ComputeRequest):
+    """A stable infrastructure machine reached through an existing verified key.
+
+    Left out, the key is the one every server signs in with (Settings → Compute).
+    """
+
+    connection_id: str | None = Field(default=None, min_length=1, max_length=128)
     address: str = Field(min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.:-]*$")
     port: int = Field(default=22, ge=1, le=65535)
     username: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
@@ -366,14 +364,18 @@ class AutomaticDeploymentSetup(ComputeRequest):
 
 
 class AddServerRequest(ComputeRequest):
-    """Acquire or attach a resource and deploy a configured Host profile."""
+    """Acquire or attach a resource and deploy a configured Host profile.
+
+    ``connection_id`` names a CloudLab or Chameleon account. Every server,
+    an existing SSH one included, signs in with the one SSH key named in
+    Settings → Compute, so no request names a key.
+    """
 
     request_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
     provider_id: Literal["existing_ssh", "cloudlab", "chameleon"]
     mode: Literal["attach", "provision"]
-    connection_id: str = Field(min_length=1, max_length=128)
-    ssh_connection_id: str | None = Field(default=None, min_length=1, max_length=128)
+    connection_id: str | None = Field(default=None, min_length=1, max_length=128)
     configuration: dict[str, Any] = Field(default_factory=dict)
     deployment_profile: str | None = Field(default=None, min_length=1, max_length=120)
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
@@ -385,16 +387,25 @@ class AddServerRequest(ComputeRequest):
         """An omitted value preserves the selected deployment profile's storage."""
         return None if value is None else validate_sandbox_storage_path(value)
 
+    @model_validator(mode="after")
+    def validate_account(self) -> Self:
+        """A cloud server names its account; an existing SSH one names nothing."""
+        if self.provider_id == "existing_ssh" and self.connection_id is not None:
+            raise ValueError("existing SSH servers sign in with the SSH key in Settings")
+        if self.provider_id != "existing_ssh" and self.connection_id is None:
+            raise ValueError("choose the provider account")
+        return self
+
 
 class CheckServerRequest(ComputeRequest):
     """Check an existing SSH machine against server setup before it is added.
 
     The fields are those of the server it would add. Only a machine that
-    exists before it is added can be checked: CloudLab's nodes do not.
+    exists before it is added can be checked: CloudLab's nodes do not. It
+    signs in with the one SSH key named in Settings → Compute.
     """
 
     provider_id: Literal["existing_ssh"]
-    connection_id: str = Field(min_length=1, max_length=128)
     configuration: dict[str, Any] = Field(default_factory=dict)
     deployment_profile: str | None = Field(default=None, min_length=1, max_length=120)
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)

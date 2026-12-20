@@ -26,11 +26,11 @@
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1613 }] }
+      "rules": { "max-lines": ["error", { "max": 1612 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1686 }] }
+      "rules": { "max-lines": ["error", { "max": 1675 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],

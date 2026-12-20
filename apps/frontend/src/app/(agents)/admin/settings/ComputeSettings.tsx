@@ -19,7 +19,8 @@ import SavedConnections from '../hosts/SavedConnections';
 import { ErrorNotice } from '../hosts/compute-ui';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
-import { ACCOUNTS_SECTION, SETUP_SECTION } from '../hosts/ComputeCredentials';
+import SshKeySetting from './SshKeySetting';
+import { ACCOUNTS_SECTION, SETUP_SECTION, SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 
 interface ServerSetupData {
   catalog: ComputeCatalog | null;
@@ -96,10 +97,11 @@ function Section({
 }
 
 /**
- * Settings' Compute tab: everything servers need, set up in one place. Server
- * setup, the cloud accounts and SSH keys, the compute services, CloudLab's and
- * Chameleon's defaults and auto-scaling are all here; Admin → Servers adds
- * servers from them and never sets them up itself.
+ * Settings' Compute tab: everything servers need, set up in one place. The one
+ * SSH key every machine signs in with, Server setup, the cloud accounts and SSH
+ * keys, the compute services, CloudLab's and Chameleon's defaults and
+ * auto-scaling are all here; Admin → Servers adds servers from them and never
+ * sets them up itself.
  */
 export default function ComputeSettings({
   selected,
@@ -145,6 +147,21 @@ export default function ComputeSettings({
         <>
           <ErrorNotice error={error} />
           <Section
+            id={SSH_KEY_SECTION}
+            title="SSH key"
+            description="The one key every server and this node sign in with: CloudLab, Chameleon and auto-scaled servers, existing SSH servers and Server setup. Servers already added keep their key."
+          >
+            {catalog ? (
+              <SshKeySetting
+                current={catalog.ssh_connection_id ?? null}
+                keys={sshKeys}
+                onSaved={accountsChanged}
+              />
+            ) : (
+              <p className="text-sm text-gray-500 dark:text-gray-400">Loading SSH keys…</p>
+            )}
+          </Section>
+          <Section
             id={SETUP_SECTION}
             title="Server setup"
             description="How servers connect to this node: its SSH account, the sandbox network and the tunnels. Required before any server can run sandboxes."
@@ -187,15 +204,10 @@ export default function ComputeSettings({
       {hosted}
       {visited && (
         <>
-          <CloudLabSettings
-            onAccessDenied={onAccessDenied}
-            onSaved={() => void reload()}
-            sshKeys={sshKeys}
-          />
+          <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
           <ChameleonSettings
             onAccessDenied={onAccessDenied}
             onSaved={() => void reload()}
-            sshKeys={sshKeys}
             maxDuration={
               catalog?.providers
                 .find((provider) => provider.id === 'chameleon')
@@ -206,7 +218,7 @@ export default function ComputeSettings({
             <Section
               id="compute-setting-autoscaling"
               title="Auto-scaling"
-              description="Grow and shrink a pool of cloud servers with demand, using a verified account and SSH key from Accounts & SSH keys."
+              description="Grow and shrink a pool of cloud servers with demand, using a verified account from Accounts & SSH keys and the SSH key above."
             >
               <CloudLabAutoscaling
                 catalog={catalog}
