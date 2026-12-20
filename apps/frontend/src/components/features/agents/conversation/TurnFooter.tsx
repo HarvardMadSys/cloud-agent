@@ -543,8 +543,9 @@ const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:t
 
 /**
  * How the footer is drawn: a box of its own once the attempt has settled, and
- * a line of the turn's action row while it runs, which says so first and
- * boxes only the details it opens.
+ * a line of the turn's action row while it runs, which boxes only the details
+ * it opens. A running line says so first, unless the transcript above already
+ * ends with the line that says what the agent is doing (`live`).
  */
 const FRAMES = {
   settled: {
@@ -561,7 +562,16 @@ const FRAMES = {
     toggle: '',
     details: `mt-1 ${BOX}`,
   },
+  live: {
+    section: 'text-[12px]',
+    header: `min-h-8 ${HEADER}`,
+    lead: null,
+    toggle: '',
+    details: `mt-1 ${BOX}`,
+  },
 };
+
+export type TurnFooterVariant = keyof typeof FRAMES;
 
 export function TurnFooter({
   job,
@@ -575,9 +585,10 @@ export function TurnFooter({
    * `inProgress` while the shown attempt is the one still running. The footer
    * is then a line in the turn's action row (`TurnActionRow`) that says so,
    * whether or not it has counted anything yet, rather than a box around the
-   * count.
+   * count. `live` is that line without saying so, while the transcript's
+   * status line (`LiveAgentStatus`) says what the agent is doing.
    */
-  variant?: keyof typeof FRAMES;
+  variant?: TurnFooterVariant;
   /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
   disclosure?: FooterDisclosure;
 }) {

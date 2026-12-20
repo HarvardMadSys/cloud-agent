@@ -92,6 +92,10 @@ export const conversationActivityEn = {
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',
   'liveStatus.runningTool': 'Running tool call',
+  // Before the command or call that runs, such as "Running npm test".
+  'liveStatus.running': 'Running',
+  // The last lines a running command printed, under the status.
+  'liveStatus.output': 'Latest output',
   'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
 

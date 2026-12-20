@@ -604,9 +604,8 @@ describe('Side Chat', () => {
       handler.onEvent(toolCall);
     });
     await flushStream();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Running tool call',
-    );
+    // The status names the command the call runs.
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Running pwd');
 
     const toolResult: AgentThreadEventApi = {
       ...started,

@@ -56,9 +56,9 @@ function CallResult({ event }: { event: ToolUseEvent }) {
   if (event.output === undefined) {
     return (
       <p className={`${RESULT_GUTTER} text-xs text-muted`}>
-        {event.resultState && event.resultState !== 'waiting'
-          ? toolResultLabel(event, t)
-          : t('transcript.waitingResult')}
+        {event.resultState === 'waiting'
+          ? t('transcript.waitingResult')
+          : toolResultLabel(event, t)}
       </p>
     );
   }

@@ -257,6 +257,17 @@ function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'th
   };
 }
 
+/** What the live attempt is doing, as the job's fields. */
+function liveFields(
+  status: TurnLog['liveStatus'],
+): Pick<AgentJob, 'liveNote' | 'liveNoteStartedAt' | 'liveTool'> {
+  return {
+    liveNote: status?.note,
+    liveNoteStartedAt: status?.startedAt,
+    ...(status?.tool ? { liveTool: status.tool } : {}),
+  };
+}
+
 export function toDisplayJob(job: AgentJobApi, options: AdaptOptions = {}): AgentJob {
   return adaptJob(job, options);
 }
@@ -278,7 +289,6 @@ function adaptJob(
   const historyLoading = options.historyLoading === true;
   const log = projectLog(job, events);
   const renderedEvents = transcriptRows(log.rows, ownStoredMessages, historyLoading);
-  const liveStatus = log.liveStatus;
 
   const { attempts, currentAttemptIndex, telemetryAttemptIndex } = projectAttempts(job, log);
 
@@ -347,8 +357,7 @@ function adaptJob(
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
     telemetryAttemptNo: telemetryAttemptIndex >= 0 ? telemetryAttemptIndex + 1 : undefined,
     events: renderedEvents,
-    liveNote: liveStatus?.note,
-    liveNoteStartedAt: liveStatus?.startedAt,
+    ...liveFields(log.liveStatus),
     ...workspaceGitProjection(parsed.files, options),
     workspaceDiffAvailable: typeof options.patch === 'string',
     diffFileDetails: parsed.details,

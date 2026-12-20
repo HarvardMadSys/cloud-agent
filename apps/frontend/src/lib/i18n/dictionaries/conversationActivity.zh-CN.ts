@@ -83,6 +83,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'liveStatus.region': 'Agent 状态',
   'liveStatus.elapsed': '当前活动已用时间',
   'liveStatus.runningTool': '正在运行工具调用',
+  'liveStatus.running': '正在运行',
+  'liveStatus.output': '最新输出',
   'liveStatus.waiting': '正在思考…',
   'liveStatus.receiving': '正在接收 LLM 响应',
 

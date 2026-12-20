@@ -1,13 +1,31 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import { toDisplayEvent } from '../adapt/events';
+import type { AgentEvent } from '../types';
 import { projectProtocolEvents, rawNotification, record } from './trajectoryProtocol';
 
 /** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
 export type LiveNote = 'Running tool call' | 'Waiting for LLM response' | 'Receiving LLM response';
 
+/** How much of a running call's output is kept: more than the few lines shown. */
+const OUTPUT_TAIL_CHARS = 2000;
+
+/** The call a running status names. */
+export interface LiveTool {
+  /** The call as its transcript row reads it; `at` is when it was recorded as started. */
+  call: Extract<AgentEvent, { kind: 'tool_use' }>;
+  /**
+   * The end of what the call has printed so far. Only a runtime that reports
+   * output while a call runs gives one: Codex, for its commands.
+   */
+  output?: string;
+}
+
 export interface AgentLiveStatus {
   note: LiveNote;
   /** Recorded boundary that began the current visible activity, when known. */
   startedAt?: string;
+  /** While a call runs, the most recently started one still running. */
+  tool?: LiveTool;
 }
 
 type LiveJob = Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>;
@@ -27,7 +45,7 @@ interface LiveStatusReader {
 export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
   if (job.state !== 'running' || job.current_attempt_id == null) return null;
   const attemptId = job.current_attempt_id;
-  const pendingTools = new Set<string>();
+  const pendingTools: PendingTools = new Map();
   const activity: Activity = { response: undefined, settled: false };
   let status: AgentLiveStatus | undefined;
   return {
@@ -55,9 +73,31 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
             : undefined;
         status = note ? { note, ...(startedAt ? { startedAt } : {}) } : undefined;
       }
+      // The call named is the newest still running; a new status only when it
+      // or its output changed, so an unchanged one keeps its identity.
+      const tool = [...pendingTools.values()].at(-1);
+      if (status && tool !== status.tool) {
+        const { note: current, startedAt } = status;
+        status = { note: current, ...(startedAt ? { startedAt } : {}), ...(tool ? { tool } : {}) };
+      }
     },
     status: () => status,
   };
+}
+
+/** The calls still running, by call identity, in the order they started. */
+type PendingTools = Map<string, LiveTool>;
+
+/** A call as its transcript row reads it. */
+function callRow(event: AgentJobEventApi): LiveTool['call'] {
+  const row = toDisplayEvent(event);
+  return row?.kind === 'tool_use' ? row : { kind: 'tool_use', tool: '', detail: '' };
+}
+
+/** A running call's output with `text` appended, keeping only its end. */
+function withOutput(tool: LiveTool, text: string): LiveTool {
+  const output = `${tool.output ?? ''}${text}`;
+  return { ...tool, output: output.slice(-OUTPUT_TAIL_CHARS) };
 }
 
 interface Activity {
@@ -72,24 +112,44 @@ const SETTLING_PHASES = [
   'shared_workspace_settled',
 ];
 
-function readActivity(event: AgentJobEventApi, pendingTools: Set<string>, activity: Activity) {
+/** A call's record: it starts running, or it was recorded already finished. */
+function readCall(
+  event: AgentJobEventApi,
+  payload: Record<string, unknown>,
+  pendingTools: PendingTools,
+) {
+  const key =
+    typeof payload.id === 'string' && payload.id ? `id:${payload.id}` : `event:${event.id}`;
+  // Some runtimes record the finished call with its result inline.
+  const finished =
+    typeof payload.exit_code === 'number' ||
+    ['completed', 'failed', 'cancelled'].includes(String(payload.native_tool_status)) ||
+    ['completed', 'failed', 'error', 'success', 'succeeded'].includes(String(payload.status));
+  if (finished) pendingTools.delete(key);
+  // A call recorded again keeps the start it was first recorded with.
+  else if (!pendingTools.has(key)) pendingTools.set(key, { call: callRow(event) });
+}
+
+/** What a running command printed so far (`trajectoryProtocol`), added to its call. */
+function readOutput(payload: Record<string, unknown>, pendingTools: PendingTools) {
+  const key = `id:${String(payload.tool_use_id)}`;
+  const tool = pendingTools.get(key);
+  if (tool && typeof payload.text === 'string')
+    pendingTools.set(key, withOutput(tool, payload.text));
+}
+
+function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activity: Activity) {
   const payload = record(event.payload);
   if (event.event_type === 'tool_use') {
-    const key =
-      typeof payload.id === 'string' && payload.id ? `id:${payload.id}` : `event:${event.id}`;
-    // Some runtimes record the finished call with its result inline.
-    const finished =
-      typeof payload.exit_code === 'number' ||
-      ['completed', 'failed', 'cancelled'].includes(String(payload.native_tool_status)) ||
-      ['completed', 'failed', 'error', 'success', 'succeeded'].includes(String(payload.status));
-    if (finished) pendingTools.delete(key);
-    else pendingTools.add(key);
+    readCall(event, payload, pendingTools);
     activity.response = 'waiting';
   } else if (event.event_type === 'tool_result') {
     if (typeof payload.tool_use_id === 'string' && payload.tool_use_id) {
       pendingTools.delete(`id:${payload.tool_use_id}`);
     }
     activity.response = 'waiting';
+  } else if (event.event_type === 'tool_output') {
+    readOutput(payload, pendingTools);
   } else if (event.event_type === 'message') {
     activity.response = ['started', 'delta', 'snapshot', 'reset'].includes(
       String(payload.stream_state),
@@ -106,7 +166,7 @@ function readActivity(event: AgentJobEventApi, pendingTools: Set<string>, activi
 function readBoundary(
   event: AgentJobEventApi,
   payload: Record<string, unknown>,
-  pendingTools: Set<string>,
+  pendingTools: PendingTools,
   activity: Activity,
 ) {
   if (event.event_type === 'lifecycle') {

@@ -125,15 +125,17 @@ const StoredTurn = memo(StoredTurnView);
 /**
  * How the newest turn ends: its measurements, the results it recorded, its
  * card and the footer every turn has. While the shown attempt runs, its
- * measurements say so in the footer, where its actions will be; once it
- * settles they sit above its results. A queued turn already says it is
- * waiting to start. What the reader opened in the measurements is kept here,
- * so it stays open when they move.
+ * measurements are a line of the footer, where its actions will be, which
+ * says the turn is in progress unless the transcript's status line above it
+ * does; once it settles they sit above its results. A queued turn already
+ * says it is waiting to start. What the reader opened in the measurements is
+ * kept here, so it stays open when they move.
  */
 function CurrentTurnEnd({
   job,
   attemptNo,
   selectedAttemptIsCurrent,
+  statusShown,
   outputs,
   onOpenFile,
   events,
@@ -142,6 +144,8 @@ function CurrentTurnEnd({
 }: Omit<ComponentProps<typeof OutcomeCard>, 'status'> & {
   attemptNo: number;
   selectedAttemptIsCurrent: boolean;
+  /** The transcript may end with the line that says what the agent is doing, when it has a note. */
+  statusShown: boolean;
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The turn's events, for the commands it left in the background. */
@@ -154,7 +158,7 @@ function CurrentTurnEnd({
     <AttemptTurnFooter
       job={job}
       attemptNo={attemptNo}
-      inProgress={inProgress}
+      variant={inProgress ? (statusShown && job.liveNote ? 'live' : 'inProgress') : 'settled'}
       disclosure={disclosure}
     />
   );
@@ -175,6 +179,22 @@ function CurrentTurnEnd({
       <OutcomeCard job={job} {...outcome} status={inProgress ? measurements : undefined} />
     </>
   );
+}
+
+/**
+ * Where the current turn's usage line goes. Once the turn has settled it sits
+ * under the turn's last reply. While the turn runs its counts arrive and change
+ * as the reader follows the turn's end, so they sit below the turn instead:
+ * under a reply they moved the rows added after it, such as a call's toggle the
+ * reader was about to click. A turn with no reply also has it below.
+ */
+function placeUsage(
+  usageFooter: ReactNode,
+  live: boolean,
+  hasReply: boolean,
+): { underReply?: ReactNode; belowTurn?: ReactNode } {
+  if (!usageFooter) return {};
+  return live || !hasReply ? { belowTurn: usageFooter } : { underReply: usageFooter };
 }
 
 /** Renders conversation turns; navigation and mutations remain with the page. */
@@ -283,6 +303,12 @@ export function JobTranscript({
     -1,
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
+  const statusShown = showsLiveStatus(live, visibleEvents, presentation);
+  const usage = placeUsage(
+    usageFooter,
+    live,
+    lastVisibleMessageIndex >= 0 || currentReplyId !== undefined,
+  );
   return (
     <div className="flex-1">
       {historyTurns.map((turn, index) => {
@@ -325,7 +351,7 @@ export function JobTranscript({
               blockKey={messageBlockKey(message.jobId, message.id)}
               footer={
                 lastVisibleMessageIndex < 0 && message.id === currentReplyId
-                  ? usageFooter
+                  ? usage.underReply
                   : undefined
               }
               busy={forking}
@@ -426,7 +452,7 @@ export function JobTranscript({
                 blockKey={blockKey}
                 busy={forking}
                 firstRun={firstRun}
-                footer={index === lastVisibleMessageIndex ? usageFooter : undefined}
+                footer={index === lastVisibleMessageIndex ? usage.underReply : undefined}
                 onFork={
                   event.kind === 'message' &&
                   index === lastVisibleMessageIndex &&
@@ -440,11 +466,7 @@ export function JobTranscript({
             )}
           />
           {/* What the agent is doing now, where its next output will appear. */}
-          <LiveAgentStatus
-            job={job}
-            inline
-            hidden={!showsLiveStatus(live, visibleEvents, presentation)}
-          />
+          <LiveAgentStatus job={job} inline hidden={!statusShown} />
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
@@ -457,6 +479,7 @@ export function JobTranscript({
           job={job}
           attemptNo={attemptNo}
           selectedAttemptIsCurrent={selectedAttemptIsCurrent}
+          statusShown={statusShown}
           outputs={recordedOutputs.get(job.id)}
           onOpenFile={openRecordedFile}
           events={currentTurn.events}
@@ -471,9 +494,7 @@ export function JobTranscript({
           // looking at, which is this one.
           onOpenRun={() => openRun(job.id, job.turnNo)}
         />
-        {usageFooter && lastVisibleMessageIndex < 0 && currentReplyId === undefined ? (
-          <div className="mt-2">{usageFooter}</div>
-        ) : null}
+        {usage.belowTurn ? <div className="mt-2">{usage.belowTurn}</div> : null}
       </section>
     </div>
   );

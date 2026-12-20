@@ -199,6 +199,19 @@ way. Each move replaces the browser history entry, so Back leaves the
 conversation, and a reload opens the newest turn with the footer's counts and
 **Changes** read for it.
 
+### The header's controls
+
+The view tabs, **Activity**, **Changes**, **Stop** and the workspace toggle
+share one row, and the header keeps its height when **Changes** and **Stop**
+appear. The header is a size container (`conversation-header` in
+`globals.css`), so the sidebar and the workspace pane narrow it too. From
+900px it puts the title beside the controls on one line, and the repository
+name shortens before the title does. Below 42rem **Activity** shows only its
+icon, with its label as its accessible name and tooltip, and **Stop** drops
+its Esc hint, which its tooltip still gives. Where even those controls do not
+fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
+controls still wrap onto a second row.
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
@@ -295,11 +308,18 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   failed tool calls ("1 tool call failed") and the
   `shared_tool_errors_observed` milestone. A failed call stays visible on its
   own chip. When an error result also has other reasons, Chat shows those.
-- While the selected attempt runs, the line that says what the agent is doing
-  (**Thinking…**, **Running tool call**, **Receiving LLM response**) is the
-  last line of the Chat transcript. Trajectory and Context show it above the
-  composer, and Side chat after its turns. It hides while a retry row is the
-  last row, since that row says what is happening.
+- While the selected attempt runs, one line says what the agent is doing, and
+  it is the last line of the Chat transcript. While a tool call runs, the line
+  names it: a command by its text (**Running** `npm test`), another call by
+  its summary. Otherwise it reads **Thinking…** or **Receiving LLM response**.
+  Its timer counts from the recorded start of the named call, or of the
+  thinking or receiving phase. While a Codex command runs, the line shows the
+  last three lines of the command's output in a box of fixed height, from the
+  `item/commandExecution/outputDelta` notifications. No other agent sends a
+  call's output before the call ends. The words are a polite live region; the
+  timer and the output are not announced. Trajectory and Context show the line
+  above the composer, and Side chat after its turns. It hides while a retry
+  row is the last row, since that row says what is happening.
 
 ### To-dos and subagents
 
@@ -386,9 +406,15 @@ PR and merge**. **View execution** is always at the right. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
 the row and holds no actions except the sign-in a failed turn offers.
 
-While the shown attempt runs, the row starts with **In progress** and the
-turn's tool-call count, which opens the calls' measurements. Once the attempt
-settles, the measurements move to their own box above the turn's results.
+While the shown attempt runs, the row starts with the turn's tool-call count,
+which opens the calls' measurements. The status line above the row says what
+runs, so the row says **In progress** only while that line is hidden. Once the
+attempt settles, the measurements move to their own box above the turn's
+results.
+
+The turn's token counts sit below the row while the turn runs, so counts that
+arrive mid-run add nothing above its calls. Once the turn settles, they move
+under its newest reply.
 
 The Git view and the download read the conversation's workspace as it is now.
 An earlier turn keeps both once a newer turn starts, and a note under them

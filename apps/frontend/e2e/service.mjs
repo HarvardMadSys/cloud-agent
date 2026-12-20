@@ -60,15 +60,42 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString() || '{}');
 }
 
+/** A job's usage as `GET …/usage` returns it, with these runtime counts. */
+function usage(counts = {}) {
+  return {
+    runtime: {
+      source: 'runtime',
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+      cache_write_tokens: null,
+      reasoning_tokens: null,
+      normalized_input_tokens: null,
+      ...counts,
+    },
+    external_provider: true,
+    version: null,
+  };
+}
+/** An SSE frame, as the control plane writes one. */
+function frame(event, data, id) {
+  return `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 export function createFixture() {
   let state;
   const held = new Map();
   const streams = new Set();
+  // The open owner change streams, and each job's open event streams.
+  const changeStreams = new Set();
+  const jobStreams = new Map();
   function close() {
     for (const { res } of held.values()) res.destroy();
     held.clear();
     for (const res of streams) res.end();
     streams.clear();
+    changeStreams.clear();
+    jobStreams.clear();
   }
   function reset() {
     close();
@@ -90,6 +117,9 @@ export function createFixture() {
       delayFork: false,
       // Each job's stored events, as `/thread/events` serves them; a spec sets them.
       threadEvents: {},
+      // Each job's workspace changes and runtime token counts; a spec sets them.
+      changes: {},
+      usage: {},
       unknown: [],
     };
   }
@@ -102,11 +132,19 @@ export function createFixture() {
     setup_script: '',
     start_script: '',
   };
-  function stream(req, res, content = ': connected\n\n') {
+  function stream(req, res, content = ': connected\n\n', group) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     res.write(content);
     streams.add(res);
-    req.on('close', () => streams.delete(res));
+    group?.add(res);
+    req.on('close', () => {
+      streams.delete(res);
+      group?.delete(res);
+    });
+  }
+  function jobStream(id) {
+    if (!jobStreams.has(id)) jobStreams.set(id, new Set());
+    return jobStreams.get(id);
   }
   async function handle(req, res) {
     const url = new URL(req.url, 'http://fixture.invalid');
@@ -121,8 +159,26 @@ export function createFixture() {
       return true;
     }
     if (path === '/__fixture/config') {
-      Object.assign(state, await body(req));
+      // `jobs` changes the named jobs' fields, such as a state of `running`.
+      const { jobs = {}, ...settings } = await body(req);
+      Object.assign(state, settings);
+      for (const [id, fields] of Object.entries(jobs)) Object.assign(state.jobs.get(id), fields);
       json(res, {});
+      return true;
+    }
+    // Later records: a job's events on its open streams (and stored for a
+    // reload), and its usage on the owner's change streams.
+    if (path === '/__fixture/emit') {
+      const { job: id, events = [], usage: counts } = await body(req);
+      state.threadEvents[id] = [...(state.threadEvents[id] ?? []), ...events];
+      for (const res of jobStream(id)) {
+        for (const event of events) res.write(frame(event.event_type, event, event.id));
+      }
+      if (counts) {
+        state.usage[id] = counts;
+        for (const res of changeStreams) res.write(frame('usage', { id, usage: usage(counts) }));
+      }
+      json(res, { streams: jobStream(id).size, changeStreams: changeStreams.size });
       return true;
     }
     if (path === '/__fixture/state') {
@@ -330,38 +386,28 @@ export function createFixture() {
     } else if (/^\/v1\/agent\/mcp\/threads\/[^/]+\/bindings$/.test(api))
       json(res, { bindings: [] });
     else if (/^\/v1\/agent\/jobs\/[^/]+\/usage$/.test(api))
-      json(res, {
-        runtime: {
-          source: 'runtime',
-          input_tokens: null,
-          output_tokens: null,
-          cache_read_tokens: null,
-          cache_write_tokens: null,
-          reasoning_tokens: null,
-          normalized_input_tokens: null,
-        },
-        external_provider: true,
-        version: null,
-      });
-    else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api))
+      json(res, usage(state.usage[api.split('/')[4]]));
+    else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
+      const changes = state.changes[api.split('/')[4]] ?? [];
       json(res, {
         available: true,
         revision: 'a'.repeat(64),
         branch: 'main',
-        changes: [],
-        change_count: 0,
+        changes,
+        change_count: changes.length,
       });
-    else if (/^\/v1\/agent\/jobs\/[^/]+\/git$/.test(api))
+    } else if (/^\/v1\/agent\/jobs\/[^/]+\/git$/.test(api)) {
+      const changes = state.changes[api.split('/')[4]] ?? [];
       json(res, {
         available: true,
         revision: 'a'.repeat(64),
         branch: 'main',
-        changes: [],
-        change_count: 0,
+        changes,
+        change_count: changes.length,
         patch: '',
         commits: [],
       });
-    else if (/\/thread$/.test(api)) {
+    } else if (/\/thread$/.test(api)) {
       const value = state.jobs.get(api.split('/')[4]);
       json(res, {
         thread_id: value.thread_id,
@@ -418,7 +464,13 @@ export function createFixture() {
     else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
-    } else if (/\/stream$/.test(api) || api === '/v1/agent/changes') stream(req, res);
+    } else if (/^\/v1\/agent\/jobs\/[^/]+\/stream$/.test(api))
+      stream(req, res, undefined, jobStream(api.split('/')[4]));
+    else if (api === '/v1/agent/changes') stream(req, res, undefined, changeStreams);
+    // A running conversation is asked for the questions its agent is waiting on.
+    else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
+      json(res, { questions: [] });
+    else if (/\/stream$/.test(api)) stream(req, res);
     else {
       state.unknown.push(`${req.method} ${api}`);
       json(res, { detail: `Unimplemented browser fixture: ${api}` }, 501);

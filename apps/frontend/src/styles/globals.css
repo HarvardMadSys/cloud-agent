@@ -507,8 +507,34 @@
     flex: 0 1 20rem;
   }
 
+  /* The controls keep one row; the title gives up its width first. */
   .agent-conversation-controls {
-    flex: 1 1 0%;
+    flex: 1 0 auto;
+  }
+
+  /* Beside the controls the title stays on one line, so the header keeps its
+     height when Changes and Stop appear. The repository name gives up its
+     width before the title does. */
+  .agent-conversation-title {
+    flex-wrap: nowrap;
+  }
+
+  .agent-conversation-repo {
+    flex-shrink: 1000;
+  }
+}
+
+/* Below this width the controls' row cannot hold the Activity control's label
+   beside Changes and Stop, and it wrapped onto a second row. The control keeps
+   its icon, with its label as its accessible name and tooltip, and Stop drops
+   its Esc hint, which its tooltip still gives. */
+@container conversation-header (width < 42rem) {
+  .agent-conversation-label {
+    @apply sr-only;
+  }
+
+  .agent-conversation-shortcut {
+    display: none;
   }
 }
 
