@@ -9,7 +9,7 @@ type Rewrite = ReturnType<typeof usePromptRewrite>;
 
 interface PromptRewriteProps extends Pick<
   RewriteSource,
-  'value' | 'model' | 'connectionId' | 'onApply' | 'onActiveChange'
+  'value' | 'model' | 'connectionId' | 'onApply' | 'onActiveChange' | 'focusDraft'
 > {
   disabled?: boolean;
   hidden?: boolean;
@@ -17,26 +17,39 @@ interface PromptRewriteProps extends Pick<
 
 /**
  * Rewrite the draft with the selected model, optionally after a few
- * clarification questions. The result replaces the draft for its owner to
- * review; nothing is sent to an agent.
+ * clarification questions. The result is shown beside the draft for its owner
+ * to use or set aside; nothing is sent to an agent, and the composer can send
+ * the draft as it is at any time.
  */
 export function PromptRewrite({ disabled = false, hidden = false, ...source }: PromptRewriteProps) {
   const t = useT();
   const rewrite = usePromptRewrite({ ...source, disabled, hidden });
   if (hidden) return null;
   return (
-    <div className="space-y-2 px-3 pb-1">
+    <div ref={rewrite.container} className="space-y-2 px-3 pb-1">
       <RewriteControls rewrite={rewrite} disabled={disabled} />
       {rewrite.questions.length ? <RewriteQuestions rewrite={rewrite} disabled={disabled} /> : null}
+      {rewrite.proposal !== null ? <RewritePreview rewrite={rewrite} /> : null}
       {rewrite.error ? (
         <p role="alert" className="text-xs text-status-error">
           {say(t, rewrite.error)}
         </p>
       ) : null}
       {rewrite.applied ? (
-        <p role="status" className="text-xs text-muted">
-          {t('rewrite.applied')}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs">
+          <p role="status" className="text-muted">
+            {t('rewrite.applied')}
+          </p>
+          <button
+            type="button"
+            disabled={disabled}
+            title={t('rewrite.revertHint')}
+            onClick={rewrite.revert}
+            className="ui-focus-ring rounded font-medium text-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            {t('rewrite.revert')}
+          </button>
+        </div>
       ) : null}
     </div>
   );
@@ -88,7 +101,11 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         </label>
       </span>
       {rewrite.pending ? (
-        <span role="status" className="text-xs text-muted">
+        <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted">
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
+          />
           {t(rewrite.clarify && asking ? 'rewrite.asking' : 'rewrite.generating')}
         </span>
       ) : null}
@@ -163,5 +180,61 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         </button>
       </div>
     </section>
+  );
+}
+
+/**
+ * The optimized prompt beside the unchanged draft, at its full length in a
+ * box of its own, until its owner uses it or keeps the draft.
+ */
+function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
+  const t = useT();
+  const id = useId();
+  return (
+    <div
+      className="space-y-3 rounded-xl border border-border bg-surface-muted p-4"
+      onKeyDown={(event) => {
+        // Claimed, so neither the options panel nor the task page's Stop
+        // shortcut takes it.
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        rewrite.keepMine();
+      }}
+    >
+      <div>
+        <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
+          {t('rewrite.previewTitle')}
+        </h3>
+        <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-muted">
+          {t('rewrite.previewHint')}
+        </p>
+      </div>
+      <div
+        ref={rewrite.preview}
+        role="region"
+        tabIndex={0}
+        aria-labelledby={`${id}-heading`}
+        aria-describedby={`${id}-hint`}
+        className="ui-focus-ring max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-surface px-3 py-2 text-sm leading-6 text-foreground"
+      >
+        {rewrite.proposal}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <button
+          type="button"
+          onClick={rewrite.keepMine}
+          className="ui-button ui-button-ghost text-xs"
+        >
+          {t('rewrite.keep')}
+        </button>
+        <button
+          type="button"
+          onClick={rewrite.accept}
+          className="ui-button ui-button-primary rounded-lg px-3 text-xs"
+        >
+          {t('rewrite.use')}
+        </button>
+      </div>
+    </div>
   );
 }

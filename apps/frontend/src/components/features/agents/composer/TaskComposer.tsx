@@ -166,7 +166,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [submitting, setSubmitting] = useState(false);
-  const [rewriting, setRewriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t);
@@ -360,8 +359,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Connected, and GitHub has given the App no repository yet: a step still to
   // take, not a connection to make again.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
-  const busy =
-    submitting || goalCommand.busy || rewriting || Boolean(repo && environmentStatus === 'loading');
+  const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
   const missingRepository = config?.github_connected === true && !repo;
   const canRun =
     canRunInRepository(config, repo, configRefreshing) &&
@@ -714,7 +712,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           value={task}
           disabled={locked || submitting}
           onApply={setTask}
-          onActiveChange={setRewriting}
+          focusDraft={() => taskBox.current?.focus()}
         />
         <EnvironmentPicker
           key={repo}

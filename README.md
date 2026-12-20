@@ -82,8 +82,9 @@ You write a short request. The agent receives a complete one.
   sends the draft to your selected model. The result states the objective,
   requirements, deliverable, and success criteria. It invents no facts. Turn
   on **Ask clarification questions first**, and the model asks two to four
-  questions and uses your answers. You review the result. Nothing reaches an
-  agent until you press Run or Send.
+  questions and uses your answers. The result appears beside your draft, and
+  you choose to use it or keep your draft; Revert brings your draft back.
+  Nothing reaches an agent until you press Run or Send.
 
 An optimization is one call on your selected model connection. Your provider
 bills it, or it counts toward your use of a model the deployment provides. The
