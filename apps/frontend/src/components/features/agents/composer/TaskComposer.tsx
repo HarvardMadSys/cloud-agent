@@ -152,7 +152,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const keyboardHintId = useId();
   const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
-  const firstVisit = useFirstRun().newcomer;
+  const { newcomer: firstVisit, configRead } = useFirstRun();
   const [branches, setBranches] = useState<string[]>([]);
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
@@ -205,6 +205,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const applyConfig = useCallback(
     (cfg: AgentConfigApi) => {
       setConfig(cfg);
+      // The Getting started checklist under the box ticks from the same answer.
+      configRead(cfg);
       adoptModels(cfg);
       // A re-read keeps every choice still on offer and drops only the ones that
       // are not. A repository is never filled in: see the effect below. With no
@@ -222,7 +224,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // None kept: the mode's first agent (`useComposerMode`).
       setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
-    [adoptModels, setRuntime],
+    [adoptModels, configRead, setRuntime],
   );
 
   // The one place a repository is chosen for the owner: they opened the page

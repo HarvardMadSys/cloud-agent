@@ -121,6 +121,11 @@ interface FirstRun {
   list: () => () => void;
   /** Ask for `steps` whatever the owner's history or Skip. Returns the release. */
   watch: () => () => void;
+  /**
+   * A `/config` read elsewhere on the page, such as the new-task box's after
+   * Create repository: the steps follow it without a page change.
+   */
+  configRead: (config: AgentConfigApi) => void;
 }
 
 const NOTHING_KNOWN: FirstRun = {
@@ -134,6 +139,7 @@ const NOTHING_KNOWN: FirstRun = {
   listed: false,
   list: () => () => {},
   watch: () => () => {},
+  configRead: () => {},
 };
 
 const FirstRunContext = createContext<FirstRun>(NOTHING_KNOWN);
@@ -274,6 +280,16 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
     };
   }, [tracked, pathname, connectionsChanged]);
 
+  // The new-task box reads `/config` itself, with no page change, on Create
+  // repository, its picker's Refresh and a return to the tab. The steps take
+  // that answer too, so the checklist under the box agrees with the picker.
+  const configRead = useCallback(
+    (next: AgentConfigApi) => {
+      if (tracked) setConfig(next);
+    },
+    [tracked],
+  );
+
   const skip = useCallback(() => {
     setSkipped(true);
     if (!userId) return;
@@ -328,8 +344,9 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       listed,
       list,
       watch,
+      configRead,
     }),
-    [newcomer, history, step, steps, skip, skipped, show, listed, list, watch],
+    [newcomer, history, step, steps, skip, skipped, show, listed, list, watch, configRead],
   );
 
   return <FirstRunContext.Provider value={value}>{children}</FirstRunContext.Provider>;
