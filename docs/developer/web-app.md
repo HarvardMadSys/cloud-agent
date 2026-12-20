@@ -28,6 +28,15 @@ sidebar. Reopening it lasts until the next start. The fold does not change the
 remembered collapse preference, which only the toggle and its shortcut set
 (`sidebarFold.ts`).
 
+### Deleting a conversation
+
+A row's actions are Pin, Archive and More. They appear on hover or focus, and
+always on a touch screen. Permanent deletion is only in More's menu, never a
+button of the row, and it opens a confirmation that names the conversation;
+nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
+there. The **Archived** page offers its bulk delete only while its last read
+found archived conversations in scope.
+
 ### Creating a repository
 
 **Create repository**, in the repository pickers, creates a repository with a

@@ -50,7 +50,7 @@
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1253 }] }
+      "rules": { "max-lines": ["error", { "max": 1215 }] }
     }
   ]
 }

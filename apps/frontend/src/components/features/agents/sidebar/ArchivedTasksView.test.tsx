@@ -582,7 +582,7 @@ describe('archived session management', () => {
         screen.getByRole('button', { name: action === 'undo' ? 'Undo' : 'Unarchive Session one' }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
-      expect(await screen.findByText('All caught up')).toBeVisible();
+      expect(await screen.findByText('No archived sessions yet')).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     },
   );
@@ -625,10 +625,40 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     sessions = [];
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: false }));
-    expect(await screen.findByText('All caught up')).toBeVisible();
+    expect(await screen.findByText('No archived sessions yet')).toBeVisible();
     await act(async () => finishStale?.(stale));
-    expect(screen.getByText('All caught up')).toBeVisible();
+    expect(screen.getByText('No archived sessions yet')).toBeVisible();
     expect(screen.queryByRole('link', { name: /Session one/ })).not.toBeInTheDocument();
+  });
+
+  it('says the archive is empty and offers no bulk delete until a session is archived', async () => {
+    sessions = [];
+    render(<ArchivedTasksView />);
+    expect(await screen.findByText('No archived sessions yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
+    sessions = [session('one')];
+    act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: true }));
+    expect(await screen.findByRole('button', { name: 'Permanently delete all' })).toBeEnabled();
+    expect(screen.queryByText('No archived sessions yet')).not.toBeInTheDocument();
+  });
+
+  it('takes the bulk delete away once the last archived session is deleted', async () => {
+    render(<ArchivedTasksView />);
+    await screen.findByRole('link', { name: /Session one/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete all' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
+    expect(await screen.findByText('No archived sessions yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
+    expect(mocks.deleteSessions).toHaveBeenCalledWith(['thread-one']);
+  });
+
+  it('localizes the empty archive', async () => {
+    mocks.locale = 'zh-CN';
+    sessions = [];
+    render(<ArchivedTasksView />);
+    expect(await screen.findByText('还没有已归档的会话')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /永久删除/ })).not.toBeInTheDocument();
   });
 
   it('refreshes running sessions and stops polling after their work settles', async () => {
@@ -687,7 +717,8 @@ describe('archived session management', () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(screen.getByText('No matching sessions')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeDisabled();
+    // Nothing matches, so there is nothing to delete: the bulk delete goes.
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
   });
 
   it('keeps existing groups mounted when a background index refresh fails', async () => {

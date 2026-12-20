@@ -79,13 +79,48 @@ test.describe('on a phone', () => {
       .getByRole('link', { name: 'Other conversation', exact: true });
     await expect(row).toBeVisible();
     const padding = () => row.evaluate((element) => getComputedStyle(element).paddingRight);
-    // Pin, archive and delete always show on a touch screen, so a hovered or
+    // Pin, Archive and More always show on a touch screen, so a hovered or
     // focused title must not run underneath them.
     expect(await padding()).toBe('144px');
     await row.hover();
     expect(await padding()).toBe('144px');
     await row.focus();
     expect(await padding()).toBe('144px');
+  });
+
+  test('a conversation row keeps permanent delete in its More menu', async ({ page }) => {
+    await page.goto('/source');
+    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    const sidebar = page.locator('#agents-sidebar');
+    await expect(
+      sidebar.getByRole('link', { name: 'Other conversation', exact: true }),
+    ).toBeVisible();
+    // Every row's actions show on a touch screen: none of them deletes.
+    await expect(sidebar.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    const more = sidebar.getByRole('button', {
+      name: 'More actions for Other conversation',
+      exact: true,
+    });
+    await expect(more).toBeVisible();
+    const target = await more.boundingBox();
+    if (!target) throw new Error('Not laid out: More');
+    expect(target.height).toBeGreaterThanOrEqual(44);
+
+    await more.tap();
+    const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
+    await expect(remove).toBeVisible();
+    // The menu opens beside a row at the sidebar's edge; it stays on screen.
+    const menu = await page.getByRole('menu').boundingBox();
+    if (!menu) throw new Error('Not laid out: the row menu');
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+    await remove.tap();
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete this session?' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
   });
 });
 
@@ -156,4 +191,35 @@ test('a desktop row fits a long title beside a previous-year date and its action
   await row.focus();
   await expect(date).toBeHidden();
   expect(await titleRight()).toBeLessThan(await left(pin));
+});
+
+test('a desktop row’s More menu opens over the page and is used from the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await row.hover();
+  await expect(sidebar.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  const more = sidebar.getByRole('button', {
+    name: 'More actions for Other conversation',
+    exact: true,
+  });
+  // A click checks that nothing on the page covers the menu where it opens.
+  await more.click();
+  const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(remove).toBeFocused();
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete this session?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(more).toBeFocused();
 });

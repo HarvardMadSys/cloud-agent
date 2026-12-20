@@ -25,6 +25,15 @@ import type { Operate } from './connectionOps';
 // just pressed. A press then does nothing. They look as disabled ones do.
 const buttonClass =
   'ui-button ui-button-secondary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+/**
+ * Delete cannot be undone, so it is drawn apart from the card's other actions
+ * and in the error colour, and so is the Confirm that sends it. Not
+ * `ui-button-secondary`: its hover turns the text back to the ordinary colour.
+ */
+const deleteClass =
+  'ui-button min-h-11 border border-status-error/40 bg-surface-raised text-status-error shadow-xs hover:bg-status-error/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-surface-raised';
+const confirmDeleteClass =
+  'ui-button ui-button-danger min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 /** The card's actions in order. A control's `data-focus` is `<connection id>:<control>`. */
 const ACTIONS = ['edit', 'toggle', 'refresh', 'delete'];
@@ -242,7 +251,7 @@ export function ModelConnectionCard({
             {t(connection.enabled ? 'connections.enabled' : 'connections.disabled')}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             ref={editRef}
             type="button"
@@ -285,17 +294,19 @@ export function ModelConnectionCard({
           >
             {t(refreshing ? 'connections.refreshingEfforts' : 'connections.refreshEfforts')}
           </button>
-          <button
-            type="button"
-            data-focus={focusName(connection.id, 'delete')}
-            className={buttonClass}
-            aria-disabled={busy}
-            onClick={() => {
-              if (!busy) setConfirm('delete');
-            }}
-          >
-            {t('connections.delete')}
-          </button>
+          <div className="sm:ml-1 sm:border-l sm:border-border sm:pl-3">
+            <button
+              type="button"
+              data-focus={focusName(connection.id, 'delete')}
+              className={deleteClass}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) setConfirm('delete');
+              }}
+            >
+              {t('connections.delete')}
+            </button>
+          </div>
         </div>
       </div>
       <ModelStatusList statuses={connection.model_status} />
@@ -309,7 +320,9 @@ export function ModelConnectionCard({
         <div
           role="group"
           aria-label={t('connections.confirm')}
-          className="mt-3 space-y-3 rounded-lg border border-border p-3"
+          className={`mt-3 space-y-3 rounded-lg border p-3 ${
+            confirm === 'delete' ? 'border-status-error/40' : 'border-border'
+          }`}
         >
           <p className="text-sm">
             {t(confirm === 'delete' ? 'connections.confirmDelete' : 'connections.confirmDisable', {
@@ -319,7 +332,7 @@ export function ModelConnectionCard({
           <div className="flex gap-2">
             <button
               type="button"
-              className={buttonClass}
+              className={confirm === 'delete' ? confirmDeleteClass : buttonClass}
               aria-disabled={busy}
               onClick={() => void run(confirmAction)}
             >
