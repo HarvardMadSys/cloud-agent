@@ -14,7 +14,7 @@ import {
   suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentRun, SavedEnvironment } from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 
 type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>['variables'][number];
@@ -37,7 +37,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const config: EnvironmentConfig = {
+const config: SavedEnvironment = {
   id: 'env',
   repo: 'org/repo',
   name: 'Dev',
@@ -123,6 +123,7 @@ it('stays open once saved, with focus on Save and nothing left to save', async (
   vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
     ...config,
     ...value,
+    id: config.id,
     revision: 2,
     variables: [],
   }));
@@ -166,6 +167,7 @@ it('keeps focus on Save & test while it saves and while the test runs', async ()
   vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
     ...config,
     ...value,
+    id: config.id,
     variables: [],
   }));
   vi.mocked(testEnvironment).mockReturnValueOnce(started.promise);
@@ -188,6 +190,7 @@ it('gives focus to Run test once Cancel test has stopped the run', async () => {
   vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
     ...config,
     ...value,
+    id: config.id,
     variables: [],
   }));
   vi.mocked(testEnvironment).mockResolvedValueOnce(running);
@@ -205,7 +208,7 @@ it('gives focus to Run test once Cancel test has stopped the run', async () => {
 
 it('keeps focus on Preview and Import while they are sent, then returns it to Import .env', async () => {
   const previewed = held<{ variables: ImportPreview[] }>();
-  const imported = held<EnvironmentConfig>();
+  const imported = held<SavedEnvironment>();
   vi.mocked(previewEnvironmentImport).mockReturnValueOnce(previewed.promise);
   vi.mocked(importEnvironmentVariables).mockReturnValueOnce(imported.promise);
   render(<Page />);
@@ -251,7 +254,7 @@ it('keeps focus on Suggest while it is asked', async () => {
 });
 
 it('moves focus into the restore confirmation and back, and keeps it on Yes, restore', async () => {
-  const restored = held<EnvironmentConfig>();
+  const restored = held<SavedEnvironment>();
   vi.mocked(getEnvironmentHistory).mockResolvedValue({
     versions: [config, { ...config, revision: 0, name: 'Old' }],
   });

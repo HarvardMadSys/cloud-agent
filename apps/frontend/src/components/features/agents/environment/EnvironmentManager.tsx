@@ -19,7 +19,7 @@ import {
   rebuildEnvironmentSnapshot,
   setEnvironmentDefault,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { EnvironmentDialog } from './EnvironmentDialog';
@@ -156,14 +156,14 @@ async function editableTeams(): Promise<EnvironmentTeam[]> {
  */
 export function EnvironmentManager() {
   const t = useT();
-  const [items, setItems] = useState<EnvironmentConfig[] | null>(null);
+  const [items, setItems] = useState<SavedEnvironment[] | null>(null);
   const [globals, setGlobals] = useState(emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
   // Said as it is shown: the effect that sets it needs no `t`.
   const [error, setError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copying, setCopying] = useState<EnvironmentConfig | null>(null);
+  const [copying, setCopying] = useState<SavedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
   const [copyRepo, setCopyRepo] = useState('');
   const [copyTeam, setCopyTeam] = useState('');
@@ -247,14 +247,14 @@ export function EnvironmentManager() {
       setBusy(false);
     }
   }
-  const groups = new Map<string, EnvironmentConfig[]>();
+  const groups = new Map<string, SavedEnvironment[]>();
   for (const item of items ?? []) {
     const repo = item.repo ?? '';
     groups.set(repo, [...(groups.get(repo) ?? []), item]);
   }
   const sorted = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   // The rows as shown, for the one that takes a removed row's place.
-  const order = sorted.flatMap(([, environments]) => environments.map((item) => item.id!));
+  const order = sorted.flatMap(([, environments]) => environments.map((item) => item.id));
   return (
     <section aria-labelledby="settings-environments" className="ui-card mt-4 bg-surface p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -385,7 +385,7 @@ export function EnvironmentManager() {
                             setEnvironmentDefault(item.repo!, item.id, item.default_revision ?? 0),
                           );
                         } else if (action === 'rebuild') {
-                          void perform(() => rebuildEnvironmentSnapshot(item.id!));
+                          void perform(() => rebuildEnvironmentSnapshot(item.id));
                         } else if (action === 'discard') {
                           setDiscarding(item.id);
                         } else {
@@ -404,7 +404,7 @@ export function EnvironmentManager() {
                         className="ui-button ui-button-ghost"
                         onClick={() => {
                           setDiscarding(null);
-                          rowMenu(item.id!)?.focus();
+                          rowMenu(item.id)?.focus();
                         }}
                       >
                         {t('environment.cancel')}
@@ -415,9 +415,9 @@ export function EnvironmentManager() {
                         aria-disabled={busy}
                         onClick={() =>
                           void perform(async () => {
-                            await deleteEnvironmentSnapshot(item.id!);
+                            await deleteEnvironmentSnapshot(item.id);
                             setDiscarding(null);
-                            rowMenu(item.id!)?.focus();
+                            rowMenu(item.id)?.focus();
                           })
                         }
                       >
@@ -435,7 +435,7 @@ export function EnvironmentManager() {
                         className="ui-button ui-button-ghost"
                         onClick={() => {
                           setRemoving(null);
-                          rowMenu(item.id!)?.focus();
+                          rowMenu(item.id)?.focus();
                         }}
                       >
                         {t('environment.cancel')}
@@ -447,10 +447,10 @@ export function EnvironmentManager() {
                         onClick={() => {
                           // The row that takes its place, else the one before,
                           // else the list's heading.
-                          const index = order.indexOf(item.id!);
+                          const index = order.indexOf(item.id);
                           const next = order[index + 1] ?? order[index - 1];
                           void perform(async () => {
-                            await deleteEnvironment(item.id!, item.revision);
+                            await deleteEnvironment(item.id, item.revision);
                             setRemoving(null);
                             (rowControl(next) ?? heading.current)?.focus();
                           });
@@ -501,7 +501,7 @@ export function EnvironmentManager() {
                           className="ui-button ui-button-ghost"
                           onClick={() => {
                             setCopying(null);
-                            rowMenu(item.id!)?.focus();
+                            rowMenu(item.id)?.focus();
                           }}
                         >
                           {t('environment.cancel')}
@@ -525,14 +525,14 @@ export function EnvironmentManager() {
                               if (copyRequest.current?.fingerprint !== fingerprint)
                                 copyRequest.current = { fingerprint, key: crypto.randomUUID() };
                               const copy = await copyEnvironment(
-                                copying.id!,
+                                copying.id,
                                 copying.revision,
                                 copyRepo,
                                 copyName,
                                 copyRequest.current.key,
                                 copyTeam || null,
                               );
-                              copied.current = { from: copying.id!, to: copy.id! };
+                              copied.current = { from: copying.id, to: copy.id };
                               setCopying(null);
                               setEditing(copy);
                             })

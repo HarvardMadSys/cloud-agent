@@ -80,6 +80,7 @@ export interface EnvironmentTeam {
   name: string;
 }
 export interface EnvironmentConfig {
+  /** Null until the environment is first saved, as for global variables never saved. */
   id: string | null;
   name: string;
   repo: string | null;
@@ -105,6 +106,8 @@ export interface EnvironmentConfig {
   /** False for a team environment you may use but only its owner and admins may change. */
   can_edit?: boolean;
 }
+/** An environment the control plane has stored, as every response that lists or saves one has. */
+export type SavedEnvironment = EnvironmentConfig & { id: string };
 export interface EnvironmentBinding {
   binding_id: string | null;
   environment_id?: string | null;
@@ -154,7 +157,7 @@ async function call<T>(
 }
 export const listEnvironments = (repo?: string) =>
   call<{
-    environments: EnvironmentConfig[];
+    environments: SavedEnvironment[];
     globals: EnvironmentConfig;
     /** Whether this deployment keeps installation snapshots at all. */
     snapshots_enabled?: boolean;
@@ -183,26 +186,22 @@ export const saveEnvironment = (
     variables,
     team,
   } = value;
-  return call<EnvironmentConfig>(
-    id ? `environments/${id}` : 'environments',
-    id ? 'PATCH' : 'POST',
-    {
-      name,
-      repo,
-      revision,
-      setup_script,
-      start_script,
-      verify_script,
-      update_script: update_script ?? '',
-      actions,
-      variables: variableEditPayload(variables),
-      // An environment's owner is chosen when it is created and never changes.
-      ...(!id && team ? { team_id: team.id } : {}),
-    },
-  );
+  return call<SavedEnvironment>(id ? `environments/${id}` : 'environments', id ? 'PATCH' : 'POST', {
+    name,
+    repo,
+    revision,
+    setup_script,
+    start_script,
+    verify_script,
+    update_script: update_script ?? '',
+    actions,
+    variables: variableEditPayload(variables),
+    // An environment's owner is chosen when it is created and never changes.
+    ...(!id && team ? { team_id: team.id } : {}),
+  });
 };
 export const saveGlobalVariables = (revision: number, variables: VariableEdit[]) =>
-  call<EnvironmentConfig>('environment-globals', 'PATCH', {
+  call<SavedEnvironment>('environment-globals', 'PATCH', {
     revision,
     variables: variableEditPayload(variables),
   });
@@ -226,14 +225,14 @@ export const copyEnvironment = (
   /** Copies into this team, as its owner or an admin; omitted copies to yourself. */
   teamId?: string | null,
 ) =>
-  call<EnvironmentConfig>(
+  call<SavedEnvironment>(
     `environments/${id}/copy`,
     'POST',
     { revision, repo, name, ...(teamId ? { team_id: teamId } : {}) },
     key,
   );
 export const getEnvironmentHistory = (id: string, global = false, before?: number) =>
-  call<{ versions: EnvironmentConfig[] }>(
+  call<{ versions: SavedEnvironment[] }>(
     `${global ? 'environment-globals' : `environments/${id}`}/versions${before ? `?before=${before}` : ''}`,
   );
 export const restoreEnvironment = (
@@ -242,7 +241,7 @@ export const restoreEnvironment = (
   source_revision: number,
   global = false,
 ) =>
-  call<EnvironmentConfig>(
+  call<SavedEnvironment>(
     `${global ? 'environment-globals' : `environments/${id}`}/restore`,
     'POST',
     { revision, source_revision },
@@ -266,7 +265,7 @@ export const importEnvironmentVariables = (
   text: string,
   ordinary_names: string[] = [],
 ) =>
-  call<EnvironmentConfig>('environment-import', 'POST', {
+  call<SavedEnvironment>('environment-import', 'POST', {
     environment_id,
     revision,
     global_revision,

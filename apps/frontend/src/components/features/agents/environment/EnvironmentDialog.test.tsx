@@ -12,7 +12,7 @@ import {
   suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentRun, SavedEnvironment } from '@/lib/api/environments';
 import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const config: EnvironmentConfig = {
+const config: SavedEnvironment = {
   id: 'env',
   repo: 'org/repo',
   name: 'Dev',
@@ -48,7 +48,7 @@ const config: EnvironmentConfig = {
 };
 const globals: EnvironmentConfig = { ...config, id: null, repo: null, name: 'Global', revision: 0 };
 
-function open(initial = config, onClose = vi.fn()) {
+function open(initial: EnvironmentConfig = config, onClose = vi.fn()) {
   render(
     <EnvironmentDialog initial={initial} globals={globals} onSaved={vi.fn()} onClose={onClose} />,
   );
@@ -232,7 +232,7 @@ it('offers each lockfile suggestion to choose instead of reporting them as an er
 });
 
 it('edits global variables without repository sections', async () => {
-  vi.mocked(saveGlobalVariables).mockResolvedValue({ ...globals, revision: 1 });
+  vi.mocked(saveGlobalVariables).mockResolvedValue({ ...globals, id: 'global', revision: 1 });
   open(globals);
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'environment.saveAndTest' })).toBeNull();

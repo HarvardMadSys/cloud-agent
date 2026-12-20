@@ -11,7 +11,7 @@ import {
   rebuildEnvironmentSnapshot,
   setEnvironmentDefault,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig } from '@/lib/api/environments';
+import type { SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
@@ -54,7 +54,7 @@ vi.mock('./EnvironmentDialog', () => ({
   ),
 }));
 
-function environment(fields: Partial<EnvironmentConfig>): EnvironmentConfig {
+function environment(fields: Partial<SavedEnvironment>): SavedEnvironment {
   return {
     id: 'env',
     repo: 'org/web',
@@ -253,7 +253,7 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
   // Rows show by repository: Base (org/api), then Development and Integration.
-  const remove = async (name: string, left: EnvironmentConfig[]) => {
+  const remove = async (name: string, left: SavedEnvironment[]) => {
     choose(name, 'environment.remove');
     const confirm = within(rowOf(name)).getByRole('button', { name: 'environment.remove' });
     press(confirm);
@@ -280,7 +280,7 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
 
 it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
   const deleted = deferred<void>();
-  const copied = deferred<EnvironmentConfig>();
+  const copied = deferred<SavedEnvironment>();
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
     snapshots_enabled: true,
