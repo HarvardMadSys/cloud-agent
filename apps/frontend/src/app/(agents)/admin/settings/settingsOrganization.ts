@@ -10,7 +10,6 @@ const CATEGORY_NAMES = new Map([
   ['Sign-in provider', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
-  ['Task titles', 'Content'],
   ['Source control', 'Integrations'],
   ['MCP', 'Integrations'],
   ['Web search', 'Integrations'],
@@ -259,11 +258,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: 'Abandoned uploads',
     advanced: true,
     keys: ['attachments.staged_retention_hours'],
-  },
-  {
-    title: 'Task title length',
-    advanced: true,
-    keys: ['task_titles.max_chars'],
   },
   // Operations, with Security after the settings administrators change most.
   // Its keys are generated on first start and stay under Advanced: two cannot

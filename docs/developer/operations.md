@@ -474,11 +474,15 @@ compression) is refused with `413` instead of arriving truncated.
 
 ### Conversation titles
 
-A new conversation is titled with its prompt's first meaningful line, cut to
-**Maximum task title length** (36 characters by default; under Advanced on
-**Admin → Settings → Content**). The owner can rename
-it; follow-ups keep the name, and forks inherit it. No model is asked for a
-title.
+A new conversation is titled with its prompt's first meaningful sentence, at
+most 80 characters, cut at a word's end where it has one. A link in it becomes
+its host and last path segment (`github.com/…/issues/123`). Heading, list and
+quote markers, fenced code and inline-code ticks are left out, and so are a
+request opener such as "Can you" or "Please" and quotes around the whole
+sentence (`task_titles.py`). The web app shows a title on one line and cuts it
+where its space ends, with the whole title in its tooltip. The owner can
+rename it; follow-ups keep the name, and forks inherit it. No model is asked
+for a title.
 
 ### Conversation status and run history
 

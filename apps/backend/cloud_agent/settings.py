@@ -535,7 +535,6 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         3600,
     ),
-    _numeric("task_titles.max_chars", "Maximum task title length", "Task titles", 36, 8, 36),
     Setting(
         "public_api_url",
         "Public API URL",

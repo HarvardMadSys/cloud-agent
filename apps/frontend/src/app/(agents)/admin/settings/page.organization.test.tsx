@@ -77,8 +77,13 @@ const FIELDS: Field[] = [
   ['github_app_id', 'Source control', 'GitHub App ID'],
   ['queue_alert_after_s', 'Operations', 'Queue alert age (seconds)', 'integer'],
   ['attachments.max_file_bytes', 'Attachments', 'Maximum upload file size (bytes)', 'integer'],
+  [
+    'attachments.staged_retention_hours',
+    'Attachments',
+    'Abandoned upload retention (hours)',
+    'integer',
+  ],
   ['goals.arm_after_seconds', 'Goals', 'Goal activation delay (seconds)', 'integer'],
-  ['task_titles.max_chars', 'Task titles', 'Maximum task title length', 'integer'],
   ['control_signing_secret', 'Security', 'Host and worker signing key'],
   ['default_execution_profile', 'Execution', 'New session isolation policy'],
   ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean'],
@@ -247,7 +252,7 @@ describe('important settings first, tuning under Advanced', () => {
   // Operations has tuning from three of them.
   it.each([
     ['Integrations', 'GitHub App ID', 'GitHub request timeout (seconds)'],
-    ['Content', 'Maximum upload file size (bytes)', 'Maximum task title length'],
+    ['Content', 'Maximum upload file size (bytes)', 'Abandoned upload retention (hours)'],
     ['Operations', 'Control-plane log level', 'Queue alert age (seconds)'],
   ])('on %s, shows %s first and keeps %s collapsed', async (tab, important, advanced) => {
     open();
