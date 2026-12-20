@@ -165,7 +165,7 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ),
     ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED: (
         409,
-        "Both autoscaling connections must still be verified.",
+        "The autoscaling account and the SSH key every server signs in with must be verified.",
     ),
     ConflictCode.AUTOSCALING_CONNECTION_IN_USE: (
         409,

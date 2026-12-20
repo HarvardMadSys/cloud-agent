@@ -307,6 +307,20 @@ class AutoscalingMixin(ComputeRepositoryBase):
                     (policy.get("connection_id"), provider),
                     allow_missing=True,
                 )
+            if not pause_existing and (policy["enabled"] or policy.get("connection_id")):
+                # Autoscaled servers sign in with the one SSH key every server
+                # does. It is read under the runner policy lock that
+                # lock_compute_entry holds and a change to it takes.
+                await self._require_verified_connections(
+                    conn,
+                    (
+                        await conn.fetchval(
+                            """SELECT compute_defaults ->> 'ssh_connection_id'
+                               FROM agent_runner_policy WHERE id"""
+                        ),
+                        "existing_ssh",
+                    ),
+                )
             for profile_id in selected:
                 if pause_existing:
                     break

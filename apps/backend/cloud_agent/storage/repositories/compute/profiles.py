@@ -269,16 +269,25 @@ class ProfilesMixin(ComputeRepositoryBase):
 
         A removal holds the runner policy shared while it checks that nothing
         names the key, so it either finishes first and this refuses, or sees
-        the key named here and refuses itself.
+        the key named here and refuses itself. While autoscaling is on, only a
+        verified key is named: its next acquisition would refuse any other, and
+        the key it names cannot be edited, so checked, until autoscaling is
+        paused. A policy save holds the runner policy shared too, so it either
+        sees the key named here or saves first and is seen.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
-            if not await conn.fetchval(
-                """SELECT 1 FROM agent_compute_connections
-                   WHERE id=$1 AND provider_id='existing_ssh'""",
+            status = await conn.fetchval(
+                """SELECT status FROM agent_compute_connections
+                   WHERE id=$1 AND provider_id='existing_ssh' FOR SHARE""",
                 connection_id,
-            ):
+            )
+            if status is None:
                 raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            if status != "verified" and await conn.fetchval(
+                "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id"
+            ):
+                raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
             await conn.execute(
                 """UPDATE agent_runner_policy
                 SET compute_defaults=jsonb_set(

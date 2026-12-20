@@ -416,6 +416,13 @@ class ComputeCommands:
         try:
             key = await self.repository.set_sign_in_key(request.ssh_connection_id)
         except StorageConflict as exc:
+            if exc.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED:
+                raise ComputeRefusal(
+                    "ssh_connection_unverified",
+                    "Auto-scaling is on, so every server must sign in with a verified key: "
+                    "press Check on this key under Accounts & SSH keys first.",
+                    status=409,
+                ) from None
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:
                 raise
             raise ComputeRefusal(

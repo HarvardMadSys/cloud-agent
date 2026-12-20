@@ -125,8 +125,11 @@ class MemoryResources:
 
     async def set_sign_in_key(self, connection_id):
         # As the store does: only a saved SSH key is named.
-        if (self.connections.get(connection_id) or {}).get("provider_id") != "existing_ssh":
+        key = self.connections.get(connection_id) or {}
+        if key.get("provider_id") != "existing_ssh":
             raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+        if key.get("status") != "verified" and self.autoscaling["policy"]["enabled"]:
+            raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
         self.key = connection_id
         return connection_id
 
@@ -959,9 +962,18 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "configuration": {},
         "secret_ciphertext": "ssh-private-canary",
         "masked_summary": "configured",
-        "status": "verified",
+        "status": "unverified",
         "revision": 1,
     }
+    # While autoscaling is on, its next acquisition would refuse an unchecked key.
+    repo.autoscaling["policy"]["enabled"] = True
+    refused = await client.put(
+        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "ssh_connection_unverified"
+    repo.autoscaling["policy"]["enabled"] = False
+    repo.connections["node-key"]["status"] = "verified"
     saved = await client.put(
         "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
     )

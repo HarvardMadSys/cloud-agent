@@ -307,6 +307,7 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
     await _account(repo, "key", provider_id="existing_ssh")
     async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_compute_connections SET status='verified'")
+    await repo.set_sign_in_key("key")
     await _setup(repo, "chosen")
     # Read by the policy save, then removed before it reserves the route.
     snapshot = _snapshot("chosen")
