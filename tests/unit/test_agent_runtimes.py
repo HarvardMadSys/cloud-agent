@@ -31,7 +31,11 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPUnavailableError,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
-from cloud_agent_shared.event_payloads import MAX_EVENT_PAYLOAD_BYTES, TRUNCATION_NOTICE
+from cloud_agent_shared.event_payloads import (
+    MAX_EVENT_PAYLOAD_BYTES,
+    MAX_SESSION_TITLE_CHARS,
+    TRUNCATION_NOTICE,
+)
 from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts, runtimes_supporting_mcp
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
@@ -1265,6 +1269,43 @@ def test_an_unknown_type_is_reported_once_per_job():
     assert all(runtime.parse_event(line) is None for _ in range(50))
     other = runtime.parse_event(json.dumps({"type": "another_new_type"}))
     assert other is not None and other.event_type == "raw"
+
+
+def _rename_turn() -> list[dict]:
+    """The pinned 2.1.337's lines for a prompt of ``/rename Rattle language examples``.
+
+    Recorded against a fake gateway with the runtime's own launch, then cut
+    down: the init lists fewer tools and names another working directory.
+    """
+    path = _FIXTURES / "claude_rename_turn.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_the_name_a_claude_session_is_given_is_reported_for_the_conversations_title():
+    """``session_title_changed`` carries the name; the rest of the turn is as before."""
+    runtime = ClaudeCodeRuntime()
+    events = [runtime.parse_event(json.dumps(record)) for record in _rename_turn()]
+
+    named, init, answer, result = events
+    assert named is not None and named.event_type == "lifecycle"
+    assert named.payload == {"phase": "session_title", "title": "Rattle language examples"}
+    assert init is not None and init.payload["phase"] == "init"
+    assert answer is not None and answer.payload["text"] == (
+        "Session renamed to: Rattle language examples"
+    )
+    assert result is not None and result.payload["phase"] == "result"
+
+
+@pytest.mark.parametrize("title", ["", "   ", None, 7, ["a"]])
+def test_a_claude_session_name_with_no_text_is_not_reported(title):
+    named = {**_rename_turn()[0], "title": title}
+    assert ClaudeCodeRuntime().parse_event(json.dumps(named)) is None
+
+
+def test_a_long_claude_session_name_is_reported_bounded():
+    named = {**_rename_turn()[0], "title": "x" * 500}
+    event = ClaudeCodeRuntime().parse_event(json.dumps(named))
+    assert event is not None and event.payload["title"] == "x" * MAX_SESSION_TITLE_CHARS
 
 
 def _init(payload: dict[str, object]) -> dict[str, object]:

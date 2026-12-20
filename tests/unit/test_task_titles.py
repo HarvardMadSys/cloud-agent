@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from cloud_agent.task_titles import MAX_TITLE_CHARS, fallback_title, is_warmup_title
+from cloud_agent.task_titles import MAX_TITLE_CHARS, agent_title, fallback_title, is_warmup_title
 
 
 @pytest.mark.parametrize(
@@ -143,3 +143,25 @@ def test_markup_that_never_closes_takes_no_longer_than_the_prompt_is_long(prompt
 )
 def test_a_warmup_banner_is_recognized_and_a_real_title_is_not(value, expected):
     assert is_warmup_title(value) is expected
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        ("Rattle language examples", "Rattle language examples"),
+        ('"Fix the login redirect."', "Fix the login redirect"),
+        ("  修复\u200b登录问题。 ", "修复登录问题"),
+        ("\n\nRattle examples\nsecond line", "Rattle examples"),
+        ("Fix\x00 the\u202e login\x07", "Fix the login"),
+        ("word " * 40, ("word " * 15).strip() + "…"),
+        ("⏳ The model is starting up, please wait", None),
+        ("...", None),
+        ("  \n\t", None),
+        ("", None),
+        (None, None),
+        (42, None),
+    ],
+)
+def test_an_agents_name_for_its_session_is_tidied_as_a_title(reported, expected):
+    """Kept as the agent wrote it, first line only, without what a title does not need."""
+    assert agent_title(reported) == expected

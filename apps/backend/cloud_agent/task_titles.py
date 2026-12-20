@@ -1,13 +1,16 @@
 """Short task titles: a compact name taken from a conversation's first prompt.
 
 A conversation is titled from its first prompt when it is created, and its
-owner may rename it. No model is asked for a title. The name is the prompt's
-first meaningful sentence, tidied the way a person would title it: a link
-becomes its host and last path segment, list, heading and quote markers and
-fenced code are left out, and a request opener ("Can you …", "Please …",
+owner may rename it. The platform asks no model for a title. The name is the
+prompt's first meaningful sentence, tidied the way a person would title it: a
+link becomes its host and last path segment, list, heading and quote markers
+and fenced code are left out, and a request opener ("Can you …", "Please …",
 "请帮我…") and wrapping quotes are dropped. The web app fits the result to the
 width it has, so :data:`MAX_TITLE_CHARS` only keeps a long first sentence from
 becoming the whole name.
+
+An agent that names its own session during the first turn names the
+conversation instead (:func:`agent_title` tidies that name).
 """
 
 from __future__ import annotations
@@ -215,6 +218,21 @@ def fallback_title(prompt: str) -> str:
                 return _shorten_title(title)
             greeting = greeting or _meaningful(sentence)
     return _shorten_title(greeting) if greeting else NO_TITLE
+
+
+def agent_title(reported: object) -> str | None:
+    """The name an agent gave its session, tidied as a title; ``None`` when none is left.
+
+    Its first line with a word in it, printable, without wrapping quotes or
+    trailing punctuation, cut to :data:`MAX_TITLE_CHARS` like a prompt's title.
+    """
+    if not isinstance(reported, str):
+        return None
+    for line in reported[:_SCAN_CHARS].splitlines():
+        title = _meaningful(_printable(line))
+        if title is not None:
+            return None if is_warmup_title(title) else _shorten_title(title)
+    return None
 
 
 def is_warmup_title(value: Any) -> bool:

@@ -481,8 +481,25 @@ quote markers, fenced code and inline-code ticks are left out, and so are a
 request opener such as "Can you" or "Please" and quotes around the whole
 sentence (`task_titles.py`). The web app shows a title on one line and cuts it
 where its space ends, with the whole title in its tooltip. The owner can
-rename it; follow-ups keep the name, and forks inherit it. No model is asked
-for a title.
+rename it; follow-ups keep the name, and forks inherit it.
+
+An agent that names its own session during the conversation's first turn
+names the conversation instead. The host reports the name as a `lifecycle`
+event of phase `session_title`, and the control plane tidies it like a
+prompt's title and stores it as `generated`, which admin pages show. It
+replaces only the title taken from the prompt: an owner's rename, a fork's
+inherited title and an earlier agent name stay, and a name from a later turn
+or from an attempt that no longer holds its lease is dropped. Claude Code
+reports the name its owner gives with `/rename <name>` in a prompt
+(`system/session_title_changed`). An agent over ACP reports a name in a
+`session_info_update`; Grok Build names its sessions itself, and a name it
+sends only after the first turn has ended is not used.
+Codex, OpenCode, Kilo and pi report none.
+
+The platform asks no model for a title, and Claude Code as the runtime
+launches it writes none: the pinned CLI asks its model for a title only when
+an Agent SDK host launched it and nonessential traffic is allowed, and the
+launch sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
 
 ### Conversation status and run history
 

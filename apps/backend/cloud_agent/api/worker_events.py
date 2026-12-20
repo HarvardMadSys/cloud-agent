@@ -25,11 +25,17 @@ from cloud_agent.schemas import (
     WorkerEventBatchResponse,
     WorkerEventRequest,
 )
+from cloud_agent.task_titles import agent_title
+from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.subscription_models import MODELS_LISTED, listed_models
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AttemptCommands, SubscriptionModelRepository
+    from cloud_agent.ports import (
+        AttemptCommands,
+        ConversationCommands,
+        SubscriptionModelRepository,
+    )
     from cloud_agent.ports.environments import EnvironmentWorkspaceRepository
 
 router = APIRouter(prefix="/v1/agent", route_class=HostBodyLimitRoute)
@@ -39,6 +45,7 @@ class _EventStorage(Protocol):
     """The capabilities an event upload reaches the store for."""
 
     attempt_commands: AttemptCommands
+    conversation_commands: ConversationCommands
     subscription_models: SubscriptionModelRepository
 
     @property
@@ -99,6 +106,7 @@ async def worker_append_events(
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
         await _record_listed_models(job_store, job_id, claims, event)
+        await _record_session_title(job_store, job_id, claims, event)
     return WorkerEventBatchResponse(
         event_ids=appended.event_ids, cancel_requested=appended.cancel_requested
     )
@@ -143,4 +151,26 @@ async def _record_listed_models(
             lease_generation=claims["lease_generation"],
             runtime=str(runtime),
             models=models,
+        )
+
+
+async def _record_session_title(
+    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+) -> None:
+    """Name the conversation after the name its agent gave the session, once its event is stored.
+
+    The name is tidied as a title first; one with no word left changes
+    nothing. The store keeps it only for the conversation's first turn and
+    only while its title is still the one taken from the prompt.
+    """
+    payload = event.payload
+    if event.event_type != "lifecycle" or not payload or payload.get("phase") != SESSION_TITLE:
+        return
+    title = agent_title(payload.get("title"))
+    if title is not None:
+        await job_store.conversation_commands.adopt_agent_title(
+            job_id=job_id,
+            attempt_id=claims["attempt_id"],
+            lease_generation=claims["lease_generation"],
+            title=title,
         )

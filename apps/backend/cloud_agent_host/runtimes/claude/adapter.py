@@ -6,7 +6,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_shared.event_payloads import parsed_cli_line
+from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_payload
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
@@ -118,7 +118,6 @@ class ClaudeCodeRuntime(AgentRuntime):
             "task_updated",
             "task_notification",
             "background_tasks_changed",
-            "session_title_changed",
             "vcs_state_changed",
         }
     )
@@ -478,6 +477,14 @@ class ClaudeCodeRuntime(AgentRuntime):
             )
         if subtype == "task_notification":
             return _background_task_end(event)
+        if subtype == "session_title_changed":
+            # The session's name: one its owner gave with ``/rename`` in a
+            # prompt, or the one a resumed session already had. The CLI writes
+            # a title of its own accord only for an Agent SDK host that allows
+            # nonessential traffic, and never reports it here; this launch is
+            # not such a host and turns that traffic off.
+            named = session_title_payload(event.get("title"))
+            return NormalizedEvent(LIFECYCLE, named) if named else None
         if subtype in self.SILENT_SUBTYPES:
             return None
         if subtype not in self.MILESTONE_SUBTYPES:
