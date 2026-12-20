@@ -100,7 +100,10 @@ export function CommandRow({
             })}
           </time>
         ) : null}
-        <span className="w-12 shrink-0 truncate text-right font-mono text-[12px] text-muted">
+        <span
+          className="w-14 shrink-0 truncate text-right font-mono text-[12px] text-muted"
+          title={execution.program ?? undefined}
+        >
           {execution.program}
         </span>
       </button>

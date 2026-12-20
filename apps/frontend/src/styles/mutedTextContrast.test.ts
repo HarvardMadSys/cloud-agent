@@ -342,9 +342,13 @@ function mutedGrounds(theme: Theme): Record<string, Rgb> {
 /** Text smaller than this is too small to read as secondary text. */
 const LEAST_TEXT_PX = 12;
 
-/** The size in px a class sets text in, if it sets one in px or rem; `em` is relative. */
+/**
+ * The size in px a class sets text in, if it sets one in px or rem, with or
+ * without a line height after `/`; `em` is relative.
+ */
 function textPx(name: string): number | null {
-  const [, value, unit] = /^text-\[(\d*\.?\d+)(px|rem)\]$/.exec(utilityOf(name)) ?? [];
+  const [, value, unit] =
+    /^text-\[(\d*\.?\d+)(px|rem)\](?:\/(?:\d+|\[[^\]]+\]))?$/.exec(utilityOf(name)) ?? [];
   if (value === undefined) return null;
   return Number(value) * (unit === 'rem' ? 16 : 1);
 }
@@ -400,16 +404,32 @@ const SMALL = [
 
 /**
  * The home page's pictures of the product: the app drawn at a reduced scale,
- * hidden from assistive technology.
+ * hidden from assistive technology. Their stylesheet is named whole. In
+ * `LandingSections.tsx` each class list a picture draws small text with is
+ * named, so text added anywhere else in that file is held to 12px.
  */
-const PICTURES = [
-  'components/features/landing/LandingSections.tsx',
-  'components/features/landing/ProductDemo.module.css',
-];
+const PICTURE_STYLES = ['components/features/landing/ProductDemo.module.css'];
+const PICTURE_TEXT = {
+  path: 'components/features/landing/LandingSections.tsx',
+  classes: [
+    'shrink-0 whitespace-nowrap font-mono text-[10.5px] not-italic',
+    'flex justify-between gap-3 font-mono text-[11.5px] text-muted',
+    'flex justify-between font-mono text-[11px] uppercase text-muted',
+    'flex justify-between font-mono text-[11px] uppercase text-accent',
+    'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-accent/40 px-2 text-[11.5px] font-medium text-accent',
+    'text-[11px] font-medium text-accent',
+    'mt-1 text-[11px] font-medium text-accent',
+    'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2 text-[11px] text-muted',
+    'text-balance text-[11px] leading-snug text-muted',
+    'min-w-0 truncate font-mono text-[11.5px]',
+    'font-mono text-[11px] text-muted',
+  ],
+};
 
-/** Whether `classes`, in the file at `path` in `src`, are text `SMALL` or `PICTURES` allows. */
+/** Whether `classes`, in the file at `path` in `src`, are text `SMALL` or a picture allows. */
 const smallAllowed = (path: string, classes: string[]) =>
-  PICTURES.includes(path) ||
+  PICTURE_STYLES.includes(path) ||
+  (path === PICTURE_TEXT.path && PICTURE_TEXT.classes.includes(classes.join(' '))) ||
   SMALL.some(
     (small) =>
       small.path === path && small.classes.split(' ').every((name) => classes.includes(name)),
@@ -696,7 +716,7 @@ describe('secondary text size', () => {
 
   it('sets no font-size under 12px in a stylesheet but the pictures it names', () => {
     const found = sources(SRC)
-      .filter((path) => path.endsWith('.css') && !PICTURES.includes(relative(SRC, path)))
+      .filter((path) => path.endsWith('.css') && !PICTURE_STYLES.includes(relative(SRC, path)))
       .flatMap((path) =>
         smallFontSizeLines(readFileSync(path, 'utf8')).map(
           (line) => `${relative(SRC, path)}:${line}`,
@@ -713,6 +733,8 @@ describe('secondary text size', () => {
       'md:text-[10px]',
       'group-hover:text-[11px]',
       'text-[0.6875rem]',
+      'text-[11px]/4',
+      'text-[11px]/[14px]',
     ]) {
       expect(classLines(`'${name}'`, underLeastSize), name).toEqual([1]);
     }
@@ -722,6 +744,7 @@ describe('secondary text size', () => {
       'text-[0.75rem]',
       'text-[0.85em]',
       'text-[13px]',
+      'text-[12px]/4',
     ]) {
       expect(classLines(`'${name}'`, underLeastSize), name).toEqual([]);
     }
@@ -738,6 +761,12 @@ describe('secondary text size', () => {
       expect(lines, mark).toHaveLength(1);
       expect(underLeastSize(named), mark).toBe(true);
     }
-    for (const path of PICTURES) expect(statSync(join(SRC, path)).isFile(), path).toBe(true);
+    for (const path of PICTURE_STYLES) expect(statSync(join(SRC, path)).isFile(), path).toBe(true);
+    const pictures = readFileSync(join(SRC, PICTURE_TEXT.path), 'utf8');
+    for (const classes of PICTURE_TEXT.classes) {
+      const lines = classLines(pictures, (found) => found.join(' ') === classes);
+      expect(lines, classes).toHaveLength(1);
+      expect(underLeastSize(classes.split(' ')), classes).toBe(true);
+    }
   });
 });

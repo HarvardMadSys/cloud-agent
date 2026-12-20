@@ -197,7 +197,7 @@ function Count({
   }[tone];
   return (
     <span
-      className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold ${colour}`}
+      className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold leading-none ${colour}`}
       title={label}
     >
       <span aria-hidden="true" className="text-[7px]">
