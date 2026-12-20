@@ -288,7 +288,7 @@ describe('ContextDashboard', () => {
       within(timing).getByText(
         '2 executions · 3 tool calls. 1 call had no result and no time. ' +
           'Active time runs from each execution’s first recorded event to its last, so it is ' +
-          'shorter than the Trajectory’s Recorded execution, which runs from each turn’s start to its end.',
+          'shorter than the Trajectory’s Recorded execution, which counts from the start of each run to its end.',
       ),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);

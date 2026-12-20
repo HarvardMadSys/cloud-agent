@@ -60,7 +60,7 @@ it('says in Chinese that an earlier turn’s changes are the workspace as it is 
       <StoredTurnActions jobId="ajob_0" changes download={false} onOpenDiff={vi.fn()} />
     </LocaleProvider>,
   );
-  const note = '显示的是工作区现在的状态，之后的轮次可能已经改动过。';
+  const note = '显示的是工作区现在的状态，之后的运行可能已经改动过。';
   expect(await screen.findByText(note)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '查看更改' })).toHaveAccessibleDescription(note);
 });

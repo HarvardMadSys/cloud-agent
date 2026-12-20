@@ -193,7 +193,7 @@ describe('a turn that ended with a command in the background', () => {
       }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(left).getByRole('button', { name: 'Open Terminal' }));
+    fireEvent.click(within(left).getByRole('button', { name: 'Open terminal' }));
 
     const workspace = screen.getByRole('region', { name: 'Task workspace' });
     const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });

@@ -48,7 +48,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.tokens.cacheWrite': '缓存写入',
   'dashboard.tokens.output': '输出（含推理）',
   'dashboard.tokens.cacheHit': '缓存命中 {pct}',
-  'dashboard.tokens.cacheHitTip': '缓存读取占全部报告输入的比例，按所有轮次合计。',
+  'dashboard.tokens.cacheHitTip': '缓存读取占全部报告输入的比例，按所有运行合计。',
   'dashboard.tokens.speed': '{rate} tok/s',
   'dashboard.tokens.speedTip': '模型时间内每秒输出的 token 数。',
   'dashboard.tokens.none': '还没有任何记录。',
@@ -71,7 +71,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.counts': '{executions} · {tools}。',
   'dashboard.timing.unpaired': '{count} 次调用没有结果，也就没有时长。',
   'dashboard.timing.activeNote':
-    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每轮开始算到结束。',
+    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每次运行开始算到结束。',
   'dashboard.timing.empty': '还没有带时间的事件。',
 
   'dashboard.window.title': '上下文窗口',

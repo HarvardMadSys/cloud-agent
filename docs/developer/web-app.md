@@ -27,7 +27,7 @@ and screen readers read the state as the row link's description
 (`ConversationStatusIcon.tsx`).
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
-**Fold the task list when a run starts** (**My Settings → Task list**, off by
+**Fold the task list when a run starts** (**My settings → Task list**, off by
 default, kept per account in the browser) has it fold away as a run's sandbox
 starts, so the run has the page's width. It folds once for each attempt,
 between the attempt's `started` lifecycle phase and the agent's first output,
@@ -250,7 +250,7 @@ The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
 `useConversationScroll` makes every write to the transcript's scroll position,
 and pauses while another view takes the transcript's place; the rail and
-**Back to bottom** only ask it to move, and a **Side Chat** tab uses it too.
+**Back to bottom** only ask it to move, and a **Side chat** tab uses it too.
 It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
 id and the row's durable message or stored event, so a new kind of row needs a
 `data-block-key` to serve as an anchor. `useJobConversation` derives the
@@ -285,7 +285,7 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
 - While the selected attempt runs, the line that says what the agent is doing
   (**Thinking…**, **Running tool call**, **Receiving LLM response**) is the
   last line of the Chat transcript. Trajectory and Context show it above the
-  composer, and Side Chat after its turns. It hides while a retry row is the
+  composer, and Side chat after its turns. It hides while a retry row is the
   last row, since that row says what is happening.
 
 ### To-dos and subagents
@@ -435,11 +435,11 @@ things say which they are:
 | Number | Shown in | Source |
 |---|---|---|
 | Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
-| Active time | Timing Stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
+| Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
-| Reported tokens, cache hit, output speed | Token Stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
-| Estimated tokens | Token Stats in Context, **Estimated**, and the Context Browser | Stored text priced from its characters, always written with `≈`. |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
+| Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
@@ -460,7 +460,7 @@ and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/contex
 
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
-output goes to when the runtime named one, and **Open Terminal**, which opens
+output goes to when the runtime named one, and **Open terminal**, which opens
 the chat's Terminal tab. The note says a command started and may still be
 running, never that it runs, because the platform does not watch the process.
 

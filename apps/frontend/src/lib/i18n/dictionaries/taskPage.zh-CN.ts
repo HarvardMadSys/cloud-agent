@@ -128,7 +128,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
     '无法重新连接此任务。仍可查看消息和可用的工作区文件；若要继续，请开始新任务。',
   'outcome.newChat': '新建任务',
   'outcome.viewChanges': '查看更改',
-  'outcome.workspaceNow': '显示的是工作区现在的状态，之后的轮次可能已经改动过。',
+  'outcome.workspaceNow': '显示的是工作区现在的状态，之后的运行可能已经改动过。',
   'sideChat.new': '新建侧聊',
   'sideChat.close': '关闭{name}',
   'sideChat.region': '侧聊',

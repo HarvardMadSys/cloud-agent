@@ -9,7 +9,7 @@
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
   'subscription.own': 'Your own plan',
-  'subscription.planNote': 'Sign in from the chat’s Terminal tab once it starts.',
+  'subscription.planNote': 'Sign in from the task’s Terminal tab once it starts.',
   'subscription.planOnly': 'Runs only on your own {account} plan',
   'subscription.modeDescription':
     'The agent runs on your own plan with its vendor, not on a model connection. Once the task starts, sign in from its Terminal tab with the agent’s own login.',

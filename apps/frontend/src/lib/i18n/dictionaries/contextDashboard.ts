@@ -48,7 +48,7 @@ export const contextDashboardEn = {
   'dashboard.tokens.cacheWrite': 'Cache write',
   'dashboard.tokens.output': 'Output (with reasoning)',
   'dashboard.tokens.cacheHit': 'Cache hit {pct}',
-  'dashboard.tokens.cacheHitTip': 'Cache reads over all reported input, summed over every turn.',
+  'dashboard.tokens.cacheHitTip': 'Cache reads over all reported input, summed over every run.',
   'dashboard.tokens.speed': '{rate} tok/s',
   'dashboard.tokens.speedTip': 'Output tokens per second of model time.',
   'dashboard.tokens.none': 'Nothing recorded yet.',
@@ -71,7 +71,7 @@ export const contextDashboardEn = {
   'dashboard.timing.counts': '{executions} · {tools}.',
   'dashboard.timing.unpaired': '{count} calls had no result and no time.',
   'dashboard.timing.activeNote':
-    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the Trajectory’s Recorded execution, which runs from each turn’s start to its end.',
+    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the Trajectory’s Recorded execution, which counts from the start of each run to its end.',
   'dashboard.timing.empty': 'No timed events yet.',
 
   'dashboard.window.title': 'Context window',
