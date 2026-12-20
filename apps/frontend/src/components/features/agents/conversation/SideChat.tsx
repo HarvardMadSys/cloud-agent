@@ -7,7 +7,15 @@ import { cancelAgentJob, type AgentConfigApi, type AgentJobApi } from '@/lib/api
 import { submitThreadMessage, type ThreadMessageRequest } from '@/lib/api/pendingMessages';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { hasLostContext, latestAttempt, latestJob, ownerRunNote } from '../conversationJob';
+import {
+  hasLostContext,
+  isActiveConversationState,
+  isActiveJobState,
+  isSuccessfulState,
+  latestAttempt,
+  latestJob,
+  ownerRunNote,
+} from '../conversationJob';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
 import { sideChatKeys } from './sideChatStorage';
@@ -167,7 +175,7 @@ function SideChatContent({
   );
   const current = belongsToSide && job?.id === session?.jobId ? job : null;
   const ready = Boolean(status === 'ready' && current && !loading && !loadError);
-  const running = current?.state === 'running' || current?.state === 'queued';
+  const running = isActiveJobState(current?.state);
   const unavailable = Boolean(current?.archivedAt || (current && hasLostContext(current)));
   // Messages sent while the side chat's turn runs wait here. A turn one of
   // them became — sent by the server when the turn in front ended, or by a
@@ -241,7 +249,7 @@ function SideChatContent({
     tab.reviewPrompt &&
     session?.reviewSent &&
     current?.prompt === tab.reviewPrompt &&
-    (current?.state === 'done' || current?.state === 'needs_review') &&
+    isSuccessfulState(current?.state) &&
     turns.some((turn) => turn.jobId === current.id) &&
     latestJob(threadJobs)?.id === current.id,
   );
@@ -249,8 +257,7 @@ function SideChatContent({
     completedReview &&
     ready &&
     !unavailable &&
-    current?.conversationState !== 'running' &&
-    current?.conversationState !== 'queued' &&
+    !isActiveConversationState(current?.conversationState) &&
     !submitting &&
     !queue.messages.some((message) => message.prompt === codeReviewFixPrompt),
   );

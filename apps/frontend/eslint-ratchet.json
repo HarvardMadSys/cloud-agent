@@ -37,7 +37,8 @@
         "src/app/(agents)/admin/usage/page.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
-        "src/components/features/agents/skills/SkillsSection.tsx"
+        "src/components/features/agents/skills/SkillsSection.tsx",
+        "src/components/features/agents/job-detail/JobTranscript.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -64,8 +65,7 @@
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
         "src/components/features/teams/TeamDetails.tsx",
-        "src/components/features/agents/sidebar/AddWorkspace.tsx",
-        "src/components/features/agents/job-detail/JobTranscript.tsx"
+        "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
       "rules": {
         "complexity": ["error", 18]
@@ -112,7 +112,8 @@
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
         "src/lib/api/agents/events.ts",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
-        "src/components/features/agents/composer/Picker.tsx"
+        "src/components/features/agents/composer/Picker.tsx",
+        "src/components/features/agents/sidebar/SidebarRows.tsx"
       ],
       "rules": {
         "complexity": ["error", 22]
@@ -121,8 +122,7 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
-        "src/components/features/agents/sidebar/SidebarRows.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -244,7 +244,7 @@
     {
       "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
       "rules": {
-        "complexity": ["error", 36]
+        "complexity": ["error", 35]
       }
     },
     {
@@ -340,13 +340,13 @@
     {
       "files": ["src/components/features/agents/conversation/SideChat.tsx"],
       "rules": {
-        "complexity": ["error", 70]
+        "complexity": ["error", 67]
       }
     },
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 67]
+        "complexity": ["error", 65]
       }
     },
     {
@@ -439,7 +439,7 @@
         "max-lines": [
           "error",
           {
-            "max": 815
+            "max": 814
           }
         ]
       }

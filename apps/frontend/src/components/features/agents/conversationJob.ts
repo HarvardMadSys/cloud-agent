@@ -1,5 +1,5 @@
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AgentJob } from './types';
+import type { AgentJob, AgentJobState } from './types';
 
 export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined {
   return jobs.reduce<AgentJobApi | undefined>(
@@ -12,11 +12,19 @@ export function laterTurn(jobs: readonly AgentJobApi[], turnNo: number): AgentJo
   const newest = latestJob(jobs);
   return newest && newest.turn_no > turnNo ? newest : undefined;
 }
-export function isActiveJobState(state: string | undefined): boolean {
+/**
+ * Whether a turn or a conversation is queued or running. A turn's state, as
+ * the API sends it or as the page shows it, and a conversation's state spell
+ * these two the same.
+ */
+export function isActiveJobState(state: string | null | undefined): boolean {
   return state === 'queued' || state === 'running';
 }
-export function isActiveConversationState(state: string | null | undefined): boolean {
-  return state === 'running' || state === 'queued';
+/** {@link isActiveJobState}, named for a conversation's state. */
+export const isActiveConversationState = isActiveJobState;
+/** Whether a turn finished: `done` with a pull request, `needs_review` without one. */
+export function isSuccessfulState(state: AgentJobState | undefined): boolean {
+  return state === 'done' || state === 'needs_review';
 }
 export function isBusyJob(job: AgentJobApi): boolean {
   return isActiveJobState(job.state) || isActiveConversationState(job.conversation_state);
@@ -70,7 +78,7 @@ export function ownerRunNote(
   job: AgentJob,
   missing = 'The run stopped before it could finish. No failure details were recorded.',
 ): string | undefined {
-  if (job.state === 'done' || job.state === 'needs_review') return undefined;
+  if (isSuccessfulState(job.state)) return undefined;
   return job.stateNote || (job.state === 'failed' ? missing : undefined);
 }
 export function latestAttempt(job: AgentJob): number {

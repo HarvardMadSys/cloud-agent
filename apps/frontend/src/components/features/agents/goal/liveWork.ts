@@ -1,3 +1,4 @@
+import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import type { AgentGoal, AgentJob } from '../types';
 
 /**
@@ -10,8 +11,8 @@ import type { AgentGoal, AgentJob } from '../types';
  * moment the owner is watching to see whether the goal is still moving.
  */
 export function hasLiveWork(job: Pick<AgentJob, 'state' | 'conversationState'>): boolean {
-  if (job.state === 'running' || job.state === 'queued') return true;
-  return job.conversationState === 'running' || job.conversationState === 'queued';
+  if (isActiveJobState(job.state)) return true;
+  return isActiveConversationState(job.conversationState);
 }
 
 /**

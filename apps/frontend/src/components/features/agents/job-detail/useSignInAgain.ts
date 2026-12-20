@@ -7,7 +7,7 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { chatSignIn } from '../composer/providedModels';
 import type { PendingQueue } from '../composer/usePendingMessages';
-import { hasLostContext } from '../conversationJob';
+import { hasLostContext, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import type { OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -120,7 +120,7 @@ function useSignInFirst(job: AgentJob, ready: boolean, start: () => void): void 
   const started = useRef(new Set<string>());
   const latestStart = useRef(start);
   latestStart.current = start;
-  if (job.state === 'queued' || job.state === 'running') watched.current.add(job.id);
+  if (isActiveJobState(job.state)) watched.current.add(job.id);
   useEffect(() => {
     if (!ready || !watched.current.has(job.id) || started.current.has(job.id)) return;
     started.current.add(job.id);

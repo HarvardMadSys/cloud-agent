@@ -12,6 +12,7 @@ import {
   type TranscriptPresentationChange,
   type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
+import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -63,7 +64,7 @@ export function JobDetailHeader({
   const t = useT();
   const apple = useApplePlatform();
   const isArchived = Boolean(job.archivedAt);
-  const isActive = job.state === 'running' || job.state === 'queued';
+  const isActive = isActiveJobState(job.state);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
   const activityLabel = t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity');
   const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');

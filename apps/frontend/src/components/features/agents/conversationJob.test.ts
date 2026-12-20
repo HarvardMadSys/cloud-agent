@@ -1,6 +1,94 @@
 import { describe, expect, it } from 'vitest';
 
-import { lostContextCause, sandboxAsleep } from './conversationJob';
+import type { AgentJobApiState } from '@/lib/api/agents';
+import {
+  isActiveConversationState,
+  isActiveJobState,
+  isSuccessfulState,
+  lostContextCause,
+  sandboxAsleep,
+} from './conversationJob';
+import type { AgentJobState, ConversationState } from './types';
+
+// One entry per value of each state type: the compiler rejects a table that
+// misses one or names one the type does not have.
+const SHOWN_TURN_ACTIVE: Record<AgentJobState, boolean> = {
+  queued: true,
+  running: true,
+  needs_review: false,
+  done: false,
+  failed: false,
+  cancelled: false,
+};
+const API_TURN_ACTIVE: Record<AgentJobApiState, boolean> = {
+  queued: true,
+  running: true,
+  succeeded: false,
+  failed: false,
+  cancelled: false,
+};
+const CONVERSATION_ACTIVE: Record<ConversationState, boolean> = {
+  queued: true,
+  running: true,
+  idle: false,
+  failed: false,
+};
+const SHOWN_TURN_SUCCESSFUL: Record<AgentJobState, boolean> = {
+  queued: false,
+  running: false,
+  needs_review: true,
+  done: true,
+  failed: false,
+  cancelled: false,
+};
+
+describe('isActiveJobState', () => {
+  it.each(Object.entries(SHOWN_TURN_ACTIVE))(
+    'reads a shown turn that is %s as %s',
+    (state, active) => {
+      expect(isActiveJobState(state)).toBe(active);
+    },
+  );
+
+  it.each(Object.entries(API_TURN_ACTIVE))(
+    'reads an API turn that is %s as %s',
+    (state, active) => {
+      expect(isActiveJobState(state)).toBe(active);
+    },
+  );
+
+  it('reads a missing state as settled', () => {
+    expect(isActiveJobState(undefined)).toBe(false);
+    expect(isActiveJobState(null)).toBe(false);
+  });
+});
+
+describe('isActiveConversationState', () => {
+  it.each(Object.entries(CONVERSATION_ACTIVE))(
+    'reads a conversation that is %s as %s',
+    (state, active) => {
+      expect(isActiveConversationState(state)).toBe(active);
+    },
+  );
+
+  it('reads a missing state as settled', () => {
+    expect(isActiveConversationState(undefined)).toBe(false);
+    expect(isActiveConversationState(null)).toBe(false);
+  });
+});
+
+describe('isSuccessfulState', () => {
+  it.each(Object.entries(SHOWN_TURN_SUCCESSFUL) as [AgentJobState, boolean][])(
+    'reads a turn that is %s as %s',
+    (state, successful) => {
+      expect(isSuccessfulState(state)).toBe(successful);
+    },
+  );
+
+  it('reads a missing state as not successful', () => {
+    expect(isSuccessfulState(undefined)).toBe(false);
+  });
+});
 
 describe('lostContextCause', () => {
   it('is nothing while the session is intact', () => {
