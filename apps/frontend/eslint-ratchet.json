@@ -269,12 +269,15 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"],
       "rules": {
         "complexity": ["error", 44]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"],
+      "rules": {
+        "complexity": ["error", 23]
       }
     },
     {

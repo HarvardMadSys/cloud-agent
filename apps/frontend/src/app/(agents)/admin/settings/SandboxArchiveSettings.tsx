@@ -11,41 +11,19 @@ import type {
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
-import { isS3BucketName } from './settingValues';
-
-const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
-const MAX_ARCHIVE_BYTES = 4 * GIB;
-const MAX_SINGLE_UPLOAD_BYTES = 64 * MIB;
-const MIN_MULTIPART_PART_BYTES = 5 * MIB;
-const MAX_MULTIPART_PART_BYTES = 64 * MIB;
-const MAX_MULTIPART_PARTS = 10_000;
-
-const KMS_KEY_ARN = /^arn:([^:]+):kms:([a-z0-9-]+):([0-9]{12}):key\/([A-Za-z0-9-]+)$/;
-const ACCESS_KEY_ID = /^[A-Z0-9]{20}$/;
-const SECRET_ACCESS_KEY = /^[A-Za-z0-9/+=]{40}$/;
-
-interface Draft {
-  enabled: boolean;
-  checkpointsEnabled: boolean;
-  bucket: string;
-  region: string;
-  kmsKeyArn: string;
-  expectedBucketOwner: string;
-  awsAccessKeyId: string;
-  awsSecretAccessKey: string;
-  maxArchiveBytes: string;
-  multipartThresholdBytes: string;
-  multipartPartBytes: string;
-}
+import {
+  GIB,
+  MIB,
+  validateSandboxArchiveSettings,
+  type Draft,
+  type DraftErrors,
+} from './sandboxArchiveValidation';
 
 interface EditorState {
   draft: Draft;
   saved: Draft;
   revision: number;
 }
-
-type DraftErrors = Partial<Record<keyof Draft | 'form', string>>;
 
 /** The bucket of `s3://<bucket>/cloud-agent/sandbox`, the only part that is a setting. */
 function bucketOf(s3Uri: string): string {
@@ -54,13 +32,6 @@ function bucketOf(s3Uri: string): string {
   return s3Uri.startsWith(prefix) && s3Uri.endsWith(suffix)
     ? s3Uri.slice(prefix.length, -suffix.length)
     : s3Uri;
-}
-
-/** The bucket's error, if its name breaks S3's rules for a general purpose bucket. */
-function bucketErrors(bucket: string): DraftErrors {
-  return isS3BucketName(bucket)
-    ? {}
-    : { bucket: 'Enter an S3 bucket name: 3 to 63 lowercase letters, digits, dots or hyphens.' };
 }
 
 function initialDraft(settings: SandboxArchiveSettings): Draft {
@@ -83,135 +54,6 @@ function initialDraft(settings: SandboxArchiveSettings): Draft {
 
 function draftsMatch(left: Draft, right: Draft): boolean {
   return (Object.keys(left) as (keyof Draft)[]).every((key) => left[key] === right[key]);
-}
-
-function wholeNumber(
-  raw: string,
-  minimum: number,
-  maximum: number,
-  error: string,
-): { value: number } | { error: string } {
-  const value = Number(raw);
-  return raw.trim() !== '' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
-    ? { value }
-    : { error };
-}
-
-function validateSandboxArchiveSettings(
-  draft: Draft,
-  revision: number,
-  saved: { accessKeyId: string; secretConfigured: boolean } = {
-    accessKeyId: '',
-    secretConfigured: false,
-  },
-): { update: SandboxArchiveSettingsUpdate } | { errors: DraftErrors } {
-  const errors: DraftErrors = bucketErrors(draft.bucket);
-  const region = draft.region;
-  const kmsKeyArn = draft.kmsKeyArn;
-  const expectedBucketOwner = draft.expectedBucketOwner;
-  const awsAccessKeyId = draft.awsAccessKeyId;
-  const awsSecretAccessKey = draft.awsSecretAccessKey;
-  const keepingSecret =
-    saved.secretConfigured &&
-    awsAccessKeyId !== '' &&
-    awsAccessKeyId === saved.accessKeyId &&
-    awsSecretAccessKey === '';
-  const usingAccessKey =
-    ACCESS_KEY_ID.test(awsAccessKeyId) &&
-    (keepingSecret || SECRET_ACCESS_KEY.test(awsSecretAccessKey));
-
-  if (draft.enabled && region === '') errors.region = 'Enter the AWS region.';
-  else if (region !== '' && region.trim() !== region)
-    errors.region = 'Remove leading or trailing spaces.';
-  else if (region.length > 128) errors.region = 'Enter a region of at most 128 characters.';
-
-  if (awsAccessKeyId !== '' && !ACCESS_KEY_ID.test(awsAccessKeyId)) {
-    errors.awsAccessKeyId = 'Enter a 20-character AWS access key ID.';
-  }
-  if ((awsAccessKeyId !== '' || awsSecretAccessKey !== '') && !keepingSecret) {
-    if (!SECRET_ACCESS_KEY.test(awsSecretAccessKey)) {
-      errors.awsSecretAccessKey = 'Enter the AWS secret access key.';
-    }
-  }
-  if (awsSecretAccessKey !== '' && awsAccessKeyId === '') {
-    errors.awsAccessKeyId = 'Enter the AWS access key ID.';
-  }
-
-  if (draft.enabled && !usingAccessKey && expectedBucketOwner === '') {
-    errors.expectedBucketOwner = 'Enter the expected bucket owner.';
-  } else if (expectedBucketOwner !== '' && !/^[0-9]{12}$/.test(expectedBucketOwner)) {
-    errors.expectedBucketOwner = 'Enter a 12-digit AWS account ID.';
-  }
-
-  const kmsMatch = KMS_KEY_ARN.exec(kmsKeyArn);
-  if (draft.enabled && !usingAccessKey && kmsKeyArn === '') {
-    errors.kmsKeyArn = 'Enter the customer-managed KMS key ARN.';
-  } else if (kmsKeyArn.length > 2048) {
-    errors.kmsKeyArn = 'Enter a KMS key ARN of at most 2048 characters.';
-  } else if (kmsKeyArn !== '' && kmsMatch === null) {
-    errors.kmsKeyArn = 'Enter a KMS key ARN ending in key/<key-id>; aliases are not accepted.';
-  } else if (kmsMatch !== null) {
-    if (region !== '' && kmsMatch[2] !== region) {
-      errors.kmsKeyArn = 'The KMS key region must match the archive region.';
-    } else if (expectedBucketOwner !== '' && kmsMatch[3] !== expectedBucketOwner) {
-      errors.kmsKeyArn = 'The KMS key account must match the expected bucket owner.';
-    }
-  }
-
-  const maxArchive = wholeNumber(
-    draft.maxArchiveBytes,
-    1,
-    MAX_ARCHIVE_BYTES,
-    `Enter a whole number from 1 to ${MAX_ARCHIVE_BYTES}.`,
-  );
-  if ('error' in maxArchive) errors.maxArchiveBytes = maxArchive.error;
-
-  const thresholdMaximum =
-    'value' in maxArchive
-      ? Math.min(maxArchive.value, MAX_SINGLE_UPLOAD_BYTES)
-      : MAX_SINGLE_UPLOAD_BYTES;
-  const threshold = wholeNumber(
-    draft.multipartThresholdBytes,
-    1,
-    thresholdMaximum,
-    `Enter a whole number from 1 to ${thresholdMaximum}.`,
-  );
-  if ('error' in threshold) errors.multipartThresholdBytes = threshold.error;
-
-  const part = wholeNumber(
-    draft.multipartPartBytes,
-    MIN_MULTIPART_PART_BYTES,
-    MAX_MULTIPART_PART_BYTES,
-    `Enter a whole number from ${MIN_MULTIPART_PART_BYTES} to ${MAX_MULTIPART_PART_BYTES}.`,
-  );
-  if ('error' in part) errors.multipartPartBytes = part.error;
-
-  if (
-    'value' in maxArchive &&
-    'value' in part &&
-    Math.ceil(maxArchive.value / part.value) > MAX_MULTIPART_PARTS
-  ) {
-    errors.form = `Choose a larger multipart part size so an archive uses at most ${MAX_MULTIPART_PARTS} parts.`;
-  }
-
-  if (Object.keys(errors).length > 0) return { errors };
-  return {
-    update: {
-      enabled: draft.enabled,
-      s3_uri: `s3://${draft.bucket}/${SANDBOX_ARCHIVE_PREFIX}`,
-      // Checkpoints ride on archives: the server refuses one without the other.
-      checkpoints_enabled: draft.enabled && draft.checkpointsEnabled,
-      region,
-      kms_key_arn: kmsKeyArn,
-      expected_bucket_owner: expectedBucketOwner,
-      aws_access_key_id: awsAccessKeyId,
-      aws_secret_access_key: awsSecretAccessKey,
-      max_archive_bytes: (maxArchive as { value: number }).value,
-      multipart_threshold_bytes: (threshold as { value: number }).value,
-      multipart_part_bytes: (part as { value: number }).value,
-      revision,
-    },
-  };
 }
 
 function formatBytes(value: string): string {
