@@ -65,8 +65,19 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+// What the layout tells the first-run answer: whether the page is out of sight.
+const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
 vi.mock('@/components/features/agents/firstRun', () => ({
-  FirstRunProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  FirstRunProvider: ({
+    children,
+    pageHidden,
+  }: {
+    children: React.ReactNode;
+    pageHidden?: boolean;
+  }) => {
+    firstRun.pageHidden = pageHidden;
+    return <>{children}</>;
+  },
 }));
 vi.mock('@/components/features/agents/agentPush', async (original) => ({
   ...(await original<typeof import('@/components/features/agents/agentPush')>()),
@@ -548,6 +559,21 @@ describe('AgentsLayout mobile task list', () => {
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
     },
   );
+
+  // The page stays mounted under the open list, Getting started checklist
+  // included, so the sidebar's row is told to show the next step meanwhile.
+  it('tells the first-run answer the page is hidden while the task list covers it', () => {
+    renderLayout();
+    expect(firstRun.pageHidden).toBe(false);
+
+    fireEvent.click(toggle());
+    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
+    expect(firstRun.pageHidden).toBe(true);
+
+    fireEvent.click(toggle());
+    expect(screen.getByRole('main')).toBeVisible();
+    expect(firstRun.pageHidden).toBe(false);
+  });
 
   it('closes the task list with Escape, returning focus to its toggle without stopping the run it covers', () => {
     // What JobDetail mounts for a running conversation: Escape stops its turn.

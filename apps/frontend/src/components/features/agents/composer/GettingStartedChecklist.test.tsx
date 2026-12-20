@@ -65,10 +65,14 @@ function newcomer(overrides: Partial<AgentConfigApi> = {}) {
 }
 
 // The new-task page under the app shell: the box, the checklist under it, and
-// the sidebar's row beside them.
-function newTaskPage({ checklist = true, extra }: { checklist?: boolean; extra?: ReactNode } = {}) {
+// the sidebar's row beside them. `pageHidden`: a phone's task list covers the page.
+function newTaskPage({
+  checklist = true,
+  extra,
+  pageHidden,
+}: { checklist?: boolean; extra?: ReactNode; pageHidden?: boolean } = {}) {
   return (
-    <FirstRunProvider userId="alice">
+    <FirstRunProvider userId="alice" pageHidden={pageHidden}>
       <textarea id={NEW_TASK_PROMPT_ID} aria-label="task" />
       {checklist ? <GettingStartedChecklist /> : null}
       <aside aria-label="Sidebar">
@@ -171,6 +175,26 @@ describe('GettingStartedChecklist', () => {
         name: 'Getting started',
       }),
     ).toHaveTextContent('0/4');
+  });
+
+  it('gives the row back while a phone’s task list covers the page', async () => {
+    newcomer();
+    const view = render(newTaskPage());
+    await checklist();
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
+    expect(within(sidebar).queryByRole('region')).toBeNull();
+
+    // The layout hides the page under the open task list but keeps it mounted,
+    // checklist included: the row is the only getting-started block in view.
+    view.rerender(newTaskPage({ pageHidden: true }));
+    expect(within(sidebar).getByRole('region', { name: 'Getting started' })).toHaveTextContent(
+      '0/4',
+    );
+
+    // The list closed: the checklist is in view again, and the row steps back.
+    view.rerender(newTaskPage({ pageHidden: false }));
+    expect(within(sidebar).queryByRole('region')).toBeNull();
+    expect(screen.getAllByRole('region', { name: 'Getting started' })).toHaveLength(1);
   });
 
   it('hands the trip to GitHub to the new-task box, which keeps the draft', async () => {

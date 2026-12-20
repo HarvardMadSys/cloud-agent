@@ -115,7 +115,7 @@ interface FirstRun {
   hidden: boolean;
   /** Bring the getting-started row back. */
   show: () => void;
-  /** A checklist on this page shows the steps, so the sidebar row need not. */
+  /** A checklist in view shows the steps, so the sidebar row need not. */
   listed: boolean;
   /** Say a checklist is on the page. Returns its leaving. */
   list: () => () => void;
@@ -198,7 +198,19 @@ interface History {
  * explained on the next. After it, nothing depends on it, so it is not asked
  * again until the next load.
  */
-export function FirstRunProvider({ userId, children }: { userId?: string; children: ReactNode }) {
+export function FirstRunProvider({
+  userId,
+  pageHidden = false,
+  children,
+}: {
+  userId?: string;
+  /**
+   * The page is out of sight, kept mounted under a phone's open task list, and
+   * so is any checklist on it: the sidebar row shows the next step meanwhile.
+   */
+  pageHidden?: boolean;
+  children: ReactNode;
+}) {
   const pathname = usePathname() ?? '';
   // `undefined` until the first answer, `null` when none could be had. A
   // failed re-check keeps the answer already in hand.
@@ -341,12 +353,25 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       skip,
       hidden: newcomer && skipped === true,
       show,
-      listed,
+      listed: listed && !pageHidden,
       list,
       watch,
       configRead,
     }),
-    [newcomer, history, step, steps, skip, skipped, show, listed, list, watch, configRead],
+    [
+      newcomer,
+      history,
+      step,
+      steps,
+      skip,
+      skipped,
+      show,
+      listed,
+      pageHidden,
+      list,
+      watch,
+      configRead,
+    ],
   );
 
   return <FirstRunContext.Provider value={value}>{children}</FirstRunContext.Provider>;
