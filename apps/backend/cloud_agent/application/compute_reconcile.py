@@ -1195,6 +1195,9 @@ class ComputeReconciler:
             known_external_id=allocation.get("external_id"),
             submitted_at=_moment((operation.get("result") or {}).get("submitted_at")),
             unresolved_creates=int((operation.get("result") or {}).get("unresolved_creates") or 0),
+            unresolved_names_vary=bool(
+                (operation.get("result") or {}).get("unresolved_names_vary")
+            ),
         )
 
     @staticmethod

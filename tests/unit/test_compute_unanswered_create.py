@@ -130,3 +130,38 @@ async def test_a_refused_only_create_releases_the_acquisition(monkeypatch):
 
     assert "unresolved_creates" not in h.operation["result"]
     assert h.operation["result"]["external_pending"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_create_holds_the_acquisition_before_it_is_sent(monkeypatch):
+    # A worker that stops mid-create leaves it held, never cancellable.
+    h = recovering(monkeypatch)
+    held = []
+
+    async def acquire(request, intent):
+        held.append(h.operation["result"].get("external_pending"))
+        return ProviderReceipt(outcome="unknown")
+
+    h.provider.acquire.side_effect = acquire
+    await h.reconciler.execute(h.operation)
+    assert held == [True]
+
+
+@pytest.mark.asyncio
+async def test_a_create_sent_after_a_skipped_type_is_marked_as_naming_differently(monkeypatch):
+    h = recovering(monkeypatch)
+    h.operation["result"]["unplaced_node_types"] = [{"node_type": "c6620", "at": NOW.isoformat()}]
+    await h.reconciler.execute(h.operation)
+    assert h.operation["result"]["unresolved_names_vary"] is True
+    await h.reconciler.execute(h.operation)
+    assert h.provider.recover_acquire.await_args.args[0].unresolved_names_vary is True
+
+
+@pytest.mark.asyncio
+async def test_an_identified_create_lifts_the_hold_its_sending_set(monkeypatch):
+    h = recovering(monkeypatch)
+    h.provider.acquire.return_value = ProviderReceipt(
+        outcome="confirmed", resource=REF, observation=observed(state="pending")
+    )
+    await h.reconciler.execute(h.operation)
+    assert "unresolved_creates" not in h.operation["result"]

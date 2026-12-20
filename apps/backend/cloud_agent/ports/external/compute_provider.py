@@ -87,6 +87,10 @@ class OperationIntent(ComputeValue):
     #: land.
     submitted_at: datetime | None = None
     unresolved_creates: int = 0
+    #: Whether an unresolved create was sent after a node type was skipped,
+    #: when its name depends on the skip list and a create sent again might
+    #: carry another.
+    unresolved_names_vary: bool = False
 
 
 class ResourceRef(ComputeValue):

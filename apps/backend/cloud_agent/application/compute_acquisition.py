@@ -708,13 +708,19 @@ class ComputeAcquisition:
         """Record, before a create is sent, when it went and that it is unresolved.
 
         Counted before any provider I/O, so a create in flight when the worker
-        stops is still counted; a definite refusal takes it back.
+        stops is still counted and holds the acquisition: nothing may cancel
+        it as if it never reached the provider. A definite refusal takes it
+        back.
         """
         count = int((operation.get("result") or {}).get("unresolved_creates") or 0) + 1
         await self.reconciler._checkpoint(
             operation,
             "acquiring",
-            {"submitted_at": _now().isoformat(), "unresolved_creates": count},
+            {
+                "submitted_at": _now().isoformat(),
+                "unresolved_creates": count,
+                "external_pending": True,
+            },
         )
 
     async def _create_refused(self, operation: dict[str, Any]) -> None:
@@ -728,7 +734,7 @@ class ComputeAcquisition:
             operation,
             "pending",
             {"external_pending": count > 0, **({"unresolved_creates": count} if count > 0 else {})},
-            drop=() if count > 0 else ("unresolved_creates",),
+            drop=() if count > 0 else ("unresolved_creates", "unresolved_names_vary"),
         )
 
     async def _answered(
@@ -787,6 +793,13 @@ class ComputeAcquisition:
             # a definite refusal and can safely release an autoscaling slot.
             await self._create_refused(operation)
             raise
+        if request.skip_node_types and not operation["result"].get("unresolved_names_vary"):
+            # A create sent after a type was skipped may carry a suffixed name,
+            # so one sent again may carry another, which CloudLab would not
+            # refuse: such a create is never sent again automatically.
+            await self.reconciler._checkpoint(
+                operation, "acquiring", {"unresolved_names_vary": True}
+            )
         try:
             return await provider.acquire(request, self.reconciler._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
@@ -814,8 +827,9 @@ class ComputeAcquisition:
                     "external_id": receipt.resource.external_id,
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
-                # The create is identified: none of this acquisition's is unresolved.
-                drop=("unresolved_creates",),
+                # The create is identified: none of this acquisition's is
+                # unresolved, and the hold its sending set is lifted.
+                drop=("unresolved_creates", "unresolved_names_vary", "external_pending"),
             )
         if receipt.observation is not None:
             return receipt.observation

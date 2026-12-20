@@ -1081,6 +1081,15 @@ class CloudLabProvider(ComputeProvider):
         sent = intent.submitted_at or intent.requested_at
         if datetime.now(UTC) - sent < _UNANSWERED_CREATE_GRACE:
             return AcquisitionResolution(outcome="unknown")
+        if intent.unresolved_names_vary:
+            # A create sent again might carry another name, which CloudLab
+            # would accept beside a late one.
+            raise ProviderError(
+                "result_unknown",
+                "A create sent after a node type was skipped was never answered, and a "
+                "new one could carry another name. Find its experiment in the CloudLab "
+                "project and resolve the operation with it, or confirm nothing was created.",
+            )
         return AcquisitionResolution(outcome="not_created")
 
     async def _experiments_named(

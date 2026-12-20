@@ -244,3 +244,15 @@ async def test_a_refused_second_create_whose_lookup_fails_stays_open():
     operation = intent(unresolved=2)
     receipt = await provider.acquire(operation.acquisition, operation)
     assert (receipt.outcome, receipt.resource) == ("unknown", None)
+
+
+@pytest.mark.asyncio
+async def test_an_absent_create_whose_name_may_differ_is_never_sent_again():
+    # Sent after a type was skipped, a create sent again could carry another
+    # name, which CloudLab would accept beside a late first one.
+    operation = intent(sent_ago=timedelta(minutes=16)).model_copy(
+        update={"unresolved_names_vary": True}
+    )
+    with pytest.raises(ProviderError) as unknown:
+        await adapter(Portal()).recover_acquire(operation)
+    assert unknown.value.code == "result_unknown"
