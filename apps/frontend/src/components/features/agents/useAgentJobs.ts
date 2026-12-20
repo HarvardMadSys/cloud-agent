@@ -6,7 +6,6 @@ import {
   getAgentJobFiles,
   getAgentJobGitMetadata,
   listAllAgentThreadEvents,
-  listAgentProjects,
   streamAgentJob,
 } from '@/lib/api/agents';
 import type {
@@ -15,7 +14,6 @@ import type {
   AgentJobFileEntryApi,
   AgentGitWorkspaceMetadataApi,
   AgentJobSymlinkApi,
-  AgentProjectApi,
   AgentThreadApi,
   AgentThreadEventApi,
 } from '@/lib/api/agents';
@@ -26,8 +24,6 @@ import { useThreadHistory, type ThreadHistoryControl } from './conversation/useT
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
-import { projectKey } from '@/lib/temporaryWorkspace';
-import { failureText } from '@/lib/utils/errors';
 import { filesError, isMissing, jobReadError } from './readFailures';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
@@ -53,56 +49,7 @@ export const STREAM_RETRY_MAX_MS = 30_000;
 // error — the server's SSE cap is finite by design, so a drop is the expected
 // shape and the client resumes from the last event id.
 
-/** A project as the sidebar keys it: a repository, or `TEMPORARY_WORKSPACE`. */
-export type SidebarProject = Omit<AgentProjectApi, 'repo'> & { repo: string };
-
-/** The caller's projects, for the sidebar's folder tree. */
-export function useAgentProjects(
-  archived = false,
-  enabled = true,
-): {
-  projects: SidebarProject[];
-  loading: boolean;
-  error: string | null;
-  reload: () => void;
-} {
-  const [projects, setProjects] = useState<SidebarProject[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
-  const generation = useRef(0);
-
-  const reload = useCallback(() => {
-    generation.current += 1;
-    setTick((value) => value + 1);
-  }, []);
-
-  useEffect(() => onAgentSessionsChanged(reload), [reload]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const requestGeneration = generation.current;
-    if (!enabled) return;
-    listAgentProjects(archived)
-      .then((api) => {
-        if (cancelled || requestGeneration !== generation.current) return;
-        setProjects(api.map((project) => ({ ...project, repo: projectKey(project.repo) })));
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled && requestGeneration === generation.current)
-          setError(failureText(cause, 'could not load projects'));
-      })
-      .finally(() => {
-        if (!cancelled && requestGeneration === generation.current) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [archived, tick, enabled]);
-
-  return { projects, loading, error, reload };
-}
+export { useAgentProjects, type SidebarProject } from './useAgentProjects';
 
 /** One job, its event log, and its patch — kept live over SSE. */
 /**
@@ -123,7 +70,17 @@ export function useAgentJob(
   {
     active = true,
     hideForkedHistory = false,
-  }: { active?: boolean; hideForkedHistory?: boolean } = {},
+    onNewerTurn,
+  }: {
+    active?: boolean;
+    hideForkedHistory?: boolean;
+    /**
+     * Show the conversation's newest turn instead of `jobId` when that is an
+     * earlier one: called with the newest turn's id, while nothing of the
+     * earlier turn is published and loading stays on.
+     */
+    onNewerTurn?: (newestJobId: string) => void;
+  } = {},
 ): {
   job: AgentJob | null;
   /** Every turn's stored stream, unfolded — what the trajectory view reads. */
@@ -169,6 +126,9 @@ export function useAgentJob(
     reads: typeof reads;
     cursor: number;
   } | null>(null);
+
+  const moveToNewer = useRef(onNewerTurn);
+  moveToNewer.current = onNewerTurn;
 
   const reload = useCallback(() => {
     reads.invalidate(jobId);
@@ -219,6 +179,8 @@ export function useAgentJob(
       events: new Map(seen.current),
       lifecycleEvents: new Map<number, AgentThreadEventApi>(),
     };
+    // Handed to a newer turn: loading stays on until that turn's read answers.
+    let movedOn = false;
     historyRead.current = read;
     setLoading(true);
     const progressive =
@@ -236,9 +198,15 @@ export function useAgentJob(
     // before it ends, so events read after a row that says it ended are all
     // of them; read alongside, they could predate an end the row then reports,
     // and the turn would end on screen without its last events.
-    Promise.all([reads.getAgentJob(jobId), readThread(jobId)])
+    Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
       .then(async ([job, foundThread]) => {
         if (cancelled || requestGeneration !== generation.current) return null;
+        const newest = foundThread?.current_job_id;
+        if (moveToNewer.current && newest && newest !== jobId) {
+          movedOn = true;
+          moveToNewer.current(newest);
+          return null;
+        }
         // Durable messages and the prompt do not depend on downloading the
         // activity ledger. Keep a live same-turn row authoritative until the
         // complete snapshot below can end it with all of its final events.
@@ -313,7 +281,7 @@ export function useAgentJob(
       })
       .finally(() => {
         if (historyRead.current === read) historyRead.current = null;
-        if (!cancelled && requestGeneration === generation.current) setLoading(false);
+        if (!cancelled && !movedOn && requestGeneration === generation.current) setLoading(false);
       });
 
     return () => {

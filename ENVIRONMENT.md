@@ -722,8 +722,10 @@ environment, for standalone development.
 
 The web service also receives `AGENT_DEPLOYMENT_SHA`. About in the account menu
 and the footer of the public pages show its first seven characters, with the
-full commit in a tooltip. Saved URLs and booleans are validated before an admin
-update is committed; the standalone fallback validates them when rendering.
+full commit in a tooltip. `GET /deployment` on the web server answers the same
+value, and an open page offers a reload when it differs from the one the page
+was rendered with. Saved URLs and booleans are validated before an admin update
+is committed; the standalone fallback validates them when rendering.
 
 ### Site content files
 
