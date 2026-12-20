@@ -18,13 +18,8 @@ import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
 
 import CapacityChart from './CapacityChart';
-import {
-  CAPACITY_RANGES,
-  type SandboxSummary,
-  formatUtcTimestamp,
-  rangeLabel,
-  reasonLabel,
-} from './capacity';
+import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
+import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
 
 interface CapacityPanelProps {
   id: string;
