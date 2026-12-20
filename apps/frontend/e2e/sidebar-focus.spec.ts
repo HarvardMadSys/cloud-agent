@@ -40,3 +40,33 @@ test('a clicked sidebar row keeps no focus ring, and keyboard focus keeps its ri
   await expect(row).toBeFocused();
   await expect(row).toHaveCSS('outline-style', 'solid');
 });
+
+// The search chips drew their ring as a box-shadow, which the rule for a
+// clicked control did not remove.
+test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ring', async ({
+  page,
+}) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const sidebar = page.locator('#agents-sidebar');
+  await sidebar.getByRole('button', { name: 'Search tasks', exact: true }).click();
+
+  for (const name of ['Search scope', 'Include archived']) {
+    const chip = sidebar.getByRole('button', { name, exact: true });
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(chip).toBeFocused();
+    for (const key of ['PageDown', 'ArrowDown']) {
+      await page.keyboard.press(key);
+      await expect(chip).toBeFocused();
+      await expect(chip).toHaveCSS('box-shadow', 'none');
+      await expect(chip).toHaveCSS('outline-style', 'none');
+    }
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(chip).not.toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(chip).toBeFocused();
+    await expect(chip).toHaveCSS('outline-style', 'solid');
+  }
+});
