@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { usePendingMessages, type PendingQueue } from '../composer/usePendingMessages';
 import { showTurn } from '../conversation/turnAddress';
@@ -29,13 +29,23 @@ export function useConversationQueue(job: AgentJob, followLatest: () => void): P
     [followLatest],
   );
   const viewedJobId = job.id;
+  // The turn shown before the page last moved. The conversation read can move
+  // the page to a new turn before the queue read that announces it.
+  const shown = useRef({ jobId: viewedJobId, before: null as string | null });
+  useEffect(() => {
+    if (shown.current.jobId !== viewedJobId)
+      shown.current = { jobId: viewedJobId, before: shown.current.jobId };
+  }, [viewedJobId]);
   const queue = usePendingMessages({
     // The queue this page writes to is the one it reads.
     threadId: job.threadId,
     active: hasLiveWork(job),
     onSent: (jobId, how) => {
-      if (jobId === viewedJobId) return;
-      if (how.requested || how.after === viewedJobId) followTurn(jobId);
+      const alreadyThere = jobId === viewedJobId;
+      const followed = alreadyThere ? shown.current.before : viewedJobId;
+      if (!how.requested && (followed === null || how.after !== followed)) return;
+      if (alreadyThere) followLatest();
+      else followTurn(jobId);
     },
   });
   // A read can trail the page: its own send moved it to a turn the last read
