@@ -630,12 +630,9 @@ export const zhCN: Record<TranslationKey, string> = {
   'temporaryWorkspace.name': '从空白开始',
   'temporaryWorkspace.option': '从空白开始',
   'temporaryWorkspace.optionHint':
-    '不关联仓库，直接开始任务。文件保存在当前云端工作区，不会自动发布。',
+    '不关联仓库，直接开始任务。文件保存在这个任务的工作区，不会同步到 GitHub。',
   'temporaryWorkspace.notice':
-    '文件保存在这个对话的云端工作区，不会自动同步到 GitHub。删除对话或工作区前，请先下载需要保留的文件。',
-  'temporaryWorkspace.confirmTitle': '开始之前',
-  'temporaryWorkspace.acknowledge': '我知道了',
-  'temporaryWorkspace.cancel': '取消',
+    '文件保存在这个任务的工作区，不会同步到 GitHub。删除任务前，请先下载这些文件。',
   'temporaryWorkspace.connect': '连接 GitHub 以使用仓库',
   'temporaryWorkspace.download': '下载工作区',
   'temporaryWorkspace.downloading': '正在准备下载…',

@@ -56,10 +56,7 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import {
-  TemporaryWorkspaceConfirm,
-  useTemporaryWorkspaceAcknowledgement,
-} from '../workspace/TemporaryWorkspace';
+import { TemporaryWorkspaceNotice } from '../workspace/TemporaryWorkspace';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
 // controls — BYOA × BYOM is the product, not an advanced option.
@@ -146,10 +143,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // repository at all: with no repository to choose from it is chosen.
   const [repo, setRepo] = useState(draft?.repo ?? '');
   const temporary = repo === TEMPORARY_WORKSPACE;
-  const acknowledgement = useTemporaryWorkspaceAcknowledgement(userId);
-  // The first temporary workspace's first message waits here for its owner to
-  // say they know what one keeps.
-  const [confirmOpen, setConfirmOpen] = useState(false);
   // Loading until the picker reports for this repository, not the last one.
   const [environmentStatus, setEnvironmentStatus] = useEnvironmentStatus(repo);
   const [environmentSelection, setEnvironmentSelection] = useState<EnvironmentSelection | null>(
@@ -170,6 +163,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const headingId = useId();
   const keyboardHintId = useId();
+  const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
   const firstVisit = useFirstRun().newcomer;
   const [branches, setBranches] = useState<string[]>([]);
@@ -551,18 +545,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (mounted.current) router.push(`/${job.id}`);
   }
 
-  async function run(acknowledged = acknowledgement.acknowledged) {
+  async function run() {
     if (!canRun) {
       // Ask where to run, or point at the empty model, rather than ignore the
       // key. Nothing is sent until both have actually been chosen.
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
       if (!busy) modelControl.pointIfMissing();
-      return;
-    }
-    // The first temporary workspace waits for its owner to say they know its
-    // files are kept nowhere else. The draft stays in the box meanwhile.
-    if (temporary && !acknowledged) {
-      setConfirmOpen(true);
       return;
     }
     // A command is not a message. It runs the thing it names and, when that
@@ -722,7 +710,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           id={NEW_TASK_PROMPT_ID}
           disabled={locked}
           aria-labelledby={headingId}
-          aria-describedby={modes.describedBy(keyboardHintId)}
+          aria-describedby={modes.describedBy(
+            temporary ? `${temporaryNoticeId} ${keyboardHintId}` : keyboardHintId,
+          )}
           className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
@@ -780,6 +770,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               />
             )}
           </div>
+          {/* Said under the picker that chose Start from scratch, so Run asks nothing. */}
+          <TemporaryWorkspaceNotice id={temporaryNoticeId} hidden={!temporary} />
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <ComposerPlusMenu
               disabled={busy}
@@ -922,17 +914,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             }}
           />
         </Suspense>
-      ) : null}
-      {confirmOpen ? (
-        <TemporaryWorkspaceConfirm
-          returnFocus={taskBox}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={() => {
-            acknowledgement.acknowledge();
-            setConfirmOpen(false);
-            void run(true);
-          }}
-        />
       ) : null}
       <DeferredCreateRepositoryDialog
         open={createRepositoryOpen}
