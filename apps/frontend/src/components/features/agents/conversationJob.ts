@@ -1,5 +1,5 @@
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AgentJob, AgentJobState } from './types';
+import type { AgentJob, AgentJobState, ConversationState } from './types';
 
 export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined {
   return jobs.reduce<AgentJobApi | undefined>(
@@ -20,8 +20,13 @@ export function laterTurn(jobs: readonly AgentJobApi[], turnNo: number): AgentJo
 export function isActiveJobState(state: string | null | undefined): boolean {
   return state === 'queued' || state === 'running';
 }
-/** {@link isActiveJobState}, named for a conversation's state. */
-export const isActiveConversationState = isActiveJobState;
+/**
+ * {@link isActiveJobState} for a conversation's state, typed so that a turn's
+ * state cannot be passed by mistake.
+ */
+export function isActiveConversationState(state: ConversationState | null | undefined): boolean {
+  return isActiveJobState(state);
+}
 /** Whether a turn finished: `done` with a pull request, `needs_review` without one. */
 export function isSuccessfulState(state: AgentJobState | undefined): boolean {
   return state === 'done' || state === 'needs_review';

@@ -64,7 +64,7 @@ describe('isActiveJobState', () => {
 });
 
 describe('isActiveConversationState', () => {
-  it.each(Object.entries(CONVERSATION_ACTIVE))(
+  it.each(Object.entries(CONVERSATION_ACTIVE) as [ConversationState, boolean][])(
     'reads a conversation that is %s as %s',
     (state, active) => {
       expect(isActiveConversationState(state)).toBe(active);
