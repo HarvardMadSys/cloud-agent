@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useT } from '@/components/providers';
 
-import type { WorkspaceDirectory } from '../useAgentJobs';
+import type { WorkspaceDirectory } from './useWorkspaceFiles';
 
 /**
  * Whether the Files pane has nothing to list or show: the workspace's top
