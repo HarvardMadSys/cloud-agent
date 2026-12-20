@@ -152,6 +152,15 @@ test('keyboard focus shows a tooltip at once, and a click shows none', async ({
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
 });
 
+test('a disabled button still describes itself on hover', async ({ page, request }) => {
+  await runningTask(page, request);
+  // With nothing typed, the composer's Queue button is disabled.
+  const queue = page.getByRole('button', { name: 'Queue', exact: true });
+  await expect(queue).toBeDisabled();
+  await queue.hover();
+  await expect(tooltip(page, 'Send after the current run finishes')).toBeVisible();
+});
+
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
 

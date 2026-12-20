@@ -45,16 +45,18 @@ interface TooltipState {
 let shown: TooltipState | null = null;
 /** When the pointer last left a tooltip's control, for `SKIP_DELAY_MS`. */
 let leftAt = Number.NEGATIVE_INFINITY;
-let mounted = 0;
 
 /**
  * Escape hides the tooltip on screen and does nothing else.
  *
- * It listens in the window's capture phase from the moment the first tooltip
- * mounts, before the page adds its own Escape handlers: stopping a run
- * (`escapeStopsRun.ts`), closing the step inspector, a menu or a dialog. So the
- * press that hides a tooltip never also stops the run or closes a layer behind
- * it, wherever focus is. A key that ends an IME composition is the field's.
+ * The listener is added once, when this module loads in the browser, and is
+ * never removed. Page handlers add theirs in effects, which run after any module
+ * has loaded, and window capture listeners run in the order they were added. So
+ * this one runs first on every page, whichever tooltip mounts first or last: the
+ * press that hides a tooltip never also stops the run (`escapeStopsRun.ts`) or
+ * closes the step inspector, a menu or a dialog behind it, wherever focus is.
+ * It does nothing while no tooltip is shown. A key that ends an IME composition
+ * is the field's.
  */
 function hideOnEscape(event: KeyboardEvent) {
   if (!shown || event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
@@ -62,6 +64,8 @@ function hideOnEscape(event: KeyboardEvent) {
   event.stopImmediatePropagation();
   shown.hide();
 }
+
+if (typeof window !== 'undefined') window.addEventListener('keydown', hideOnEscape, true);
 
 function keyboardFocus(element: Element): boolean {
   try {
@@ -190,7 +194,6 @@ export function Tooltip({ content, children }: { content: string; children: Reac
   );
 
   useEffect(() => {
-    if (mounted++ === 0) window.addEventListener('keydown', hideOnEscape, true);
     setLayer({
       container: popoverContainer(trigger.current),
       lang: pageLanguage(trigger.current),
@@ -198,7 +201,6 @@ export function Tooltip({ content, children }: { content: string; children: Reac
     return () => {
       window.clearTimeout(self.timer);
       if (shown === self) shown = null;
-      if (--mounted === 0) window.removeEventListener('keydown', hideOnEscape, true);
     };
   }, [self]);
 

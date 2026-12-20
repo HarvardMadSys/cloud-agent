@@ -183,6 +183,26 @@ describe('Tooltip', () => {
     }
   });
 
+  it('hides on Escape before a page listener added ahead of every tooltip', () => {
+    keyboard = true;
+    // The page's listener is on the window before any tooltip has mounted, as
+    // when a page registers its handler first and a tooltip mounts later.
+    const earlier = vi.fn();
+    window.addEventListener('keydown', earlier, true);
+    try {
+      render(<IconButton label="Open workspace" />);
+      const button = screen.getByRole('button', { name: 'Open workspace' });
+      act(() => button.focus());
+      expect(shownTooltip()).not.toBeNull();
+
+      fireEvent.keyDown(button, { key: 'Escape' });
+      expect(shownTooltip()).toBeNull();
+      expect(earlier).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', earlier, true);
+    }
+  });
+
   it('leaves Escape alone while an IME composition ends', () => {
     keyboard = true;
     render(<IconButton label="Open workspace" />);
