@@ -1,0 +1,273 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { APIError } from '@/lib/utils/errors';
+
+import { useCursorPages } from './useCursorPages';
+
+interface Page {
+  rows: string[];
+  next_cursor: string | null;
+}
+
+type First = (signal: AbortSignal) => Promise<Page>;
+
+function deferred() {
+  let resolve!: (value: Page) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<Page>((accept, fail) => {
+    resolve = accept;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** A read that fails with `AbortError` once its signal aborts, as a real fetch does. */
+function rejectsOnAbort(signal: AbortSignal): Promise<Page> {
+  return new Promise((_resolve, reject) =>
+    signal.addEventListener('abort', () =>
+      reject(new DOMException('This operation was aborted', 'AbortError')),
+    ),
+  );
+}
+
+function page(rows: string[], next_cursor: string | null = null): Page {
+  return { rows, next_cursor };
+}
+
+function mount(first: First, unreadable?: string) {
+  const next = vi.fn<(cursor: string, last: Page, signal: AbortSignal) => Promise<Page>>();
+  const onDenied = vi.fn();
+  const onLoading = vi.fn();
+  const hook = renderHook(
+    ({ first }: { first: First }) =>
+      useCursorPages({
+        first,
+        unreadable,
+        next,
+        merge: (previous, more) => ({ ...more, rows: [...previous.rows, ...more.rows] }),
+        onDenied,
+        onLoading,
+      }),
+    { initialProps: { first } },
+  );
+  return { ...hook, next, onDenied, onLoading };
+}
+
+/** Mounts with a first page already on screen. */
+async function mountWithPage(first: Page) {
+  const mounted = mount(vi.fn().mockResolvedValue(first));
+  await waitFor(() => expect(mounted.result.current.page).toEqual(first));
+  return mounted;
+}
+
+afterEach(cleanup);
+
+describe('useCursorPages', () => {
+  it('reads the first page and says while it loads', async () => {
+    const first = vi.fn().mockResolvedValue(page(['a'], 'c1'));
+    const { result, onLoading } = mount(first);
+
+    expect(result.current).toMatchObject({
+      page: null,
+      loading: true,
+      moreLoading: false,
+      error: null,
+    });
+    expect(first).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.page).toEqual(page(['a'], 'c1'));
+    expect(onLoading.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("appends the next page, read from the last page's cursor", async () => {
+    const { result, next, onLoading } = await mountWithPage(page(['a'], 'c1'));
+    const more = deferred();
+    next.mockReturnValueOnce(more.promise);
+
+    act(() => void result.current.loadMore());
+    expect(result.current.moreLoading).toBe(true);
+    expect(next).toHaveBeenCalledExactlyOnceWith('c1', page(['a'], 'c1'), expect.any(AbortSignal));
+    // A second click while the page is on its way reads nothing more.
+    act(() => void result.current.loadMore());
+    expect(next).toHaveBeenCalledTimes(1);
+
+    await act(async () => more.resolve(page(['b'])));
+    expect(result.current.page).toEqual(page(['a', 'b']));
+    expect(result.current.moreLoading).toBe(false);
+    // The last page has no cursor: there is nothing more to read.
+    await act(() => result.current.loadMore());
+    expect(next).toHaveBeenCalledTimes(1);
+    // Only the first page counts as loading.
+    expect(onLoading.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('shows why the first page failed and reads it again on reload', async () => {
+    const first = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Try again'))
+      .mockResolvedValueOnce(page(['a']));
+    const { result } = mount(first);
+    await waitFor(() => expect(result.current.error).toBe('Try again'));
+    expect(result.current).toMatchObject({ page: null, loading: false });
+
+    act(() => result.current.reload());
+    expect(result.current).toMatchObject({ error: null, loading: true });
+    await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
+    expect(first).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('keeps the rows on screen when a later page fails, and clears the error on the next try', async () => {
+    const { result, next } = await mountWithPage(page(['a'], 'c1'));
+    next.mockRejectedValueOnce(new Error('Try again'));
+
+    await act(() => result.current.loadMore());
+    expect(result.current).toMatchObject({
+      page: page(['a'], 'c1'),
+      error: 'Try again',
+      moreLoading: false,
+      loading: false,
+    });
+
+    const more = deferred();
+    next.mockReturnValueOnce(more.promise);
+    act(() => void result.current.loadMore());
+    expect(result.current.error).toBeNull();
+    await act(async () => more.resolve(page(['b'])));
+    expect(result.current.page).toEqual(page(['a', 'b']));
+  });
+
+  it('hands a refused first page to onDenied instead of an error', async () => {
+    const { result, onDenied } = mount(
+      vi.fn().mockRejectedValue(new APIError('FORBIDDEN', 'Denied', 403)),
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(onDenied).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ page: null, error: null });
+  });
+
+  it('hands a refused later page to onDenied instead of an error', async () => {
+    const { result, next, onDenied } = await mountWithPage(page(['a'], 'c1'));
+    next.mockRejectedValueOnce(new APIError('UNAUTHORIZED', 'Signed out', 401));
+
+    await act(() => result.current.loadMore());
+    expect(onDenied).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ error: null, moreLoading: false });
+  });
+
+  it('starts over when the first read changes and ignores the old response', async () => {
+    const stale = deferred();
+    const firstA = vi.fn().mockReturnValue(stale.promise);
+    const firstB = vi.fn().mockResolvedValue(page(['b']));
+    const { result, rerender } = mount(firstA);
+
+    // The same read again is no change.
+    rerender({ first: firstA });
+    expect(firstA).toHaveBeenCalledTimes(1);
+
+    rerender({ first: firstB });
+    expect(firstA.mock.calls[0][0].aborted).toBe(true);
+    await waitFor(() => expect(result.current.page).toEqual(page(['b'])));
+
+    await act(async () => stale.resolve(page(['stale'])));
+    expect(result.current.page).toEqual(page(['b']));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('abandons a later page in flight when it starts over', async () => {
+    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const more = deferred();
+    next.mockReturnValueOnce(more.promise);
+    act(() => void result.current.loadMore());
+
+    const restarted = deferred();
+    rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
+    expect(next.mock.calls[0][2].aborted).toBe(true);
+    expect(result.current).toMatchObject({ page: null, loading: true, moreLoading: false });
+
+    await act(async () => more.resolve(page(['stale'])));
+    expect(result.current.page).toBeNull();
+    await act(async () => restarted.resolve(page(['b'])));
+    expect(result.current.page).toEqual(page(['b']));
+  });
+
+  it('neither shows nor stops loading for an abandoned first page that fails on abort', async () => {
+    const restarted = deferred();
+    const { result, rerender } = mount(vi.fn(rejectsOnAbort));
+
+    rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
+    await act(async () => {});
+    expect(result.current).toMatchObject({ page: null, error: null, loading: true });
+
+    await act(async () => restarted.resolve(page(['b'])));
+    expect(result.current).toMatchObject({ page: page(['b']), error: null, loading: false });
+  });
+
+  it('shows no error for an abandoned later page that fails on abort', async () => {
+    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    next.mockImplementationOnce((_cursor, _last, signal) => rejectsOnAbort(signal));
+    act(() => void result.current.loadMore());
+
+    rerender({ first: vi.fn().mockReturnValue(deferred().promise) });
+    await act(async () => {});
+    expect(result.current).toMatchObject({
+      page: null,
+      error: null,
+      loading: true,
+      moreLoading: false,
+    });
+  });
+
+  it('keeps loading the current later page when an abandoned one settles', async () => {
+    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const abandoned = deferred();
+    next.mockReturnValueOnce(abandoned.promise);
+    act(() => void result.current.loadMore());
+    rerender({ first: vi.fn().mockResolvedValue(page(['b'], 'c2')) });
+    await waitFor(() => expect(result.current.page).toEqual(page(['b'], 'c2')));
+    next.mockReturnValueOnce(deferred().promise);
+    act(() => void result.current.loadMore());
+
+    await act(async () => abandoned.resolve(page(['stale'])));
+    expect(result.current).toMatchObject({ page: page(['b'], 'c2'), moreLoading: true });
+  });
+
+  it('abandons the first page in flight when unmounted', () => {
+    const first = vi.fn().mockReturnValue(deferred().promise);
+    const { unmount } = mount(first);
+
+    unmount();
+    expect(first.mock.calls[0][0].aborted).toBe(true);
+  });
+
+  it('abandons a later page in flight when unmounted', async () => {
+    const { result, next, unmount } = await mountWithPage(page(['a'], 'c1'));
+    next.mockReturnValueOnce(deferred().promise);
+    act(() => void result.current.loadMore());
+
+    unmount();
+    expect(next.mock.calls[0][2].aborted).toBe(true);
+  });
+
+  it('shows why the rows cannot be read and reads nothing', async () => {
+    const first = vi.fn();
+    const { result, next, onLoading } = mount(first, 'This link is missing one end of its window.');
+    const unread = {
+      page: null,
+      loading: false,
+      error: 'This link is missing one end of its window.',
+    };
+
+    expect(result.current).toMatchObject(unread);
+    act(() => result.current.reload());
+    await act(() => result.current.loadMore());
+    expect(result.current).toMatchObject(unread);
+    expect(first).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(onLoading.mock.calls).toEqual([[false]]);
+  });
+});

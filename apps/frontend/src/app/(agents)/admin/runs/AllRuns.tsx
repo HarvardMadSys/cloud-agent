@@ -1,10 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { RunsTableScroll } from './RunsTableScroll';
 import {
@@ -12,7 +11,8 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
-import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, number, RunState } from '../shared';
+import { ago, BUTTON, dateTime, ErrorNotice, number, RunState } from '../shared';
+import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
@@ -57,66 +57,15 @@ export function TurnResults({
   onLoading: (loading: boolean) => void;
   onDenied: () => void;
 }) {
-  const [page, setPage] = useState<AdminRunsPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [moreLoading, setMoreLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  const moreRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => onLoading(loading), [loading, onLoading]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    moreRequest.current?.abort();
-    setMoreLoading(false);
-    setPage(null);
-    setLoading(true);
-    setError(null);
-    getAdminRuns(filters, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setPage(next);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) {
-          if (accessDenied(e)) onDenied();
-          else setError(getErrorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => {
-      controller.abort();
-      moreRequest.current?.abort();
-    };
-  }, [filters, revision, onDenied]);
-
-  async function loadMore() {
-    if (!page?.next_cursor || moreLoading) return;
-    moreRequest.current?.abort();
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setMoreLoading(true);
-    setError(null);
-    try {
-      const next = await getAdminRuns(
-        { ...filters, since: page.since, until: page.until, cursor: page.next_cursor },
-        controller.signal,
-      );
-      if (!controller.signal.aborted)
-        setPage((previous) =>
-          previous ? { ...next, runs: [...previous.runs, ...next.runs] } : next,
-        );
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        if (accessDenied(e)) onDenied();
-        else setError(getErrorMessage(e));
-      }
-    } finally {
-      if (!controller.signal.aborted) setMoreLoading(false);
-    }
-  }
+  const first = useCallback((signal: AbortSignal) => getAdminRuns(filters, signal), [filters]);
+  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
+    first,
+    next: (cursor, last, signal) =>
+      getAdminRuns({ ...filters, since: last.since, until: last.until, cursor }, signal),
+    merge: (previous, next) => ({ ...next, runs: [...previous.runs, ...next.runs] }),
+    onDenied,
+    onLoading,
+  });
 
   return (
     <>
@@ -124,11 +73,7 @@ export function TurnResults({
         <ErrorNotice>
           {error}
           {!page && (
-            <button
-              type="button"
-              className="ml-3 underline"
-              onClick={() => setRevision((value) => value + 1)}
-            >
+            <button type="button" className="ml-3 underline" onClick={reload}>
               Retry
             </button>
           )}
