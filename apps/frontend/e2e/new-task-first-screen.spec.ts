@@ -108,6 +108,30 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   await expect(box).toBeFocused();
 });
 
+// Chromium focuses a link it clicks, and the sidebar's New task link stays
+// mounted through the client-side navigation to New task, so it still has
+// focus when the page is ready. The caret goes to the box all the same.
+test('the caret is in the box after the sidebar’s New task link', async ({ page }) => {
+  await page.route('**/api/v1/agent/sessions?*', (route) =>
+    route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
+  );
+  await page.setViewportSize(FIRST_SCREEN);
+  await page.goto('/archived');
+  const link = page.getByRole('link', { name: 'New task', exact: true });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    (window as Window & { stayed?: boolean }).stayed = true;
+  });
+  await link.click();
+  const box = page.getByRole('textbox', { name: 'What should the agent do?' });
+  await expect(box).toBeVisible();
+  // The same document: the router's navigation, not a full page load.
+  expect(await page.evaluate(() => (window as Window & { stayed?: boolean }).stayed === true)).toBe(
+    true,
+  );
+  await expect(box).toBeFocused();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 

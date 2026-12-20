@@ -375,7 +375,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
-  useFocusOnArrival(taskBox, !loading && !locked);
+  useFocusOnArrival(taskBox, { loaded: !loading, locked });
 
   /**
    * Go to GitHub for one step and come back here with the draft intact.

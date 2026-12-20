@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
@@ -196,6 +197,62 @@ describe('the task box', () => {
     await screen.findByRole('button', { name: /^Repository:/ });
     expect(box).not.toHaveFocus();
     expect(search).toHaveFocus();
+  });
+
+  // Chromium focuses a link it clicks, and the sidebar's New task link stays
+  // mounted through the client-side navigation, so it still has focus when
+  // the page is ready. That is how the owner arrived, not a control they
+  // reached on the page.
+  it('takes the caret from the sidebar link that opened New task', async () => {
+    pointer(true);
+    const page = (content: ReactNode) => (
+      <>
+        <nav>
+          <a href="#new-task">New task</a>
+        </nav>
+        {content}
+      </>
+    );
+    const { rerender } = render(page(<p>Archived</p>));
+    const link = screen.getByRole('link', { name: 'New task' });
+    link.focus();
+    rerender(page(<TaskComposer />));
+    const box = await taskBox();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(link).not.toHaveFocus();
+  });
+
+  // Arriving while GitHub is unavailable, the box is disabled. When a later
+  // recheck brings it back, the owner may be reading further down: the caret
+  // and the scroll that focus brings would jump the page under them.
+  it('leaves the caret out when GitHub comes back after the owner arrived', async () => {
+    pointer(true);
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getAgentConfig)
+        .mockResolvedValueOnce(
+          config({
+            github_connected: false,
+            github_install_url: null,
+            github_load_status: 'unavailable',
+          }),
+        )
+        .mockResolvedValue(config({ github_load_status: 'ready' }));
+      await act(async () => {
+        render(<TaskComposer />);
+      });
+      expect(screen.getByRole('textbox')).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
+      expect(box).toBeEnabled();
+      expect(box).not.toHaveFocus();
+      expect(document.body).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

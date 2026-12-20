@@ -141,9 +141,12 @@ line, the subscription offer and the suggestions are below it.
 
 The box carries its own `aria-label`, in the heading's words, and a placeholder
 with an example task. Where the main pointer is fine (`(pointer: fine)`), the
-caret starts in the box, after any restored draft, unless something else has
-focus by then, such as the repository menu a returning draft opens. On a touch
-screen it does not, so no on-screen keyboard covers the page on arrival.
+caret starts in the box, after any restored draft, unless focus has moved since
+the page opened, such as to the repository menu a returning draft opens. On a
+touch screen it does not, so no on-screen keyboard covers the page on arrival.
+In Chromium the sidebar link that opened the page still has focus, and the
+caret moves from it all the same. When GitHub is unavailable as the page loads,
+the caret stays out of the box, also after GitHub comes back.
 Before GitHub is connected, **Connect GitHub to use a repository** is offered
 in the repository menu and nowhere else on the page; the sidebar's
 **Getting started** row is the other way in.
