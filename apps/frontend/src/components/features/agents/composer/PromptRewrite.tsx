@@ -112,18 +112,17 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           {t(working)}
         </span>
       ) : null}
-      {asking ? (
-        <button
-          type="button"
-          onClick={rewrite.cancel}
-          // As tall as the row, so the row does not grow when it appears. On a
-          // narrow screen the checkbox takes its own row from the start, so
-          // Cancel joins the button's row instead of pushing the checkbox down.
-          className="ui-button ui-button-ghost min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('rewrite.cancel')}
-        </button>
-      ) : null}
+      {/* Always in the row, hidden until a request runs: its place is reserved
+          from the start, so the row cannot change however wide the text is.
+          Hidden by visibility, it is not focusable or read out meanwhile. */}
+      <button
+        type="button"
+        aria-hidden={asking ? undefined : true}
+        onClick={rewrite.cancel}
+        className={`ui-button ui-button-ghost min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11 ${asking ? '' : 'invisible'}`}
+      >
+        {t('rewrite.cancel')}
+      </button>
     </div>
   );
 }
