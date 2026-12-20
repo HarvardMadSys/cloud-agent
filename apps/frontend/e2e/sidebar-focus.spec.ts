@@ -70,3 +70,37 @@ test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ri
     await expect(chip).toHaveCSS('outline-style', 'solid');
   }
 });
+
+// The confirmation a row's More menu opens drew its buttons' ring as a
+// box-shadow too. Opened by a click, it puts focus on Cancel without a ring.
+test('a delete confirmation opened by a click keeps no focus ring, and keyboard focus keeps its ring', async ({
+  page,
+}) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const sidebar = page.locator('#agents-sidebar');
+  await sidebar.getByRole('link', { name: 'Other conversation', exact: true }).hover();
+  await sidebar
+    .getByRole('button', { name: 'More actions for Other conversation', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: 'Permanently delete…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  for (const key of ['PageDown', 'ArrowDown']) {
+    await page.keyboard.press(key);
+    await expect(cancel).toBeFocused();
+    await expect(cancel).toHaveCSS('box-shadow', 'none');
+    await expect(cancel).toHaveCSS('outline-style', 'none');
+  }
+
+  // Tab moves through Delete and Close back to Cancel, each with its ring.
+  for (const name of ['Permanently delete 1 task', 'Close', 'Cancel']) {
+    await page.keyboard.press('Tab');
+    const button = dialog.getByRole('button', { name, exact: true });
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS('outline-style', 'solid');
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
