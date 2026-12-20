@@ -658,8 +658,10 @@ same way
 In a conversation without a repository, nothing is on GitHub, so the Git tab
 leads with **Preview**: each changed file as the Files tab shows it, under a
 line saying the files stay in the task's workspace and **Download workspace**.
-**Diff** is the next view, and there is no **Review** view, since no pull
-request can come from it.
+When a file cannot be read, for example because the retained workspace is gone,
+its preview says so and offers **Retry** and **Show the diff**. **Diff** is the
+next view, and there is no **Review** view, since no pull request can come from
+it.
 
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
 lines (`---` and `+++`, file modes, similarity, renames, copies and binary

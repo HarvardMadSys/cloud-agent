@@ -75,10 +75,12 @@ function PreviewMessage({
   deleted,
   read,
   onRetry,
+  onShowDiff,
 }: {
   deleted: boolean;
   read: Read | null;
   onRetry: () => void;
+  onShowDiff?: () => void;
 }) {
   const t = useT();
   const node = read && 'node' in read ? read.node : null;
@@ -99,6 +101,16 @@ function PreviewMessage({
           >
             {t('workspaceFiles.retry')}
           </button>
+          {/* The workspace may be gone for good; the diff is kept with the task. */}
+          {onShowDiff ? (
+            <button
+              type="button"
+              onClick={onShowDiff}
+              className="ui-button ui-button-ghost px-3 py-1.5 text-xs"
+            >
+              {t('gitPanel.showDiff')}
+            </button>
+          ) : null}
         </span>
       </PaneMessage>
     );
@@ -116,6 +128,7 @@ export function ChangedFilePreview({
   active,
   version,
   onOpenFile = ignoreLink,
+  onShowDiff,
 }: {
   jobId: string;
   file: AgentDiffFile;
@@ -125,6 +138,8 @@ export function ChangedFilePreview({
   version: string;
   /** A relative link in a document names another file of the workspace. */
   onOpenFile?: (path: string) => void;
+  /** Offered beside Retry when the file cannot be read: show the change as a diff. */
+  onShowDiff?: () => void;
 }) {
   const t = useT();
   // The workspace has nothing at a path the diff deletes; no read would find it.
@@ -160,7 +175,7 @@ export function ChangedFilePreview({
           onOpenFile={onOpenFile}
         />
       ) : (
-        <PreviewMessage deleted={deleted} read={read} onRetry={retry} />
+        <PreviewMessage deleted={deleted} read={read} onRetry={retry} onShowDiff={onShowDiff} />
       )}
     </div>
   );

@@ -155,6 +155,22 @@ describe('the Changes panel of a conversation without a repository', () => {
     expect(getAgentJobFiles).toHaveBeenCalledTimes(3);
   });
 
+  it('offers the diff when the workspace can no longer be read', async () => {
+    vi.mocked(getAgentJobFiles).mockRejectedValue(
+      new APIError('WORKSPACE_UNAVAILABLE', 'This chat has no retained workspace.', 409),
+    );
+    render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active />);
+    const preview = await screen.findByRole('region', { name: 'Preview of notes.md' });
+    expect(await within(preview).findByRole('alert')).toHaveTextContent('no retained workspace');
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Show the diff' }));
+
+    expect(screen.getByRole('region', { name: 'Diff for notes.md' })).toHaveTextContent(
+      '+A new paragraph.',
+    );
+    expect(screen.getByRole('tab', { name: 'diff' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('reads nothing while the panel is not shown', async () => {
     const view = render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active={false} />);
     expect(loadWorkspaceGit).not.toHaveBeenCalled();

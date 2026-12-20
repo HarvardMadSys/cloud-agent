@@ -304,6 +304,7 @@ export const taskPageEn = {
   'gitPanel.files.other': '{count} changed files',
   'gitPanel.changedFile': 'Changed file',
   'gitPanel.noChanges': 'No changes yet.',
+  'gitPanel.showDiff': 'Show the diff',
   'gitPanel.noPreview': 'This path has no preview. The diff view shows its change.',
   'gitPanel.comparedWith': 'Compared with {base}',
   'gitPanel.pinnedBase': 'the pinned base',

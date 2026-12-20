@@ -276,6 +276,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.files.other': '{count} 个改动文件',
   'gitPanel.changedFile': '改动的文件',
   'gitPanel.noChanges': '还没有改动。',
+  'gitPanel.showDiff': '查看差异',
   'gitPanel.noPreview': '此路径没有预览。差异视图会显示它的改动。',
   'gitPanel.comparedWith': '对比基准：{base}',
   'gitPanel.pinnedBase': '固定的基准提交',

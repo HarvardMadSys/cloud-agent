@@ -493,6 +493,7 @@ export function GitPanel({
                   active={active}
                   version={`${refreshKey}:${live?.revision ?? job.workspaceGitRevision ?? ''}`}
                   onOpenFile={onOpenFile}
+                  onShowDiff={() => setView('diff')}
                 />
               ) : (
                 <DiffLines file={file} />
