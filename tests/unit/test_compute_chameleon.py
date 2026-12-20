@@ -95,6 +95,7 @@ class Site:
         self.refuse_host_only = False
         #: Neutron's 409 text for an on-demand floating IP, when it refuses one.
         self.refuse_on_demand: str | None = None
+        self.lose_ip_delete_reply = False
         #: The project's floating IPs outside any reservation: its own unrelated
         #: ones, then those allocated on demand.
         self.pool: list[dict[str, Any]] = [
@@ -240,6 +241,8 @@ class Site:
             return httpx.Response(404, json={"NeutronError": {"message": "not found"}})
         if method == "DELETE":
             assert found[0] is not self.floating, "a reserved IP is the lease's to free"
+            if self.lose_ip_delete_reply:
+                raise httpx.ReadError("connection reset before the delete was answered")
             self.pool.remove(found[0])
             return httpx.Response(204)
         found[0]["port_id"] = body["floatingip"]["port_id"]
@@ -552,6 +555,26 @@ async def test_an_ip_whose_lease_was_refused_is_freed(site, provider):
         await provider.acquire(request, intent(request))
     assert refused.value.code == "capacity_unavailable"
     assert site.leases == {} and site.marked() == []
+
+
+async def test_a_kept_ip_is_used_even_once_a_reservable_one_is_free(site, provider):
+    # An allocation whose answer was lost left an IP: the retry leases around it.
+    site.pool.append(site.floating_ip("129.114.9.50", MARKER))
+    ref = await acquired(provider)
+    lease = site.leases[ref.external_id]
+    assert [r["resource_type"] for r in lease["body"]["reservations"]] == ["physical:host"]
+    assert ref.config["floating_ip"] == "on_demand"
+    assert len(site.marked()) == 1
+    assert not [r for r in site.requests if r.method == "POST" and "floatingips" in r.url.path]
+
+
+async def test_an_unanswered_ip_delete_keeps_the_lease_refusal(site, provider):
+    site.refuse_floating_ip = site.refuse_host_only = site.lose_ip_delete_reply = True
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert (refused.value.code, refused.value.retryable) == ("capacity_unavailable", True)
+    assert len(site.marked()) == 1
 
 
 @pytest.mark.parametrize(

@@ -535,23 +535,37 @@ class ChameleonProvider(ComputeProvider):
                 f"A Chameleon lease named {name} already exists. Choose another name.",
             )
         candidates = self._candidates(config, request.skip_node_types)
-        try:
-            return await self._create_lease(session, config, validated, name, candidates, resolved)
-        except ProviderError as exc:
-            if exc.diagnostics.get("provider_reason_code") != FLOATING_IP_UNAVAILABLE:
-                raise
+        public_network_id = resolved["public_network_id"]
+        marker = floating_ip_marker(intent.allocation_id)
+        # An IP an earlier attempt allocated is used, never left behind for a
+        # reserved one: only this server's records would ever free it.
+        if not await self._marked_ips(session, public_network_id, marker):
+            try:
+                return await self._create_lease(
+                    session, config, validated, name, candidates, resolved
+                )
+            except ProviderError as exc:
+                if exc.diagnostics.get("provider_reason_code") != FLOATING_IP_UNAVAILABLE:
+                    raise
         # No reservable IP is free: take one from the on-demand pool first, so
         # a site with neither is refused before any host is reserved.
-        marker = floating_ip_marker(intent.allocation_id)
-        await self._on_demand_ip(session, resolved["public_network_id"], marker)
+        await self._on_demand_ip(session, public_network_id, marker)
         try:
             return await self._create_lease(
                 session, config, validated, name, candidates, resolved, marker=marker
             )
-        except ProviderError:
-            # No lease holds it, so nothing else would ever free it.
-            await self._free_on_demand_ips(session, resolved["public_network_id"], marker)
-            raise
+        except ProviderError as refused:
+            # No lease holds the IP, so nothing else would free it. A failed
+            # delete must not stand for the lease's refusal: the IP is kept,
+            # and the next attempt uses it.
+            try:
+                await self._free_on_demand_ips(session, public_network_id, marker)
+            except ProviderError as exc:
+                logger.warning(
+                    "Chameleon on-demand floating IP kept after a refused lease",
+                    extra={"event": "compute_chameleon_ip_kept", "reason": exc.code},
+                )
+            raise refused
 
     async def _create_lease(
         self,
