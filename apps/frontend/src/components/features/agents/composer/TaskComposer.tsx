@@ -48,6 +48,7 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
+import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -75,21 +76,6 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   return (
     <TaskComposerContent key={userId ?? 'anonymous'} userId={userId} initialRepo={initialRepo} />
   );
-}
-
-/**
- * The repositories a task may be sent to now. Choosing one needs a connected
- * GitHub, allowlisted repositories included — `/config` lists those either
- * way — so until then the temporary workspace is the only place to run.
- */
-function selectableRepos(config: AgentConfigApi | null): string[] {
-  return config?.github_connected ? config.repos : [];
-}
-
-/** A refreshed config must still admit this workspace before a task can run. */
-function canRunInRepository(config: AgentConfigApi | null, repo: string, refreshing: boolean) {
-  if (!config || refreshing || config.github_load_status === 'unavailable') return false;
-  return repo === TEMPORARY_WORKSPACE || (config.github_connected && Boolean(repo));
 }
 
 function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
