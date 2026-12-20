@@ -24,6 +24,14 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getAgentConfig: vi.fn(),
+  getAgentAttemptTelemetry: vi.fn().mockResolvedValue({
+    attempt_id: 1,
+    attempt_no: 1,
+    continuity_mode: null,
+    context_status: null,
+    duration_ms: null,
+    resources: null,
+  }),
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
@@ -247,5 +255,59 @@ describe('automatic prompt optimization in a conversation', () => {
     expect(screen.getByLabelText('Should the session survive?')).toBeEnabled();
     expect(followUp()).toHaveValue(DRAFT);
     expect(rewritePrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the draft on Escape in the result, with a step inspector open beside the chat', async () => {
+    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+    const job: AgentJob = {
+      ...JOB,
+      events: [
+        {
+          kind: 'tool_use',
+          tool: 'Bash',
+          id: 't1',
+          detail: 'pytest -q',
+          input: { command: 'pytest -q' },
+          output: ['2 passed'],
+          resultState: 'received',
+          attemptNo: 1,
+          sourceEventId: 42,
+        },
+        { kind: 'message', text: 'The fix is ready.', attemptNo: 1, sourceEventId: 44 },
+      ],
+    };
+    const events = [
+      {
+        id: 42,
+        job_id: 'ajob_1',
+        turn_no: 1,
+        attempt_id: 1,
+        seq: 1,
+        event_type: 'tool_use',
+        payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
+        created_at: null,
+      },
+      {
+        id: 43,
+        job_id: 'ajob_1',
+        turn_no: 1,
+        attempt_id: 1,
+        seq: 2,
+        event_type: 'tool_result',
+        payload: { tool_use_id: 't1', content: '2 passed', is_error: false },
+        created_at: null,
+      },
+    ];
+    await optimizeDraft({ job, events });
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
+    await screen.findByRole('region', { name: 'Step details' });
+    preview()!.focus();
+
+    fireEvent.keyDown(preview()!, { key: 'Escape' });
+    expect(preview()).not.toBeInTheDocument();
+    expect(followUp()).toHaveValue(DRAFT);
+    expect(followUp()).toHaveFocus();
+    // The inspector is another layer; the Escape was the preview's.
+    expect(screen.getByRole('region', { name: 'Step details' })).toBeInTheDocument();
   });
 });

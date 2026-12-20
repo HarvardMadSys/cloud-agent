@@ -458,9 +458,11 @@ export function useJobDetailPanels({
   }, [tab]);
 
   // Escape closes this layer only. Controls that consume Escape themselves —
-  // the composer while it holds text, the terminal, any dialog — keep it. In
-  // the empty message box Escape would stop the run, and this layer closes
-  // first, as it does for an Escape from outside every field.
+  // the composer while it holds text, the terminal, any dialog — keep it. So
+  // does an element marked `data-keeps-escape`, such as the optimized prompt
+  // offered beside the draft, where Escape keeps the draft. In the empty
+  // message box Escape would stop the run, and this layer closes first, as it
+  // does for an Escape from outside every field.
   useEffect(() => {
     if (!inspector) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -468,7 +470,7 @@ export function useJobDetailPanels({
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(
-          `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], #job-workspace-pane`,
+          `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], [data-keeps-escape], #job-workspace-pane`,
         ) &&
         !isEmptyMessageBoxEscape(event)
       ) {

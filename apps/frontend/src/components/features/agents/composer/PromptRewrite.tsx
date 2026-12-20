@@ -199,6 +199,9 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
   const id = useId();
   return (
     <div
+      // An open step inspector listens for Escape before React does, and
+      // leaves it to an element marked so.
+      data-keeps-escape
       className="space-y-3 rounded-xl border border-border bg-surface-muted p-4"
       onKeyDown={(event) => {
         // Claimed, so neither the options panel nor the task page's Stop
