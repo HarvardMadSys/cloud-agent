@@ -378,6 +378,23 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(flat.optionLabels.opus).toBe('opus · your Claude plan');
   });
 
+  it('keeps a kept plan model that cannot run here out of the plan’s section', () => {
+    // The plan stopped offering haiku to this agent. It stays first and marked,
+    // with no heading of its own, so the plan's heading is shown once.
+    const kept = { model: 'haiku', connectionId: SUB };
+    const picker = modelPicker(mixed, listedChoices(mixed, 'claude-code'), kept, () => {}, t, {
+      grouped: true,
+    });
+    const sonnet = choiceKey({ model: 'sonnet', connectionId: C });
+    const planSonnet = choiceKey({ model: 'sonnet', connectionId: SUB });
+    expect(picker.options).toEqual(['haiku', sonnet, 'opus', planSonnet]);
+    expect(picker.optionLabels.haiku).toBe('haiku · your Claude plan (unavailable)');
+    expect(picker.optionGroups).toEqual({
+      opus: 'Your Claude plan',
+      [planSonnet]: 'Your Claude plan',
+    });
+  });
+
   it('offers a conversation’s turns only the kind of source it runs on', () => {
     const listed = (inherited: { model: string; connectionId: string }) => {
       const picker = turnModelPicker(mixed, 'claude-code', inherited, () => {}, t, inherited)!;

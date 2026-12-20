@@ -632,6 +632,45 @@ describe('reasoning levels', () => {
     ]);
   });
 
+  it('names on one line every agent offered Auto alone, whatever the reason', async () => {
+    const declaresNone = { status: 'unsupported' as const, levels: [], reason: 'not_declared' };
+    const cannotSend = {
+      status: 'unsupported' as const,
+      levels: [],
+      reason: 'agent_cannot_express',
+    };
+    const notRead = { status: 'unknown' as const, levels: [], reason: 'not_read' };
+    const someLevels: api.ModelStatus = {
+      ...ready('shared-model'),
+      agent_efforts: {
+        ...offered(['claude-code'], ['high', 'max']),
+        codex: declaresNone,
+        kilo: cannotSend,
+        opencode: notRead,
+        pi: cannotSend,
+      },
+    };
+    const noLevels: api.ModelStatus = {
+      ...ready('another-model'),
+      agent_efforts: { ...someLevels.agent_efforts, 'claude-code': declaresNone },
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [someLevels, noLevels] }]),
+    );
+    renderSettings();
+    const card = await screen.findByRole('article', { name: connection.name });
+    const lines = [...card.querySelectorAll('li p')].map((line) => line.textContent);
+    expect(lines).toEqual([
+      'shared-model',
+      `Works with ${AGENT_NAMES}`,
+      'Reasoning levels with Claude Code: Auto, High, Max',
+      'Reasoning levels with Codex, Kilo Code, OpenCode, pi: Auto only',
+      'another-model',
+      `Works with ${AGENT_NAMES}`,
+      'Reasoning levels: Auto only',
+    ]);
+  });
+
   it('names the levels in Chinese', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [declared] }]),

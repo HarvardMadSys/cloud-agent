@@ -16,7 +16,7 @@ import type { ComposerModes } from './useComposerMode';
 // "a model connection" only where none does. Nothing is drawn above the
 // composer for it: the owner is looking at the controls when they choose.
 
-type Modes = Pick<ComposerModes, 'mode' | 'plan' | 'hintId' | 'switchMode'>;
+type Modes = Pick<ComposerModes, 'mode' | 'plan' | 'hintId' | 'switchMode' | 'canLeavePlan'>;
 
 /** Above the composer: what the owner's model connections need, which a plan does not use. */
 export function ComposerModeNotices({
@@ -39,7 +39,8 @@ function leaveLabel(config: AgentConfigApi | null, t: ReturnType<typeof useT>): 
  * Beside the Model control while the agent runs on the owner's own plan: the
  * plan's name, and the way back to the model connection the composer showed
  * before. Leaving hands focus to the Model control, which then shows that
- * connection's model.
+ * connection's model. Where no agent runs on a model connection there is no
+ * way back to offer.
  */
 export function PlanBadge({
   config,
@@ -58,27 +59,29 @@ export function PlanBadge({
       <span className="min-w-0 truncate">
         {modes.plan ? t('subscription.plan', { account: modes.plan.name }) : t('subscription.own')}
       </span>
-      <button
-        type="button"
-        aria-label={leave}
-        title={leave}
-        onClick={() => {
-          modes.switchMode('models');
-          onLeft();
-        }}
-        className="ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-      >
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          className="h-3.5 w-3.5"
+      {modes.canLeavePlan ? (
+        <button
+          type="button"
+          aria-label={leave}
+          title={leave}
+          onClick={() => {
+            modes.switchMode('models');
+            onLeft();
+          }}
+          className="ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
         >
-          <path strokeLinecap="round" d="M6 6l8 8M14 6l-8 8" />
-        </svg>
-      </button>
+          <svg
+            aria-hidden
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            className="h-3.5 w-3.5"
+          >
+            <path strokeLinecap="round" d="M6 6l8 8M14 6l-8 8" />
+          </svg>
+        </button>
+      ) : null}
     </span>
   );
 }

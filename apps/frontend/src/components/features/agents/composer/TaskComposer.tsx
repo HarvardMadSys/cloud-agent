@@ -811,7 +811,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               options={modes.agents}
               optionLabels={modes.agentLabels}
               optionNotes={modes.agentNotes}
-              onChange={setRuntime}
+              onChange={modes.chooseAgent}
             />
             <Picker
               compact

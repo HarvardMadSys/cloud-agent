@@ -195,16 +195,20 @@ interface ModelPickerProps {
  * stay one list with no heading, since where those run is the platform's
  * concern; a plan is not, as the owner signs in to it. Under the plan's
  * heading a model goes by its id alone: the heading says what its label would.
+ * A kept plan model that cannot run here (`unavailable`) stays first with no
+ * heading: the plan does not offer it to this agent.
  */
 function planSection(
   config: AgentConfigApi | null,
   byKey: Map<string, ModelChoice>,
   optionLabels: Record<string, string>,
   t: Translator,
+  unavailable: string | undefined,
 ) {
   const optionGroups: Record<string, string> = {};
   const groupNotes: Record<string, string> = {};
   for (const [key, choice] of byKey) {
+    if (key === unavailable) continue;
     const source = isSubscriptionId(choice.connectionId)
       ? findSource(config, choice.connectionId)
       : undefined;
@@ -265,7 +269,9 @@ export function modelPicker(
       const next = byKey.get(key);
       if (next) onChange(next);
     },
-    ...(grouped ? planSection(config, byKey, optionLabels, t) : {}),
+    ...(grouped
+      ? planSection(config, byKey, optionLabels, t, missing ? keyOf(kept) : undefined)
+      : {}),
   };
 }
 

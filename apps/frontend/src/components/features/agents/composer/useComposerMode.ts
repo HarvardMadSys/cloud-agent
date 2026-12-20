@@ -55,13 +55,14 @@ interface DraftedMode {
  * The new-task composer's mode (`ComposerMode`) and the agent it shows.
  *
  * The Agent menu lists every agent either mode runs. The mode is the one the
- * owner chose by choosing a model in it, else the one a kept draft was in (its
- * own, or its pick's), else the one their default model runs in; an agent
- * that runs in only one mode (an agent only a plan runs, or one no plan runs)
- * is in that one, which its line in the menu says. The agent shown and run is
- * the owner's pick, else the first one of the mode. Going back to the other
- * mode gives back the agent it showed when that one does not run there. The
- * model is `useComposerModel`'s, which keeps one pick per mode.
+ * owner last chose, by choosing a model in it or an agent that runs only in it
+ * (an agent only a plan runs, or one no plan runs, which its line in the menu
+ * says), else the one a kept draft was in (its own, or its pick's), else the
+ * one their default model runs in; an agent that runs in only one mode is in
+ * that one. The agent shown and run is the owner's pick, else the first one of
+ * the mode, else the first one of the other. Going back to the other mode
+ * gives back the agent it showed when that one does not run there. The model
+ * is `useComposerModel`'s, which keeps one pick per mode.
  */
 export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedMode | null) {
   const t = useT();
@@ -73,7 +74,9 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
   const agents = composerAgents(config);
   const [picked, setRuntime] = useState(drafted?.runtime ?? '');
   const runtime =
-    !config || agents.includes(picked) ? picked : (modeRuntimes(config, preferred)[0] ?? '');
+    !config || agents.includes(picked)
+      ? picked
+      : (modeRuntimes(config, preferred)[0] ?? agents[0] ?? '');
   const mode = agentMode(config, preferred, runtime);
   // The agent each mode last showed, for the way back to it.
   const shown = useRef<Partial<Record<ComposerMode, string>>>({});
@@ -91,6 +94,13 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     setChosen(next);
   }
 
+  /** The Agent menu's choice. One that runs only in the other mode moves the composer there. */
+  function chooseAgent(next: string) {
+    setRuntime(next);
+    const moved = agentMode(config, mode, next);
+    if (moved !== preferred) setChosen(moved);
+  }
+
   return {
     mode,
     agents,
@@ -99,7 +109,10 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     agentNotes: agentNotes(config, agents, t),
     runtime,
     setRuntime,
+    chooseAgent,
     switchMode,
+    /** Whether `switchMode('models')` leads anywhere: some agent runs on a model connection. */
+    canLeavePlan: !config || modeRuntimes(config, 'models').length > 0,
     /** The owner's plan the agent runs on in `subscription`, which the badge names. */
     plan: mode === 'subscription' ? runtimeSubscription(config, runtime) : undefined,
     /** The id of the subscription mode's text, which describes the task box too. */

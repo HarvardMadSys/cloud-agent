@@ -22,12 +22,15 @@ function offerGroup(offer: ModelEffortOfferApi | undefined): Omit<OfferGroup, 'a
   return { kind: offer.reason === 'agent_cannot_express' ? 'cannotSend' : 'none', levels: [] };
 }
 
-function offerGroups(status: ModelStatus): OfferGroup[] {
+/** With `anyReason`, every agent offered Auto alone is in one group. */
+function offerGroups(status: ModelStatus, anyReason = false): OfferGroup[] {
   const groups: OfferGroup[] = [];
   for (const runtime of status.runtimes) {
     const offer = offerGroup(status.agent_efforts?.[runtime]);
     const same = groups.find(
-      (group) => group.kind === offer.kind && group.levels.join() === offer.levels.join(),
+      (group) =>
+        (anyReason && group.kind !== 'levels' && offer.kind !== 'levels') ||
+        (group.kind === offer.kind && group.levels.join() === offer.levels.join()),
     );
     if (same) same.agents.push(runtime);
     else groups.push({ ...offer, agents: [runtime] });
@@ -45,18 +48,18 @@ const AUTO_ONLY = {
  * The reasoning levels a model runs at, as the composer offers them: Auto,
  * then the levels its provider declares for the API an agent's turn calls
  * that the agent can send. One line when every agent is offered the same,
- * naming the levels or why Auto is all; else one line for each group of
- * agents offered the same.
+ * naming the levels, or why Auto is all where every agent has the same
+ * reason; else one line for each group of agents offered the same levels.
+ * Such a line says Auto only, not why, so it groups every agent offered Auto
+ * alone.
  */
 function effortLines(status: ModelStatus, t: Translator): string[] {
-  const groups = offerGroups(status);
+  const [only, ...others] = offerGroups(status);
+  if (only && !others.length && only.kind !== 'levels') return [t(AUTO_ONLY[only.kind])];
+  const groups = offerGroups(status, true);
   if (groups.length === 1) {
-    const [only] = groups;
-    return [
-      only.kind === 'levels'
-        ? t('connections.effortLevels', { levels: effortList(only.levels, t) })
-        : t(AUTO_ONLY[only.kind]),
-    ];
+    const levels = groups[0].kind === 'levels' ? effortList(groups[0].levels, t) : null;
+    return [t('connections.effortLevels', { levels: levels ?? t('effort.autoOnly') })];
   }
   return groups.map((group) =>
     t('connections.effortAgents', {

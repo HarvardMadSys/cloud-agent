@@ -204,11 +204,12 @@ describe('TaskComposer own-subscription mode', () => {
     choose('Agent', 'Grok Build');
     expect(screen.getByText('Your Grok plan')).toBeVisible();
     // The Claude plan's model cannot run with Grok Build: it stays on screen,
-    // marked, and holds Run; nothing is picked for the owner instead.
+    // marked, and holds Run; nothing is picked for the owner instead. It is
+    // not under a heading, which would offer the Claude plan here.
     const kept = 'opus · your Claude plan (unavailable)';
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription(kept);
     expect(modelSections()).toEqual([
-      ['Your Claude plan', kept],
+      ['', kept],
       ['Your Grok plan', 'grok-4.7'],
     ]);
     choose('Model', 'grok-4.7');
@@ -342,6 +343,48 @@ describe('TaskComposer own-subscription mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use a model connection instead' }));
     expect(screen.queryByText('Your Claude plan')).toBeNull();
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
+  });
+
+  it('stays in the mode an agent moved it to, in the draft too', async () => {
+    render(<TaskComposer />);
+    await chooseRepository();
+    choose('Model', 'opus');
+    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
+    // No plan runs Codex here: choosing it leaves the Claude plan.
+    choose('Agent', 'Codex');
+    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'models', runtime: 'codex' }));
+    choose('Agent', 'Claude Code');
+    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('sonnet-5');
+    // Only a plan runs Grok Build: choosing it enters the plans, as choosing a
+    // plan's model does, and Claude Code stays on its plan afterwards.
+    choose('Agent', 'Grok Build');
+    await waitFor(() =>
+      expect(savedDraft()).toMatchObject({ mode: 'subscription', runtime: 'grok' }),
+    );
+    choose('Agent', 'Claude Code');
+    expect(screen.getByText('Your Claude plan')).toBeVisible();
+    expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('opus');
+  });
+
+  it('shows the agent where only a plan runs any, with no way back to offer', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ runtimes: ['grok'] }));
+    render(<TaskComposer />);
+    await chooseRepository();
+    expect(screen.getByLabelText('Agent')).toHaveAccessibleDescription('Grok Build');
+    expect(screen.getByText('Your Grok plan')).toBeVisible();
+    // No agent runs on a connection, so the badge has no button that would do nothing.
+    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    choose('Model', 'grok-4.7');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'On my own plan' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({
+      runtime: 'grok',
+      model_connection_id: 'sub_grok',
+    });
   });
 
   it('offers no plan where no agent runs on one', async () => {
