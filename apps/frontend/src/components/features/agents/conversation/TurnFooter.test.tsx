@@ -176,14 +176,23 @@ describe('TurnFooter', () => {
     const events: AgentEvent[] = [
       { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
     ];
-    const { rerender } = render(<TurnFooter job={job({ events })} />);
+    const { rerender } = render(<TurnFooter job={job({ events, durationMs: 32_500 })} />);
+    // Settled, the run's figures are one line that says they are this run's,
+    // not a box: the line under the composer gives the task's.
     const settled = screen.getByRole('button', { name: '1 tool call' });
-    expect(settled.closest('section')).toHaveClass('border');
+    expect(settled.closest('section')).not.toHaveClass('border');
+    expect(settled.closest('section')).toHaveTextContent(/^This run32\.5s·1 tool call$/);
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+    fireEvent.click(settled);
+    expect(
+      screen.getByRole('region', { name: 'Tool call measurements' }).closest('.border'),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
 
     rerender(<TurnFooter job={job({ state: 'running', events })} variant="inProgress" />);
     const count = screen.getByRole('button', { name: '1 tool call' });
     expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(count.closest('section')).toHaveTextContent(/^In progressThis run1 tool call$/);
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);

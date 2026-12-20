@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
+import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, HistoryTurn } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
 import { ThreadTurn } from '../conversation/ThreadTurn';
@@ -183,11 +184,13 @@ function CurrentTurnEnd({
 }
 
 /**
- * Where the current turn's usage line goes. Once the turn has settled it sits
- * under the turn's last reply. While the turn runs its counts arrive and change
- * as the reader follows the turn's end, so they sit below the turn instead:
- * under a reply they moved the rows added after it, such as a call's toggle the
- * reader was about to click. A turn with no reply also has it below.
+ * Where the current turn's usage line goes: in Chat, the note that a provided
+ * model ran the turn (its tokens are in the Context tab). Once the turn has
+ * settled it sits under the turn's last reply. While the turn runs its usage
+ * arrives and changes as the reader follows the turn's end, so it sits below
+ * the turn instead: under a reply it moved the rows added after it, such as a
+ * call's toggle the reader was about to click. A turn with no reply also has
+ * it below.
  */
 function placeUsage(
   usageFooter: ReactNode,
@@ -216,7 +219,6 @@ export function JobTranscript({
   liveAttempt,
   onSelectAttempt,
   selectedAttemptIsCurrent,
-  usageFooter,
   firstRun,
   recordedOutputs,
   onReview,
@@ -242,7 +244,6 @@ export function JobTranscript({
   liveAttempt: number;
   onSelectAttempt: (attemptNo: number) => void;
   selectedAttemptIsCurrent: boolean;
-  usageFooter: ReactNode;
   firstRun: boolean;
   recordedOutputs: Map<string, RecordedTurnOutputs | null>;
   onReview?: () => void;
@@ -308,8 +309,9 @@ export function JobTranscript({
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   const statusShown = showsLiveStatus(live, visibleEvents, presentation);
+  const usageNote = useUsageNote(selectedAttemptIsCurrent);
   const usage = placeUsage(
-    usageFooter,
+    usageNote,
     live,
     lastVisibleMessageIndex >= 0 || currentReplyId !== undefined,
   );

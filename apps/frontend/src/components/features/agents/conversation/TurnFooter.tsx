@@ -14,7 +14,7 @@
 //      execution with platform event-processing delay until per-call
 //      boundaries land.
 
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactElement, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
@@ -542,37 +542,76 @@ function InProgress() {
   );
 }
 
+/**
+ * The attempt's own figures, after the words that say they are this run's.
+ * The line under the composer gives the whole task's time and tool calls, and
+ * both lines are on screen at a turn's end, so each says which it counts.
+ */
+function RunFigures({ figures }: { figures: ReactElement[] }) {
+  const t = useT();
+  if (figures.length === 0) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      <span className="text-gray-500 dark:text-gray-400">{t('turnFooter.thisRun')}</span>
+      {figures.map((figure, index) => (
+        // Each figure's own key, so a control keeps its element (and focus)
+        // when a figure before it appears.
+        <Fragment key={figure.key}>
+          {index > 0 ? <span aria-hidden="true">·</span> : null}
+          {figure}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** The run's measured figures: how long it took, and the resources a sampler measured. */
+function measuredFigures(
+  duration: string | null,
+  stats: { label: string; value: string }[],
+): ReactElement[] {
+  const figures = stats.map((stat) => (
+    <span key={stat.label} className="tabular-nums">
+      <span className="text-gray-500 dark:text-gray-400">{stat.label} </span>
+      {stat.value}
+    </span>
+  ));
+  if (duration) {
+    figures.unshift(
+      <span key="duration" className="tabular-nums">
+        {duration}
+      </span>,
+    );
+  }
+  return figures;
+}
+
 const BOX =
   'rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2';
 const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400';
 
 /**
- * How the footer is drawn: a box of its own once the attempt has settled, and
- * a line of the turn's action row while it runs, which boxes only the details
- * it opens. A running line says so first, unless the transcript above already
- * ends with the line that says what the agent is doing (`live`).
+ * How the footer is drawn: one line, which boxes only the details it opens.
+ * Once the attempt has settled the line sits above the turn's results; while
+ * it runs it is a line of the turn's action row, and says so first, unless the
+ * transcript above already ends with the line that says what the agent is
+ * doing (`live`).
  */
 const FRAMES = {
   settled: {
-    section: `mt-3 ${BOX} text-[12px]`,
+    section: 'mt-3 text-[12px]',
     header: HEADER,
     lead: null,
-    toggle: 'ml-auto ',
-    details: 'mt-2 border-t border-gray-200 dark:border-white/10 pt-2',
   },
   inProgress: {
     section: 'text-[12px]',
     header: `min-h-8 ${HEADER}`,
     lead: <InProgress />,
-    toggle: '',
-    details: `mt-1 ${BOX}`,
   },
   live: {
     section: 'text-[12px]',
     header: `min-h-8 ${HEADER}`,
     lead: null,
-    toggle: '',
-    details: `mt-1 ${BOX}`,
   },
 };
 
@@ -589,9 +628,9 @@ export function TurnFooter({
   /**
    * `inProgress` while the shown attempt is the one still running. The footer
    * is then a line in the turn's action row (`TurnActionRow`) that says so,
-   * whether or not it has counted anything yet, rather than a box around the
-   * count. `live` is that line without saying so, while the transcript's
-   * status line (`LiveAgentStatus`) says what the agent is doing.
+   * whether or not it has counted anything yet. `live` is that line without
+   * saying so, while the transcript's status line (`LiveAgentStatus`) says
+   * what the agent is doing. `settled` is the line once the attempt has ended.
    */
   variant?: TurnFooterVariant;
   /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
@@ -628,53 +667,51 @@ export function TurnFooter({
     },
   );
 
+  const figures = measuredFigures(duration, stats);
+  if (partial) {
+    figures.push(
+      <button
+        key="partial"
+        ref={controls.partial}
+        type="button"
+        onClick={() => controls.toggle('partial')}
+        aria-expanded={showPartialDetails}
+        className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
+      >
+        {t('turnFooter.partial')}
+      </button>,
+    );
+  }
+  if (hasDetails) {
+    figures.push(
+      <button
+        key="details"
+        ref={controls.details}
+        type="button"
+        onClick={() => controls.toggle('details')}
+        aria-expanded={open}
+        className="text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
+      >
+        {open ? t('turnFooter.hide') : timings.length > 0 ? calls : t('turnFooter.processDetails')}
+      </button>,
+    );
+  }
+
   return (
     <section className={frame.section} {...controls.handlers}>
       <div className={frame.header}>
         {frame.lead}
-        {duration ? <span className="tabular-nums">{duration}</span> : null}
-        {stats.map((stat) => (
-          <span key={stat.label} className="tabular-nums">
-            <span className="text-gray-500 dark:text-gray-400">{stat.label} </span>
-            {stat.value}
-          </span>
-        ))}
-        {partial ? (
-          <button
-            ref={controls.partial}
-            type="button"
-            onClick={() => controls.toggle('partial')}
-            aria-expanded={showPartialDetails}
-            className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
-          >
-            {t('turnFooter.partial')}
-          </button>
-        ) : null}
-        {hasDetails ? (
-          <button
-            ref={controls.details}
-            type="button"
-            onClick={() => controls.toggle('details')}
-            aria-expanded={open}
-            className={`${frame.toggle}text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline`}
-          >
-            {open
-              ? t('turnFooter.hide')
-              : timings.length > 0
-                ? calls
-                : t('turnFooter.processDetails')}
-          </button>
-        ) : null}
+        <RunFigures figures={figures} />
       </div>
       {partial && showPartialDetails ? (
-        <p className="mt-2 border-t border-gray-200 dark:border-white/10 pt-2 text-[12px] leading-relaxed text-gray-600 dark:text-gray-400">
+        <p className="mt-1 text-[12px] leading-relaxed text-gray-600 dark:text-gray-400">
           {t('turnFooter.partialDetail', {
             percent: Math.round((resources?.coverage ?? 0) * 100),
           })}
         </p>
       ) : null}
       {open && hasDetails ? (
-        <div className={frame.details}>
+        <div className={`mt-1 ${BOX}`}>
           {timings.length > 0 ? (
             <>
               <TimeSplit

@@ -180,7 +180,7 @@
     {
       "files": ["src/components/features/agents/conversation/TurnFooter.tsx"],
       "rules": {
-        "complexity": ["error", 29]
+        "complexity": ["error", 28]
       }
     },
     {
@@ -350,7 +350,7 @@
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 71]
+        "complexity": ["error", 70]
       }
     },
     {
@@ -443,7 +443,7 @@
         "max-lines": [
           "error",
           {
-            "max": 826
+            "max": 822
           }
         ]
       }

@@ -1,12 +1,13 @@
 'use client';
 
-// A conversation's Context view, top to bottom: a line of counts, the
-// conversation's tokens and time, the selected request's window and the trend
-// of every request beside the browser of what it carried, the context events
-// (compactions among them), what the agent read and wrote, and the commands it
-// ran. One selection links the trend, the browser and the events; each request,
-// compaction and event opens its step in the trajectory, or its turn when the
-// step has not been read into this page.
+// A conversation's Context view, top to bottom: a line of counts, the shown
+// run's reported tokens (Chat leaves them here rather than under every
+// answer), the conversation's tokens and time, the selected request's window
+// and the trend of every request beside the browser of what it carried, the
+// context events (compactions among them), what the agent read and wrote, and
+// the commands it ran. One selection links the trend, the browser and the
+// events; each request, compaction and event opens its step in the trajectory,
+// or its turn when the step has not been read into this page.
 //
 // It is the conversation's main Context tab, beside Chat and Trajectory, and
 // what `/context` opens; both use the page's one read of the data (see
@@ -23,6 +24,7 @@ import { ContextOverview } from './ContextOverview';
 import { FileActivity } from './FileActivity';
 import { ContextDashboard } from './dashboard/ContextDashboard';
 import { useThreadStats } from '../conversation/useThreadStats';
+import { LedgerUsage, useRunUsage } from '../conversation/LedgerUsage';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
   ThreadContextProvider,
@@ -31,7 +33,8 @@ import {
 } from './threadContextData';
 
 type ContextViewProps = {
-  job: Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'>;
+  job: Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'> &
+    Partial<Pick<AgentJob, 'turnNo'>>;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 };
@@ -89,6 +92,8 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   const { key, view, missing, error, retry } = useThreadContextData(true);
   // The tokens the agents reported, summed: the same totals as each turn's usage line.
   const { stats, status: statsStatus } = useThreadStats(job);
+  // The shown run's own tokens, from the page's read of them, named by its run.
+  const runUsage = useRunUsage();
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
 
@@ -108,6 +113,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-3 pb-8">
       <ContextOverview view={view} />
+      {runUsage ? <LedgerUsage usage={runUsage} turnNo={job.turnNo} /> : null}
       <ContextDashboard
         jobId={job.id}
         conversationKey={key}

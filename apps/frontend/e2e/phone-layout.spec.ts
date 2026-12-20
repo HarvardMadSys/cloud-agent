@@ -8,6 +8,16 @@ import { expect, test } from './network-change';
 async function state(request: APIRequestContext) {
   return (await request.get('/__fixture/state')).json();
 }
+/**
+ * The fixture's conversation ran for 12 seconds, so the line under the
+ * composer has the task's time to show. It names no tool call, and a count of
+ * none is left out.
+ */
+async function measured(request: APIRequestContext) {
+  const timing = { attempt_id: 1, attempt_no: 1, continuity_mode: null, context_status: null };
+  const config = { jobs: { source: { attempt_telemetry: [{ ...timing, duration_ms: 12_000 }] } } };
+  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+}
 async function box(page: Page, selector: string) {
   const found = await page.locator(selector).first().boundingBox();
   if (!found) throw new Error(`Not laid out: ${selector}`);
@@ -28,7 +38,8 @@ test.describe('on a phone', () => {
     hasTouch: true,
   });
 
-  test('the conversation keeps a usable share of the screen', async ({ page }) => {
+  test('the conversation keeps a usable share of the screen', async ({ page, request }) => {
+    await measured(request);
     await page.goto('/source');
     const follow = page.getByLabel('Add a follow-up', { exact: true });
     await expect(follow).toBeVisible();
@@ -158,10 +169,14 @@ test('a desktop window keeps the activity label and shows the build under About,
   await expect(account).toBeFocused();
 });
 
-test('a desktop window keeps the conversation totals under the composer', async ({ page }) => {
+test('a desktop window keeps the conversation totals under the composer', async ({
+  page,
+  request,
+}) => {
+  await measured(request);
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Task totals', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Task totals', { exact: true })).toHaveText('Task 12s');
 });
 
 test('a desktop row fits a long title beside a previous-year date and its actions', async ({

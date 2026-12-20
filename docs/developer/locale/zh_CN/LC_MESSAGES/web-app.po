@@ -946,21 +946,25 @@ msgstr ""
 "merge**。**View execution** "
 "始终在右侧。说明轮次为何停止或失败、或者提示第一个拉取请求已就绪的卡片位于这一行上方；卡片里除了失败轮次提供的登录按钮，不放任何操作。"
 
-#: ../developer/web-app.md:396
+#: ../developer/web-app.md:409
 msgid ""
-"While the shown attempt runs, the row starts with the turn's tool-call "
-"count, which opens the calls' measurements. The status line above the row"
-" says what runs, so the row says **In progress** only while that line is "
-"hidden. Once the attempt settles, the measurements move to their own box "
-"above the turn's results."
-msgstr "所显示的 attempt 运行期间，这一行以该轮的工具调用次数开头，点开次数可查看各次调用的测量数据。这一行上方的状态行已经说明正在运行什么，所以只有状态行隐藏时，这一行才显示 **In progress**。attempt 结束后，测量数据移到轮次结果上方单独的方框里。"
+"The attempt's own figures are one line that starts with **This run**: how"
+" long the attempt took, any CPU, memory and network a sampler measured, "
+"and its tool-call count, which opens the calls' measurements in a box "
+"under the line. While the shown attempt runs, the line starts the row. "
+"The status line above the row says what runs, so the row says **In "
+"progress** only while that line is hidden. Once the attempt settles, the "
+"line sits above the turn's results."
+msgstr "该 attempt 自己的数字在以 **This run** 开头的一行里：attempt 用了多长时间、采样器测到的 CPU、内存和网络（如有），以及它的工具调用次数；点开次数，会在这一行下方的方框里显示各次调用的测量数据。所显示的 attempt 运行期间，这一行位于操作行的开头。操作行上方的状态行已经说明正在运行什么，所以只有状态行隐藏时，操作行才显示 **In progress**。attempt 结束后，这一行位于轮次结果的上方。"
 
-#: ../developer/web-app.md:402
+#: ../developer/web-app.md:416
 msgid ""
-"The turn's token counts sit below the row while the turn runs, so counts "
-"that arrive mid-run add nothing above its calls. Once the turn settles, "
-"they move under its newest reply."
-msgstr "该轮运行期间，它的 token 数显示在这一行下方，所以运行中途送达的 token 数不会在调用上方插入任何内容。该轮结束后，token 数移到它最新的回复下方。"
+"A run's reported token counts are in the Context tab, on the **Run N "
+"usage** line above its dashboard. A turn that ran on a model this "
+"deployment provides says so in the conversation. That note sits below the"
+" row while the turn runs, so a note that arrives mid-run adds nothing "
+"above its calls. Once the turn settles, it moves under its newest reply."
+msgstr "一次运行上报的 token 数在 Context 标签页中，位于仪表盘上方的 **Run N usage** 一行。使用本部署提供的模型运行的轮次，会在对话中注明这一点。该轮运行期间，这条说明显示在操作行下方，所以运行中途送达的说明不会在调用上方插入任何内容。该轮结束后，说明移到它最新的回复下方。"
 
 #: ../developer/web-app.md:393
 msgid ""
@@ -976,17 +980,18 @@ msgstr ""
 " 和 Watch PR and merge 会开启新的轮次，所以只有最新的轮次提供它们。这一行的 `data-block-key` 是该轮的任务 "
 "ID 加上 `:footer`。"
 
-#: ../developer/web-app.md:400
+#: ../developer/web-app.md:429
 msgid ""
 "Sources: "
-"[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
+"[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),"
+" "
+"[`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx),"
+" "
+"[`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx)"
 " and "
 "[`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/RunOutcome.tsx)."
-msgstr ""
-"源码：[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
-" 和 [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
-"/job-detail/RunOutcome.tsx)。"
+msgstr "源码：[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)、[`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx)、[`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx) 和 [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx)。"
 
 #: ../developer/web-app.md:403
 msgid "Turn screenshots and sandbox incidents"
@@ -1167,24 +1172,20 @@ msgstr "源码：[`TaskContinuity.tsx`](../../apps/frontend/src/components/featu
 msgid "Conversation numbers"
 msgstr "对话中的数字"
 
-#: ../developer/web-app.md:438
+#: ../developer/web-app.md:469
 msgid ""
-"The line under the composer shows two numbers for the whole conversation,"
-" such as `3m 44s · 29 steps`, and opens the Context tab, which has the "
-"rest. It stays on one line: with the workspace open beside the chat it is"
-" cut short, not wrapped. A screen narrower than 640 px, such as a phone, "
-"does not show the line, because the composer's controls already take more"
-" rows there. The Trajectory tab shows the same two numbers on every "
-"screen: the elapsed time as **Recorded execution** and the step count in "
-"the overview's header. A number shown in more than one place comes from "
-"one function, and two numbers that measure different things say which "
-"they are:"
-msgstr ""
-"输入框下方的一行显示整个对话的两个数字，例如 `3m 44s · 29 steps`，点击会打开 Context "
-"标签页，其余数字都在那里。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。在宽度小于 640 px "
-"的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都显示同样的两个数字：耗时即 "
-"**Recorded "
-"execution**，步骤数在概览的标题栏中。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字会注明各自量的是什么："
+"The line under the composer shows two numbers for the whole task, such as"
+" `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the "
+"rest. It starts with **Task** because the newest turn's own line, which "
+"starts with **This run**, is on screen with it. It stays on one line: "
+"with the workspace open beside the chat it is cut short, not wrapped. A "
+"screen narrower than 640 px, such as a phone, does not show the line, "
+"because the composer's controls already take more rows there. The "
+"Trajectory tab shows the elapsed time on every screen as **Recorded "
+"execution**, and lists each tool call. A number shown in more than one "
+"place comes from one function, and two numbers that measure different "
+"things say which they are:"
+msgstr "输入框下方的一行显示整个任务的两个数字，例如 `Task 3m 44s · 12 tool calls`，点击会打开 Context 标签页，其余数字都在那里。它以 **Task** 开头，因为最新一轮自己的那一行（以 **This run** 开头）与它同时出现在屏幕上。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。在宽度小于 640 px 的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 **Recorded execution**，并列出每一次工具调用。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字会注明各自量的是什么："
 
 #: ../developer/web-app.md
 msgid "Number"
@@ -1211,12 +1212,9 @@ msgid ""
 "Each attempt's start to its end, summed by `attemptTotal` over `POST "
 "/v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has "
 "loaded, and starts with `≥` while an attempt has not ended or while the "
-"steps include a turn the page has not loaded. A turn's footer shows its "
-"own attempt's part."
-msgstr ""
-"每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-"
-"telemetry` 求和。只包括页面已加载的轮次；有尝试尚未结束时，或步骤中包含页面尚未加载的轮次时，前面带 "
-"`≥`。每轮的页脚显示它自己那次尝试的部分。"
+"steps include a turn the page has not loaded. A turn's **This run** line "
+"shows its own attempt's part."
+msgstr "每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-telemetry` 求和。只包括页面已加载的轮次；有尝试尚未结束时，或步骤中包含页面尚未加载的轮次时，前面带 `≥`。每轮的 **This run** 一行显示它自己那次尝试的部分。"
 
 #: ../developer/web-app.md
 msgid "Active time"
@@ -1232,23 +1230,39 @@ msgid ""
 "the elapsed time. The card says so."
 msgstr "每次执行从第一个记录的事件到最后一个事件的时间，因此比耗时短，卡片上也会注明。"
 
+#: ../developer/web-app.md:643
+msgid "Tool calls"
+msgstr "工具调用"
+
+#: ../developer/web-app.md
+msgid "The line under the composer"
+msgstr "输入框下方的一行"
+
+#: ../developer/web-app.md
+msgid ""
+"The steps of `executionSteps` that start from a tool call's record, from "
+"every turn, loaded or not. A turn's **This run** line counts its own "
+"attempt's call records. Every runtime writes one record per call, so the "
+"count means the same for each."
+msgstr "`executionSteps` 中以工具调用记录开头的步骤，涵盖每一轮，无论页面是否已加载。每轮的 **This run** 一行统计它自己那次尝试的调用记录。每种运行时都为每次调用写一条记录，所以这个数字对每种运行时含义相同。"
+
 #: ../developer/web-app.md
 msgid "Steps"
 msgstr "步骤"
 
 #: ../developer/web-app.md
-msgid "The line under the composer, and the step count in the Trajectory"
-msgstr "输入框下方的一行，以及 Trajectory 中的步骤数"
+msgid "The step count in the Trajectory"
+msgstr "Trajectory 中的步骤数"
 
 #: ../developer/web-app.md
 msgid ""
 "`executionSteps` of the trajectory's projection: every step but the "
-"runtime records, from every turn, loaded or not. The Trajectory "
+"runtime records. A runtime that records a message's identity makes one "
+"step per message, and one that does not makes one per record, so the same"
+" work can give different counts on different runtimes. The Trajectory "
 "overview's lanes count steps per lane, from every agent; they are not "
 "model requests."
-msgstr ""
-"轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤，涵盖每一轮，无论页面是否已加载。Trajectory "
-"概览中每一行的数字是这一行的步骤数，包括所有 agent，并不是模型请求数。"
+msgstr "轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤。记录了消息标识的运行时每条消息算一步，没有记录的每条记录算一步，所以同样的工作在不同运行时上可能得到不同的步骤数。Trajectory 概览中每一行的数字是这一行的步骤数，包括所有 agent，并不是模型请求数。"
 
 #: ../developer/web-app.md
 msgid "Model requests"
@@ -1272,9 +1286,9 @@ msgstr "Context 中的 Token stats，**Reported**（默认）"
 
 #: ../developer/web-app.md
 msgid ""
-"`GET …/thread/stats`, the per-attempt rollups each turn's usage line also"
-" reads (see [Usage](operations.md#usage))."
-msgstr "`GET …/thread/stats`，即每轮用量行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
+"`GET …/thread/stats`, the per-attempt rollups that the shown run's **Run "
+"N usage** line in Context also reads (see [Usage](operations.md#usage))."
+msgstr "`GET …/thread/stats`，即 Context 中所显示运行的 **Run N usage** 一行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
 
 #: ../developer/web-app.md
 msgid "Estimated tokens"
@@ -1288,24 +1302,19 @@ msgstr "Context 中的 Token stats（**Estimated**）和 Context browser"
 msgid "Stored text priced from its characters, always written with `≈`."
 msgstr "按存储文本的字符数估算，总是带 `≈`。"
 
-#: ../developer/web-app.md:457
+#: ../developer/web-app.md:490
 msgid ""
 "Token counts are written by `formatTokens` in "
 "[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): "
 "lowercase k, uppercase M and B, and at most one decimal (`523.3k`, "
 "`5.8M`), with `≈` in front of an estimate (`formatTokenEstimate`). "
-"Durations are written by `formatDuration` in the same file. The step "
-"count is taken from the trajectory's projection. While a turn runs it is "
-"counted at most once every 15 seconds, except on the Trajectory tab or "
+"Durations are written by `formatDuration` in the same file. The tool-call"
+" count is taken from the trajectory's projection. While a turn runs it is"
+" counted at most once every 15 seconds, except on the Trajectory tab or "
 "with a step open in the inspector: there the page has built the "
 "projection already, and the count follows each event as the Trajectory's "
 "own does."
-msgstr ""
-"token 数由 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts)"
-" 中的 `formatTokens` 格式化：k 小写，M 和 B 大写，最多一位小数（`523.3k`、`5.8M`），估算值前面加 "
-"`≈`（`formatTokenEstimate`）。时长由同一文件中的 `formatDuration` "
-"格式化。步骤数取自轨迹的投影。轮次运行期间，每 15 秒最多统计一次；但在 Trajectory "
-"标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 Trajectory 自己的计数一致。"
+msgstr "token 数由 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts) 中的 `formatTokens` 格式化：k 小写，M 和 B 大写，最多一位小数（`523.3k`、`5.8M`），估算值前面加 `≈`（`formatTokenEstimate`）。时长由同一文件中的 `formatDuration` 格式化。工具调用次数取自轨迹的投影。轮次运行期间，每 15 秒最多统计一次；但在 Trajectory 标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 Trajectory 自己的计数一致。"
 
 #: ../developer/web-app.md:467
 msgid ""
@@ -1730,10 +1739,6 @@ msgstr ""
 "源码：[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx)、[`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)"
 " 和 "
 "[`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)。"
-
-#: ../developer/web-app.md:643
-msgid "Tool calls"
-msgstr "工具调用"
 
 #: ../developer/web-app.md:645
 msgid ""

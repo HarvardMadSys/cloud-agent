@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   getAgentJobUsage,
@@ -98,7 +98,8 @@ function UsageSummary({
   );
 }
 
-// Owned by the job view, independently of which message holds the summary.
+// Owned by the job view (`RunUsageProvider`), independently of which message
+// or tab shows it.
 export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   const [loaded, setLoaded] = useState<LoadedUsage | null>(null);
   const latest = useRef<Pick<LoadedUsage, 'jobId' | 'data'> | null>(null);
@@ -164,17 +165,65 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   return loaded?.jobId === job.id ? loaded : null;
 }
 
-/** The runtime's counters, and, for a turn on a provided model, that this deployment ran it. */
-export function LedgerUsage({ usage }: { usage: LoadedUsage | null }) {
+const USAGE_CLASS = 'text-xs leading-5 text-gray-500 dark:text-gray-400';
+
+/**
+ * The shown turn's usage, read once for the page (`useLedgerUsage`): Chat's
+ * note under the turn's reply and the Context tab's token line both show it.
+ */
+const RunUsage = createContext<LoadedUsage | null>(null);
+
+export function RunUsageProvider({ job, children }: { job: AgentJob; children: ReactNode }) {
+  const usage = useLedgerUsage(job);
+  return <RunUsage.Provider value={usage}>{children}</RunUsage.Provider>;
+}
+
+export function useRunUsage(): LoadedUsage | null {
+  return useContext(RunUsage);
+}
+
+/**
+ * Chat's line under the shown turn's reply, while the shown attempt is the
+ * current one: that a turn on a provided model ran on this deployment's key,
+ * or nothing. The turn's tokens are in the Context tab (`LedgerUsage`), not
+ * under every answer.
+ */
+export function useUsageNote(shown: boolean): ReactNode {
+  const usage = useRunUsage();
+  return shown && usageSourceKey(usage?.data) ? <UsageSourceNote usage={usage} /> : undefined;
+}
+
+function UsageSourceNote({ usage }: { usage: LoadedUsage | null }) {
+  const t = useT();
+  const sourceKey = usageSourceKey(usage?.data);
+  return (
+    <section aria-label={t('conversationPage.usage')} className={USAGE_CLASS}>
+      {sourceKey ? t(sourceKey) : null}
+    </section>
+  );
+}
+
+/**
+ * The runtime's counters for one turn, and, for a turn on a provided model,
+ * that this deployment ran it. With `turnNo` it starts with the run it counts,
+ * as the Context tab shows it beside the whole conversation's totals.
+ */
+export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turnNo?: number }) {
   const t = useT();
   const totals = runtimeTotals(usage?.data?.runtime);
   const hasValues = totals && (known(totals.tokens_in) || known(totals.tokens_out));
   const sourceKey = usageSourceKey(usage?.data);
+  if (!hasValues && !sourceKey) return null;
   return (
     <section
       aria-label={t('conversationPage.usage')}
-      className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs leading-5 text-gray-500 dark:text-gray-400"
+      className={`flex flex-wrap items-baseline gap-x-2 gap-y-1 ${USAGE_CLASS}`}
     >
+      {turnNo !== undefined ? (
+        <span className="font-medium text-gray-700 dark:text-gray-300">
+          {t('runDetails.usageTitle', { number: turnNo })}
+        </span>
+      ) : null}
       {totals && hasValues ? (
         <>
           <UsageSummary totals={totals} label={t('conversationPage.runUsage')} />

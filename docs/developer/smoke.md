@@ -103,7 +103,8 @@ readiness needs; activation waits for the host in section 4.
       model and connection, and the reasoning control offers Auto plus any
       levels the provider declares.
 - [ ] Events stream to the browser, a model or tool call succeeds, and the
-      usage footer shows reported tokens billed by the provider.
+      run's usage line in the Context tab shows reported tokens billed by the
+      provider.
 - [ ] The turn succeeds with the expected change. Ask the agent to open a pull
       request, then check that you author the pull request and its commits,
       the target branch and the diff. Record its URL.

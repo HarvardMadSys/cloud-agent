@@ -60,8 +60,8 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString() || '{}');
 }
 
-/** A job's usage as `GET …/usage` returns it, with these runtime counts. */
-function usage(counts = {}) {
+/** A job's usage as `GET …/usage` returns it, with these runtime counts and model source. */
+function usage(counts = {}, source = null) {
   return {
     runtime: {
       source: 'runtime',
@@ -74,6 +74,7 @@ function usage(counts = {}) {
       ...counts,
     },
     external_provider: true,
+    source,
     version: null,
   };
 }
@@ -127,9 +128,10 @@ export function createFixture() {
       messages: [],
       // Each job's stored events, as `/thread/events` serves them; a spec sets them.
       threadEvents: {},
-      // Each job's workspace changes and runtime token counts; a spec sets them.
+      // Each job's workspace changes, runtime token counts and model source; a spec sets them.
       changes: {},
       usage: {},
+      usageSource: {},
       unknown: [],
     };
   }
@@ -179,14 +181,17 @@ export function createFixture() {
     // Later records: a job's events on its open streams (and stored for a
     // reload), and its usage on the owner's change streams.
     if (path === '/__fixture/emit') {
-      const { job: id, events = [], usage: counts } = await body(req);
+      const { job: id, events = [], usage: counts, source = null } = await body(req);
       state.threadEvents[id] = [...(state.threadEvents[id] ?? []), ...events];
       for (const res of jobStream(id)) {
         for (const event of events) res.write(frame(event.event_type, event, event.id));
       }
       if (counts) {
         state.usage[id] = counts;
-        for (const res of changeStreams) res.write(frame('usage', { id, usage: usage(counts) }));
+        state.usageSource[id] = source;
+        for (const res of changeStreams) {
+          res.write(frame('usage', { id, usage: usage(counts, source) }));
+        }
       }
       json(res, { streams: jobStream(id).size, changeStreams: changeStreams.size });
       return true;
@@ -439,9 +444,10 @@ export function createFixture() {
       });
     } else if (/^\/v1\/agent\/mcp\/threads\/[^/]+\/bindings$/.test(api))
       json(res, { bindings: [] });
-    else if (/^\/v1\/agent\/jobs\/[^/]+\/usage$/.test(api))
-      json(res, usage(state.usage[api.split('/')[4]]));
-    else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
+    else if (/^\/v1\/agent\/jobs\/[^/]+\/usage$/.test(api)) {
+      const id = api.split('/')[4];
+      json(res, usage(state.usage[id], state.usageSource[id]));
+    } else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
       // A turn no host has taken has no workspace to ask yet.
       const queued = state.jobs.get(api.split('/')[4])?.state === 'queued';
       const changes = queued ? [] : (state.changes[api.split('/')[4]] ?? []);

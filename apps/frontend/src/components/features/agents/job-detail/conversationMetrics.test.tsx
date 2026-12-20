@@ -21,8 +21,16 @@ vi.mock('@/lib/api/agents', () => ({
   getAgentTrajectoryTimings: vi.fn(),
 }));
 
-function step(key: string, diagnostic = false, jobId?: string): TrajectoryStep {
-  return { key, diagnostic, ...(jobId ? { jobId } : {}) } as TrajectoryStep;
+/** A tool call, unless `kind` and the record it starts from say otherwise. */
+function step(
+  key: string,
+  diagnostic = false,
+  jobId?: string,
+  kind: TrajectoryStep['kind'] = 'tool',
+  record = 'tool_use',
+): TrajectoryStep {
+  const sourceEvents = [{ event_type: record }];
+  return { key, diagnostic, kind, sourceEvents, ...(jobId ? { jobId } : {}) } as TrajectoryStep;
 }
 
 /** Three execution steps and one runtime record, which the trajectory does not list. */
@@ -168,7 +176,9 @@ describe('useStepCount', () => {
 describe('ConversationMetricsProvider', () => {
   function Line() {
     const metrics = useConversationMetrics();
-    return <p>{metrics ? `${metrics.elapsed ?? 'no time'} | ${metrics.steps ?? '-'}` : 'none'}</p>;
+    return (
+      <p>{metrics ? `${metrics.elapsed ?? 'no time'} | ${metrics.toolCalls ?? '-'}` : 'none'}</p>
+    );
   }
 
   it('gives nothing outside a conversation page', () => {
@@ -176,7 +186,7 @@ describe('ConversationMetricsProvider', () => {
     expect(screen.getByText('none')).toBeInTheDocument();
   });
 
-  it('gives the elapsed time the trajectory writes, and the steps it lists', async () => {
+  it('gives the elapsed time the trajectory writes, and the tool calls it lists', async () => {
     const jobs = [turn('job-1', 1, 100_000), turn('job-2', 2, 124_000)];
     vi.mocked(getAgentTrajectoryTimings).mockResolvedValue({
       jobs: jobs.map((job) => ({
@@ -206,6 +216,33 @@ describe('ConversationMetricsProvider', () => {
         screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
       ).toHaveTextContent('3m 44s'),
     );
+  });
+
+  it('counts as tool calls only the listed steps that start from a call record', async () => {
+    vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(new Error('offline'));
+    const steps = [
+      step('prompt', false, undefined, 'user', 'input'),
+      step('thinking', false, undefined, 'assistant', 'thinking'),
+      step('call'),
+      // On the Tools lane too, but no call: a Codex diff, and a result whose call was not stored.
+      step('diff', false, undefined, 'event', 'diff'),
+      step('result', false, undefined, 'tool', 'tool_result'),
+      step('answer', false, undefined, 'assistant', 'message'),
+      step('records', true),
+    ];
+
+    render(
+      <ConversationMetricsProvider
+        job={SETTLED}
+        jobs={[turn('job-1', 1, 12_000)]}
+        getSteps={() => steps}
+      >
+        <Line />
+      </ConversationMetricsProvider>,
+    );
+
+    // Six steps in the trajectory; one of them a tool call.
+    expect(await screen.findByText('12s | 1')).toBeInTheDocument();
   });
 
   it('reads the turns’ timing once for the line and the trajectory’s time breakdown', async () => {

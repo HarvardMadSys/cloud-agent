@@ -724,9 +724,9 @@ It shows no disk usage and no cost.
 ## Usage
 
 The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
-usage footer (`/v1/agent/jobs/{id}/usage`), Token stats in a conversation's
-Context tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run detail all
-show the tokens each turn's agent reported about its own model calls
+usage line in a conversation's Context tab (`/v1/agent/jobs/{id}/usage`), Token
+stats in the same tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run
+detail all show the tokens each turn's agent reported about its own model calls
 (`source: "runtime_reported"`; the per-job read's `runtime.source` is
 `"runtime"`). They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
@@ -735,8 +735,8 @@ account's allowance. The model relay keeps its own record of provided-model use
 
 Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
 (reducer version 3), stored with the state of its reduction, so a later read
-reduces only the events after it: the usage a run's footer is pushed after each
-model call does not read the turn again. A repeated report counts once, a
+reduces only the events after it: the usage a run's usage line is pushed after
+each model call does not read the turn again. A repeated report counts once, a
 retry's attempt counts as its own report, and a Fork's copied history is not
 counted again. A turn that reported nothing shows as pending, then unavailable,
 never as zero.

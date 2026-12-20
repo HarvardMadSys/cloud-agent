@@ -460,15 +460,18 @@ PR and merge**. **View execution** is always at the right. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
 the row and holds no actions except the sign-in a failed turn offers.
 
-While the shown attempt runs, the row starts with the turn's tool-call count,
-which opens the calls' measurements. The status line above the row says what
-runs, so the row says **In progress** only while that line is hidden. Once the
-attempt settles, the measurements move to their own box above the turn's
-results.
+The attempt's own figures are one line that starts with **This run**: how
+long the attempt took, any CPU, memory and network a sampler measured, and its
+tool-call count, which opens the calls' measurements in a box under the line.
+While the shown attempt runs, the line starts the row. The status line above
+the row says what runs, so the row says **In progress** only while that line is
+hidden. Once the attempt settles, the line sits above the turn's results.
 
-The turn's token counts sit below the row while the turn runs, so counts that
-arrive mid-run add nothing above its calls. Once the turn settles, they move
-under its newest reply.
+A run's reported token counts are in the Context tab, on the **Run N usage**
+line above its dashboard. A turn that ran on a model this deployment provides
+says so in the conversation. That note sits below the row while the turn runs,
+so a note that arrives mid-run adds nothing above its calls. Once the turn
+settles, it moves under its newest reply.
 
 The Git view and the download read the conversation's workspace as it is now.
 An earlier turn keeps both once a newer turn starts, and a note under them
@@ -477,7 +480,9 @@ stay in its recorded results. Review and Watch PR and merge start a new turn,
 so only the newest turn offers them. The row's `data-block-key` is the turn's
 job id followed by `:footer`.
 
-Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)
+Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),
+[`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx),
+[`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx)
 and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx).
 
 ### Turn screenshots and sandbox incidents
@@ -555,34 +560,36 @@ and [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts).
 
 ### Conversation numbers
 
-The line under the composer shows two numbers for the whole conversation, such
-as `3m 44s · 29 steps`, and opens the Context tab, which has the rest. It stays
-on one line: with the workspace open beside the chat it is cut short, not
-wrapped. A screen narrower than 640 px, such as a phone, does not show the line,
-because the composer's controls already take more rows there. The Trajectory tab
-shows the same two numbers on every screen: the elapsed time as **Recorded
-execution** and the step count in the overview's header. A number shown in more
-than one place comes from one function, and two numbers that measure different
-things say which they are:
+The line under the composer shows two numbers for the whole task, such as
+`Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the rest.
+It starts with **Task** because the newest turn's own line, which starts with
+**This run**, is on screen with it. It stays on one line: with the workspace
+open beside the chat it is cut short, not wrapped. A screen narrower than
+640 px, such as a phone, does not show the line, because the composer's
+controls already take more rows there. The Trajectory tab shows the elapsed
+time on every screen as **Recorded execution**, and lists each tool call. A
+number shown in more than one place comes from one function, and two numbers
+that measure different things say which they are:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
 | Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
-| Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
+| Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
+| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
-| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the shown run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
 uppercase M and B, and at most one decimal (`523.3k`, `5.8M`), with `≈` in
 front of an estimate (`formatTokenEstimate`). Durations are written by
-`formatDuration` in the same file. The step count is taken from the trajectory's
-projection. While a turn runs it is counted at most once every 15 seconds,
-except on the Trajectory tab or with a step open in the inspector: there the
-page has built the projection already, and the count follows each event as the
-Trajectory's own does.
+`formatDuration` in the same file. The tool-call count is taken from the
+trajectory's projection. While a turn runs it is counted at most once every 15
+seconds, except on the Trajectory tab or with a step open in the inspector:
+there the page has built the projection already, and the count follows each
+event as the Trajectory's own does.
 
 Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),

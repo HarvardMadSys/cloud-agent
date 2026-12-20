@@ -340,6 +340,7 @@ function measuredUsage(): AgentJobUsageApi {
     },
   };
 }
+const PROVIDED = /a model this deployment provides/;
 
 const HISTORY = [
   { id: 1, role: 'user' as const, content: 'Earlier question', jobId: 'ajob_0', createdAt: null },
@@ -2334,17 +2335,16 @@ describe('JobDetail', () => {
     expect(screen.queryByText(/send a follow-up to try again/)).not.toBeInTheDocument();
   });
 
-  it('keeps failure guidance and usage visible when no assistant reply was recorded', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(measuredUsage());
+  it('keeps failure guidance and the usage note visible when no assistant reply was recorded', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue({ ...measuredUsage(), source: 'provided' });
     render(<JobDetail job={makeJob({ state: 'failed', events: [], stateNote: undefined })} />);
     expect(screen.getByText(/No failure details were recorded/)).toBeInTheDocument();
     expect(screen.getByText(/send a follow-up to try again/)).toBeInTheDocument();
-    expect(await screen.findByLabelText('Run usage')).toHaveTextContent('80 output tokens');
-    expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
+    expect(await screen.findByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
   });
 
   it('attaches usage to the current durable reply when event history is unavailable', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(measuredUsage());
+    vi.mocked(getAgentJobUsage).mockResolvedValue({ ...measuredUsage(), source: 'provided' });
     render(
       <JobDetail
         job={makeJob({
@@ -2363,16 +2363,16 @@ describe('JobDetail', () => {
         })}
       />,
     );
-    await screen.findByLabelText('Run usage');
+    await screen.findByRole('region', { name: 'Usage' });
     const currentReply = screen.getByText('Current answer').closest<HTMLElement>('.group')!;
     const historyReply = screen.getByText('Earlier answer').closest<HTMLElement>('.group')!;
-    expect(within(currentReply).getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
-    expect(within(historyReply).queryByLabelText('Run usage')).not.toBeInTheDocument();
+    expect(within(currentReply).getByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
+    expect(within(historyReply).queryByRole('region', { name: 'Usage' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1);
   });
 
   it('does not attribute current usage to a superseded attempt', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(measuredUsage());
+    vi.mocked(getAgentJobUsage).mockResolvedValue({ ...measuredUsage(), source: 'provided' });
     render(
       <JobDetail
         job={makeJob({
@@ -2389,7 +2389,7 @@ describe('JobDetail', () => {
         })}
       />,
     );
-    expect(await screen.findByLabelText('Run usage')).toHaveTextContent('80 output tokens');
+    expect(await screen.findByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
     const history = screen.getByText('Execution history (2)').closest('details');
     expect(history).not.toHaveAttribute('open');
     expect(screen.getByText('Final answer')).toBeVisible();
@@ -2408,7 +2408,7 @@ describe('JobDetail', () => {
     await waitFor(() => expect(screen.getByText('Final answer')).toBeVisible());
     expect(history).not.toHaveAttribute('open');
     expect(screen.queryByText(/Viewing execution 1/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
+    expect(screen.getByRole('region', { name: 'Usage' })).toHaveTextContent(PROVIDED);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
     expect(cancelAgentJob).not.toHaveBeenCalled();
     expect(submitThreadMessage).not.toHaveBeenCalled();
