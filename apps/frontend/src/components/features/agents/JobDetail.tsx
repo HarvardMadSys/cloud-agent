@@ -12,6 +12,7 @@ import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobComposerSettings';
 import { useJobConversation } from './job-detail/useJobConversation';
+import { useConversationQueue } from './job-detail/useConversationQueue';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
@@ -43,7 +44,6 @@ import { composerCommandMatches } from './composer/composerCommands';
 import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
-import { hasLiveWork } from './goal/liveWork';
 import { GOAL_COMMAND_PREFIX, type GoalCommandControls } from './goal/useGoalCommand';
 import { useThreadComposerMcp } from './mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from './ssh/useComposerSsh';
@@ -51,7 +51,6 @@ import { createRecordedOutputsSelector } from './conversation/recordedTurnOutput
 import { useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
-import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
 export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
@@ -506,32 +505,8 @@ export function JobDetail({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [activityVisible, closeActivity, setWorkspaceOpen]);
-  // The conversation's waiting messages. A message becomes a turn on the
-  // server, when the turn in front of it ends; the page follows it there when
-  // it asked for it, or when it was showing the turn the new one follows.
-  const followTurn = useCallback(
-    (jobId: string) => {
-      // A router.push remounts the dynamic [jobId] segment even with
-      // scroll:false and a stable JobDetail key. Native history updates Next's
-      // usePathname without replacing the page, preserving the conversation
-      // while useAgentJob loads the next turn. Reload and Back keep real URLs.
-      window.history.pushState(null, '', `/${encodeURIComponent(jobId)}`);
-      // The reader asked for this turn, so following its output is what they
-      // asked for — the one place besides "back to bottom" that resumes it.
-      scroll.followLatest();
-    },
-    [scroll],
-  );
-  const viewedJobId = job.id;
-  const queue = usePendingMessages({
-    // The queue this page writes to is the one it reads.
-    threadId,
-    active: hasLiveWork(job),
-    onSent: (jobId, how) => {
-      if (jobId === viewedJobId) return;
-      if (how.requested || how.after === viewedJobId) followTurn(jobId);
-    },
-  });
+  // The conversation's waiting messages, and the page moved to each new turn.
+  const queue = useConversationQueue(job, scroll.followLatest);
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
   const conversationBusy = isActiveConversationState(job.conversationState);

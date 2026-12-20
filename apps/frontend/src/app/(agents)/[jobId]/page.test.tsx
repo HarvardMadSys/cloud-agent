@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   job: null as AgentJob | null,
   error: null as string | null,
   reload: vi.fn(),
+  options: undefined as { onNewerTurn?: (jobId: string) => void } | undefined,
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({
@@ -31,13 +32,16 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'reader' } } }),
 }));
 vi.mock('@/components/features/agents/useAgentJobs', () => ({
-  useAgentJob: () => ({
-    job: fixture.job,
-    loading: fixture.loading,
-    error: fixture.error,
-    events: [],
-    reload: fixture.reload,
-  }),
+  useAgentJob: (_jobId: string, options?: { onNewerTurn?: (jobId: string) => void }) => {
+    fixture.options = options;
+    return {
+      job: fixture.job,
+      loading: fixture.loading,
+      error: fixture.error,
+      events: [],
+      reload: fixture.reload,
+    };
+  },
 }));
 vi.mock('@/components/features/agents/JobDetail', () => ({
   JobDetail: () => <div>Open conversation</div>,
@@ -128,6 +132,22 @@ describe('follow-up loading', () => {
     fixture.loading = true;
     render(<AgentJobPage />);
     expect(screen.getByText('Loading job…')).toBeInTheDocument();
+  });
+
+  it('opens the newest turn in place of an earlier one, keeping the query', () => {
+    window.history.replaceState(null, '', '/job-a?view=context#latest');
+    const length = window.history.length;
+    render(<AgentJobPage />);
+
+    // The hook found that the conversation has moved past the turn the address
+    // names, for instance a bookmark taken before a follow-up.
+    fixture.options?.onNewerTurn?.('job-b');
+
+    expect(window.location.pathname).toBe('/job-b');
+    expect(window.location.search).toBe('?view=context');
+    expect(window.location.hash).toBe('#latest');
+    // Replaced, not added: Back leaves the conversation.
+    expect(window.history.length).toBe(length);
   });
 
   it('keeps the mounted conversation through a slow next-turn fetch and Back', () => {

@@ -131,6 +131,17 @@ read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
 ## Conversation view
 
+### The turn the page shows
+
+A task page shows its conversation up to the newest turn. Its address names
+one turn's job (`/{job_id}`). When that is an earlier turn, as in a bookmark or
+a link copied before a follow-up, the page puts the newest turn's job in the
+address, keeping the query, and loads that turn instead. When a follow-up, a
+goal round or another tab starts a newer turn, the page moves to it the same
+way. Each move replaces the browser history entry, so Back leaves the
+conversation, and a reload opens the newest turn with the footer's counts and
+**Changes** read for it.
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
@@ -144,9 +155,8 @@ stay 24px apart; when they do not fit, the rail scrolls on its own and fades
 at each end that has more marks.
 
 Each mark is one turn, however many attempts, messages and tool calls it
-holds. The rail lists the turns the page has loaded, up to the selected one: a
-link to an older turn ends there, and **Load older conversation history** adds
-earlier turns.
+holds. The rail lists the turns the page has loaded, and **Load older
+conversation history** adds earlier turns.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without

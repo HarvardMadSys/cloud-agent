@@ -317,6 +317,26 @@ msgstr ""
 msgid "Conversation view"
 msgstr "对话视图"
 
+#: ../developer/web-app.md:108
+msgid "The turn the page shows"
+msgstr "页面显示的轮次"
+
+#: ../developer/web-app.md:110
+#, python-brace-format
+msgid ""
+"A task page shows its conversation up to the newest turn. Its address "
+"names one turn's job (`/{job_id}`). When that is an earlier turn, as in a"
+" bookmark or a link copied before a follow-up, the page puts the newest "
+"turn's job in the address, keeping the query, and loads that turn "
+"instead. When a follow-up, a goal round or another tab starts a newer "
+"turn, the page moves to it the same way. Each move replaces the browser "
+"history entry, so Back leaves the conversation, and a reload opens the "
+"newest turn with the footer's counts and **Changes** read for it."
+msgstr ""
+"任务页面显示对话直到最新一轮的内容。页面地址里是某一轮的 job（`/{job_id}`）。如果这是较早的一轮，比如书签，或在发送后续消息之前复制的链接，页面会把地址换成最新一轮的"
+" job，保留查询参数，并改为加载那一轮。后续消息、目标轮次或另一个标签页开始了更新的一轮时，页面也会这样移到那一轮。每次移动都替换浏览器历史记录中的当前条目，所以后退会离开这个对话；重新加载会打开最新一轮，页脚的计数和"
+" **Changes** 也按这一轮读取。"
+
 #: ../developer/web-app.md:134
 msgid "The turn rail"
 msgstr "轮次导航条"
@@ -339,16 +359,15 @@ msgstr ""
 "窗口时，导轨会隐藏。当前标记表示正在阅读的轮次，而不是正在运行的轮次；它最长，对比度也最高。标记长度只表示交互状态，从不表示消息长度、耗时或 "
 "token 数。标记之间保持 24px 间距；放不下时，导轨自己滚动，哪一端还有更多标记，哪一端就渐隐。"
 
-#: ../developer/web-app.md:146
+#: ../developer/web-app.md:131
 msgid ""
 "Each mark is one turn, however many attempts, messages and tool calls it "
-"holds. The rail lists the turns the page has loaded, up to the selected "
-"one: a link to an older turn ends there, and **Load older conversation "
-"history** adds earlier turns."
+"holds. The rail lists the turns the page has loaded, and **Load older "
+"conversation history** adds earlier turns."
 msgstr ""
 "每个标记对应一轮，不管这一轮包含多少次 "
-"attempt、多少条消息和工具调用。导轨列出页面已加载的轮次，直到所选的那一轮为止：通过链接打开较早的轮次时，导轨就止于那一轮，**Load "
-"older conversation history** 会加入更早的轮次。"
+"attempt、多少条消息和工具调用。导轨列出页面已加载的轮次，**Load older conversation history** "
+"会加入更早的轮次。"
 
 #: ../developer/web-app.md:151
 msgid ""
