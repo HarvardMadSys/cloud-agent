@@ -17,6 +17,7 @@ import { AgentReadProvider } from '@/components/features/agents/AgentReadProvide
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import {
@@ -418,55 +419,60 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   return (
     <SessionSwitchWatcher>
       <ProtectedRoute signedOut={pathname === '/' ? <LandingPage /> : undefined}>
-        <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
-          {/* `not-sr-only`, which shows the link on focus, also sets its
+        {/* About is held here, not in the account menu that opens it: that
+            menu unmounts with the task list, and the list's link handler
+            would close the phone's drawer on a link tapped in About. */}
+        <AboutProvider>
+          <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            {/* `not-sr-only`, which shows the link on focus, also sets its
                 padding to 0, so the padding comes with the focus too. */}
-          <a
-            href="#agents-workspace"
-            onClick={closeMobileSidebar}
-            className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
-          >
-            {t('nav.skipToWorkspace')}
-          </a>
-          <AgentsHeader
-            accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
-            sidebarToggle={
-              mobile || collapsed ? (
-                <SidebarToggleButton
-                  shortcut={shortcuts.sidebar}
-                  settings={onSettings}
-                  sidebarCollapsed={collapsed}
-                  onToggleSidebar={toggleSidebar}
-                />
-              ) : undefined
-            }
-          />
-          <AgentsShell
-            settingsNavigation={
-              onSettings
-                ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                : undefined
-            }
-            sidebarCollapsed={collapsed}
-            sidebarToggle={
-              !mobile && !collapsed ? (
-                <SidebarToggleButton
-                  shortcut={shortcuts.sidebar}
-                  settings={onSettings}
-                  sidebarCollapsed={false}
-                  onToggleSidebar={toggleSidebar}
-                />
-              ) : undefined
-            }
-            mobileSidebarOpen={mobileSidebarOpen}
-            onSidebarNavigate={closeMobileSidebar}
-          >
-            <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
-          </AgentsShell>
-          {/* No footer here. A strip of credits and build details under every
+            <a
+              href="#agents-workspace"
+              onClick={closeMobileSidebar}
+              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
+            >
+              {t('nav.skipToWorkspace')}
+            </a>
+            <AgentsHeader
+              accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
+              sidebarToggle={
+                mobile || collapsed ? (
+                  <SidebarToggleButton
+                    shortcut={shortcuts.sidebar}
+                    settings={onSettings}
+                    sidebarCollapsed={collapsed}
+                    onToggleSidebar={toggleSidebar}
+                  />
+                ) : undefined
+              }
+            />
+            <AgentsShell
+              settingsNavigation={
+                onSettings
+                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
+                  : undefined
+              }
+              sidebarCollapsed={collapsed}
+              sidebarToggle={
+                !mobile && !collapsed ? (
+                  <SidebarToggleButton
+                    shortcut={shortcuts.sidebar}
+                    settings={onSettings}
+                    sidebarCollapsed={false}
+                    onToggleSidebar={toggleSidebar}
+                  />
+                ) : undefined
+              }
+              mobileSidebarOpen={mobileSidebarOpen}
+              onSidebarNavigate={closeMobileSidebar}
+            >
+              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+            </AgentsShell>
+            {/* No footer here. A strip of credits and build details under every
               page took its height from the conversation on short windows and
               phones; About in the account menu shows them instead. */}
-        </div>
+          </div>
+        </AboutProvider>
       </ProtectedRoute>
     </SessionSwitchWatcher>
   );

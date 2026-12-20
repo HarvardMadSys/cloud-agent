@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
-import { AboutDialog } from '@/components/AboutDialog';
+import { useOpenAbout } from '@/components/AboutDialog';
 import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -113,7 +113,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const [submenuPosition, setSubmenuPosition] = useState<{ left: number; top: number } | null>(
     null,
   );
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const showAbout = useOpenAbout(trigger);
 
   const { label, signedInAs } = accountNames(profile, state.user?.identity?.label);
   const imageDataUrl = profile?.image_data_url ?? undefined;
@@ -253,10 +253,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     items[next].focus();
   }
 
-  // The dialog hands focus back to the avatar or row the menu opened from.
+  // About belongs to the agents layout, so it outlasts this menu when the task
+  // list folds; it hands focus back to the account button on the page then.
   const openAbout = () => {
     close(false);
-    setAboutOpen(true);
+    showAbout();
   };
 
   const handleLogout = async () => {
@@ -552,7 +553,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
           </>,
           document.body,
         )}
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} returnFocus={trigger} />
     </>
   );
 }
