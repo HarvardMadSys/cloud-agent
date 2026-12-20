@@ -21,7 +21,17 @@ from datetime import (
 )
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from cloud_agent.domain.operator_models import (
+    MAX_MODEL_DESCRIPTION_CHARS,
+    ModelNoteInvalid,
+    clean_model_description,
+)
+from cloud_agent.schemas.config import (
+    ProvidedModelNote,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent_shared.model_connections import MAX_MODELS
 
 _PRICE_UNIT = "In millionths of a US dollar per million tokens: 2800000 is $2.80."
 
@@ -65,10 +75,54 @@ class OperatorModelConnectionView(BaseModel):
     #: (``api.model_connections.ModelStatusView``). A model no agent can use is
     #: listed here and offered to nobody.
     model_status: list[dict[str, Any]] = Field(default_factory=list)
+    #: What the administrator says about each model that has a note, which
+    #: owners see beside it in the composer's Model menu.
+    model_notes: dict[str, ProvidedModelNote] = Field(default_factory=dict)
     #: Since when the provider has refused the stored key; ``None`` is healthy.
     key_refused_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class OperatorModelNoteInput(BaseModel):
+    """What an administrator says about one model: a few words, and whether they recommend it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    description: str = Field(
+        "",
+        max_length=MAX_MODEL_DESCRIPTION_CHARS * 4,
+        description=(
+            "A few words about the model, shown under it in the composer's Model menu. "
+            f"The stored note is at most {MAX_MODEL_DESCRIPTION_CHARS} characters after "
+            "whitespace is collapsed to single spaces and trimmed; the "
+            f"{MAX_MODEL_DESCRIPTION_CHARS * 4} in maxLength is only a cap on the raw input. "
+            "Control and format characters are refused. Empty gives it none."
+        ),
+    )
+    recommended: bool = Field(
+        False, description="Whether the composer's Model menu marks the model Recommended."
+    )
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, value: str) -> str:
+        try:
+            return clean_model_description(value)
+        except ModelNoteInvalid as exc:
+            raise ValueError(str(exc)) from None
+
+
+class OperatorModelNotesUpdate(BaseModel):
+    """Every model's note at once: a model left out has none afterwards."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: dict[str, OperatorModelNoteInput] = Field(
+        default_factory=dict,
+        max_length=MAX_MODELS,
+        description="By model id; each must be a model the connection lists.",
+    )
 
 
 class OperatorModelConnectionList(BaseModel):
@@ -115,6 +169,8 @@ class OperatorModelUsageResponse(BaseModel):
 __all__ = [
     "OperatorModelConnectionList",
     "OperatorModelConnectionView",
+    "OperatorModelNoteInput",
+    "OperatorModelNotesUpdate",
     "OperatorModelPrices",
     "OperatorModelUsageResponse",
     "OperatorModelUsageRow",

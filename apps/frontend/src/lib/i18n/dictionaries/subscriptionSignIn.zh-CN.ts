@@ -6,16 +6,29 @@ import type { subscriptionSignInEn } from './subscriptionSignIn';
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {
   'subscription.plan': '你的 {account} 套餐',
   'subscription.own': '你自己的套餐',
-  'subscription.planNote': '在 agent 启动前，你需要先在任务的“终端”标签页中登录。',
   'subscription.planOnly': '只能用你自己的 {account} 套餐运行',
+  'subscription.signInToUse': '登录后可用',
+  'subscription.signedIn': '已登录',
+  'subscription.planKept': '已登录：你的任务启动时会使用之前某个任务中保存的登录。',
+  'subscription.planOnce':
+    '登录后可用：在 {agent} 启动前，你需要先在任务的“终端”标签页中登录。之后的任务启动时即已登录。',
+  'subscription.planEach':
+    '登录后可用：在 {agent} 启动前，你需要先在任务的“终端”标签页中登录。每个任务都需要各自登录。',
+  'subscription.planUnknown':
+    '如果 {agent} 尚未登录，你需要在它启动前先在任务的“终端”标签页中登录。',
   'subscription.modeDescription': 'agent 用你自己在其厂商处的套餐运行，而不是模型连接。',
   'subscription.modeDescriptionNamed': 'agent 用你自己在其厂商处的套餐运行，而不是 {name}。',
   'subscription.modeSignInFirst':
     '在 agent 启动前，你需要先登录：发送后，任务会在“终端”标签页中打开该 agent 自带的登录命令，你一登录，消息就会运行。',
   'subscription.modeSignInFirstNamed':
     '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。',
+  'subscription.modeSignInOnce':
+    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。之后的任务启动时即已登录。',
+  'subscription.modeSignInEach':
+    '在 {agent} 启动前，你需要先登录 {account}：发送后，任务会在“终端”标签页中打开 {agent} 自带的登录命令，你一登录，消息就会运行。每个任务都需要各自登录。',
   'subscription.modeSignedIn':
     '你在 {agent} 上的 {account} 登录已为你的任务保存，因此消息会立即运行。',
+  'subscription.modeHint': '{description}{signIn}',
   'subscription.modeLeave': '改用模型连接',
   'subscription.modeLeaveNamed': '改用 {name}',
   'subscription.choice': '{model} · 你的 {account} 套餐',

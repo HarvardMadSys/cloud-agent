@@ -18,6 +18,9 @@ export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.disabledTitle': '模型连接暂不可用',
   'modelSource.disabledDescription':
     '运营方已关闭此部署的个人模型连接功能。请联系运营方开启后再开始任务。',
+  'modelSource.groupIncluded': '已包含 · {name}',
+  'modelSource.groupOwn': '你的连接 · {name}',
+  'modelSource.recommended': '推荐',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · 个人连接',
   'modelSource.providedUnknown': '{model} · 由本部署提供',

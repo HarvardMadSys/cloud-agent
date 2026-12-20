@@ -4,9 +4,10 @@ import { Fragment } from 'react';
 import { MENU_HEADING, menuOptionClass } from '@/components/ui/menuStyles';
 
 // The rows of a `Picker`'s list. An option may carry a note, a second and
-// quieter line that describes it without being part of its name, and may
-// belong to a group: consecutive options of one group sit under its heading,
-// and a group may carry a note of its own under that heading.
+// quieter line that describes it without being part of its name, and a tag,
+// a word or two set apart at the row's end ("Recommended"). It may belong to
+// a group: consecutive options of one group sit under its heading, and a
+// group may carry a note of its own under that heading.
 
 interface Run {
   /** The group's heading; `undefined` for options outside any group. */
@@ -37,6 +38,7 @@ interface OptionsProps {
   disabledOptions: string[];
   optionLabels: Record<string, string>;
   optionNotes: Record<string, string>;
+  optionTags: Record<string, string>;
   optionGroups: Record<string, string>;
   groupNotes: Record<string, string>;
   onHover: (option: string) => void;
@@ -70,15 +72,17 @@ function PickerOption({
   const unavailable = props.disabledOptions.includes(option);
   const selected = option === props.value;
   const note = props.optionNotes[option];
+  const tag = props.optionTags[option];
+  const described = [tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(Boolean);
   return (
     <div
       id={rowId}
       role="option"
       aria-selected={selected}
       aria-disabled={unavailable || undefined}
-      // Named by its label alone: the note describes it.
+      // Named by its label alone: the tag and the note describe it.
       aria-labelledby={`${rowId}-label`}
-      aria-describedby={note ? `${rowId}-note` : undefined}
+      aria-describedby={described.length ? described.join(' ') : undefined}
       onPointerMove={() => {
         if (!unavailable) props.onHover(option);
       }}
@@ -96,6 +100,16 @@ function PickerOption({
           </span>
         ) : null}
       </span>
+      {/* Spaces, so the tag reads as its own phrase in the row's text. */}
+      {tag ? ' ' : null}
+      {tag ? (
+        <span
+          id={`${rowId}-tag`}
+          className="shrink-0 rounded-full bg-accent-subtle px-1.5 py-px text-[11px] font-medium leading-4 text-accent"
+        >
+          {tag}
+        </span>
+      ) : null}
       {selected ? <Checkmark /> : null}
     </div>
   );

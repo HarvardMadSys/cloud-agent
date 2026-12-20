@@ -266,6 +266,7 @@ export function Picker({
   disabled = false,
   optionLabels = {},
   optionNotes = {},
+  optionTags = {},
   optionGroups = {},
   groupNotes = {},
   disabledOptions = [],
@@ -294,6 +295,8 @@ export function Picker({
   optionLabels?: Record<string, string>;
   /** A second, quieter line under an option's label, which describes it. */
   optionNotes?: Record<string, string>;
+  /** A word or two at the end of an option's row, such as "Recommended". */
+  optionTags?: Record<string, string>;
   /**
    * The group each option belongs to, by its heading. Options of one group
    * are listed together under it; an option in none has no heading.
@@ -323,8 +326,10 @@ export function Picker({
   const [active, setActive] = useState(value);
   const searchable = options.length > 7;
   const needle = query.trim().toLocaleLowerCase();
+  // Everything a row says is searched: its label, its heading, its note and its tag.
   const matches = options.filter((option) =>
-    `${optionLabels[option] ?? option}\n${optionGroups[option] ?? ''}`
+    [optionLabels[option] ?? option, optionGroups[option], optionNotes[option], optionTags[option]]
+      .join('\n')
       .toLocaleLowerCase()
       .includes(needle),
   );
@@ -470,6 +475,7 @@ export function Picker({
                 disabledOptions={disabledOptions}
                 optionLabels={optionLabels}
                 optionNotes={optionNotes}
+                optionTags={optionTags}
                 optionGroups={optionGroups}
                 groupNotes={groupNotes}
                 onHover={setActive}

@@ -694,16 +694,31 @@ and [`useConversationScroll.ts`](../../apps/frontend/src/components/features/age
 **Settings → Models** (`/settings/models`) manages the models an owner's tasks
 run on. Deployment-provided models come first, by name; the owner's personal
 connections fold beneath them and open for a link with
-`#settings-connections`. In the composer, provided models and then the
-owner's enabled connections form one flat list. An owner's own connection
-overrides a provided model of the same name. Where the deployment lets the
-agent run on its owner's own subscription, New task's Model menu lists that
-plan's models after them, in a section of its own; choosing one runs the agent
-on the plan, and a badge beside the run settings chip then names the plan with
-the way back ([Bring your own subscription](operations.md#bring-your-own-subscription)).
-A follow-up keeps its parent's model and connection together, and marks the
-selection unavailable rather than switch to another source with the same model
-name.
+`#settings-connections`. In the composer's Model menu, provided models and
+then the owner's enabled connections are listed under a heading per source:
+**Included · *name*** for a provided connection and **Your connection ·
+*name*** for the owner's own. An owner's own connection overrides a provided
+model of the same name. A provided model shows the description its
+administrator wrote under it and, where the administrator recommends it, a
+**Recommended** tag
+([operations](operations.md#provided-models)); a model without one shows its
+ID alone, since the composer knows nothing else about a model. Where the
+deployment lets the agent run on its owner's own subscription, New task's
+Model menu lists that plan's models after them, under **Your *account*
+plan**; choosing one runs the agent on the plan, and a badge beside the run
+settings chip then names the plan with the way back
+([Bring your own subscription](operations.md#bring-your-own-subscription)).
+The plan's heading says whether the owner is signed in before the task
+starts: **Signed in** where the deployment keeps the sign-in to that agent from
+an earlier task (`GET /v1/agent/subscription-logins`, read once per config),
+and otherwise **Sign in to use**, with the note that the owner signs in before
+the agent starts, in the task's **Terminal** tab. The Agent menu gives the same
+short state beside an agent only a plan runs, and the line under the controls
+says it again while the agent runs on a plan. The sign-in itself cannot run
+before the task does: it is the agent's own login, run as the task's agent in
+the task's sandbox, which the task's first turn creates. A follow-up keeps its
+parent's model and connection together, and marks the selection unavailable
+rather than switch to another source with the same model name.
 
 A connection card shows **Edit** and **Disable** (or **Enable**) beside its
 name. **Delete** is in the card's **More** menu, in the error colour, and
@@ -748,6 +763,8 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ConnectionMoreMenu.tsx`](../../apps/frontend/src/components/features/settings/ConnectionMoreMenu.tsx),
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`modelMenu.ts`](../../apps/frontend/src/components/features/agents/composer/modelMenu.ts),
+[`planSignIn.ts`](../../apps/frontend/src/components/features/agents/composer/planSignIn.ts),
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
 [`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),

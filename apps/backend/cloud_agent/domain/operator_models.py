@@ -1,4 +1,4 @@
-"""Models a deployment provides: prices, the relay's route list and the first model.
+"""Models a deployment provides: prices, notes, the relay's route list and the first model.
 
 Pure rules, no I/O. A *provided* (operator) connection has the fields an
 owner's connection has, so the same predicate decides which agents run which
@@ -17,6 +17,11 @@ provider's model listing gives; a model it gives none for is recorded by its
 tokens alone. Nothing is limited by them: the provider's own budget on the
 key is what caps spending.
 
+**Notes, for owners choosing.** An administrator may describe each model in
+a few words and recommend some, which the composer's Model menu shows beside
+it. Nothing about a model comes from anywhere else: a model with no note is
+shown by its id alone.
+
 **The relay's routes.** The model relay forwards exactly the inference and
 listing paths an agent CLI calls under the connection's Base URL, matched
 whole, and nothing else under that prefix; and of a request's query, only the
@@ -29,16 +34,15 @@ See "Provided models" in ``docs/developer/operations.md``.
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from cloud_agent.domain.model_usage import CHAT, MESSAGES, RESPONSES, TokenUsage
 from cloud_agent_shared.model_connections import anthropic_base_url
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 #: The domain the stored key of a provided connection is encrypted under, and
 #: its members' translator tokens are derived under, from the settings root key.
@@ -53,6 +57,10 @@ TOKENS_PER_PRICE = 1_000_000
 _MICRO = Decimal("0.000001")
 #: The dearest price a listing is believed: a million dollars per million tokens.
 _MAX_LISTED_USD = Decimal(1_000_000)
+#: The longest description an administrator may give a provided model: a few
+#: words ("Fast", "Strongest for large changes"), shown under it in the
+#: composer's Model menu.
+MAX_MODEL_DESCRIPTION_CHARS = 60
 
 
 @dataclass(frozen=True)
@@ -158,6 +166,46 @@ def _listed_usd(value: Any) -> int | None:
 def first_usable_model(models: list[str], runtimes: Mapping[str, list[str]]) -> str | None:
     """Where a new owner starts on a connection: its first model an agent can use."""
     return next((model for model in models if runtimes.get(model)), None)
+
+
+class ModelNoteInvalid(ValueError):
+    """A model's description is not one short line of text."""
+
+
+def clean_model_description(value: str) -> str:
+    """A model's description as owners read it: one line, trimmed, a few words at most.
+
+    Empty is allowed: the model then has no description.
+    """
+    text = " ".join(value.split())
+    if len(text) > MAX_MODEL_DESCRIPTION_CHARS:
+        raise ModelNoteInvalid(
+            f"A model's description is at most {MAX_MODEL_DESCRIPTION_CHARS} characters."
+        )
+    # Control (Cc) and format (Cf) characters: the latter, such as a zero-width
+    # space or a bidi override, show nothing or reorder what is around them.
+    if any(unicodedata.category(character) in {"Cc", "Cf"} for character in text):
+        raise ModelNoteInvalid("A model's description cannot contain control characters.")
+    return text
+
+
+def model_notes(notes: Mapping[str, Any] | None, models: list[str]) -> dict[str, dict[str, Any]]:
+    """The notes on ``models``, in their order, as stored and answered.
+
+    Each is ``{"description": str, "recommended": bool}``. A model the list
+    does not name has none, and neither has one whose note says nothing: no
+    description and not recommended.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for model in models:
+        note = (notes or {}).get(model)
+        if not isinstance(note, Mapping):
+            continue
+        description = str(note.get("description") or "")
+        recommended = note.get("recommended") is True
+        if description or recommended:
+            found[model] = {"description": description, "recommended": recommended}
+    return found
 
 
 @dataclass(frozen=True)
@@ -282,15 +330,19 @@ def is_messages_path(raw_path: str) -> bool:
 
 
 __all__ = [
+    "MAX_MODEL_DESCRIPTION_CHARS",
     "MICROUSD_PER_USD",
     "OPERATOR_CONNECTION_KEY_DOMAIN",
     "TOKENS_PER_PRICE",
+    "ModelNoteInvalid",
     "ModelPrices",
     "RelayQueryRefused",
     "RelayRoute",
+    "clean_model_description",
     "first_usable_model",
     "is_messages_path",
     "listed_prices",
+    "model_notes",
     "model_prices",
     "relay_query",
     "relay_route",

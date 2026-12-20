@@ -104,4 +104,16 @@ export const providedModelsEn = {
     'Not saved: no model the provider lists for this key could be verified for any agent.',
   'adminModels.form.notVerified': 'No agent could use this model.',
   'adminModels.card.notUsable': 'No agent can use this model, so it is offered to nobody.',
+  'adminModels.notes.show': 'Describe models for accounts',
+  'adminModels.notes.hide': 'Hide model descriptions',
+  'adminModels.notes.intro':
+    'Every account sees a model’s description under it in the Model menu of New task, and Recommended beside each model you recommend. Keep a description to a few words, at most {max} characters, such as “Fast” or “Strongest”. A model without one is shown by its name alone.',
+  'adminModels.notes.description': 'Description of {model}',
+  'adminModels.notes.placeholder': 'A few words, such as “Fast”',
+  'adminModels.notes.recommended': 'Recommended',
+  'adminModels.notes.recommendedLabel': 'Recommend {model}',
+  'adminModels.notes.save': 'Save descriptions',
+  'adminModels.notes.saved': 'Saved. Accounts see them the next time they open New task.',
+  'adminModels.error.noteUnknownModel':
+    'A model you described is no longer listed for this key. Reload the page and try again.',
 } as const;

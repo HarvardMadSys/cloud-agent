@@ -6,6 +6,7 @@ export type {
   AgentConfigApi,
   ModelConnectionOptionApi,
   ModelEffortOfferApi,
+  ProvidedModelNoteApi,
   ProvidedModelSourceApi,
   SubscriptionModelSourceApi,
 } from './agents/config';

@@ -414,6 +414,14 @@ describe('models the deployment provides', () => {
         }),
       ),
     ).toBe('Changed provided model connection House: Base URL, models, name');
+    expect(
+      describeAuditEntry(
+        entry('agent.operator_model_connection.update', {
+          ...connection,
+          changed: ['model_notes'],
+        }),
+      ),
+    ).toBe('Changed provided model connection House: model descriptions');
     // A field the form no longer has reads as it was recorded.
     expect(
       describeAuditEntry(

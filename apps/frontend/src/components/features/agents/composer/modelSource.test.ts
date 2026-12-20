@@ -216,9 +216,18 @@ describe('models the deployment provides', () => {
     expect(listedChoices(provided, 'claude-code')).toEqual([]);
   });
 
-  it('lists provided and own models as one flat list, naming the source only where two list a model', () => {
+  it('lists each source’s models under its heading, naming the source in a label only where two list a model', () => {
     const picker = codex();
-    expect(picker).not.toHaveProperty('optionGroups');
+    // Who runs a model, by its source's name: what the deployment includes,
+    // then the owner's own connections.
+    expect(picker.optionGroups).toEqual({
+      [choiceKey(pick('gpt-5'))]: 'Included · House models',
+      'house-fast': 'Included · House models',
+      'house-open': 'Included · House models',
+      'house-spent': 'Included · Spent house',
+      'house-idle': 'Included · Spent house',
+      [choiceKey(pick('gpt-5', A))]: 'Your connection · Alpha',
+    });
     expect(picker.options).toEqual([
       choiceKey(pick('gpt-5')),
       'house-fast',
@@ -350,32 +359,36 @@ describe('agents on the owner’s own subscriptions', () => {
     );
   });
 
-  it('puts the owner’s own plan in a section of the new-task menu, and nothing else', () => {
+  it('puts the owner’s own plan in a section of the new-task menu that says how its sign-in goes', () => {
     const picker = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t, {
       grouped: true,
     });
     const sonnet = choiceKey({ model: 'sonnet', connectionId: C });
     const planSonnet = choiceKey({ model: 'sonnet', connectionId: SUB });
     expect(picker.options).toEqual([sonnet, 'opus', planSonnet]);
-    // The connection stays in the one list with no heading. Under its heading
-    // a plan's model goes by its id: the heading, and the badge beside the
-    // control once it is chosen, say which plan.
+    // Under its heading a plan's model goes by its id: the heading, and the
+    // badge beside the control once it is chosen, say which plan.
     expect(picker.optionGroups).toEqual({
+      [sonnet]: 'Your connection · Gamma',
       opus: 'Your Claude plan',
       [planSonnet]: 'Your Claude plan',
     });
+    // Claude Code's sign-in is never kept: every task asks for one before it starts.
     expect(picker.groupNotes).toEqual({
-      'Your Claude plan': 'You sign in before the agent starts, in the task’s Terminal tab.',
+      'Your Claude plan':
+        'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.',
     });
     expect(picker.optionLabels).toEqual({
       [sonnet]: 'sonnet · Gamma',
       opus: 'opus',
       [planSonnet]: 'sonnet',
     });
-    // Ungrouped, every picker reads as before.
-    const flat = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t);
-    expect(flat).not.toHaveProperty('optionGroups');
-    expect(flat.optionLabels.opus).toBe('opus · your Claude plan');
+    // A follow-up's menu has the headings, says nothing of a sign-in its chat
+    // does itself, and keeps a plan's label whole.
+    const turn = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t);
+    expect(turn.optionGroups?.opus).toBe('Your Claude plan');
+    expect(turn).not.toHaveProperty('groupNotes');
+    expect(turn.optionLabels.opus).toBe('opus · your Claude plan');
   });
 
   it('keeps a kept plan model that cannot run here out of the plan’s section', () => {
@@ -390,6 +403,7 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(picker.options).toEqual(['haiku', sonnet, 'opus', planSonnet]);
     expect(picker.optionLabels.haiku).toBe('haiku · your Claude plan (unavailable)');
     expect(picker.optionGroups).toEqual({
+      [sonnet]: 'Your connection · Gamma',
       opus: 'Your Claude plan',
       [planSonnet]: 'Your Claude plan',
     });

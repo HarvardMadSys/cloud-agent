@@ -25,13 +25,26 @@ export interface ModelConnectionOptionApi {
   model_efforts: Record<string, Record<string, ModelEffortOfferApi>>;
 }
 
+/** What an administrator says about one provided model, for owners choosing one. */
+export interface ProvidedModelNoteApi {
+  /** A few words about the model ("Fast"); `''` for none. */
+  description: string;
+  recommended: boolean;
+}
+
 /**
  * A connection the deployment provides to every admitted owner (`oconn_…`),
  * as a composer offers it: the same shape as an owner's own connection. Only
  * the models an agent can use are listed, in the order the provider lists
  * them, and every owner is offered the same.
  */
-export type ProvidedModelSourceApi = ModelConnectionOptionApi;
+export interface ProvidedModelSourceApi extends ModelConnectionOptionApi {
+  /**
+   * The administrator's note on each listed model that has one. Nothing else
+   * describes a model: one without a note is shown by its id alone.
+   */
+  model_notes?: Record<string, ProvidedModelNoteApi>;
+}
 
 /**
  * An agent this deployment lets the owner run on their own vendor subscription

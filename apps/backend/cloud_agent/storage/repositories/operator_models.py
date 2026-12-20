@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.operator_models import ModelPrices
 
 _COLUMNS = (
-    "id, name, base_url, models, enabled, api_key_ciphertext, model_checks, "
+    "id, name, base_url, models, enabled, api_key_ciphertext, model_checks, model_notes, "
     "config_revision, credential_revision, key_refused_at, created_at, updated_at, deleted_at"
 )
 #: A model's prices, as its provider's listing gave them.
@@ -41,11 +41,21 @@ _ARRAY_COLUMNS = frozenset({"models"})
 _TODAY = "(clock_timestamp() AT TIME ZONE 'UTC')::date"
 
 
+def _listed_notes(notes: str, models: str) -> str:
+    """The assignment that sets ``model_notes`` to ``notes``' entries for ``models`` alone."""
+    return (
+        "model_notes = (SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) "
+        f"FROM jsonb_each({notes}) WHERE key = ANY({models}))"
+    )
+
+
 def _connection(row: Mapping[str, Any]) -> dict[str, Any]:
     result = dict(row)
     result["models"] = list(result.get("models") or [])
     checks = load_json(result.get("model_checks"))
     result["model_checks"] = checks if isinstance(checks, dict) else {}
+    notes = load_json(result.get("model_notes"))
+    result["model_notes"] = notes if isinstance(notes, dict) else {}
     return result
 
 
@@ -212,7 +222,7 @@ class PostgresOperatorModelRepository:
         Renames, a model list that only shrinks, and enabling or disabling.
         Disabling raises the credential revision, so the caller's release
         finds every process started before it. A removed model takes its
-        verification and its prices along.
+        verification, its note and its prices along.
         """
         unknown = set(changes) - _UNVERIFIED
         if unknown:
@@ -281,15 +291,19 @@ class PostgresOperatorModelRepository:
             json.dumps(expected["model_checks"]),
         ]
         assignments = ["model_checks = $5::jsonb"]
+        placeholders: dict[str, str] = {}
         for column, value in changes.items():
             args.append(value)
-            assignments.append(f"{column} = {_placeholder(column, len(args))}")
+            placeholders[column] = _placeholder(column, len(args))
+            assignments.append(f"{column} = {placeholders[column]}")
         if endpoint:
             assignments.append("config_revision = config_revision + 1")
         if "api_key_ciphertext" in changes:
             assignments.append("key_refused_at = NULL")
         if "base_url" in changes:
             assignments.append("credential_revision = credential_revision + 1")
+        if "models" in changes:
+            assignments.append(_listed_notes("model_notes", placeholders["models"]))
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 row = await conn.fetchrow(
@@ -319,11 +333,32 @@ class PostgresOperatorModelRepository:
                     api_key_ciphertext = NULL, key_refused_at = NULL,
                     credential_revision = credential_revision + 1,
                     config_revision = config_revision + 1, model_checks = '{{}}'::jsonb,
-                    updated_at = NOW()
+                    model_notes = '{{}}'::jsonb, updated_at = NOW()
                 WHERE id = $1 AND deleted_at IS NULL
                 RETURNING {_COLUMNS}
                 """,
                 connection_id,
+            )
+        return None if row is None else _connection(row)
+
+    async def set_operator_model_notes(
+        self, *, connection_id: str, notes: Mapping[str, Mapping[str, Any]]
+    ) -> dict[str, Any] | None:
+        """Replace every model's note; ``None`` when no live connection matched.
+
+        A note on a model the connection does not list is not kept. Nothing
+        else changes: no revision moves, and no process is closed.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"""
+                UPDATE agent_operator_model_connections
+                SET {_listed_notes("$2::jsonb", "models")}, updated_at = NOW()
+                WHERE id = $1 AND deleted_at IS NULL
+                RETURNING {_COLUMNS}
+                """,
+                connection_id,
+                json.dumps(notes),
             )
         return None if row is None else _connection(row)
 
@@ -598,6 +633,7 @@ def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[st
             "model_checks = (SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) "
             f"FROM jsonb_each(model_checks) WHERE key = ANY({placeholders['models']}))"
         )
+        assignments.append(_listed_notes("model_notes", placeholders["models"]))
     return assignments
 
 

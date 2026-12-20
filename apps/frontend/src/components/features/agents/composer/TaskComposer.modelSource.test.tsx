@@ -469,29 +469,47 @@ describe('models the deployment provides', () => {
     });
   }
 
-  it('lists them with the owner’s connections as one list, with nothing counted beside them', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(provided());
+  it('heads them by where they come from, with the administrator’s note on a model and nothing counted beside them', async () => {
+    const [house, spent] = provided().provided_sources!;
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      provided({
+        provided_sources: [
+          {
+            ...house,
+            model_notes: {
+              'house-fast': { description: 'Fast, for small edits', recommended: true },
+            },
+          },
+          spent,
+        ],
+      }),
+    );
     render(<TaskComposer />);
     await chooseRepository();
     choose('Agent', 'Codex');
     fireEvent.click(composerControl('Model'));
     const listbox = screen.getByRole('listbox', { name: 'Model' });
-    // No heading says where a model comes from.
-    expect(within(listbox).queryByRole('group')).toBeNull();
-    expect(screen.queryByText('Provided by this deployment')).toBeNull();
-    expect(
-      within(listbox)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual([
-      'house-fast',
-      // Listed by two sources, so each says where it runs.
-      'shared · House models',
-      'house-spent',
-      'house-idle',
-      'shared · My provider',
-      'mine',
+    // Each group is headed: what the deployment includes, then the owner's own.
+    const groups = within(listbox)
+      .getAllByRole('group')
+      .map((group) => [
+        document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent,
+        within(group)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ]);
+    expect(groups).toEqual([
+      // The note is under the model's name; the tag ends its row.
+      [
+        'Included · House models',
+        ['house-fast Fast, for small edits Recommended', 'shared · House models'],
+      ],
+      ['Included · Spent house', ['house-spent', 'house-idle']],
+      ['Your connection · My provider', ['shared · My provider', 'mine']],
     ]);
+    const fast = within(listbox).getByRole('option', { name: 'house-fast' });
+    expect(fast).toHaveAccessibleDescription('Recommended Fast, for small edits');
+    expect(screen.queryByText('Provided by this deployment')).toBeNull();
     // Every provided model can be chosen: nothing here holds one back.
     expect(within(listbox).getByRole('option', { name: /house-spent/ })).not.toHaveAttribute(
       'aria-disabled',

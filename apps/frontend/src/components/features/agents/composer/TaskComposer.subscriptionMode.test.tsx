@@ -24,7 +24,8 @@ import { composerControl } from '@/test/runSettings';
 // are a section of the Model menu, an agent only a plan runs says so in the
 // Agent menu, and while the agent runs on a plan a badge beside the Model
 // control names it, with the way back, and a line under the controls says
-// where the agent signs in. Nothing about it is drawn above the composer.
+// whether the owner is signed in and, if not, how the task signs in. Nothing
+// about it is drawn above the composer.
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -56,7 +57,12 @@ vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() 
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 /** The way back names the owner's one connection. */
 const LEAVE = 'Use My provider instead';
+/** How a task on a plan signs in, once the owner sends. */
 const HINT = 'You sign in to';
+/** A plan's state under its heading: Claude Code's sign-in is never kept. */
+const EACH =
+  'Sign in to use: you sign in before Claude Code starts, in the task’s Terminal tab. Each task signs in on its own.';
+const OWN = 'Your connection · My provider';
 
 /** A connection that runs Claude Code and Codex; Claude Code and Grok Build on their plans. */
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -174,14 +180,15 @@ describe('TaskComposer own-subscription mode', () => {
   it('offers an owner’s own plan as a section of the Model menu, runs an agent on it once chosen there, and keeps the choice in the draft', async () => {
     render(<TaskComposer />);
     await chooseRepository();
-    // Every agent is in one menu, with who makes it; one only a plan runs says so.
+    // Every agent is in one menu, with who makes it; one only a plan runs
+    // says so, and that it is not signed in yet.
     expect(options('Agent')).toEqual([
       'Claude Code Anthropic’s coding agent',
       'Codex OpenAI’s coding agent',
-      'Grok Build xAI’s coding agent · Runs only on your own Grok plan',
+      'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in to use',
     ]);
     expect(modelSections()).toEqual([
-      ['', 'sonnet-5'],
+      [OWN, 'sonnet-5'],
       ['Your Claude plan', 'opus'],
     ]);
     // On a connection until the owner chooses otherwise: no badge, no line.
@@ -191,10 +198,11 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.queryByRole('button', { name: 'Run on your own subscription' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
 
-    // The section says where its sign-in happens, beside the choice.
+    // The section says the owner is not signed in, and where the sign-in
+    // happens, beside the choice. Claude Code's sign-in is never kept.
     fireEvent.click(composerControl('Model'));
     expect(screen.getByRole('group', { name: 'Your Claude plan' })).toHaveAccessibleDescription(
-      'You sign in before the agent starts, in the task’s Terminal tab.',
+      EACH,
     );
     fireEvent.click(screen.getByRole('option', { name: 'opus' }));
     expect(composerControl('Model')).toHaveAccessibleDescription('opus');
@@ -206,6 +214,7 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
       'You sign in to Claude before Claude Code starts',
     );
+    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('Each task signs in on its own.');
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'subscription' }));
 
     choose('Agent', 'Grok Build');
@@ -427,7 +436,56 @@ describe('TaskComposer own-subscription mode', () => {
       'Claude Code Anthropic’s coding agent',
       'Codex OpenAI’s coding agent',
     ]);
-    expect(modelSections()).toEqual([['', 'sonnet-5']]);
+    expect(modelSections()).toEqual([[OWN, 'sonnet-5']]);
     expect(screen.queryByText(/your own plan|Your Claude plan/)).toBeNull();
+    expect(listKeptSignIns).not.toHaveBeenCalled();
+  });
+
+  it('says whether the owner is signed in to a plan whose sign-in is kept, before the task starts', async () => {
+    const grokKept = config({ kept_sign_in_runtimes: ['grok'] });
+    vi.mocked(getAgentConfig).mockResolvedValue(grokKept);
+    // Nothing kept yet: the first task asks, later ones start signed in.
+    const { unmount } = render(<TaskComposer />);
+    await chooseRepository();
+    await waitFor(() => expect(listKeptSignIns).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(options('Agent')).toContain(
+        'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in to use',
+      ),
+    );
+    choose('Agent', 'Grok Build');
+    fireEvent.click(composerControl('Model'));
+    const once =
+      'Sign in to use: you sign in before Grok Build starts, in the task’s Terminal tab. Your later tasks then start signed in.';
+    expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(once);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
+      new RegExp(
+        'You sign in to Grok before Grok Build starts: .* Your later tasks then start signed in.',
+      ),
+    );
+    unmount();
+
+    // Kept from an earlier task: this one starts signed in, and Run says so.
+    vi.mocked(listKeptSignIns).mockResolvedValue([
+      { runtime: 'grok', agent: 'Grok Build', account: 'Grok', kept_at: '2026-12-19T10:00:00Z' },
+    ]);
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_sign_in_runtimes: ['grok'] }));
+    render(<TaskComposer />);
+    await chooseRepository();
+    await waitFor(() =>
+      expect(options('Agent')).toContain(
+        'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Signed in',
+      ),
+    );
+    choose('Agent', 'Grok Build');
+    const kept = 'Signed in: your tasks start with the sign-in kept from an earlier task.';
+    fireEvent.click(composerControl('Model'));
+    expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(kept);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
+      new RegExp('Your Grok sign-in for Grok Build is kept for your tasks'),
+    );
+    expect(screen.queryByText(new RegExp(HINT))).toBeNull();
   });
 });

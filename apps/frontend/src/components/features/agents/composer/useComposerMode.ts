@@ -3,6 +3,7 @@ import { connectionAgentName } from '@/components/features/settings/modelConnect
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { PLAN_SIGN_IN_SHORT, planSignIn, useKeptSignIns } from './planSignIn';
 import {
   agentMode,
   composerAgents,
@@ -25,18 +26,37 @@ const AGENT_ABOUT: Readonly<Record<string, TranslationKey>> = {
   pi: 'agent.about.pi',
 };
 
+/** For an agent only a plan runs: that it does, and whether the owner is signed in to it. */
+function planOnlyNote(
+  config: AgentConfigApi | null,
+  agent: string,
+  kept: ReadonlySet<string> | null,
+  t: Translator,
+): string[] {
+  const plan = config?.sign_in_only_runtimes.includes(agent)
+    ? runtimeSubscription(config, agent)
+    : undefined;
+  if (!plan) return [];
+  const state = PLAN_SIGN_IN_SHORT[planSignIn(config, agent, kept)];
+  return [t('subscription.planOnly', { account: plan.name }), state ? t(state) : ''];
+}
+
 /**
  * Each agent's line in the Agent menu: who makes it and, for an agent only a
- * plan runs, that choosing it runs on that plan. An agent with neither has none.
+ * plan runs, that choosing it runs on that plan and whether the owner is
+ * signed in to it (`PlanSignIn`). An agent with none of these has none.
  */
-function agentNotes(config: AgentConfigApi | null, agents: string[], t: Translator) {
-  const planOnly = new Set(config?.sign_in_only_runtimes);
+function agentNotes(
+  config: AgentConfigApi | null,
+  agents: string[],
+  kept: ReadonlySet<string> | null,
+  t: Translator,
+) {
   const notes: Record<string, string> = {};
   for (const agent of agents) {
-    const plan = planOnly.has(agent) ? runtimeSubscription(config, agent) : undefined;
     const lines = [
       Object.hasOwn(AGENT_ABOUT, agent) ? t(AGENT_ABOUT[agent]) : '',
-      plan ? t('subscription.planOnly', { account: plan.name }) : '',
+      ...planOnlyNote(config, agent, kept, t),
     ].filter(Boolean);
     if (lines.length) notes[agent] = lines.join(' · ');
   }
@@ -84,6 +104,7 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     if (runtime) shown.current[mode] = runtime;
   }, [mode, runtime]);
   const hintId = useId();
+  const kept = useKeptSignIns(config);
 
   function switchMode(next: ComposerMode) {
     const offered = modeRuntimes(config, next);
@@ -106,7 +127,7 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     agents,
     /** Product names for the agent picker; the submitted runtime stays its id. */
     agentLabels: Object.fromEntries(agents.map((agent) => [agent, connectionAgentName(agent)])),
-    agentNotes: agentNotes(config, agents, t),
+    agentNotes: agentNotes(config, agents, kept, t),
     runtime,
     setRuntime,
     chooseAgent,
@@ -115,6 +136,8 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     canLeavePlan: !config || modeRuntimes(config, 'models').length > 0,
     /** The owner's plan the agent runs on in `subscription`, which the badge names. */
     plan: mode === 'subscription' ? runtimeSubscription(config, runtime) : undefined,
+    /** Whether the owner is signed in to that plan before the task starts. */
+    planSignIn: mode === 'subscription' ? planSignIn(config, runtime, kept) : undefined,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,
     describedBy: (base: string) => (mode === 'subscription' ? `${base} ${hintId}` : base),

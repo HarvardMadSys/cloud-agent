@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.residency import close_released_residencies
-from cloud_agent.domain.operator_models import first_usable_model
+from cloud_agent.domain.operator_models import first_usable_model, model_notes
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -44,8 +44,9 @@ async def provided_sources(operator_models: OperatorModelRepository) -> list[dic
     """Every provided connection as an owner's composer offers it, oldest first.
 
     Each enabled connection with the models an agent can use, in the order
-    its provider lists them; one with no such model is not listed. Every
-    admitted owner is offered the same.
+    its provider lists them, and the administrator's note on each that has
+    one; a connection with no such model is not listed. Every admitted owner
+    is offered the same.
     """
     sources: list[dict[str, Any]] = []
     for row in await operator_models.enabled_operator_connections():
@@ -61,6 +62,7 @@ async def provided_sources(operator_models: OperatorModelRepository) -> list[dic
                 "enabled": True,
                 "model_runtimes": {model: runtimes[model] for model in models},
                 "model_efforts": model_efforts({**row, "models": models}),
+                "model_notes": model_notes(row.get("model_notes"), models),
             }
         )
     return sources
@@ -102,6 +104,7 @@ def without_own_models(
                     for model, offers in source["model_efforts"].items()
                     if model in models
                 },
+                "model_notes": model_notes(source.get("model_notes"), models),
             }
         )
     return kept

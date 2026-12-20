@@ -1,29 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
-import { keepsSignIn, modelsModeName } from './providedModels';
+import { PLAN_SIGN_IN_HINT } from './planSignIn';
+import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
 // The new-task composer's own-subscription mode (`ComposerMode`), apart from
 // the model connections nearly every task runs on. The owner enters it by
 // choosing a model under their plan's heading in the Model menu, or an agent
-// only a plan runs. While it is on, a badge beside the Model control names the
-// plan with a one-click way back, and a line under the controls says where the
-// agent signs in. Both name what the other mode runs on where one name covers
-// it (`modelsModeName`), the deployment's provider for most owners, and say
-// "a model connection" only where none does. Nothing is drawn above the
-// composer for it: the owner is looking at the controls when they choose.
-// Signing in comes before the agent starts: the line says so, for the plan's
-// agent, unless the owner's sign-in to it is kept for their tasks, which then
-// start signed in.
+// only a plan runs. While it is on, a badge beside the run settings chip names
+// the plan with a one-click way back, and a line under the controls says
+// whether the owner is signed in to it (`PlanSignIn`): signing in comes before
+// the agent starts, unless the owner's sign-in to the plan's agent is kept for
+// their tasks, which then start signed in. Both name what the other mode runs
+// on where one name covers it (`modelsModeName`), the deployment's provider
+// for most owners, and say "a model connection" only where none does. Nothing
+// is drawn above the composer for it: the owner is looking at the controls
+// when they choose.
 
 type Modes = Pick<
   ComposerModes,
-  'mode' | 'plan' | 'runtime' | 'hintId' | 'switchMode' | 'canLeavePlan'
+  'mode' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
 >;
 
 /**
@@ -101,45 +100,24 @@ export function PlanBadge({
 
 /**
  * Under the composer's controls while the agent runs on the owner's own plan:
- * what that means, and that the owner signs in before the agent starts. It
+ * what that means, and that the owner signs in before the agent starts, or
+ * that their kept sign-in means the task starts signed in (`PlanSignIn`). It
  * describes the task box too (`describedBy`); the badge above it is the way back.
  */
 export function PlanHint({ config, modes }: { config: AgentConfigApi | null; modes: Modes }) {
   const t = useT();
-  const plan = modes.mode === 'subscription' ? modes.plan : undefined;
-  const signedIn = useKeptSignIn(plan && keepsSignIn(config, modes.runtime) ? modes.runtime : null);
   if (modes.mode !== 'subscription') return null;
   const name = modelsModeName(config);
-  const names = plan ? { agent: plan.agent, account: plan.name } : null;
+  const description = name
+    ? t('subscription.modeDescriptionNamed', { name })
+    : t('subscription.modeDescription');
+  const names = modes.plan ? { agent: modes.plan.agent, account: modes.plan.name } : null;
+  const signIn = names
+    ? t(PLAN_SIGN_IN_HINT[modes.planSignIn ?? 'unknown'], names)
+    : t('subscription.modeSignInFirst');
   return (
     <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-muted">
-      {name ? t('subscription.modeDescriptionNamed', { name }) : t('subscription.modeDescription')}{' '}
-      {names
-        ? t(signedIn ? 'subscription.modeSignedIn' : 'subscription.modeSignInFirstNamed', names)
-        : t('subscription.modeSignInFirst')}
+      {t('subscription.modeHint', { description, signIn })}
     </p>
   );
-}
-
-/**
- * Whether the owner's sign-in to `runtime` is kept for their tasks, so that a
- * new task starts signed in. Asked only for an agent whose sign-in the
- * deployment keeps; false until the list answers, and where it cannot: the
- * line then says sign-in comes first, which a kept sign-in only skips.
- */
-function useKeptSignIn(runtime: string | null): boolean {
-  const [kept, setKept] = useState<{ runtime: string; signedIn: boolean } | null>(null);
-  useEffect(() => {
-    if (!runtime) return;
-    const controller = new AbortController();
-    listKeptSignIns(controller.signal)
-      .then((list) =>
-        setKept({ runtime, signedIn: list.some((entry) => entry.runtime === runtime) }),
-      )
-      .catch(() => {
-        // Unknown: the line says sign-in comes first, which stays true enough.
-      });
-    return () => controller.abort();
-  }, [runtime]);
-  return runtime !== null && kept?.runtime === runtime && kept.signedIn;
 }

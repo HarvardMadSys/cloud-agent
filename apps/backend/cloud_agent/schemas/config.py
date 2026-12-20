@@ -61,6 +61,15 @@ class ModelConnectionOption(BaseModel):
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
 
 
+class ProvidedModelNote(BaseModel):
+    """What an administrator says about one provided model, for owners choosing one."""
+
+    #: A few words about the model ("Fast"); empty when they gave none.
+    description: str = ""
+    #: Whether they recommend it.
+    recommended: bool = False
+
+
 class ProvidedModelSource(BaseModel):
     """One connection the deployment provides, as the composer offers it to every owner.
 
@@ -73,6 +82,9 @@ class ProvidedModelSource(BaseModel):
     models: list[str]
     model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
+    #: The administrator's note on each listed model that has one. Nothing
+    #: else describes a model: one without a note is shown by its id alone.
+    model_notes: dict[str, ProvidedModelNote] = Field(default_factory=dict)
 
 
 class SubscriptionModelSource(BaseModel):

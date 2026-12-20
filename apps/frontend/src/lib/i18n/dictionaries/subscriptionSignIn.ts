@@ -9,8 +9,19 @@
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
   'subscription.own': 'Your own plan',
-  'subscription.planNote': 'You sign in before the agent starts, in the task’s Terminal tab.',
   'subscription.planOnly': 'Runs only on your own {account} plan',
+  // Whether the owner is signed in before a task starts (`PlanSignIn`): short
+  // in the Agent menu, whole under a plan's heading and under the controls.
+  'subscription.signInToUse': 'Sign in to use',
+  'subscription.signedIn': 'Signed in',
+  'subscription.planKept':
+    'Signed in: your tasks start with the sign-in kept from an earlier task.',
+  'subscription.planOnce':
+    'Sign in to use: you sign in before {agent} starts, in the task’s Terminal tab. Your later tasks then start signed in.',
+  'subscription.planEach':
+    'Sign in to use: you sign in before {agent} starts, in the task’s Terminal tab. Each task signs in on its own.',
+  'subscription.planUnknown':
+    'If {agent} is not signed in yet, you sign in before it starts, in the task’s Terminal tab.',
   'subscription.modeDescription':
     'The agent runs on your own plan with its vendor, not on a model connection.',
   'subscription.modeDescriptionNamed':
@@ -19,8 +30,13 @@ export const subscriptionSignInEn = {
     'You sign in before the agent starts: once you send, the task opens on the agent’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
   'subscription.modeSignInFirstNamed':
     'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in.',
+  'subscription.modeSignInOnce':
+    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in. Your later tasks then start signed in.',
+  'subscription.modeSignInEach':
+    'You sign in to {account} before {agent} starts: once you send, the task opens on {agent}’s own login in its Terminal tab, and your message runs as soon as you are signed in. Each task signs in on its own.',
   'subscription.modeSignedIn':
     'Your {account} sign-in for {agent} is kept for your tasks, so your message runs at once.',
+  'subscription.modeHint': '{description} {signIn}',
   'subscription.modeLeave': 'Use a model connection instead',
   'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',

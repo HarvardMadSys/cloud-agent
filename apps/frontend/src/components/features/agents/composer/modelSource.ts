@@ -1,5 +1,6 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
+import { modelMenuSections, type ModelMenuSections } from './modelMenu';
 import {
   type ComposerMode,
   findSource,
@@ -179,54 +180,40 @@ export function choiceLabel(
   return unavailable ? t('modelSource.unavailable', { label }) : label;
 }
 
-interface ModelPickerProps {
+interface ModelPickerProps extends ModelMenuSections {
   value: string;
   options: string[];
   optionLabels: Record<string, string>;
   onChange: (key: string) => void;
-  /** With `grouped`: the owner's own plan's models, under the plan's heading. */
-  optionGroups?: Record<string, string>;
-  /** With `grouped`: what choosing a model under that heading means. */
-  groupNotes?: Record<string, string>;
 }
 
 /**
- * A grouped menu's section for the owner's own plan. The model connections
- * stay one list with no heading, since where those run is the platform's
- * concern; a plan is not, as the owner signs in to it. Under the plan's
- * heading a model goes by its id alone: the heading says what its label would.
- * A kept plan model that cannot run here (`unavailable`) stays first with no
- * heading: the plan does not offer it to this agent.
+ * The new-task menu's plan models go by their ids alone under the plan's
+ * heading, which says what their labels would; the badge beside the run
+ * settings chip names the plan once one is chosen. A follow-up's control keeps
+ * the label whole: nothing beside it names the plan.
  */
-function planSection(
+function shortenPlanLabels(
   config: AgentConfigApi | null,
   byKey: Map<string, ModelChoice>,
   optionLabels: Record<string, string>,
+  optionGroups: Record<string, string>,
   t: Translator,
-  unavailable: string | undefined,
 ) {
-  const optionGroups: Record<string, string> = {};
-  const groupNotes: Record<string, string> = {};
   for (const [key, choice] of byKey) {
-    if (key === unavailable) continue;
-    const source = isSubscriptionId(choice.connectionId)
-      ? findSource(config, choice.connectionId)
-      : undefined;
-    if (!source) continue;
-    const group = t('subscription.plan', { account: source.name });
-    optionGroups[key] = group;
-    groupNotes[group] = t('subscription.planNote');
+    if (!optionGroups[key] || !isSubscriptionId(choice.connectionId)) continue;
     if (optionLabels[key] === choiceLabel(config, choice, t)) optionLabels[key] = choice.model;
   }
-  return { optionGroups, groupNotes };
 }
 
 /**
  * The props a `Picker` needs for these choices (`listedChoices`). `kept` is
  * shown first when it is not listed — the turn a follow-up inherits, or a
  * personal pick that can no longer run — so the control never shows one thing
- * while another runs. `grouped` lists the owner's own plan's models in a
- * section of their own (`planSection`).
+ * while another runs. Every other model is under its source's heading, with
+ * what the deployment says about it (`modelMenuSections`). `grouped` is the
+ * new-task menu, which lists the owner's own plans too and says under each
+ * plan's heading whether the owner is signed in to it, from `keptSignIns`.
  */
 export function modelPicker(
   config: AgentConfigApi | null,
@@ -238,7 +225,13 @@ export function modelPicker(
     kept = current,
     runtime,
     grouped = false,
-  }: { kept?: ModelChoice; runtime?: string; grouped?: boolean } = {},
+    keptSignIns = null,
+  }: {
+    kept?: ModelChoice;
+    runtime?: string;
+    grouped?: boolean;
+    keptSignIns?: ReadonlySet<string> | null;
+  } = {},
 ): ModelPickerProps {
   const missing = kept.model && !listed.some((choice) => sameChoice(choice, kept));
   const choices = missing ? [kept, ...listed] : listed;
@@ -261,6 +254,11 @@ export function modelPicker(
     });
   }
   const shown = choices.find((choice) => sameChoice(choice, current));
+  const sections = modelMenuSections(config, byKey, t, {
+    unavailable: missing ? keyOf(kept) : undefined,
+    signIn: grouped ? { kept: keptSignIns } : undefined,
+  });
+  if (grouped) shortenPlanLabels(config, byKey, optionLabels, sections.optionGroups ?? {}, t);
   return {
     value: shown ? keyOf(shown) : choiceKey(current),
     options: [...byKey.keys()],
@@ -269,9 +267,7 @@ export function modelPicker(
       const next = byKey.get(key);
       if (next) onChange(next);
     },
-    ...(grouped
-      ? planSection(config, byKey, optionLabels, t, missing ? keyOf(kept) : undefined)
-      : {}),
+    ...sections,
   };
 }
 

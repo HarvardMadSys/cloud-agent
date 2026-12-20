@@ -18,6 +18,11 @@ export const modelSourcesEn = {
   'modelSource.disabledTitle': 'Model connections are unavailable',
   'modelSource.disabledDescription':
     'The operator has disabled personal model connections for this deployment. Contact them to enable access before starting a task.',
+  // The Model menu's headings: who runs a model, by its source's name.
+  'modelSource.groupIncluded': 'Included · {name}',
+  'modelSource.groupOwn': 'Your connection · {name}',
+  // Beside a provided model its administrator recommends.
+  'modelSource.recommended': 'Recommended',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · personal connection',
   'modelSource.providedUnknown': '{model} · provided by this deployment',
