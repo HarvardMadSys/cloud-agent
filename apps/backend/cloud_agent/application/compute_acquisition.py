@@ -39,6 +39,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.ports.external.compute_provider import ComputeProvider
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
 _REGISTRATION_TTL_SECONDS = 2 * 3600
@@ -64,6 +65,16 @@ def _preferred_host_key(keys: list[str]) -> str:
     if not ranked or ranked[0].split()[0] not in _HOST_KEY_PREFERENCE:
         raise ProviderError("registration_invalid", "The node registered no supported host key")
     return ranked[0]
+
+
+def _create_unconfirmed(diagnostics: dict[str, str | int | bool] | None = None) -> ProviderError:
+    return ProviderError(
+        "create_unconfirmed",
+        "The provider did not confirm the create in time. Cloud Agent checks whether it "
+        "went through, and creates the server again if it did not.",
+        retryable=True,
+        diagnostics=diagnostics,
+    )
 
 
 def _now() -> datetime:
@@ -172,18 +183,24 @@ class ComputeAcquisition:
                 self.reconciler._intent(operation, allocation)
             )
             if resolution.outcome == "not_created":
-                await self.reconciler._checkpoint(operation, "acquiring")
-                receipt = await self.submit_acquisition(operation, allocation)
+                await self._submitting(operation)
+                receipt = await self._answered(
+                    operation, provider, await self.submit_acquisition(operation, allocation)
+                )
             elif resolution.receipt is not None:
                 receipt = resolution.receipt
+            elif provider.capabilities().recovers_unanswered_create:
+                raise _create_unconfirmed()
             else:
                 raise ProviderError(
                     "result_unknown", "The provider cannot identify the previous acquisition"
                 )
             observation = await self.receipt_observation(operation, allocation, receipt)
         else:
-            await self.reconciler._checkpoint(operation, "acquiring")
-            receipt = await self.submit_acquisition(operation, allocation)
+            await self._submitting(operation)
+            receipt = await self._answered(
+                operation, provider, await self.submit_acquisition(operation, allocation)
+            )
             observation = await self.receipt_observation(operation, allocation, receipt)
         if observation is None:
             raise ProviderError(
@@ -687,6 +704,59 @@ class ComputeAcquisition:
             operation, "failed_resource_released", {"external_pending": False}
         )
 
+    async def _submitting(self, operation: dict[str, Any]) -> None:
+        """Record, before a create is sent, when it went and that it is unresolved.
+
+        Counted before any provider I/O, so a create in flight when the worker
+        stops is still counted and holds the acquisition: nothing may cancel
+        it as if it never reached the provider. A definite refusal takes it
+        back.
+        """
+        count = int((operation.get("result") or {}).get("unresolved_creates") or 0) + 1
+        await self.reconciler._checkpoint(
+            operation,
+            "acquiring",
+            {
+                "submitted_at": _now().isoformat(),
+                "unresolved_creates": count,
+                "external_pending": True,
+            },
+        )
+
+    async def _create_refused(self, operation: dict[str, Any]) -> None:
+        """Reset the step after a definite refusal, taking back its create's count.
+
+        An earlier create still unresolved may yet land, so it keeps the
+        acquisition from being cancelled as if nothing reached the provider.
+        """
+        count = int((operation.get("result") or {}).get("unresolved_creates") or 0) - 1
+        await self.reconciler._checkpoint(
+            operation,
+            "pending",
+            {"external_pending": count > 0, **({"unresolved_creates": count} if count > 0 else {})},
+            drop=() if count > 0 else ("unresolved_creates", "unresolved_names_vary"),
+        )
+
+    async def _answered(
+        self, operation: dict[str, Any], provider: ComputeProvider, receipt: ProviderReceipt
+    ) -> ProviderReceipt:
+        """A create the provider did not answer waits to be identified, if it can be.
+
+        Such a provider's recovery finds the create by its name, or sends it
+        again once it is known never to have happened, so the operation waits
+        instead of stopping as ``unknown`` for an administrator. The create may
+        have happened, so the wait holds the server as ``unknown`` did: nothing
+        may cancel it as if it never reached the provider.
+        """
+        if (
+            receipt.outcome == "unknown"
+            and receipt.resource is None
+            and provider.capabilities().recovers_unanswered_create
+        ):
+            await self.reconciler._checkpoint(operation, "acquiring", {"external_pending": True})
+            raise _create_unconfirmed(receipt.diagnostics)
+        return receipt
+
     async def submit_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> ProviderReceipt:
@@ -721,8 +791,15 @@ class ComputeAcquisition:
                 raise
             # Nothing has reached the provider yet, so every failure here is
             # a definite refusal and can safely release an autoscaling slot.
-            await self.reconciler._checkpoint(operation, "pending", {"external_pending": False})
+            await self._create_refused(operation)
             raise
+        if request.skip_node_types and not operation["result"].get("unresolved_names_vary"):
+            # A create sent after a type was skipped may carry a suffixed name,
+            # so one sent again may carry another, which CloudLab would not
+            # refuse: such a create is never sent again automatically.
+            await self.reconciler._checkpoint(
+                operation, "acquiring", {"unresolved_names_vary": True}
+            )
         try:
             return await provider.acquire(request, self.reconciler._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
@@ -734,7 +811,7 @@ class ComputeAcquisition:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
                 # A definite rejection is safe to retry after credentials or
                 # capacity are repaired. Ambiguous submissions keep the fence.
-                await self.reconciler._checkpoint(operation, "pending", {"external_pending": False})
+                await self._create_refused(operation)
             raise
 
     async def receipt_observation(
@@ -750,6 +827,9 @@ class ComputeAcquisition:
                     "external_id": receipt.resource.external_id,
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
+                # The create is identified: none of this acquisition's is
+                # unresolved, and the hold its sending set is lifted.
+                drop=("unresolved_creates", "unresolved_names_vary", "external_pending"),
             )
         if receipt.observation is not None:
             return receipt.observation

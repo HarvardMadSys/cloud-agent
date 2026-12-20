@@ -515,7 +515,12 @@ class ComputeReconciler:
                     else "Resource state changed; inspect the operation before retrying."
                 ),
                 result={
-                    **({"external_pending": False} if pre_submit else {}),
+                    # An earlier create still unresolved may yet land: its hold stays.
+                    **(
+                        {"external_pending": False}
+                        if pre_submit and not operation.get("result", {}).get("unresolved_creates")
+                        else {}
+                    ),
                     "blocked_reasons": [
                         {
                             "code": str(code) if pre_submit else "resource_state_conflict",
@@ -1193,6 +1198,11 @@ class ComputeReconciler:
             request_fingerprint=operation["fingerprint"],
             acquisition=self._request(allocation),
             known_external_id=allocation.get("external_id"),
+            submitted_at=_moment((operation.get("result") or {}).get("submitted_at")),
+            unresolved_creates=int((operation.get("result") or {}).get("unresolved_creates") or 0),
+            unresolved_names_vary=bool(
+                (operation.get("result") or {}).get("unresolved_names_vary")
+            ),
         )
 
     @staticmethod
