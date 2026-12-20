@@ -46,6 +46,11 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
       <Link
         href={`/?repo=${encodeURIComponent(job.repo)}`}
         onClick={carry}
+        // A middle click opens the link in a new tab without a click event;
+        // the draft is in local storage, so that tab reads it too.
+        onAuxClick={(event) => {
+          if (event.button === 1) carry();
+        }}
         className="ui-focus-ring shrink-0 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
       >
         {t('composer.continueInNewTask')}

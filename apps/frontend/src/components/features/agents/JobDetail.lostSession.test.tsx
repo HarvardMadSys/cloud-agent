@@ -281,6 +281,15 @@ describe('a task whose agent session is lost', () => {
     expect(JSON.parse(stored.value)).toMatchObject({ task: '', branch: 'dev', plugins: [] });
   });
 
+  it('carries the task into a tab opened with a middle click', () => {
+    render(<JobDetail job={stopped({ nativeState: 'lost' })} userId="alice" />);
+
+    fireEvent(continueLink()!, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+
+    const stored = JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'new-task'))!);
+    expect(JSON.parse(stored.value)).toMatchObject({ branch: 'dev' });
+  });
+
   it('says a temporary workspace’s files stay behind', () => {
     render(
       <JobDetail
