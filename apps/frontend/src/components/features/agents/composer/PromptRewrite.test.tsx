@@ -353,6 +353,11 @@ it('cancels clarification questions without changing the draft', async () => {
 it.each([
   ['questions', (request: ReturnType<typeof deferred>) => request.resolve(questions)],
   ['an error', (request: ReturnType<typeof deferred>) => request.reject(new Error('Try later'))],
+  [
+    'an optimized prompt',
+    (request: ReturnType<typeof deferred>) =>
+      request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
+  ],
 ])('cancels %s that landed just before Cancel was clicked', async (_, land) => {
   const request = deferred();
   rewrite.mockReturnValueOnce(request.promise);
@@ -369,6 +374,7 @@ it.each([
   });
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(preview()).not.toBeInTheDocument();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
 });
