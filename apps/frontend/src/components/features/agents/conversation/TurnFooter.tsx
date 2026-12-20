@@ -26,6 +26,7 @@ import type {
   ToolCallResources,
   TurnResources,
 } from '../types';
+import { callFailed } from './ToolCallChip';
 import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
 /** One tool call's derived window, paired from the event stream. */
@@ -61,12 +62,13 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
   // Results that survived folding, keyed within their own attempt: a retried
   // turn repeats its tool ids, and pairing on the bare id would time a call
   // against a different attempt's result.
-  const results = new Map<string, { at: string | null; isError: boolean }>();
+  const results = new Map<string, { at: string | null; isError: boolean; cancelled: boolean }>();
   for (const event of scoped) {
     if (event.kind === 'tool_result' && event.toolUseId) {
       results.set(`${event.attemptNo ?? ''}:${event.toolUseId}`, {
         at: event.at ?? null,
         isError: event.isError,
+        cancelled: event.cancelled === true,
       });
     }
   }
@@ -90,7 +92,10 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
       toolUseId: event.id ?? null,
       // Both sources: folding moves the flag onto the call's own row, while
       // a row that was never folded still has its result standing beside it.
-      isError: event.outputIsError === true || result?.isError === true,
+      // A call that was stopped or cancelled did not fail, whatever its result says.
+      isError:
+        callFailed(event) ||
+        (result?.isError === true && !result.cancelled && event.resultState !== 'cancelled'),
     });
   }
   return timings;

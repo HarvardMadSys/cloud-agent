@@ -71,8 +71,9 @@ const MINIMUM_ZOOM_OPERATIONS = 4;
 /** Recorded milliseconds a reader may zoom to in `time`, mirroring the harness. */
 const MINIMUM_ZOOM_MS = 20;
 
+/** A step drawn as an error. A cancelled call's error result only says that it was stopped. */
 function isError(step: TrajectoryStep): boolean {
-  return step.isError || step.status === 'failed';
+  return step.status !== 'cancelled' && (step.isError || step.status === 'failed');
 }
 
 function spanOf(

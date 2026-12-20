@@ -252,3 +252,100 @@ describe('folding answer pieces', () => {
     ]);
   });
 });
+
+describe('a call the owner stopped', () => {
+  // A turn the owner stopped while Claude Code ran: the job asked to stop and
+  // ran its last attempt as attempt 2; attempt 1 was taken over before.
+  const STOPPED: AgentJobApi = {
+    ...RUNNING_JOB,
+    state: 'cancelled',
+    cancel_requested: true,
+    current_attempt_id: 2,
+  };
+  const NOTICE =
+    "The user doesn't want to proceed with this tool use. The tool use was rejected. STOP what " +
+    'you are doing and wait for the user to tell you how to proceed.';
+  const stored = (
+    id: number,
+    event_type: string,
+    payload: Record<string, unknown>,
+    attempt_id = 2,
+  ): AgentJobEventApi => ({ id, attempt_id, seq: id, event_type, payload, created_at: null });
+  const bash = (id: number, callId: string, attempt_id = 2) =>
+    stored(
+      id,
+      'tool_use',
+      { id: callId, name: 'Bash', input: { command: 'npm test' } },
+      attempt_id,
+    );
+  const stoppedResult = (id: number, callId: string, attempt_id = 2) =>
+    stored(
+      id,
+      'tool_result',
+      { tool_use_id: callId, content: NOTICE, is_error: true, native_tool_status: 'cancelled' },
+      attempt_id,
+    );
+  const calls = (rows: ReturnType<typeof displayEvents>) =>
+    rows.flatMap((row) =>
+      row.kind === 'tool_use'
+        ? [{ id: row.id, state: row.resultState, stopped: row.stoppedByOwner === true }]
+        : [],
+    );
+
+  it('marks the calls the Stop cancelled or left without a result, and no other', () => {
+    const rows = displayEvents(
+      [
+        bash(1, 'lint'),
+        stored(2, 'tool_result', { tool_use_id: 'lint', content: 'Exit code 1', is_error: true }),
+        bash(3, 'read'),
+        stored(4, 'tool_result', { tool_use_id: 'read', content: 'file body' }),
+        bash(5, 'test'),
+        stoppedResult(6, 'test'),
+        bash(7, 'build'),
+        stored(8, 'lifecycle', { phase: 'cancelled_by_owner' }),
+      ],
+      STOPPED,
+    );
+
+    expect(calls(rows)).toEqual([
+      { id: 'lint', state: 'failed', stopped: false },
+      { id: 'read', state: 'received', stopped: false },
+      { id: 'test', state: 'cancelled', stopped: true },
+      { id: 'build', state: 'not_recorded', stopped: true },
+    ]);
+    // The notice stays the call's recorded result; the views decide where it shows.
+    expect(rows[2]).toMatchObject({ output: [NOTICE], outputIsError: true });
+  });
+
+  it('leaves a cancelled call alone when nobody stopped its attempt', () => {
+    const log = [
+      bash(1, 'old', 1),
+      stoppedResult(2, 'old', 1),
+      bash(3, 'new'),
+      stoppedResult(4, 'new'),
+    ];
+
+    // An earlier attempt is not the one the owner stopped.
+    expect(calls(displayEvents(log, STOPPED))).toEqual([
+      { id: 'old', state: 'cancelled', stopped: false },
+      { id: 'new', state: 'cancelled', stopped: true },
+    ]);
+    // A turn that ended without a Stop, such as one that ran out of time.
+    expect(
+      calls(displayEvents(log, { ...STOPPED, state: 'failed', cancel_requested: false })),
+    ).toEqual([
+      { id: 'old', state: 'cancelled', stopped: false },
+      { id: 'new', state: 'cancelled', stopped: false },
+    ]);
+  });
+
+  it('keeps a call waiting while the stopping turn still runs, and marks it once cancelled', () => {
+    const stopping = { ...STOPPED, state: 'running' as const };
+    const fold = new TranscriptFold(stopping);
+    fold.append([bash(1, 'test')]);
+    expect(calls(fold.rows)).toEqual([{ id: 'test', state: 'waiting', stopped: false }]);
+
+    expect(fold.append([stoppedResult(2, 'test')])).not.toBeNull();
+    expect(calls(fold.rows)).toEqual([{ id: 'test', state: 'cancelled', stopped: true }]);
+  });
+});

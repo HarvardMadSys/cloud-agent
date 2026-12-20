@@ -316,6 +316,22 @@ describe('a delegated agent’s recorded reply', () => {
     ).toEqual({ state: 'failed', text: 'Provider failed.' });
   });
 
+  it("returns no text for a stopped call whose result is the runtime's notice to the agent", () => {
+    const stopped = { tool: 'Agent', input: {}, resultState: 'cancelled' as const };
+    expect(
+      recordedDelegationReply({
+        ...stopped,
+        output: '[Request interrupted by user for tool use]',
+        isError: true,
+      }),
+    ).toEqual({ state: 'cancelled' });
+    // An interrupted call that records its own result keeps it.
+    expect(recordedDelegationReply({ ...stopped, output: 'Partial review' })).toEqual({
+      state: 'cancelled',
+      text: 'Partial review',
+    });
+  });
+
   it('does not call a Claude reply cut short when only another field of its event was', () => {
     const blocks = JSON.stringify([{ type: 'text', text: 'Complete answer' }]);
     const notice = '\n\n[Content truncated: event payload exceeded 256 KiB.]';

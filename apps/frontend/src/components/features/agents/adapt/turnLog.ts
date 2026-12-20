@@ -43,7 +43,9 @@ interface HeldLog {
 export function createTurnLogProjector(): TurnLogProjector {
   let held: HeldLog | null = null;
   return (job, events) => {
-    const key = `${job.id}\n${job.state}\n${job.current_attempt_id}`;
+    // `cancel_requested` is read when a call is folded, so a Stop pressed while the
+    // job still runs must rebuild the fold.
+    const key = `${job.id}\n${job.state}\n${job.current_attempt_id}\n${job.cancel_requested}`;
     if (held?.key === key && extendsRecords(events, held.events) && held.append(events)) {
       return held.log;
     }

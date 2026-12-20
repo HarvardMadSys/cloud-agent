@@ -56,18 +56,20 @@ export type CallOutcome =
   | 'received'
   | 'failed'
   | 'waiting'
+  | 'stopped'
   | 'cancelled'
   | 'not_recorded'
   | 'unknown';
 
 // Each ink reads at AA on a chip's ground in both themes, its tint included:
 // `text-muted` is 4.8:1 or more on gray-100, violet-50, rose-50 and amber-50,
-// rose-700 5.7:1 and amber-700 4.6:1. A cancelled call is grey: stopping one
-// is not a fault.
+// rose-700 5.7:1 and amber-700 4.6:1. A stopped or cancelled call is grey:
+// stopping one is not a fault.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
   failed: 'text-rose-700 dark:text-rose-400',
   waiting: 'text-amber-700 dark:text-amber-400',
+  stopped: 'text-muted',
   cancelled: 'text-muted',
   not_recorded: 'text-muted',
   unknown: 'text-muted',
@@ -87,6 +89,13 @@ const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
       <circle cx="12" cy="12" r="8" className="opacity-25" />
       <path d="M12 4a8 8 0 0 1 8 8" />
     </g>
+  ),
+  // The square of the Stop button, in the ring every ending has.
+  stopped: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <rect x="9.5" y="9.5" width="5" height="5" rx="0.75" />
+    </>
   ),
   cancelled: (
     <>

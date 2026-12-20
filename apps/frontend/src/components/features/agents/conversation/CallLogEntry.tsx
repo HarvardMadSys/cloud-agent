@@ -5,12 +5,22 @@
 // and result indented under it. A long result shows its first lines and opens
 // to the rest. The dot never says a call succeeded: a received result is only
 // received, so it draws the plain dot, and only the outcomes a reader should
-// find (failed, waiting, cancelled, unknown) take a colour or a ring.
+// find (failed, waiting, stopped, cancelled, unknown) take a colour or a ring.
+// Only a failed call is red. A stopped call whose result is the runtime's
+// message to the agent says no output was recorded, and only the Detailed
+// view shows the message.
 
 import { useId, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import { CallOutcomeMark, callDuration, toolResultLabel, type ToolUseEvent } from './ToolCallChip';
+import {
+  CallOutcomeMark,
+  callDuration,
+  callFailed,
+  toolResultLabel,
+  type ToolUseEvent,
+} from './ToolCallChip';
+import { isStopNotice } from './stopNotice';
 import { toolSummary } from './toolSummary';
 
 /** The lines of a result shown before it is opened. */
@@ -24,7 +34,7 @@ const DOT_TONES = {
 } as const;
 
 function dotTone(event: ToolUseEvent): string {
-  if (event.outputIsError || event.resultState === 'failed') return DOT_TONES.failed;
+  if (callFailed(event)) return DOT_TONES.failed;
   if (event.resultState === 'waiting') return DOT_TONES.waiting;
   if (event.resultState === 'received' || (!event.resultState && event.output !== undefined))
     return DOT_TONES.received;
@@ -48,8 +58,29 @@ const GUTTER = 'relative pl-6 before:absolute before:left-0 before:select-none b
 const INPUT_GUTTER = `${GUTTER} before:content-['$']`;
 const RESULT_GUTTER = `${GUTTER} before:content-['⎿']`;
 
+/**
+ * A stopped call's result that is only the runtime's message to the agent: no
+ * output of the call's own. Detailed shows the message under its own heading.
+ */
+function StopNoticeResult({ output, detailed }: { output: string[]; detailed: boolean }) {
+  const t = useT();
+  return (
+    <>
+      <p className={`${RESULT_GUTTER} text-xs text-muted`}>{t('transcript.noOutputBeforeStop')}</p>
+      {detailed ? (
+        <div className="space-y-0.5 pl-6">
+          <p className="text-[11px] text-muted">{t('transcript.agentNotice')}</p>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">
+            {output.join('\n')}
+          </pre>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** A call's result: its first lines, with the rest behind a toggle. */
-function CallResult({ event }: { event: ToolUseEvent }) {
+function CallResult({ event, detailed }: { event: ToolUseEvent; detailed: boolean }) {
   const t = useT();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -62,13 +93,15 @@ function CallResult({ event }: { event: ToolUseEvent }) {
       </p>
     );
   }
+  if (isStopNotice(event.resultState, event.outputIsError))
+    return <StopNoticeResult output={event.output} detailed={detailed} />;
   const full = event.output.join('\n');
   const lines = full.split('\n');
   // Folding a single line would hide no more than the toggle costs.
   const hidden = lines.length - RESULT_PREVIEW_LINES;
   const foldable = hidden > 1;
   const shown = foldable && !open ? lines.slice(0, RESULT_PREVIEW_LINES) : lines;
-  const tone = event.outputIsError
+  const tone = callFailed(event)
     ? 'text-rose-700 dark:text-rose-300'
     : 'text-gray-800 dark:text-gray-200';
   return (
@@ -97,7 +130,16 @@ function CallResult({ event }: { event: ToolUseEvent }) {
 }
 
 /** One call's recorded input and result, as the run's details show them. */
-export function CallLogEntry({ event, number }: { event: ToolUseEvent; number: number }) {
+export function CallLogEntry({
+  event,
+  number,
+  detailed,
+}: {
+  event: ToolUseEvent;
+  number: number;
+  /** Whether the transcript is in its Detailed view, which shows a stop's message to the agent. */
+  detailed: boolean;
+}) {
   const t = useT();
   const duration = callDuration(event);
   const subject = subjectOf(event);
@@ -131,7 +173,7 @@ export function CallLogEntry({ event, number }: { event: ToolUseEvent; number: n
           {inputText(event)}
         </pre>
         <span className="sr-only">{t('transcript.result')}</span>
-        <CallResult event={event} />
+        <CallResult event={event} detailed={detailed} />
       </div>
     </section>
   );

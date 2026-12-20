@@ -59,12 +59,21 @@ PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
 #: How Claude Code answers a call it stopped rather than ran to an end: the
 #: interrupt the owner's Stop sends, and the calls that interrupt cancels. Each
-#: is an error result on the wire (2.1.353), though the call did not fail.
+#: is an error result on the wire (2.1.353), though the call did not fail. A
+#: call stopped while it ran gets the CLI's refusal text followed by a note that
+#: corrects it ("this call was stopped while running, not refused"). The whole
+#: result is the CLI's message to the model, not output of the call.
 CANCELLED_RESULT_PREFIXES = (
     "[Request interrupted by user",
     "The user doesn't want to take this action right now.",
     "<tool_use_error>Cancelled:",
 )
+
+#: The CLI's generic refusal sentence also answers a refusal made before the call
+#: ran (a hook's denial, for example), so it counts as a stop only with the note
+#: the CLI appends when the call was stopped while it ran.
+STOPPED_WHILE_RUNNING_PREFIX = "The user doesn't want to proceed with this tool use."
+STOPPED_WHILE_RUNNING_NOTE = "this call was stopped while running, not refused"
 
 
 def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
@@ -912,7 +921,12 @@ def _cancelled_fields(is_error: bool, content: Any) -> dict[str, Any]:
     The web app then reads the call as cancelled rather than failed, as it
     reads Codex's interrupted items.
     """
-    if is_error and _record_content_text(content).lstrip().startswith(CANCELLED_RESULT_PREFIXES):
+    if not is_error:
+        return {}
+    text = _record_content_text(content).lstrip()
+    if text.startswith(CANCELLED_RESULT_PREFIXES) or (
+        text.startswith(STOPPED_WHILE_RUNNING_PREFIX) and STOPPED_WHILE_RUNNING_NOTE in text
+    ):
         return {"native_tool_status": "cancelled"}
     return {}
 

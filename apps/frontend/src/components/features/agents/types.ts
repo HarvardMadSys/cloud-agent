@@ -112,6 +112,11 @@ export type AgentEvent =
       /** Native call identity keeps anchors stable when an earlier start backfills. */
       activityKey?: string;
       resultState?: 'received' | 'failed' | 'waiting' | 'not_recorded' | 'cancelled' | 'unknown';
+      /**
+       * The owner's Stop ended this call: the owner stopped its attempt, and
+       * the call was cancelled or had no result when the attempt ended.
+       */
+      stoppedByOwner?: boolean;
       /** Event time, ISO. Present so per-tool durations are derivable. */
       at?: string | null;
       /**
