@@ -41,11 +41,19 @@ interface DraftedPick {
  * disabled or no longer lists it — stays on screen marked so and holds Run. It never gives
  * way to the resolved model: that would bill another account.
  *
- * The composer's `mode` lists one kind of source. A value of the other kind is
+ * The composer's `mode` runs one kind of source. A value of the other kind is
  * not shown at all, neither marked nor run, and comes back when the owner
  * switches back to its mode. A draft keeps the pick of the mode it was in.
+ * The Model menu lists both kinds for the agent, each source under its own
+ * heading and the owner's own plan last: choosing a model of the other kind
+ * is how the owner switches (`switchMode`).
  */
-export function useComposerModel(drafted: DraftedPick | null, runtime: string, mode: ComposerMode) {
+export function useComposerModel(
+  drafted: DraftedPick | null,
+  runtime: string,
+  mode: ComposerMode,
+  switchMode?: (mode: ComposerMode) => void,
+) {
   const t = useT();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // One pick per mode, each kept while the owner is in the other.
@@ -56,11 +64,15 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string, m
     return kept.model ? { [sourceMode(kept.connectionId)]: kept } : {};
   });
   const chosen = picks[mode] ?? NO_MODEL;
-  const choose = useCallback(
+  const keep = useCallback(
     (pick: ModelChoice) =>
       setPicks((current) => ({ ...current, [sourceMode(pick.connectionId)]: pick })),
     [],
   );
+  const choose = (pick: ModelChoice) => {
+    keep(pick);
+    if (sourceMode(pick.connectionId) !== mode) switchMode?.(sourceMode(pick.connectionId));
+  };
   const [resolved, setResolved] = useState<ModelChoice>(NO_MODEL);
   const trigger = useRef<HTMLButtonElement | null>(null);
   // The config's model list is the create endpoint's own predicate;
@@ -73,6 +85,13 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string, m
     setResolved((current) => (current.connectionId ? current : resolvedChoice(loaded)));
   }, []);
   const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
+  // What the menu lists: this mode's sources, and the other mode's where the
+  // owner can switch to it.
+  const switchable = Boolean(switchMode);
+  const offered = useMemo(
+    () => (switchable ? listedChoices(config, runtime) : listed),
+    [config, runtime, listed, switchable],
+  );
   let choice = NO_MODEL;
   let unavailable: ModelChoice | null = null;
   for (const candidate of [chosen, resolved]) {
@@ -89,8 +108,11 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string, m
   }
   // Named apart from the repository, so Run's title says which control to
   // look at, and a Run without one points at the empty control.
-  const missingModel = !choice.model && (listed.length > 0 || unavailable !== null);
-  const picker = modelPicker(config, listed, unavailable ?? choice, choose, t, { runtime });
+  const missingModel = !choice.model && (offered.length > 0 || unavailable !== null);
+  const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
+    runtime,
+    grouped: switchable,
+  });
   // Said beside the composer while a pick that cannot run holds Run.
   let unavailableHint = '';
   if (unavailable) {
@@ -105,6 +127,8 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string, m
       pointIfMissing: () => {
         if (missingModel) trigger.current?.focus();
       },
+      /** For a control that goes away once used, such as the plan's way back. */
+      focus: () => trigger.current?.focus(),
     }),
     [missingModel],
   );

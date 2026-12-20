@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 02:41+0000\n"
+"POT-Creation-Date: 2026-12-20 03:43+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -1835,6 +1835,22 @@ msgstr ""
 
 #: ../developer/local-accounts.md:669
 msgid ""
+"**Settings → Models** shows the same offers. Each model's status carries "
+"them per agent (`agent_efforts`), and the card lists Auto and then the "
+"levels: in one line when every agent is offered the same, else in one "
+"line for each group of agents offered the same. It does not list every "
+"level any API declares, since no single agent may be offered all of them."
+" The card and the composer name the levels in sentence case: Auto, None, "
+"Minimal, Low, Medium, High, Extra high and Max. The composer's control "
+"reads **Reasoning: Auto**."
+msgstr ""
+"**Settings → Models** 显示同样的可选级别。每个模型的状态按 agent 带有这些级别（`agent_efforts`），卡片先列出"
+" Auto，再列出各个级别：所有 agent 可选的级别相同时只占一行，否则每组可选级别相同的 agent 各占一行。卡片不会列出任何 API "
+"声明过的全部级别，因为没有哪个 agent 一定能选到全部级别。卡片和输入框都以首字母大写的形式显示级别名称：Auto、None、Minimal、Low、Medium、High、Extra"
+" high 和 Max。输入框中的控件显示为 **Reasoning: Auto**。"
+
+#: ../developer/local-accounts.md:677
+msgid ""
 "Auto adds nothing to the launch, and each CLI then sends its own default:"
 " none, except Claude Code, which sends `output_config.effort: high`. A "
 "chosen level goes out as `--effort` for Claude Code, "
@@ -1859,7 +1875,7 @@ msgstr ""
 "`reasoning_effort` 发送。它从不转发 CLI 自己的字段，所以选 Auto "
 "时服务商收不到任何级别。级别是成员进程启动标识的一部分，所以换了级别的轮次会启动新的成员进程。"
 
-#: ../developer/local-accounts.md:681
+#: ../developer/local-accounts.md:689
 msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
@@ -1872,11 +1888,11 @@ msgstr ""
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 
-#: ../developer/local-accounts.md:685
+#: ../developer/local-accounts.md:693
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:687
+#: ../developer/local-accounts.md:695
 msgid ""
 "The account tables are `agent_local_*`, created by the schema baseline "
 "(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in "
@@ -1889,7 +1905,7 @@ msgstr ""
 "`agent_local_*`，由数据库结构基线创建（`apps/backend/migrations/versions/baseline/accounts.py`）。登录标识（`agent_local_login_identities`）和密码（`agent_local_password_credentials`）分开存放。账号"
 " ID 是一个永不改变的 ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
-#: ../developer/local-accounts.md:694
+#: ../developer/local-accounts.md:702
 msgid ""
 "The rules, credentials, mail and parity features have unit tests "
 "(`tests/unit/test_local_account_*.py`, "
@@ -1907,11 +1923,11 @@ msgstr ""
 "Postgres 运行（`make test-db-local`）；其中的模型测试使用假的服务商并禁止其他外部调用，所以不算真实服务商或 Kata"
 " 验收。Web 应用的 `Account*.test.tsx` 文件用模拟的 API 响应覆盖这些页面。"
 
-#: ../developer/local-accounts.md:704
+#: ../developer/local-accounts.md:712
 msgid "Reused code"
 msgstr "复用代码"
 
-#: ../developer/local-accounts.md:706
+#: ../developer/local-accounts.md:714
 msgid ""
 "The password hashing and policy, the sign-up, sign-in, verification and "
 "recovery behavior, the mail templates and the abuse limits are adapted "
@@ -1929,7 +1945,7 @@ msgstr ""
 " Harvard SEAS，与本仓库的许可证和版权方相同）。每个改编的模块都注明了来源文件。没有任何代码导入 `serving.*`，也不共享 "
 "HybridInference 的数据库、会话、密钥或令牌。"
 
-#: ../developer/local-accounts.md:715
+#: ../developer/local-accounts.md:723
 msgid ""
 "Where Cloud Agent differs: a pending account can sign in; signing up with"
 " a registered address changes nothing; a used link is refused; abuse "

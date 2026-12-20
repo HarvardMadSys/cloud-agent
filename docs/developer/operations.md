@@ -3456,24 +3456,32 @@ may offer this is the vendor's decision, not this setting's. As read on
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
-**How an owner signs in.** New task keeps these agents in a mode of their own.
-Below the composer, **Run on your own subscription** switches to it, and a box
-above the composer then says that the agent runs on the owner's plan and signs
-in from the chat's **Terminal** tab, with **Use *name* instead** to switch
-back. *name* is the one name the owner's enabled connections and the provided
-ones all go by or, for an owner with no connection at all, the provider the
-deployment offers a key at; where several names or none cover it, the button
-reads **Use a model connection instead**. The other mode lists no plan model
-and none of the agents only a plan runs (Grok Build, Muse Code and
-Antigravity), and still asks an owner with no model connection to set one up.
-New task opens in the mode the owner's default model runs in, and a follow-up
-offers only models of the kind its chat runs on. The subscription mode lists
-the offered models as *model · your Claude plan*, *model · your ChatGPT plan*,
-*model · your Grok plan*, *model · your Meta plan* or *model · your Google
-plan*. They run at Auto reasoning only, the agent choosing its own level,
-except Antigravity's Gemini models: for those the composer offers the thinking
-levels Google documents, `low`, `medium` and `high` on each, and `xhigh`
-(Google's Extra) on Neon and Hydrogen. Antigravity's session takes the level
+**How an owner signs in.** In New task, the Model menu lists the agent's
+plan models in a section of their own, under **Your Claude plan**, **Your
+ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
+plan**, which says that the owner signs in from the chat's **Terminal** tab
+once it starts. Choosing one of them is what runs the agent on the plan. The
+Agent menu lists every agent, and marks each one only a plan runs (Grok Build,
+Muse Code and Antigravity) with *Runs only on your own … plan*: choosing it
+runs on that plan. While the agent runs on a plan, a badge beside the Model
+control names the plan, and a line under the controls says that the agent
+runs on the owner's plan, not on *name*, and signs in from the chat's
+**Terminal** tab. The badge's close button, **Use *name* instead**, goes back
+to the model connection, the agent and the model the composer showed before;
+choosing a connection's model in the Model menu does the same. *name* is the
+one name the owner's enabled connections and the provided ones all go by or,
+for an owner with no connection at all, the provider the deployment offers a
+key at; where several names or none cover it, the composer says **a model
+connection** instead. On a connection, the composer still asks an owner with
+no model connection to set one up. New task opens in the mode the owner's
+default model runs in, or the one its kept draft was in, with the badge
+showing, and a follow-up offers only models of the kind its chat runs on,
+which names them *model · your Claude plan* and so on. Plan models run at Auto
+reasoning only, the agent choosing its own level, and the composer's
+**Reasoning** control says so instead of offering levels, except for
+Antigravity's Gemini models: for those it offers the thinking levels Google
+documents, `low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on
+Neon and Hydrogen. Antigravity's session takes the level
 apart from the model, as its own thinking level, and a level the signed-in
 session does not offer for the model fails the turn rather than run at another.
 A turn on one runs only its own agent, and nothing verifies the models: one the

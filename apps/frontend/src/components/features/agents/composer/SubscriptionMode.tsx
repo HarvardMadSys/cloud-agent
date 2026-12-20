@@ -1,98 +1,103 @@
 'use client';
 
-import { useId } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { ModelNotices } from './ModelConnectionNotice';
 import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
-// The new-task composer's own-subscription mode (`ComposerMode`), kept apart
-// from the model connections nearly every task runs on: a quiet way in below
-// the composer and, while the mode is on, a box above it saying what the agent
-// runs on, where its sign-in happens, and the way back. The box names what the
-// other mode runs on where one name covers it (`modelsModeName`), the
-// deployment's provider for most owners, and says "a model connection" only
-// where none does.
+// The new-task composer's own-subscription mode (`ComposerMode`), apart from
+// the model connections nearly every task runs on. The owner enters it by
+// choosing a model under their plan's heading in the Model menu, or an agent
+// only a plan runs. While it is on, a badge beside the Model control names the
+// plan with a one-click way back, and a line under the controls says where the
+// agent signs in. Both name what the other mode runs on where one name covers
+// it (`modelsModeName`), the deployment's provider for most owners, and say
+// "a model connection" only where none does. Nothing is drawn above the
+// composer for it: the owner is looking at the controls when they choose.
 
-type Modes = Pick<ComposerModes, 'mode' | 'hintId' | 'switchMode' | 'subscriptionOffered'>;
+type Modes = Pick<ComposerModes, 'mode' | 'plan' | 'hintId' | 'switchMode' | 'canLeavePlan'>;
 
-/** Below the composer, where some agent can run on its owner's own plan. */
-export function SubscriptionModeOffer({ modes, hidden }: { modes: Modes; hidden: boolean }) {
-  const t = useT();
-  if (!modes.subscriptionOffered || hidden) return null;
-  return (
-    <p className="mt-2 text-center text-xs leading-5 text-muted">
-      {t('subscription.modeOffer')}{' '}
-      <button
-        type="button"
-        onClick={() => modes.switchMode('subscription')}
-        className="ui-focus-ring rounded font-medium text-accent hover:underline"
-      >
-        {t('subscription.modeUse')}
-      </button>
-    </p>
-  );
-}
-
-/**
- * Above the composer: the subscription mode's box, or else what the owner's
- * model connections need, which that mode does not use.
- */
+/** Above the composer: what the owner's model connections need, which a plan does not use. */
 export function ComposerModeNotices({
   config,
   modes,
 }: {
   config: AgentConfigApi | null;
-  modes: Modes;
+  modes: Pick<ComposerModes, 'mode'>;
 }) {
-  if (modes.mode !== 'subscription') return <ModelNotices config={config} />;
+  return modes.mode === 'subscription' ? null : <ModelNotices config={config} />;
+}
+
+/** The way back's words: the one name the other mode runs on, or the generic one. */
+function leaveLabel(config: AgentConfigApi | null, t: ReturnType<typeof useT>): string {
+  const name = modelsModeName(config);
+  return name ? t('subscription.modeLeaveNamed', { name }) : t('subscription.modeLeave');
+}
+
+/**
+ * Beside the Model control while the agent runs on the owner's own plan: the
+ * plan's name, and the way back to the model connection the composer showed
+ * before. Leaving hands focus to the Model control, which then shows that
+ * connection's model. Where no agent runs on a model connection there is no
+ * way back to offer.
+ */
+export function PlanBadge({
+  config,
+  modes,
+  onLeft,
+}: {
+  config: AgentConfigApi | null;
+  modes: Modes;
+  onLeft: () => void;
+}) {
+  const t = useT();
+  if (modes.mode !== 'subscription') return null;
+  const leave = leaveLabel(config, t);
   return (
-    <SubscriptionModeBox
-      descriptionId={modes.hintId}
-      modelsName={modelsModeName(config)}
-      onLeave={() => modes.switchMode('models')}
-    />
+    <span className="inline-flex min-h-8 max-w-full shrink-0 items-center gap-0.5 rounded-full bg-accent-subtle py-0.5 pl-2.5 pr-0.5 text-xs font-medium text-accent [@media(pointer:coarse)]:min-h-11">
+      <span className="min-w-0 truncate">
+        {modes.plan ? t('subscription.plan', { account: modes.plan.name }) : t('subscription.own')}
+      </span>
+      {modes.canLeavePlan ? (
+        <button
+          type="button"
+          aria-label={leave}
+          title={leave}
+          onClick={() => {
+            modes.switchMode('models');
+            onLeft();
+          }}
+          className="ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            className="h-3.5 w-3.5"
+          >
+            <path strokeLinecap="round" d="M6 6l8 8M14 6l-8 8" />
+          </svg>
+        </button>
+      ) : null}
+    </span>
   );
 }
 
-function SubscriptionModeBox({
-  descriptionId,
-  modelsName,
-  onLeave,
-}: {
-  descriptionId: string;
-  /** What the other mode runs on, where one name covers it. */
-  modelsName: string | null;
-  onLeave: () => void;
-}) {
+/**
+ * Under the composer's controls while the agent runs on the owner's own plan:
+ * what that means and where the owner signs in. It describes the task box too
+ * (`describedBy`); the badge above it is the way back.
+ */
+export function PlanHint({ config, modes }: { config: AgentConfigApi | null; modes: Modes }) {
   const t = useT();
-  const headingId = useId();
+  if (modes.mode !== 'subscription') return null;
+  const name = modelsModeName(config);
   return (
-    <section
-      aria-labelledby={headingId}
-      className="mt-5 min-w-0 space-y-1 rounded-xl border border-border p-4"
-    >
-      <h2 id={headingId} className="text-sm font-medium text-foreground">
-        {t('subscription.modeTitle')}
-      </h2>
-      <p id={descriptionId} className="text-sm leading-6 text-muted">
-        {modelsName
-          ? t('subscription.modeDescriptionNamed', { name: modelsName })
-          : t('subscription.modeDescription')}
-      </p>
-      <div className="flex flex-wrap gap-2 pt-2">
-        {/* A name is the owner's or the deployment's, of any length: it wraps. */}
-        <button
-          type="button"
-          className="ui-button ui-button-secondary min-h-11 max-w-full break-words"
-          onClick={onLeave}
-        >
-          {modelsName
-            ? t('subscription.modeLeaveNamed', { name: modelsName })
-            : t('subscription.modeLeave')}
-        </button>
-      </div>
-    </section>
+    <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-muted">
+      {name ? t('subscription.modeDescriptionNamed', { name }) : t('subscription.modeDescription')}
+    </p>
   );
 }

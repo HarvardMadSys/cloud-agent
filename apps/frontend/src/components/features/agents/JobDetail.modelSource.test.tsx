@@ -182,7 +182,7 @@ describe('follow-up model sources', () => {
     chooseModel('shared · My provider');
     // Shown, not silently changed: the new model offers no `high`.
     expect(
-      await screen.findByText('high is not offered for this model; reasoning is back on Auto.'),
+      await screen.findByText('High is not offered for this model; reasoning is back on Auto.'),
     ).toBeVisible();
     await send('Use my key');
     // The parent's level would be inherited; Auto is sent to clear it.
@@ -361,7 +361,7 @@ describe('follow-up reasoning levels', () => {
   it('keeps the inherited level and sends nothing for it', async () => {
     render(<JobDetail job={makeJob({ reasoningEffort: 'max' })} />);
     await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('max'),
+      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('Max'),
     );
     await send('Again');
     // The turn ran on the second of two `shared` sources: neither it nor the level is named again.
@@ -371,7 +371,7 @@ describe('follow-up reasoning levels', () => {
   it('sends a changed level, and "auto" to go back to the provider default', async () => {
     render(<JobDetail job={makeJob({ reasoningEffort: 'max' })} />);
     await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('max'),
+      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('Max'),
     );
     chooseLevel('Auto');
     await send('Default please');

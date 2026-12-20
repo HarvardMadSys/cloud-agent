@@ -205,14 +205,17 @@ describe('TaskComposer reasoning levels', () => {
   it('offers Auto and the declared levels, and starts on Auto', async () => {
     await onSharedWithCodex();
     expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Auto');
-    expect(reasoningOptions()).toEqual(['Auto', 'high', 'max']);
+    // The control says what its level is; assistive technology names it instead.
+    expect(screen.getByLabelText('Reasoning')).toHaveTextContent(/^Reasoning:\s*Auto$/);
+    expect(reasoningOptions()).toEqual(['Auto', 'High', 'Max']);
     // Auto sends nothing: the provider's default, as before.
     expect(await submittedBody()).not.toHaveProperty('reasoning_effort');
   });
 
   it('sends the chosen level exactly', async () => {
     await onSharedWithCodex();
-    choose('Reasoning', 'max');
+    choose('Reasoning', 'Max');
+    expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Max');
     expect(await submittedBody()).toMatchObject({
       model: 'shared',
       model_connection_id: CONNECTION,
@@ -244,10 +247,10 @@ describe('TaskComposer reasoning levels', () => {
 
   it('puts a level the new model does not offer back on Auto, visibly', async () => {
     await onSharedWithCodex();
-    choose('Reasoning', 'high');
+    choose('Reasoning', 'High');
     choose('Model', 'mine');
     expect(
-      await screen.findByText('high is not offered for this model; reasoning is back on Auto.'),
+      await screen.findByText('High is not offered for this model; reasoning is back on Auto.'),
     ).toBeVisible();
     expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Auto');
     expect(await submittedBody()).not.toHaveProperty('reasoning_effort');
@@ -262,7 +265,7 @@ describe('TaskComposer reasoning levels', () => {
     });
     render(<TaskComposer />);
     await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('max'),
+      expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Max'),
     );
     expect(savedDraft()).toMatchObject({ effort: 'max' });
   });

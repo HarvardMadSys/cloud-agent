@@ -91,8 +91,13 @@ export const modelConnectionsEn = {
   'connections.confirm': 'Confirm',
   'connections.agents': 'Works with {agents}',
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',
-  'connections.effortLevels': 'Reasoning levels the provider declares: {levels}',
+  // What the composer offers each agent: Auto, then the provider's declared
+  // levels that agent can send.
+  'connections.effortLevels': 'Reasoning levels: {levels}',
+  'connections.effortAgents': 'Reasoning levels with {agents}: {levels}',
   'connections.effortNone': 'The provider declares no reasoning levels; tasks run at Auto.',
+  'connections.effortCannotSend':
+    'No agent can send a reasoning level the provider declares; tasks run at Auto.',
   'connections.effortUnknown':
     'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
   'connections.refreshEfforts': 'Refresh reasoning levels',

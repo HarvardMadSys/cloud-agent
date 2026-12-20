@@ -370,6 +370,32 @@ async def test_a_configured_gateway_connection_offers_auto_low_high_max_and_stor
     )
 
 
+async def test_settings_show_each_agent_the_levels_the_composer_offers_it():
+    """Settings lists, per agent, exactly ``/config``'s offer, not every API's levels."""
+    row = _connection_row(protocols=("chat_completions", "anthropic_messages"))
+    for entry in row["model_checks"].values():
+        entry["efforts"] = {
+            **copy.deepcopy(_DECLARED),
+            "chat_completions": {**_DECLARED["chat_completions"], "levels": ["none", "high"]},
+        }
+    composer = _TurnStorage()
+    composer.connections.rows[row["id"]] = copy.deepcopy(row)
+    async with await _client(_turn_app(composer)) as client:
+        config = (await client.get("/v1/agent/config")).json()
+    settings = _Store()
+    settings.model_connections.rows[row["id"]] = copy.deepcopy(row)
+    async with await _client(_settings_app(settings, row["user_id"])) as client:
+        listed = (await client.get(PATH)).json()
+
+    offered = config["model_connections"][0]["model_efforts"]["gpt-4.1"]
+    (status,) = listed["connections"][0]["model_status"]
+    assert status["agent_efforts"] == offered
+    # Claude Code speaks Messages, which declares high and max; Codex is
+    # offered Chat's none and high. Neither is offered the other's levels.
+    assert status["agent_efforts"]["claude-code"]["levels"] == ["high", "max"]
+    assert status["agent_efforts"]["codex"]["levels"] == ["none", "high"]
+
+
 async def test_a_follow_up_on_a_configured_gateway_keeps_low():
     connections = FakeModelConnections()
     row = _gateway_row()

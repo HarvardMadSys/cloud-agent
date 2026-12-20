@@ -34,8 +34,9 @@ export function subscriptionSources(config: AgentConfigApi | null): Subscription
 /**
  * The new-task composer's two modes. `models` runs on a model connection, the
  * owner's own or one the deployment provides; `subscription` runs an agent on
- * its owner's own plan with the agent's vendor. Few owners bring one, so the
- * first mode lists none of it, and the second lists nothing else.
+ * its owner's own plan with the agent's vendor. The Model menu lists both, the
+ * plan's models in a section of their own, and the mode is the one of the
+ * model the owner chose there; the composer says so while it is `subscription`.
  */
 export type ComposerMode = 'models' | 'subscription';
 
@@ -73,6 +74,40 @@ export function composerMode(
   const mode = chosen ?? sourceMode(config?.default_model_connection_id);
   if (mode === 'subscription' && config && !modeRuntimes(config, mode).length) return 'models';
   return mode;
+}
+
+/** Every agent either mode offers, in the deployment's order. */
+export function composerAgents(config: AgentConfigApi | null): string[] {
+  const offered = new Set([
+    ...modeRuntimes(config, 'models'),
+    ...modeRuntimes(config, 'subscription'),
+  ]);
+  return (config?.runtimes ?? []).filter((runtime) => offered.has(runtime));
+}
+
+/**
+ * The mode `runtime` runs in: `mode` where it offers the agent, else the
+ * other one where that does. An agent only a plan runs (Grok Build) is
+ * always in `subscription`, and one no plan runs always in `models`.
+ */
+export function agentMode(
+  config: AgentConfigApi | null,
+  mode: ComposerMode,
+  runtime: string,
+): ComposerMode {
+  if (!config || !runtime || modeRuntimes(config, mode).includes(runtime)) return mode;
+  const other = mode === 'models' ? 'subscription' : 'models';
+  return modeRuntimes(config, other).includes(runtime) ? other : mode;
+}
+
+/** The owner's own plan that runs `runtime`, while the deployment offers one. */
+export function runtimeSubscription(
+  config: AgentConfigApi | null,
+  runtime: string,
+): SubscriptionModelSourceApi | undefined {
+  return subscriptionSources(config).find((source) =>
+    Object.values(source.model_runtimes).some((runtimes) => runtimes.includes(runtime)),
+  );
 }
 
 /**

@@ -1,37 +1,79 @@
 'use client';
 
+import { effortList } from '@/components/features/agents/composer/effort';
 import { useT } from '@/components/providers';
+import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
+import type { ModelStatus } from '@/lib/api/modelConnections';
+import type { Translator } from '@/lib/i18n/translate';
 import { connectionAgentNames } from './modelConnectionDisplay';
-import type { EffortFact, ModelStatus } from '@/lib/api/modelConnections';
+
+/** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */
+interface OfferGroup {
+  kind: 'levels' | 'none' | 'cannotSend' | 'unknown';
+  levels: string[];
+  agents: string[];
+}
+
+function offerGroup(offer: ModelEffortOfferApi | undefined): Omit<OfferGroup, 'agents'> {
+  if (offer?.status === 'supported' && offer.levels.length) {
+    return { kind: 'levels', levels: offer.levels };
+  }
+  if (offer?.status !== 'unsupported') return { kind: 'unknown', levels: [] };
+  return { kind: offer.reason === 'agent_cannot_express' ? 'cannotSend' : 'none', levels: [] };
+}
+
+/** With `anyReason`, every agent offered Auto alone is in one group. */
+function offerGroups(status: ModelStatus, anyReason = false): OfferGroup[] {
+  const groups: OfferGroup[] = [];
+  for (const runtime of status.runtimes) {
+    const offer = offerGroup(status.agent_efforts?.[runtime]);
+    const same = groups.find(
+      (group) =>
+        (anyReason && group.kind !== 'levels' && offer.kind !== 'levels') ||
+        (group.kind === offer.kind && group.levels.join() === offer.levels.join()),
+    );
+    if (same) same.agents.push(runtime);
+    else groups.push({ ...offer, agents: [runtime] });
+  }
+  return groups;
+}
+
+const AUTO_ONLY = {
+  none: 'connections.effortNone',
+  cannotSend: 'connections.effortCannotSend',
+  unknown: 'connections.effortUnknown',
+} as const;
 
 /**
- * What the provider's listings say about a model's reasoning levels, in one
- * line: the levels any of its APIs declares, else that it declares none, else
- * that it does not say. Which API declared what is the platform's concern; the
- * composer offers each agent only what its own API declared.
+ * The reasoning levels a model runs at, as the composer offers them: Auto,
+ * then the levels its provider declares for the API an agent's turn calls
+ * that the agent can send. One line when every agent is offered the same,
+ * naming the levels, or why Auto is all where every agent has the same
+ * reason; else one line for each group of agents offered the same levels.
+ * Such a line says Auto only, not why, so it groups every agent offered Auto
+ * alone.
  */
-function effortSummary(efforts: ModelStatus['efforts']): {
-  key: 'connections.effortLevels' | 'connections.effortNone' | 'connections.effortUnknown';
-  levels: string;
-} {
-  const facts = Object.values(efforts).filter(Boolean) as EffortFact[];
-  const levels: string[] = [];
-  for (const fact of facts) {
-    if (fact.status !== 'supported') continue;
-    for (const level of fact.levels) if (!levels.includes(level)) levels.push(level);
+function effortLines(status: ModelStatus, t: Translator): string[] {
+  const [only, ...others] = offerGroups(status);
+  if (only && !others.length && only.kind !== 'levels') return [t(AUTO_ONLY[only.kind])];
+  const groups = offerGroups(status, true);
+  if (groups.length === 1) {
+    const levels = groups[0].kind === 'levels' ? effortList(groups[0].levels, t) : null;
+    return [t('connections.effortLevels', { levels: levels ?? t('effort.autoOnly') })];
   }
-  if (levels.length) return { key: 'connections.effortLevels', levels: levels.join(', ') };
-  if (facts.length && facts.every((fact) => fact.status === 'unsupported')) {
-    return { key: 'connections.effortNone', levels: '' };
-  }
-  return { key: 'connections.effortUnknown', levels: '' };
+  return groups.map((group) =>
+    t('connections.effortAgents', {
+      agents: connectionAgentNames(group.agents),
+      levels: group.kind === 'levels' ? effortList(group.levels, t) : t('effort.autoOnly'),
+    }),
+  );
 }
 
 /**
- * Each saved model, the agents it works with and the reasoning levels its
- * provider declares. Every saved model was verified before it was saved; which
- * APIs the provider offers, and how each agent reaches it, are the platform's
- * concern and are not shown here.
+ * Each saved model, the agents it works with and the reasoning levels each is
+ * offered, the same the composer offers. Every saved model was verified before
+ * it was saved; which APIs the provider offers, and how each agent reaches it,
+ * are the platform's concern and are not shown here.
  */
 export function ModelStatusList({
   statuses,
@@ -47,27 +89,24 @@ export function ModelStatusList({
   const t = useT();
   return (
     <ul className="mt-3 divide-y divide-border">
-      {statuses.map((status) => {
-        const effort = effortSummary(status.efforts);
-        return (
-          <li key={status.model} className="py-2">
-            <p className="break-all font-mono text-[13px]">{status.model}</p>
-            <p
-              className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}
-            >
-              {status.runtimes.length
-                ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
-                : (notUsable ?? t('connections.notUsable'))}
+      {statuses.map((status) => (
+        <li key={status.model} className="py-2">
+          <p className="break-all font-mono text-[13px]">{status.model}</p>
+          <p className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}>
+            {status.runtimes.length
+              ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
+              : (notUsable ?? t('connections.notUsable'))}
+          </p>
+          {effortLines(status, t).map((line) => (
+            <p key={line} className="text-xs text-muted">
+              {line}
             </p>
-            {status.runtimes.length ? (
-              <p className="text-xs text-muted">{t(effort.key, { levels: effort.levels })}</p>
-            ) : null}
-            {detail?.(status.model) ? (
-              <p className="text-xs text-muted">{detail(status.model)}</p>
-            ) : null}
-          </li>
-        );
-      })}
+          ))}
+          {detail?.(status.model) ? (
+            <p className="text-xs text-muted">{detail(status.model)}</p>
+          ) : null}
+        </li>
+      ))}
     </ul>
   );
 }

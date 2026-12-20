@@ -4,9 +4,10 @@
 import type { subscriptionSignInEn } from './subscriptionSignIn';
 
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {
-  'subscription.modeOffer': '自己有某个 agent 厂商的套餐？',
-  'subscription.modeUse': '用你自己的订阅运行',
-  'subscription.modeTitle': '你自己的订阅',
+  'subscription.plan': '你的 {account} 套餐',
+  'subscription.own': '你自己的套餐',
+  'subscription.planNote': '对话开始后，请在它的“终端”标签页中登录。',
+  'subscription.planOnly': '只能用你自己的 {account} 套餐运行',
   'subscription.modeDescription':
     'agent 用你自己在其厂商处的套餐运行，而不是模型连接。对话开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
   'subscription.modeDescriptionNamed':

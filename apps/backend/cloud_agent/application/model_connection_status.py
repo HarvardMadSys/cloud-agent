@@ -26,7 +26,7 @@ from cloud_agent.domain.model_connections import (
     model_effort_offer,
     model_paths,
 )
-from cloud_agent.domain.model_efforts import facts_view
+from cloud_agent.domain.model_efforts import effort_offer, facts_view
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: When several APIs could not be checked, the reason an owner can act on first.
@@ -115,6 +115,12 @@ def model_status(row: dict[str, Any], model: str) -> dict[str, Any]:
         # API; ``not_read`` for a model whose facts predate them.
         "efforts": facts_view(entry),
         "efforts_checked_at": entry.get("efforts_checked_at") if entry is not None else None,
+        # Per agent, the levels its composer offers besides Auto: the same
+        # offer as ``model_efforts`` in ``/config``, which the gates accept.
+        "agent_efforts": {
+            runtime: effort_offer(entry, runtime=runtime, plan=plan).as_dict()
+            for runtime, plan in sorted(paths.items())
+        },
     }
 
 
