@@ -47,6 +47,10 @@ export const taskPageEn = {
   'transcript.compact': 'Compact',
   'transcript.standard': 'Standard',
   'transcript.detailed': 'Detailed',
+  // A level chosen in a task is the default for every task without its own.
+  'transcript.taskOnly': 'This task only',
+  'transcript.taskOnlyOffDescription': 'Your choice sets the default for all tasks.',
+  'transcript.taskOnlyOnDescription': 'Other tasks use your default: {mode}.',
   // A long conversation opens on its latest turns; older ones load on request.
   'transcript.loadOlder': 'Load older history',
   'transcript.loadingOlder': 'Loading history…',

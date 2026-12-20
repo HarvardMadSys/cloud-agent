@@ -48,7 +48,7 @@ import { GOAL_COMMAND_PREFIX, type GoalCommandControls } from './goal/useGoalCom
 import { useThreadComposerMcp } from './mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from './ssh/useComposerSsh';
 import { createRecordedOutputsSelector } from './conversation/recordedTurnOutputs';
-import { useTranscriptPresentation } from './conversation/transcriptPresentation';
+import { changesMode, useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
@@ -585,9 +585,9 @@ export function JobDetail({
         onFork={() => void forkFrom(job.id)}
         onRename={setTitle}
         presentation={presentation}
-        onPresentationChange={(mode) => {
-          scroll.holdReading();
-          setPresentation(mode);
+        onPresentationChange={(change) => {
+          if (changesMode(presentation, change)) scroll.holdReading();
+          setPresentation(change);
         }}
         hasActivity={hasActivity}
         activityVisible={activityVisible}
@@ -654,7 +654,7 @@ export function JobDetail({
                   agent={openSubagent}
                   events={subagentEvents}
                   jobId={openSubagentJobId ?? job.id}
-                  presentation={presentation}
+                  presentation={presentation.mode}
                   onBack={() => setSubagent(null)}
                   onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
                 />
@@ -665,7 +665,7 @@ export function JobDetail({
                     job={job}
                     historyTurns={historyTurns}
                     currentTurn={currentTurn}
-                    presentation={presentation}
+                    presentation={presentation.mode}
                     hasStoredEvents={events.length > 0}
                     rewindAnchors={rewindAnchors}
                     currentRewindAnchor={currentRewindAnchor}
@@ -804,7 +804,7 @@ export function JobDetail({
           state={subagentPane}
           panels={panels}
           turnNo={currentTurn.displayNo}
-          presentation={presentation}
+          presentation={presentation.mode}
         />
 
         <JobDetailSidePanels

@@ -1,25 +1,36 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TranscriptPresentationControl,
-  transcriptPresentationKey,
+  changesMode,
+  forgetRememberedDefaults,
+  transcriptPresentationDefaultKey,
+  transcriptPresentationTaskKey,
   useTranscriptPresentation,
-  type TranscriptPresentation,
+  type TranscriptPresentationState,
 } from './transcriptPresentation';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  forgetRememberedDefaults();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-function DisplayControl() {
-  const [value, onChange] = useState<TranscriptPresentation>('standard');
+function DisplayControl({ user = 'alice', thread = 'thread' }: { user?: string; thread?: string }) {
+  const [value, onChange] = useTranscriptPresentation(user, thread);
   return <TranscriptPresentationControl value={value} onChange={onChange} />;
 }
+
+const state = (
+  mode: TranscriptPresentationState['mode'],
+  defaultMode: TranscriptPresentationState['mode'],
+  taskOnly: boolean,
+): TranscriptPresentationState => ({ mode, defaultMode, taskOnly });
 
 describe('activity display menu', () => {
   it('explains the modes and updates the current selection without leaving chat', () => {
@@ -57,13 +68,15 @@ describe('activity display menu', () => {
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitemradio', { name: 'Detailed' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitemcheckbox', { name: 'This task only' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitemradio', { name: 'Compact' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(screen.getByRole('menuitemradio', { name: 'Detailed' })).toHaveFocus();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'This task only' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'Home' });
     expect(screen.getByRole('menuitemradio', { name: 'Compact' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    expect(screen.getByRole('menuitemradio', { name: 'Detailed' })).toHaveFocus();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'This task only' })).toHaveFocus();
 
     const cancelRun = vi.fn();
     window.addEventListener('keydown', cancelRun);
@@ -100,39 +113,156 @@ describe('activity display menu', () => {
   });
 });
 
-describe('conversation work-detail preferences', () => {
-  it('cannot collide when identifiers contain delimiter punctuation', () => {
-    expect(transcriptPresentationKey('a.b', 'c')).not.toBe(transcriptPresentationKey('a', 'b.c'));
-    expect(transcriptPresentationKey('a:b', 'c')).not.toBe(transcriptPresentationKey('a', 'b:c'));
+describe('a task without its own level follows the default', () => {
+  it('explains the rule and keeps a level for this task only from the menu', () => {
+    render(<DisplayControl thread="first" />);
+    const trigger = screen.getByRole('button', { name: 'Activity: Standard' });
+    fireEvent.click(trigger);
+    const taskOnly = screen.getByRole('menuitemcheckbox', { name: 'This task only' });
+    expect(taskOnly).toHaveAttribute('aria-checked', 'false');
+    expect(taskOnly).toHaveAccessibleDescription('Your choice sets the default for all tasks.');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
+    expect(localStorage.getItem(transcriptPresentationDefaultKey('alice'))).toBe('compact');
+
+    fireEvent.click(trigger);
+    const reopened = screen.getByRole('menuitemcheckbox', { name: 'This task only' });
+    fireEvent.click(reopened);
+    // Checking the box keeps the menu open, so the task's own level comes next.
+    expect(reopened).toHaveAttribute('aria-checked', 'true');
+    expect(reopened).toHaveAccessibleDescription('Other tasks use your default: Compact.');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Detailed' }));
+    expect(trigger).toHaveAccessibleName('Activity: Detailed');
+    expect(localStorage.getItem(transcriptPresentationDefaultKey('alice'))).toBe('compact');
+    expect(localStorage.getItem(transcriptPresentationTaskKey('alice', 'first'))).toBe('detailed');
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'This task only' }));
+    expect(trigger).toHaveAccessibleName('Activity: Compact');
+    expect(screen.getByRole('menuitemradio', { name: 'Compact' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(localStorage.getItem(transcriptPresentationTaskKey('alice', 'first'))).toBeNull();
   });
 
-  it('keeps conversation and account choices separate across navigation', () => {
-    localStorage.setItem(transcriptPresentationKey('alice', 'first'), 'detailed');
+  it('carries a level chosen in one task to every task without its own', () => {
     const { result, rerender } = renderHook(
       ({ user, thread }) => useTranscriptPresentation(user, thread),
       { initialProps: { user: 'alice', thread: 'first' } },
     );
-    expect(result.current[0]).toBe('detailed');
-    const staleUpdate = result.current[1];
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
+    act(() => result.current[1]({ mode: 'compact' }));
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
     rerender({ user: 'alice', thread: 'second' });
-    expect(result.current[0]).toBe('standard');
-    act(() => staleUpdate('compact'));
-    expect(result.current[0]).toBe('standard');
-    act(() => result.current[1]('compact'));
-    rerender({ user: 'bob', thread: 'second' });
-    expect(result.current[0]).toBe('standard');
-    expect(localStorage.getItem(transcriptPresentationKey('alice', 'first'))).toBe('detailed');
-    expect(localStorage.getItem(transcriptPresentationKey('alice', 'second'))).toBe('compact');
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
+    act(() => result.current[1]({ mode: 'detailed' }));
+    rerender({ user: 'alice', thread: 'first' });
+    expect(result.current[0]).toEqual(state('detailed', 'detailed', false));
+    expect(localStorage.getItem(transcriptPresentationTaskKey('alice', 'first'))).toBeNull();
+    expect(localStorage.getItem(transcriptPresentationTaskKey('alice', 'second'))).toBeNull();
+  });
+
+  it('keeps a task with its own level apart from later defaults until it is cleared', () => {
+    const { result, rerender } = renderHook(
+      ({ user, thread }) => useTranscriptPresentation(user, thread),
+      { initialProps: { user: 'alice', thread: 'first' } },
+    );
+    act(() => result.current[1]({ mode: 'compact' }));
+    act(() => result.current[1]({ taskOnly: true }));
+    expect(result.current[0]).toEqual(state('compact', 'compact', true));
+    act(() => result.current[1]({ mode: 'detailed' }));
+    expect(result.current[0]).toEqual(state('detailed', 'compact', true));
+
+    rerender({ user: 'alice', thread: 'second' });
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
+    act(() => result.current[1]({ mode: 'standard' }));
+    rerender({ user: 'alice', thread: 'first' });
+    expect(result.current[0]).toEqual(state('detailed', 'standard', true));
+
+    act(() => result.current[1]({ taskOnly: false }));
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
+    rerender({ user: 'alice', thread: 'second' });
+    rerender({ user: 'alice', thread: 'first' });
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
+  });
+
+  it("keeps each account's default and task levels to that account", () => {
+    const { result, rerender } = renderHook(
+      ({ user, thread }) => useTranscriptPresentation(user, thread),
+      { initialProps: { user: 'alice', thread: 'shared' } },
+    );
+    act(() => result.current[1]({ mode: 'compact' }));
+    act(() => result.current[1]({ taskOnly: true }));
+    act(() => result.current[1]({ mode: 'detailed' }));
+    const staleUpdate = result.current[1];
+
+    rerender({ user: 'bob', thread: 'shared' });
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
+    act(() => staleUpdate({ mode: 'compact' }));
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
+    act(() => result.current[1]({ mode: 'detailed' }));
+    rerender({ user: 'bob', thread: 'other' });
+    expect(result.current[0]).toEqual(state('detailed', 'detailed', false));
+
+    rerender({ user: 'alice', thread: 'other' });
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
+    rerender({ user: 'alice', thread: 'shared' });
+    expect(result.current[0]).toEqual(state('detailed', 'compact', true));
+  });
+
+  it('follows a default another window changes, except in a task with its own', () => {
+    const first = renderHook(() => useTranscriptPresentation('alice', 'first'));
+    const second = renderHook(() => useTranscriptPresentation('alice', 'second'));
+    act(() => second.result.current[1]({ taskOnly: true }));
+    const key = transcriptPresentationDefaultKey('alice');
+    act(() => {
+      localStorage.setItem(key, 'compact');
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: 'compact' }));
+    });
+    expect(first.result.current[0]).toEqual(state('compact', 'compact', false));
+    expect(second.result.current[0]).toEqual(state('standard', 'compact', true));
+  });
+
+  it('cannot collide when identifiers contain delimiter punctuation', () => {
+    expect(transcriptPresentationTaskKey('a.b', 'c')).not.toBe(
+      transcriptPresentationTaskKey('a', 'b.c'),
+    );
+    expect(transcriptPresentationTaskKey('a:b', 'c')).not.toBe(
+      transcriptPresentationTaskKey('a', 'b:c'),
+    );
+    expect(transcriptPresentationDefaultKey('a:b')).not.toBe(transcriptPresentationDefaultKey('a'));
   });
 
   it('uses the default for malformed values and still changes mode with blocked storage', () => {
-    localStorage.setItem(transcriptPresentationKey('alice', 'thread'), 'not-a-mode');
+    localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'not-a-mode');
+    localStorage.setItem(transcriptPresentationTaskKey('alice', 'thread'), 'not-a-mode');
     const { result } = renderHook(() => useTranscriptPresentation('alice', 'thread'));
-    expect(result.current[0]).toBe('standard');
+    expect(result.current[0]).toEqual(state('standard', 'standard', false));
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    act(() => result.current[1]('detailed'));
-    expect(result.current[0]).toBe('detailed');
+    act(() => result.current[1]({ mode: 'detailed' }));
+    expect(result.current[0]).toEqual(state('detailed', 'detailed', false));
+  });
+
+  it('carries the default to the next task when storage blocks writes', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const { result, rerender } = renderHook(
+      ({ thread }) => useTranscriptPresentation('alice', thread),
+      { initialProps: { thread: 'a' } },
+    );
+    act(() => result.current[1]({ mode: 'compact' }));
+    rerender({ thread: 'b' });
+    expect(result.current[0]).toEqual(state('compact', 'compact', false));
+  });
+
+  it('holds the reading position only when the shown level changes', () => {
+    expect(changesMode(state('compact', 'compact', false), { taskOnly: true })).toBe(false);
+    expect(changesMode(state('compact', 'compact', false), { mode: 'compact' })).toBe(false);
+    expect(changesMode(state('compact', 'compact', false), { mode: 'detailed' })).toBe(true);
+    expect(changesMode(state('detailed', 'compact', true), { taskOnly: false })).toBe(true);
+    expect(changesMode(state('compact', 'compact', true), { taskOnly: false })).toBe(false);
   });
 });
