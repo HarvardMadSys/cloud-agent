@@ -21,7 +21,6 @@ import {
   windowOfLength,
   type ActivitySelection,
 } from './filters';
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -29,7 +28,6 @@ import { TurnResults } from '../runs/AllRuns';
 import { SandboxResults } from '../sandboxes/SandboxResults';
 import { presetKey } from '../usage/present';
 import {
-  accessDenied,
   AdminRequired,
   ago,
   BUTTON,
@@ -40,6 +38,7 @@ import {
   RunState,
   TOOLBAR_SELECT,
 } from '../shared';
+import { useCursorPages } from '../useCursorPages';
 
 const STATES: AgentJobApiState[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
 
@@ -328,68 +327,21 @@ function SessionResults({
   onLoading: (loading: boolean) => void;
   onDenied: () => void;
 }) {
-  const [page, setPage] = useState<AdminConversationsPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [moreLoading, setMoreLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  const moreRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => onLoading(loading), [loading, onLoading]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    moreRequest.current?.abort();
-    setMoreLoading(false);
-    setPage(null);
-    setLoading(true);
-    setError(null);
-    getAdminConversations(filters, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setPage(next);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) {
-          if (accessDenied(e)) onDenied();
-          else setError(getErrorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => {
-      controller.abort();
-      moreRequest.current?.abort();
-    };
-  }, [filters, revision, onDenied]);
-
-  async function loadMore() {
-    if (!page?.next_cursor || moreLoading) return;
-    moreRequest.current?.abort();
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setMoreLoading(true);
-    setError(null);
-    try {
-      const next = await getAdminConversations(
-        { ...filters, since: page.since, until: page.until, cursor: page.next_cursor },
-        controller.signal,
-      );
-      if (!controller.signal.aborted)
-        setPage((previous) =>
-          previous
-            ? { ...next, conversations: [...previous.conversations, ...next.conversations] }
-            : next,
-        );
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        if (accessDenied(e)) onDenied();
-        else setError(getErrorMessage(e));
-      }
-    } finally {
-      if (!controller.signal.aborted) setMoreLoading(false);
-    }
-  }
+  const first = useCallback(
+    (signal: AbortSignal) => getAdminConversations(filters, signal),
+    [filters],
+  );
+  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
+    first,
+    next: (cursor, last, signal) =>
+      getAdminConversations({ ...filters, since: last.since, until: last.until, cursor }, signal),
+    merge: (previous, next) => ({
+      ...next,
+      conversations: [...previous.conversations, ...next.conversations],
+    }),
+    onDenied,
+    onLoading,
+  });
 
   return (
     <>
@@ -397,11 +349,7 @@ function SessionResults({
         <ErrorNotice>
           {error}
           {!page && (
-            <button
-              type="button"
-              className="ml-3 underline"
-              onClick={() => setRevision((value) => value + 1)}
-            >
+            <button type="button" className="ml-3 underline" onClick={reload}>
               Retry
             </button>
           )}

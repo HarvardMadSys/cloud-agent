@@ -2,28 +2,16 @@
 
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import {
-  getAdminConversation,
-  conversationQuery,
-  type AdminConversationDetail,
-} from '@/lib/api/adminConversations';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { getAdminConversation, conversationQuery } from '@/lib/api/adminConversations';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  RunState,
-} from '../../shared';
+import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, RunState } from '../../shared';
+import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 
 export default function AdminConversationPage() {
@@ -43,69 +31,21 @@ function LinkedConversation() {
 }
 
 function ConversationDetails({ threadId, query }: { threadId: string; query: string }) {
-  const linked = conversationLink(query, false);
-  const [page, setPage] = useState<AdminConversationDetail | null>(null);
-  const [error, setError] = useState<string | null>(linked.error);
-  const [loading, setLoading] = useState(!linked.error);
-  const [moreLoading, setMoreLoading] = useState(false);
+  const linked = useMemo(() => conversationLink(query, false), [query]);
   const [denied, setDenied] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const moreRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const selection = conversationLink(query, false);
-    if (selection.error) return;
-    const controller = new AbortController();
-    moreRequest.current?.abort();
-    setMoreLoading(false);
-    setPage(null);
-    setLoading(true);
-    setError(null);
-    getAdminConversation(threadId, selection.filters ?? {}, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setPage(next);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) {
-          if (accessDenied(e)) setDenied(true);
-          else setError(getErrorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => {
-      controller.abort();
-      moreRequest.current?.abort();
-    };
-  }, [threadId, query, revision]);
-
-  async function loadMore() {
-    if (!page?.next_cursor || moreLoading) return;
-    moreRequest.current?.abort();
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setMoreLoading(true);
-    setError(null);
-    try {
-      const next = await getAdminConversation(
-        threadId,
-        { ...linked.filters, cursor: page.next_cursor },
-        controller.signal,
-      );
-      if (!controller.signal.aborted)
-        setPage((previous) =>
-          previous ? { ...next, turns: [...previous.turns, ...next.turns] } : next,
-        );
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        if (accessDenied(e)) setDenied(true);
-        else setError(getErrorMessage(e));
-      }
-    } finally {
-      if (!controller.signal.aborted) setMoreLoading(false);
-    }
-  }
+  const onDenied = useCallback(() => setDenied(true), []);
+  const first = useCallback(
+    (signal: AbortSignal) => getAdminConversation(threadId, linked.filters ?? {}, signal),
+    [threadId, linked],
+  );
+  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
+    first,
+    unreadable: linked.error,
+    next: (cursor, _last, signal) =>
+      getAdminConversation(threadId, { ...linked.filters, cursor }, signal),
+    merge: (previous, next) => ({ ...next, turns: [...previous.turns, ...next.turns] }),
+    onDenied,
+  });
 
   if (denied) return <AdminRequired />;
   const context = conversationQuery(linked.filters ?? {});
@@ -129,7 +69,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             type="button"
             className={BUTTON}
             disabled={loading || Boolean(linked.error)}
-            onClick={() => setRevision((value) => value + 1)}
+            onClick={reload}
           >
             Refresh session
           </button>
