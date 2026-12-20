@@ -5,7 +5,8 @@ by one thread, in order, in batches. These pin what that must not change: the
 order and the numbering, redaction before the event is queued, a bounded queue
 that still pushes back on the turn, a lost lease and an exhausted retry budget
 that still end it without losing the error it reports, a finish that never
-waits on a sender that could not start, and writes that end or interleave with
+waits on a sender that could not start, an answer's preview that sends nothing
+once the complete answer is reported, and writes that end or interleave with
 the event log waiting for the events reported before them.
 """
 
@@ -22,8 +23,13 @@ import pytest
 from cloud_agent_host import control_plane_client, event_sender
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.runtimes import REPLY_PREVIEW, ClaudeCodeRuntime, NormalizedEvent
 from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.shared_protocol import (
+    RESIDENCY_GITHUB_CREDENTIAL_PREFIX,
+    RESIDENCY_MCP_CREDENTIAL_PREFIX,
+    RESIDENCY_MODEL_CREDENTIAL_PREFIX,
+)
 
 _WAIT_S = 5.0
 
@@ -342,6 +348,125 @@ def test_finish_stores_the_turns_events_and_preview_tails_before_it_ends():
         ("error", {"text": "the agent exited"}),
         ("message_delta", {"preview_id": "p1", "delta": "super"}),
     ]
+    assert [event["event_seq"] for event in plane.events()] == [1, 2, 3]
+
+
+#: The residency's placeholder credentials, built so a secret scanner never
+#: sees a literal. Each begins with "a", two with "am".
+_RESIDENCY_SECRETS = {
+    name: prefix + "-".join([name, "0123456789" * 2])
+    for name, prefix in (
+        ("model_credential", RESIDENCY_MODEL_CREDENTIAL_PREFIX),
+        ("github_credential", RESIDENCY_GITHUB_CREDENTIAL_PREFIX),
+        ("mcp_credential", RESIDENCY_MCP_CREDENTIAL_PREFIX),
+    )
+}
+
+
+def _claude(kind: str, **fields: Any) -> str:
+    return json.dumps({"type": kind, **fields, "session_id": "s", "parent_tool_use_id": None})
+
+
+def _streamed_answer(message_id: str, tokens: list[tuple[float, str]]) -> list[tuple[float, str]]:
+    """One answer as Claude Code streams it: ``(time, line)`` for each line.
+
+    The text arrives a token at a time, at the times given, and the complete
+    ``assistant`` line follows its last token at once.
+    """
+    first, last = tokens[0][0], tokens[-1][0]
+    stream = [
+        (first, {"type": "message_start", "message": {"id": message_id, "content": []}}),
+        (first, {"type": "content_block_start", "index": 0, "content_block": {"type": "text"}}),
+        *(
+            (
+                at,
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": token},
+                },
+            )
+            for at, token in tokens
+        ),
+    ]
+    complete = {
+        "id": message_id,
+        "content": [{"type": "text", "text": "".join(t for _, t in tokens)}],
+    }
+    return [
+        *((at, _claude("stream_event", event=event)) for at, event in stream),
+        (last, _claude("assistant", message=complete)),
+    ]
+
+
+def test_a_finished_answer_sends_nothing_after_the_turns_result():
+    """The tail a completed preview's redactor holds back is not sent at the attempt's end.
+
+    A turn on a slow provider: each token is a preview piece of its own, and
+    the last few arrive together as the answer ends, so the preview stops at
+    "a" or "am", which might begin a residency credential. Sent when the
+    attempt ended, each held tail followed the turn's result with no preview
+    left to extend, and the transcript showed "a" and "am" as answers.
+    """
+    read = {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "a"}}
+    output = {"type": "tool_result", "tool_use_id": "toolu_1", "content": "print(1)"}
+    lines = [
+        *_streamed_answer("msg_1", [(0.0, "I will read"), (1.0, " a"), (1.05, " file.")]),
+        (2.0, _claude("assistant", message={"id": "msg_1", "content": [read]})),
+        (2.5, _claude("user", message={"content": [output]})),
+        *_streamed_answer("msg_2", [(3.0, "I"), (4.0, " am"), (4.05, " done.")]),
+        (4.1, _claude("result", subtype="success", is_error=False, result="I am done.")),
+    ]
+    clock = SimpleNamespace(now=0.0)
+    runtime = ClaudeCodeRuntime(clock=lambda: clock.now)
+    plane = _Plane()
+    control = _control(plane)
+    control.add_secrets(_RESIDENCY_SECRETS)
+    try:
+        for at, line in lines:
+            clock.now = at
+            if (event := runtime.parse_event(line)) is not None:
+                control.append_event(event)
+        control.finish("succeeded")
+    finally:
+        control.close()
+
+    stored = [(event["event_type"], event["payload"]) for event in plane.events()]
+    assert stored[-1][0] == "lifecycle"
+    assert stored[-1][1]["phase"] == "result", "nothing is stored after the turn's result"
+    completed: dict[str, str] = {}
+    shown: dict[str, str] = {}
+    for event_type, payload in stored:
+        if payload.get("protocol") == REPLY_PREVIEW:
+            assert payload["preview_id"] not in completed, "a piece follows its complete answer"
+            assert payload["delta"], "an empty piece is sent"
+            shown[payload["preview_id"]] = shown.get(payload["preview_id"], "") + payload["delta"]
+        elif event_type == "message":
+            completed[payload["preview_id"]] = payload["text"]
+    assert completed == {"msg_1:0": "I will read a file.", "msg_2:0": "I am done."}
+    # The preview showed what came before the held tail.
+    assert shown == {"msg_1:0": "I will read ", "msg_2:0": "I "}
+
+
+def test_a_piece_held_back_whole_is_sent_with_the_piece_after_it():
+    """A piece that might begin a credential is not sent empty, and loses nothing."""
+    plane = _Plane()
+    control = _control(plane)
+    control.add_secrets(_RESIDENCY_SECRETS)
+    try:
+        for delta in ("am", " here", " am"):
+            control.append_event(
+                NormalizedEvent(
+                    "raw", {"protocol": REPLY_PREVIEW, "preview_id": "p", "delta": delta}
+                )
+            )
+        # A stream that was never completed, such as a stopped turn's answer,
+        # still gets the tail its redactor held back when the attempt ends.
+        control.finish("cancelled")
+    finally:
+        control.close()
+
+    assert [event["payload"]["delta"] for event in plane.events()] == ["am here", " ", "am"]
     assert [event["event_seq"] for event in plane.events()] == [1, 2, 3]
 
 
