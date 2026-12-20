@@ -528,6 +528,27 @@ describe('AgentsLayout when a sandbox starts', () => {
     view.rerender(settingsPage(run([started()])));
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
   });
+
+  // The job page reads the fold request. A new one each time the list opened
+  // or closed re-rendered the whole conversation as the list began to move.
+  it('opens and closes the task list without re-rendering the page that asks for the fold', () => {
+    let renders = 0;
+    function CountedRun({ job }: { job: AgentJob }) {
+      renders += 1;
+      useFoldSidebarWhenSandboxStarts(job);
+      return null;
+    }
+    render(
+      <AgentsLayout>
+        <CountedRun job={run([])} />
+      </AgentsLayout>,
+    );
+    const rendered = renders;
+
+    for (let toggles = 0; toggles < 4; toggles += 1) fireEvent.click(toggle());
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(renders).toBe(rendered);
+  });
 });
 
 describe('AgentsLayout mobile task list', () => {

@@ -48,17 +48,23 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
   const [motion, setMotion] = useState<{ direction: Direction } | null>(null);
   /** The width a motion was cut short at, where the next one starts. */
   const interruptedAt = useRef<number | null>(null);
+  /**
+   * The list as last drawn. `start` reads it from here so that it keeps one
+   * identity: the layout builds the fold it hands every page on `start`, and
+   * a new one each time the list opened or closed re-rendered the page.
+   */
+  const drawnList = useRef({ collapsed, enabled });
+  useLayoutEffect(() => {
+    drawnList.current = { collapsed, enabled };
+  }, [collapsed, enabled]);
 
-  const start = useCallback(
-    (direction: Direction) => {
-      // `collapsed` is already where a running motion is headed, so a
-      // request to go there again changes nothing.
-      if ((direction === 'close') === collapsed) return;
-      const frame = frameRef.current;
-      if (enabled && frame && motionAllowed(frame)) setMotion({ direction });
-    },
-    [collapsed, enabled],
-  );
+  const start = useCallback((direction: Direction) => {
+    // `collapsed` is already where a running motion is headed, so a
+    // request to go there again changes nothing.
+    if ((direction === 'close') === drawnList.current.collapsed) return;
+    const frame = frameRef.current;
+    if (drawnList.current.enabled && frame && motionAllowed(frame)) setMotion({ direction });
+  }, []);
 
   useLayoutEffect(() => {
     const frame = frameRef.current;
