@@ -53,6 +53,12 @@ _CAPACITY = re.compile(r"\bnot enough [a-z ]{1,40}? available\b", re.IGNORECASE)
 _FLOATING_IP_SHORTAGE = re.compile(r"\bnot enough floating ips? available\b", re.IGNORECASE)
 #: A floating IP refusal: no other node type can help, so acquire stops early.
 FLOATING_IP_UNAVAILABLE = "floating_ip_unavailable"
+#: Neutron's refusals of an on-demand floating IP (HTTP 409): its pool on the
+#: network is empty, or the project's floating IP quota is used up.
+_PUBLIC_POOL_EMPTY = re.compile(
+    r"\bno more ip addresses available\b|\bquota exceeded for resources\b.{0,40}\bfloatingip\b",
+    re.IGNORECASE,
+)
 #: Chameleon's usage enforcement refuses a lease or its extension through
 #: Blazar's external service filter, which answers 400 with the portal's own
 #: words; upstream Blazar's lease-length filter answers 400 as well. Each such
@@ -440,6 +446,14 @@ class ChameleonApi:
                 "Chameleon has no public (floating) IP free for the lease: the site's "
                 "reservable public IPs are all taken. Free nodes do not help; the server "
                 "tries again later.",
+                retryable=True,
+                diagnostics=diagnostics,
+            )
+        if name == "network.floatingips.post" and _PUBLIC_POOL_EMPTY.search(message):
+            diagnostics["provider_reason_code"] = FLOATING_IP_UNAVAILABLE
+            raise ProviderError(
+                "capacity_unavailable",
+                "Chameleon has no public (floating) IP left to allocate on demand.",
                 retryable=True,
                 diagnostics=diagnostics,
             )

@@ -90,7 +90,17 @@ class Site:
         self.floating = {"id": str(uuid4()), "port_id": None, "floating_ip_address": "129.114.1.5"}
         self.port = str(uuid4())
         self.refuse_types: set[str] = set()
+        #: Blazar has no reservable floating IP; a lease of the host alone has one.
         self.refuse_floating_ip = False
+        self.refuse_host_only = False
+        #: Neutron's 409 text for an on-demand floating IP, when it refuses one.
+        self.refuse_on_demand: str | None = None
+        #: The project's floating IPs outside any reservation: its own unrelated
+        #: ones, then those allocated on demand.
+        self.pool: list[dict[str, Any]] = [
+            self.floating_ip("129.114.9.1", "alloc-site"),
+            self.floating_ip("129.114.9.2", ""),
+        ]
         self.image_id, self.flavor_id = IMAGE, FLAVOR
         #: Further images, flavors and networks beside the site's own, as listed.
         self.extra: dict[str, list[dict[str, Any]]] = {"images": [], "flavors": [], "networks": []}
@@ -192,12 +202,49 @@ class Site:
         if path == "/v2.0/ports":
             device = query["device_id"][0]
             return httpx.Response(200, json={"ports": [{"id": self.port, "device_id": device}]})
+        if path.startswith("/v2.0/floatingips"):
+            return self.floating_ips(request.method, path, query, body)
+        raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    @staticmethod
+    def floating_ip(address: str, description: str) -> dict[str, Any]:
+        return {
+            "id": str(uuid4()),
+            "port_id": None,
+            "floating_ip_address": address,
+            "description": description,
+            "floating_network_id": PUBLIC,
+            "project_id": PROJECT,
+        }
+
+    def floating_ips(
+        self, method: str, path: str, query: dict[str, list[str]], body: Any
+    ) -> httpx.Response:
+        if method == "POST":
+            if self.refuse_on_demand:
+                return httpx.Response(409, json={"NeutronError": {"message": self.refuse_on_demand}})
+            assert body["floatingip"]["floating_network_id"] == PUBLIC
+            created = self.floating_ip(f"129.114.9.{len(self.pool) + 10}", "")
+            created["description"] = body["floatingip"]["description"]
+            self.pool.append(created)
+            return httpx.Response(201, json={"floatingip": created})
+        if path == "/v2.0/floatingips" and "floating_network_id" in query:
+            # The network's listing holds the lease's reserved IP as well.
+            return httpx.Response(200, json={"floatingips": [self.floating, *self.pool]})
         if path == "/v2.0/floatingips":
             return httpx.Response(200, json={"floatingips": [self.floating]})
-        if path.startswith("/v2.0/floatingips/") and request.method == "PUT":
-            self.floating["port_id"] = body["floatingip"]["port_id"]
-            return httpx.Response(200, json={"floatingip": self.floating})
-        raise AssertionError(f"unexpected {request.method} {request.url}")
+        found = [f for f in [self.floating, *self.pool] if f["id"] == path.rsplit("/", 1)[1]]
+        if not found:
+            return httpx.Response(404, json={"NeutronError": {"message": "not found"}})
+        if method == "DELETE":
+            assert found[0] is not self.floating, "a reserved IP is the lease's to free"
+            self.pool.remove(found[0])
+            return httpx.Response(204)
+        found[0]["port_id"] = body["floatingip"]["port_id"]
+        return httpx.Response(200, json={"floatingip": found[0]})
+
+    def marked(self) -> list[dict[str, Any]]:
+        return [f for f in self.pool if f["description"] == f"cloud-agent allocation {ALLOCATION}"]
 
     def token(self) -> str:
         """The newest token; each one issued after a revocation is new."""
@@ -240,9 +287,14 @@ class Site:
             return httpx.Response(
                 500, json={"error_code": 500, "error_message": "Not enough hosts available"}
             )
-        if self.refuse_floating_ip:
+        reserves_ip = len(body["reservations"]) > 1
+        if reserves_ip and self.refuse_floating_ip:
             return httpx.Response(
                 500, json={"error_code": 500, "error_message": "Not enough floating IPs available"}
+            )
+        if not reserves_ip and self.refuse_host_only:
+            return httpx.Response(
+                500, json={"error_code": 500, "error_message": "Not enough hosts available"}
             )
         lease = {
             "id": str(uuid4()),
@@ -252,10 +304,7 @@ class Site:
             "end_date": datetime.strptime(body["end_date"], "%Y-%m-%d %H:%M").strftime(
                 "%Y-%m-%dT%H:%M:%S.%f"
             ),
-            "reservations": [
-                {**host, "id": str(uuid4())},
-                {**body["reservations"][1], "id": str(uuid4())},
-            ],
+            "reservations": [{**r, "id": str(uuid4())} for r in body["reservations"]],
             "body": body,
         }
         self.leases[lease["id"]] = lease
@@ -427,9 +476,92 @@ async def test_every_type_refused_is_a_retryable_capacity_refusal(site, provider
     assert site.leases == {}
 
 
-async def test_no_free_floating_ip_is_named_and_tries_no_other_type(site, provider):
-    # Free hosts do not help when the site has no reservable public IP left.
+MARKER = f"cloud-agent allocation {ALLOCATION}"
+
+
+async def ready_on_demand(site: Site, provider: ChameleonProvider) -> ResourceRef:
+    """A server whose lease reserves only its host, booted and given its IP."""
     site.refuse_floating_ip = True
+    ref = await acquired(provider)
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    next(iter(site.servers.values()))["status"] = "ACTIVE"
+    assert await provider.advance(ref, registration=_mint) is True
+    return ref
+
+
+async def test_no_reservable_ip_leases_the_host_alone_and_takes_one_on_demand(site, provider):
+    unrelated = [dict(f) for f in site.pool]
+    ref = await ready_on_demand(site, provider)
+    posts = [r for r in site.requests if r.method == "POST" and r.url.path == "/v1/leases"]
+    # The reserved attempt stopped at the first type; the host-only lease took it.
+    assert len(posts) == 2
+    lease = site.leases[ref.external_id]
+    assert [r["resource_type"] for r in lease["body"]["reservations"]] == ["physical:host"]
+    assert ref.config["floating_ip"] == "on_demand"
+    assert ref.config["floating_ip_marker"] == MARKER
+    assert "floatingip_reservation_id" not in ref.config
+    [held] = site.marked()
+    assert held["port_id"] == site.port
+    observed = await provider.inspect(ref)
+    assert observed.state == "ready"
+    assert observed.nodes[0].connection.address == held["floating_ip_address"]
+    # The project's other IPs, and the reserved one, were never touched.
+    assert site.pool[:2] == unrelated
+    assert site.floating["port_id"] is None
+
+
+async def test_release_frees_the_on_demand_ip_and_nothing_else(site, provider):
+    ref = await ready_on_demand(site, provider)
+    receipt = await provider.release(ref, intent())
+    assert receipt.outcome == "confirmed"
+    assert site.leases == {}
+    assert site.marked() == []
+    assert len(site.pool) == 2
+
+
+async def test_a_lease_that_ends_on_its_own_frees_its_ip_when_read(site, provider):
+    ref = await ready_on_demand(site, provider)
+    site.leases[ref.external_id]["status"] = "TERMINATED"
+    assert (await provider.inspect(ref)).state == "terminated"
+    assert site.marked() == []
+    del site.leases[ref.external_id]
+    assert (await provider.inspect(ref)).state == "terminated"
+
+
+async def test_recovery_adopts_the_host_only_lease_and_reuses_its_ip(site, provider):
+    site.refuse_floating_ip = True
+    ref = await acquired(provider)
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    resolution = await provider.recover_acquire(intent(request))
+    assert resolution.receipt.resource.config["floating_ip"] == "on_demand"
+    assert resolution.receipt.resource.config["floating_ip_marker"] == MARKER
+    # A create retried after a lost answer allocates no second IP.
+    del site.leases[ref.external_id]
+    await acquired(provider)
+    assert len(site.marked()) == 1
+    assert [r.method for r in site.requests if r.url.path == "/v2.0/floatingips"].count("POST") == 1
+
+
+async def test_an_ip_whose_lease_was_refused_is_freed(site, provider):
+    site.refuse_floating_ip = site.refuse_host_only = True
+    request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
+    with pytest.raises(ProviderError) as refused:
+        await provider.acquire(request, intent(request))
+    assert refused.value.code == "capacity_unavailable"
+    assert site.leases == {} and site.marked() == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"No more IP addresses available on network {PUBLIC}.",
+        "Quota exceeded for resources: ['floatingip'].",
+    ],
+)
+async def test_neither_pool_with_an_ip_is_a_named_capacity_refusal(site, provider, message):
+    site.refuse_floating_ip = True
+    site.refuse_on_demand = message
     request = AcquireRequest(mode="provision", config=PROVISION, registration=registration())
     with pytest.raises(ProviderError) as refused:
         await provider.acquire(request, intent(request))
@@ -438,6 +570,8 @@ async def test_no_free_floating_ip_is_named_and_tries_no_other_type(site, provid
     assert refused.value.diagnostics["provider_reason_code"] == "floating_ip_unavailable"
     public = provider_diagnostic_result(refused.value, {"step": "acquiring"}, outcome="waiting")
     assert public["provider_diagnostic"]["provider_reason_code"] == "floating_ip_unavailable"
+    assert public["provider_diagnostic"]["provider_operation"] == "network.floatingips.post"
+    # No host was reserved for a server that could not get an IP.
     posts = [r for r in site.requests if r.method == "POST" and r.url.path == "/v1/leases"]
     assert len(posts) == 1
     assert site.leases == {}
@@ -864,6 +998,9 @@ def test_a_replacement_reserves_its_own_lease():
         "node_type": "compute_zen3",
         "host_reservation_id": str(uuid4()),
         "floatingip_reservation_id": str(uuid4()),
+        "public_network_id": PUBLIC,
+        "floating_ip": "on_demand",
+        "floating_ip_marker": MARKER,
         "image_id": IMAGE,
         "flavor_id": FLAVOR,
         "network_id": NETWORK,

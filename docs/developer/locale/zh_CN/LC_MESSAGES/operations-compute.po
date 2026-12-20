@@ -1461,6 +1461,23 @@ msgstr ""
 
 #: ../developer/operations-compute.md:571
 msgid ""
+"A site's reservable floating IPs run out separately from the ones a "
+"project allocates on demand. When the lease cannot reserve one, the "
+"server allocates a floating IP from the public network on demand instead"
+" and leases the host alone. That IP is not the lease's: it carries the "
+"description `cloud-agent allocation <server ID>`, and the control plane "
+"deletes it when it releases the server or first finds the lease ended. "
+"It never touches a floating IP without that description. When neither "
+"kind is free, the server waits and tries again, saying it has no public "
+"IP, and reserves no host meanwhile."
+msgstr ""
+"站点可预留的浮动 IP 与项目按需分配的浮动 IP 是分开耗尽的。租约预留不到浮动 IP "
+"时，服务器改为从公网按需分配一个浮动 IP，租约只预留主机。这个 IP 不属于租约：它带有描述 "
+"`cloud-agent allocation <server ID>`，控制平面在释放服务器或首次发现租约已结束时删除它。没有这个描述的浮动 "
+"IP，控制平面一概不碰。两种都没有空闲时，服务器会等待并重试，说明它没有公网 IP，期间不预留任何主机。"
+
+#: ../developer/operations-compute.md:571
+msgid ""
 "A lease name you choose under Advanced must not already be taken in the "
 "project. If a lease create times out, the control plane looks for exactly"
 " one lease with the saved name and adopts it. With none or several it "

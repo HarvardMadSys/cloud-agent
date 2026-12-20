@@ -8,6 +8,14 @@ on the orchestrator's polls. The lease is the server's identity: releasing it
 ends the reservation, and Blazar deletes the instance and the floating IP
 with it.
 
+A site keeps its reservable floating IPs apart from the ones a project
+allocates on demand, and one pool often runs out while the other has some
+left. When Blazar has no reservable IP free, the lease reserves the host
+alone and the server allocates its IP from Neutron's pool instead. That IP
+outlives the lease, so it carries a description naming the allocation: the
+server finds it again by that, frees it once the lease is gone, and never
+touches a floating IP it did not allocate.
+
 Blazar keeps no idempotency key and allows duplicate lease names. The name
 is derived from the allocation, so a create whose answer was lost is found by
 it; finding none proves nothing while that create may still be in flight, so
@@ -92,6 +100,15 @@ _BLAZAR_DATE = "%Y-%m-%d %H:%M"
 _LEASE_METADATA = "cloud_agent_lease"
 #: How long an unanswered instance create is given to appear before another is sent.
 _BOOT_SETTLE = timedelta(minutes=10)
+#: The description of a floating IP a server allocated on demand.
+_MARKER_PREFIX = "cloud-agent allocation "
+_MARKER = r"^cloud-agent allocation [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+_NO_PUBLIC_IP = (
+    "Chameleon has no public (floating) IP for this server: none of the site's "
+    "reservable ones is free, and the project could not allocate one on demand (the "
+    "site's pool is empty or the project's floating IP quota is used up). Free nodes "
+    "do not help; the server tries again later."
+)
 
 
 class ChameleonConfig(ComputeValue):
@@ -115,6 +132,12 @@ class ChameleonConfig(ComputeValue):
     # Recorded when the lease is created, so later steps need no lookup.
     host_reservation_id: str | None = None
     floatingip_reservation_id: str | None = None
+    public_network_id: str | None = None
+    #: Where the public IP comes from: the lease's reservation, or, when the
+    #: site had no reservable one free, Neutron's pool on demand.
+    floating_ip: Literal["reserved", "on_demand"] = "reserved"
+    #: The description an on-demand IP carries (see :func:`floating_ip_marker`).
+    floating_ip_marker: str | None = Field(default=None, pattern=_MARKER)
     image_id: str | None = None
     flavor_id: str | None = Field(default=None, pattern=_FLAVOR_ID)
     network_id: str | None = None
@@ -133,6 +156,10 @@ class ChameleonConfig(ComputeValue):
         """Reject an ambiguous preference order before any lease is requested."""
         if len(self.node_types) != len(set(self.node_types)):
             raise ValueError("Chameleon preferred node types must be distinct")
+        if self.floating_ip == "on_demand" and not (
+            self.floating_ip_marker and self.public_network_id
+        ):
+            raise ValueError("An on-demand floating IP needs its marker and network")
         return self
 
     @field_validator(
@@ -140,6 +167,7 @@ class ChameleonConfig(ComputeValue):
         "server_id",
         "host_reservation_id",
         "floatingip_reservation_id",
+        "public_network_id",
         "image_id",
         "network_id",
     )
@@ -152,6 +180,15 @@ class ChameleonConfig(ComputeValue):
 def lease_name(config: ChameleonConfig, allocation_id: str) -> str:
     """The lease name: the administrator's, or one derived from the allocation."""
     return config.name or "cloud-agent-" + allocation_id.replace("-", "")[:16]
+
+
+def floating_ip_marker(allocation_id: str) -> str:
+    """The description of the floating IP this allocation allocates on demand.
+
+    It names the allocation, which no other server shares, so the IP is found
+    again after a lost answer or a restart and only its own server frees it.
+    """
+    return _MARKER_PREFIX + str(UUID(allocation_id))
 
 
 def blazar_moment(value: object) -> datetime | None:
@@ -417,31 +454,36 @@ class ChameleonProvider(ComputeProvider):
 
     @staticmethod
     def _lease_body(
-        name: str, config: ChameleonConfig, node_type: str | None, public_network_id: str
+        name: str, config: ChameleonConfig, node_type: str | None, public_network_id: str | None
     ) -> dict[str, Any]:
+        """A one-host lease; with a public network, one reserved floating IP as well."""
         end = datetime.now(UTC) + timedelta(hours=config.duration)
         # "=" is the operator every Blazar release and Chameleon's docs accept.
         properties = json.dumps(["=", "$node_type", node_type]) if node_type else ""
-        return {
-            "name": name,
-            "start_date": "now",
-            "end_date": end.strftime(_BLAZAR_DATE),
-            "reservations": [
-                {
-                    "resource_type": "physical:host",
-                    "min": 1,
-                    "max": 1,
-                    "resource_properties": properties,
-                    "hypervisor_properties": "",
-                    # No reminder email: the control plane renews or releases the lease.
-                    "before_end": "",
-                },
+        reservations: list[dict[str, Any]] = [
+            {
+                "resource_type": "physical:host",
+                "min": 1,
+                "max": 1,
+                "resource_properties": properties,
+                "hypervisor_properties": "",
+                # No reminder email: the control plane renews or releases the lease.
+                "before_end": "",
+            }
+        ]
+        if public_network_id is not None:
+            reservations.append(
                 {
                     "resource_type": "virtual:floatingip",
                     "network_id": public_network_id,
                     "amount": 1,
-                },
-            ],
+                }
+            )
+        return {
+            "name": name,
+            "start_date": "now",
+            "end_date": end.strftime(_BLAZAR_DATE),
+            "reservations": reservations,
             "events": [],
         }
 
@@ -493,14 +535,48 @@ class ChameleonProvider(ComputeProvider):
                 f"A Chameleon lease named {name} already exists. Choose another name.",
             )
         candidates = self._candidates(config, request.skip_node_types)
+        try:
+            return await self._create_lease(session, config, validated, name, candidates, resolved)
+        except ProviderError as exc:
+            if exc.diagnostics.get("provider_reason_code") != FLOATING_IP_UNAVAILABLE:
+                raise
+        # No reservable IP is free: take one from the on-demand pool first, so
+        # a site with neither is refused before any host is reserved.
+        marker = floating_ip_marker(intent.allocation_id)
+        await self._on_demand_ip(session, resolved["public_network_id"], marker)
+        try:
+            return await self._create_lease(
+                session, config, validated, name, candidates, resolved, marker=marker
+            )
+        except ProviderError:
+            # No lease holds it, so nothing else would ever free it.
+            await self._free_on_demand_ips(session, resolved["public_network_id"], marker)
+            raise
+
+    async def _create_lease(
+        self,
+        session: Session,
+        config: ChameleonConfig,
+        validated: dict[str, Any],
+        name: str,
+        candidates: list[str | None],
+        resolved: dict[str, str],
+        *,
+        marker: str | None = None,
+    ) -> ProviderReceipt:
+        """Lease the first candidate type that has a host free.
+
+        With a ``marker`` the lease reserves the host alone: the server's IP was
+        allocated on demand. Without one it reserves a floating IP too, and a
+        refusal for lack of one ends the attempt, since no other type has one.
+        """
+        public_network_id = None if marker else resolved["public_network_id"]
         for index, node_type in enumerate(candidates):
-            body = self._lease_body(name, config, node_type, resolved["public_network_id"])
+            body = self._lease_body(name, config, node_type, public_network_id)
             try:
                 response = await self._api.call(session, "reservation", "POST", "/leases", body)
                 lease = self._lease_object(json_object(response, "reservation", "POST", "/leases"))
             except ProviderError as exc:
-                # Every lease reserves a public IP too: when none is free, no
-                # other node type can be placed, so the next type is not tried.
                 if (
                     exc.code == "capacity_unavailable"
                     and exc.diagnostics.get("provider_reason_code") != FLOATING_IP_UNAVAILABLE
@@ -510,9 +586,78 @@ class ChameleonProvider(ComputeProvider):
                 if exc.code in {"result_unknown", "invalid_response"}:
                     return ProviderReceipt(outcome="unknown", diagnostics=exc.diagnostics)
                 raise
-            ref = self._lease_ref(validated, lease, name, node_type, resolved, session)
+            ref = self._lease_ref(validated, lease, name, node_type, resolved, session, marker)
             return ProviderReceipt(outcome="pending", resource=ref)
         raise AssertionError("Chameleon acquisition has no node type candidates")
+
+    async def _marked_ips(
+        self, session: Session, public_network_id: str, marker: str
+    ) -> list[dict[str, Any]]:
+        """The floating IPs this server allocated on demand, oldest ID first.
+
+        Only the description is compared, here and never by a server-side
+        filter, and only the project's own IPs count.
+        """
+        path = "/v2.0/floatingips?" + urlencode({"floating_network_id": public_network_id})
+        found = [
+            item
+            for item in _list(await self._get(session, "network", path), "floatingips")
+            if item.get("description") == marker
+            and isinstance(item.get("id"), str)
+            and item.get("project_id", item.get("tenant_id")) in {None, session.project_id}
+        ]
+        return sorted(found, key=lambda item: str(item["id"]))
+
+    async def _on_demand_ip(
+        self, session: Session, public_network_id: str, marker: str
+    ) -> dict[str, Any]:
+        """The server's on-demand floating IP: the one it holds, or a new one.
+
+        An allocation whose answer was lost may still have been made, so the
+        IP is looked for again before another is requested.
+        """
+        held = await self._marked_ips(session, public_network_id, marker)
+        if held:
+            return held[0]
+        body = {"floatingip": {"floating_network_id": public_network_id, "description": marker}}
+        try:
+            response = await self._api.call(session, "network", "POST", "/v2.0/floatingips", body)
+        except ProviderError as exc:
+            if exc.diagnostics.get("provider_reason_code") == FLOATING_IP_UNAVAILABLE:
+                raise ProviderError(
+                    "capacity_unavailable",
+                    _NO_PUBLIC_IP,
+                    retryable=True,
+                    diagnostics=exc.diagnostics,
+                ) from None
+            if exc.code != "result_unknown":
+                raise
+            raise ProviderError(
+                "temporarily_unavailable",
+                "Chameleon did not confirm the public IP it was asked for; it is looked for "
+                "again before another is requested.",
+                retryable=True,
+                diagnostics=exc.diagnostics,
+            ) from None
+        created = json_object(response, "network", "POST", "/v2.0/floatingips").get("floatingip")
+        if not isinstance(created, dict) or not isinstance(created.get("id"), str):
+            raise ProviderError("invalid_response", "Chameleon returned no floating IP")
+        return created
+
+    async def _free_on_demand_ips(
+        self, session: Session, public_network_id: str | None, marker: str | None
+    ) -> None:
+        """Delete every floating IP this server allocated on demand; a gone one is fine."""
+        if not (public_network_id and marker):
+            return
+        for item in await self._marked_ips(session, public_network_id, marker):
+            try:
+                await self._api.call(
+                    session, "network", "DELETE", f"/v2.0/floatingips/{UUID(str(item['id']))}"
+                )
+            except ProviderError as exc:
+                if exc.code != "not_found":
+                    raise
 
     @staticmethod
     def _lease_object(data: dict[str, Any]) -> dict[str, Any]:
@@ -557,6 +702,7 @@ class ChameleonProvider(ComputeProvider):
         node_type: str | None,
         resolved: dict[str, str],
         session: Session,
+        marker: str | None = None,
     ) -> ResourceRef:
         external_id = str(UUID(lease["id"]))
         config = {
@@ -567,7 +713,11 @@ class ChameleonProvider(ComputeProvider):
             "image_id": resolved["image_id"],
             "flavor_id": resolved["flavor_id"],
             "network_id": resolved["network_id"],
+            "public_network_id": resolved["public_network_id"],
         }
+        if marker is not None:
+            config["floating_ip"] = "on_demand"
+            config["floating_ip_marker"] = marker
         if session.project_id:
             config["project_id"] = session.project_id
         if node_type is not None:
@@ -599,11 +749,16 @@ class ChameleonProvider(ComputeProvider):
         validated: dict[str, Any],
         name: str,
         lease: dict[str, Any],
+        marker: str,
     ) -> ProviderReceipt:
         lease = self._lease_object(lease)
         resolved = await self._resolve_names(session, config)
         node_type = config.node_type or self._reserved_type(lease)
-        ref = self._lease_ref(validated, lease, name, node_type, resolved, session)
+        # A lease without a floating IP reservation was the on-demand fallback's.
+        on_demand = "floatingip_reservation_id" not in self._reservation_ids(lease)
+        ref = self._lease_ref(
+            validated, lease, name, node_type, resolved, session, marker if on_demand else None
+        )
         return self._receipt(await self.inspect(ref))
 
     @staticmethod
@@ -650,7 +805,9 @@ class ChameleonProvider(ComputeProvider):
         leases = await self._leases_named(session, name)
         if len(leases) != 1:
             return AcquisitionResolution(outcome="unknown")
-        receipt = await self._adopt(session, config, validated, name, leases[0])
+        receipt = await self._adopt(
+            session, config, validated, name, leases[0], floating_ip_marker(intent.allocation_id)
+        )
         return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
 
     @staticmethod
@@ -733,7 +890,17 @@ class ChameleonProvider(ComputeProvider):
     async def _floating_ip(
         self, session: Session, config: ChameleonConfig, port_id: str | None
     ) -> dict[str, Any] | None:
-        """The lease's reserved floating IP, or for an attached lease the one on its port."""
+        """The lease's reserved floating IP, the server's on-demand one, or the one on its port.
+
+        Of a server's on-demand IPs, the one on its port is preferred; a second
+        exists only when an allocation's answer was lost and is freed with it.
+        """
+        if config.floating_ip == "on_demand" and config.public_network_id:
+            held = await self._marked_ips(
+                session, config.public_network_id, str(config.floating_ip_marker)
+            )
+            on_port = [item for item in held if port_id and item.get("port_id") == port_id]
+            return (on_port or held or [None])[0]
         if config.floatingip_reservation_id:
             query = "tags=" + quote(f"reservation:{config.floatingip_reservation_id}", safe="")
         elif port_id:
@@ -751,9 +918,16 @@ class ChameleonProvider(ComputeProvider):
         external_id = str(UUID(ref.external_id))
         session = await self._api.session(config.credential_ref)
         lease = await self._lease(session, config, external_id)
+        lease_status = str((lease or {}).get("status") or "unknown").upper()
+        if lease is None or lease_status in {"TERMINATED", "DELETED"}:
+            # A lease that ends on its own is never released, so its on-demand
+            # IP is freed by the first read that finds it gone; until then the
+            # read fails and is tried again.
+            await self._free_on_demand_ips(
+                session, config.public_network_id, config.floating_ip_marker
+            )
         if lease is None:
             return self._gone(ref, "lease_absent")
-        lease_status = str(lease.get("status") or "unknown").upper()
         expires = blazar_moment(lease.get("end_date"))
         server: dict[str, Any] | None = None
         address: str | None = None
@@ -879,6 +1053,11 @@ class ChameleonProvider(ComputeProvider):
             return False
         port_id = await self._port_id(session, str(server["id"]))
         floating = await self._floating_ip(session, config, port_id)
+        if floating is None and port_id and config.floating_ip == "on_demand":
+            # Allocated with the lease; a new one only if it went missing since.
+            floating = await self._on_demand_ip(
+                session, str(config.public_network_id), str(config.floating_ip_marker)
+            )
         if port_id is None or floating is None or floating.get("port_id") == port_id:
             return False
         floating_id = str(UUID(str(floating["id"])))
@@ -957,7 +1136,9 @@ class ChameleonProvider(ComputeProvider):
 
         Replaying the DELETE can affect only this UUID. A 404 confirms the lease
         gone only when the token is of the lease's own project; from any other,
-        it may mean lost visibility and confirms nothing.
+        it may mean lost visibility and confirms nothing. An IP the server
+        allocated on demand is not the lease's: it is deleted once the lease is
+        gone, and release is confirmed only then.
         """
         config = ChameleonConfig.model_validate(ref.config)
         external_id = str(UUID(ref.external_id))
@@ -968,20 +1149,31 @@ class ChameleonProvider(ComputeProvider):
             )
         except ProviderError as exc:
             if exc.code == "not_found" and self._absence_proven(session, config):
-                return ProviderReceipt(
-                    outcome="confirmed", resource=ref, observation=self._gone(ref, "lease_absent")
-                )
+                return await self._released(session, config, self._gone(ref, "lease_absent"))
             if exc.code in {"result_unknown", "not_found"}:
                 return ProviderReceipt(outcome="unknown", resource=ref, diagnostics=exc.diagnostics)
             raise
         # Chameleon's Blazar answers 200 with an empty object; upstream, 204.
         if response.status_code not in {200, 204}:
             return ProviderReceipt(outcome="unknown", resource=ref)
-        return ProviderReceipt(
-            outcome="confirmed",
-            resource=ref,
-            observation=self._gone(ref, "delete_acknowledged", response.status_code),
+        return await self._released(
+            session, config, self._gone(ref, "delete_acknowledged", response.status_code)
         )
+
+    async def _released(
+        self, session: Session, config: ChameleonConfig, gone: ResourceObservation
+    ) -> ProviderReceipt:
+        """Confirm a release once the server's on-demand IP is freed as well."""
+        try:
+            await self._free_on_demand_ips(
+                session, config.public_network_id, config.floating_ip_marker
+            )
+        except ProviderError as exc:
+            # The lease is gone; the next read frees the IP before it says so.
+            return ProviderReceipt(
+                outcome="unknown", resource=gone.ref, diagnostics=exc.diagnostics
+            )
+        return ProviderReceipt(outcome="confirmed", resource=gone.ref, observation=gone)
 
     @staticmethod
     def _gone(ref: ResourceRef, raw_state: str, status: int | None = None) -> ResourceObservation:
