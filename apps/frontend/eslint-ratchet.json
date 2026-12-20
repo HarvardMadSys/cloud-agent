@@ -100,7 +100,8 @@
       "files": [
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
-        "src/components/features/settings/ProfileSettings.tsx"
+        "src/components/features/settings/ProfileSettings.tsx",
+        "src/components/features/agents/job-detail/GitPanel.tsx"
       ],
       "rules": {
         "complexity": ["error", 21]
@@ -149,8 +150,7 @@
     {
       "files": [
         "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
-        "src/lib/api/agentChanges.ts",
-        "src/components/features/agents/job-detail/GitPanel.tsx"
+        "src/lib/api/agentChanges.ts"
       ],
       "rules": {
         "complexity": ["error", 26]
@@ -346,7 +346,7 @@
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 70]
+        "complexity": ["error", 67]
       }
     },
     {
@@ -439,7 +439,7 @@
         "max-lines": [
           "error",
           {
-            "max": 822
+            "max": 815
           }
         ]
       }

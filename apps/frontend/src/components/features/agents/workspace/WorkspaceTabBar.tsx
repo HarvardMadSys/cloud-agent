@@ -119,28 +119,6 @@ export function WorkspaceTabBar({
   return (
     // A container: below its width for words, the fixed views show as icons (globals.css).
     <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface-muted text-[13px] font-medium">
-      {onBack ? (
-        <div className="border-b border-border px-3 py-1.5 lg:hidden">
-          <button
-            type="button"
-            onClick={onBack}
-            className="ui-button ui-button-ghost min-h-9 px-2 py-1 text-xs"
-          >
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {t('workspaceTabs.back')}
-          </button>
-        </div>
-      ) : null}
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
           aria-label={t('workspaceTabs.views')}

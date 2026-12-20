@@ -568,8 +568,6 @@ export function JobDetail({
     scroll.viewport.finePointer;
   const composerHeight = scroll.viewport.composerHeight;
 
-  // The workspace and inspector share the right-hand region.
-  const panelOpen = workspaceOpen || inspector !== null;
   const content = (
     <section className="flex h-full min-h-0 flex-col bg-surface">
       <JobDetailHeader
@@ -594,10 +592,7 @@ export function JobDetail({
         onStop={() => void stop()}
       />
 
-      <div
-        ref={layoutContainerRef}
-        className={`min-h-0 flex-1 overflow-hidden ${panelOpen ? 'block lg:flex' : 'flex'}`}
-      >
+      <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-hidden">
         {/* The rail's positioning layer: a sibling of the scroller, so it never
             adds to the transcript's scrollHeight, and inside the Chat column,
             so it stays beside the conversation when the workspace opens. */}
@@ -611,9 +606,7 @@ export function JobDetail({
             // and the one thing this feature must never do is move a reader
             // who is looking somewhere else.
             tabIndex={0}
-            className={`min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40 ${
-              panelOpen ? 'hidden lg:flex' : 'flex'
-            }`}
+            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
           >
             {/* The rail is an overlay, so the text gives back the width it
                 occupies rather than running underneath the marks. The

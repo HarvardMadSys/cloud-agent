@@ -2415,11 +2415,11 @@ describe('JobDetail', () => {
   });
 
   describe('the transcript tool inspector', () => {
-    function viewport() {
+    function viewport(narrow = false) {
       vi.stubGlobal(
         'matchMedia',
         vi.fn((query: string) => ({
-          matches: false,
+          matches: narrow && query === 'not all and (min-width: 1024px)',
           media: query,
           onchange: null,
           addListener: vi.fn(),
@@ -2528,8 +2528,8 @@ describe('JobDetail', () => {
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
-    it('preserves the reading row while a narrow transcript tool inspector hides the chat', async () => {
-      viewport();
+    it('keeps the reading row under a narrow transcript tool inspector', async () => {
+      viewport(true);
       const observers: Array<{
         targets: Set<Element>;
         trigger: () => void;
@@ -2616,16 +2616,16 @@ describe('JobDetail', () => {
       const chip = screen.getByRole('button', { name: 'Inspect Bash: pytest -q' });
       chip.focus();
       fireEvent.click(chip, { detail: 0 });
-      const inspector = await screen.findByRole('region', { name: 'Step details' });
-      expect(hidden()).toBe(true);
-      // A display:none viewport reports zero dimensions and may reset scrollTop.
-      region.scrollTop = 0;
+      const inspector = await screen.findByRole('dialog', { name: 'Step details' });
+      // A sheet over the conversation, which stays laid out but out of reach.
+      expect(region.closest('[inert]')).not.toBeNull();
+      expect(hidden()).toBe(false);
       resizeTranscript();
       await settle();
       fireEvent.click(within(inspector).getByRole('button', { name: 'Close details' }));
       await settle();
       await waitFor(() => expect(chip).toHaveFocus());
-      expect(hidden()).toBe(false);
+      expect(region.closest('[inert]')).toBeNull();
       expect(region.scrollTop).toBe(550);
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
@@ -3113,7 +3113,7 @@ describe('JobDetail', () => {
     expect(workspacePane).not.toHaveClass('hidden');
     expect(screen.getByRole('tab', { name: /Git/ })).toHaveAttribute('aria-selected', 'true');
     expect(task).toBeInTheDocument();
-    expect(task).toHaveClass('hidden', 'lg:flex', 'overflow-y-auto');
+    expect(task).toHaveClass('flex', 'overflow-y-auto');
     expect(workspacePane).toHaveClass('overflow-hidden', 'lg:w-[var(--job-workspace-width)]');
 
     const terminalTab = screen.getByRole('tab', { name: 'Terminal' });
@@ -3417,7 +3417,7 @@ describe('JobDetail', () => {
         name: 'Files',
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close sidebar' }));
     expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
     await waitFor(() => expect(trigger).toHaveFocus());
     fireEvent.click(trigger);

@@ -20,6 +20,7 @@ import {
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
+import { OTHER_DIALOG } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
@@ -337,7 +338,8 @@ export function useJobDetailPanels({
     setFocusJobId(null);
     const trigger = inspectorTriggerRef.current;
     inspectorTriggerRef.current = null;
-    // The transcript becomes visible in the next commit on narrow screens.
+    // On a narrow screen the page behind the inspector's sheet is inert until
+    // the next commit.
     window.requestAnimationFrame(() => {
       if (trigger && document.contains(trigger)) trigger.focus();
       else if (trigger) activityToggleRef.current?.focus();
@@ -467,7 +469,7 @@ export function useJobDetailPanels({
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(
-          `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], [data-keeps-escape], #job-workspace-pane`,
+          `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-keeps-escape], #job-workspace-pane`,
         ) &&
         !isEmptyMessageBoxEscape(event)
       ) {
@@ -484,7 +486,7 @@ export function useJobDetailPanels({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[role="dialog"]')) return;
+      if (target?.closest(OTHER_DIALOG)) return;
       if (!matchesShortcut(event, shortcuts.workspace)) return;
       event.preventDefault();
       event.stopPropagation();
