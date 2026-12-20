@@ -17,14 +17,14 @@ describe('loadDictionary', () => {
   it('has English from the start', async () => {
     const { isDictionaryLoaded, loadDictionary, translate } = await freshTranslate();
     expect(isDictionaryLoaded('en')).toBe(true);
-    expect(translate('en', 'settings.title')).toBe('My Settings');
-    await expect(loadDictionary('en')).resolves.toMatchObject({ 'settings.title': 'My Settings' });
+    expect(translate('en', 'settings.title')).toBe('My settings');
+    await expect(loadDictionary('en')).resolves.toMatchObject({ 'settings.title': 'My settings' });
   });
 
   it('answers in English until the Chinese has loaded', async () => {
     const { isDictionaryLoaded, loadDictionary, translate } = await freshTranslate();
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
-    expect(translate('zh-CN', 'settings.title')).toBe('My Settings');
+    expect(translate('zh-CN', 'settings.title')).toBe('My settings');
     expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
 
     await loadDictionary('zh-CN');
@@ -52,7 +52,7 @@ describe('loadDictionary', () => {
     expect(loadDictionary('zh-CN')).toBe(first);
     await expect(first).rejects.toThrow();
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
-    expect(translate('zh-CN', 'settings.title')).toBe('My Settings');
+    expect(translate('zh-CN', 'settings.title')).toBe('My settings');
 
     // The chunk server recovered.
     vi.doUnmock('./dictionaries/zh-CN');

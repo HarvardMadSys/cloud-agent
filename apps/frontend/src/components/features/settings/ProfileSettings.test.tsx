@@ -129,8 +129,8 @@ describe('Profile settings', () => {
     );
     expect(screen.queryByRole('button', { name: 'Remove image' })).not.toBeInTheDocument();
     expect(saveUserProfile).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: ' 沐昕 ' } });
-    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: '田' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: ' 沐昕 ' } });
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: '田' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
     expect(saveUserProfile).toHaveBeenCalledWith(
@@ -217,7 +217,7 @@ describe('Profile settings', () => {
       // Refused when picked, the file never replaced the saved picture.
       expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo);
 
-      fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
+      fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Profile saved.');
@@ -250,7 +250,7 @@ describe('Profile settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
 
     // Another edit would send the same picture again.
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     // A refused pick leaves that picture the draft, and its refusal is still
     // said beside the pick's own: it is why Save waits.
@@ -348,7 +348,7 @@ describe('Profile settings', () => {
     await screen.findByText('Profile saved.');
     expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', avatar);
 
-    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Tian' } });
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Tian' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -369,13 +369,13 @@ describe('Profile settings', () => {
       expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo),
     );
     // A pasted tab: the input keeps it, and trim() leaves one inside a name.
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Ali\tcia' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Ali\tcia' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_ERROR);
     expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
 
     // The picture was never refused: with the name fixed, it is saved.
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alicia' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
@@ -394,7 +394,7 @@ describe('Profile settings', () => {
     await openProfile();
     fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
     // U+0085 is a control character, and trim() keeps it.
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Alice\u0085' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alice\u0085' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_ERROR);
     expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
@@ -408,10 +408,10 @@ describe('Profile settings', () => {
   it('keeps unsaved changes on failure and can retry', async () => {
     vi.mocked(saveUserProfile).mockRejectedValueOnce(new Error('offline'));
     await openProfile();
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Could not save your profile. Your edits are kept. Please try again.');
-    expect(screen.getByLabelText('First Name')).toHaveValue('Draft');
+    expect(screen.getByLabelText('First name')).toHaveValue('Draft');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
     expect(saveUserProfile).toHaveBeenCalledTimes(2);
@@ -420,10 +420,10 @@ describe('Profile settings', () => {
   it('requires reviewing a newer profile after a conflict', async () => {
     vi.mocked(saveUserProfile).mockRejectedValueOnce(new APIError('conflict', 'changed', 409));
     await openProfile();
-    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText(/Your profile changed elsewhere/);
-    expect(screen.getByLabelText('Last Name')).toHaveValue('Draft');
+    expect(screen.getByLabelText('Last name')).toHaveValue('Draft');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     vi.mocked(getUserProfile).mockResolvedValue({ ...profile, last_name: 'Updated', revision: 4 });
     fireEvent.click(screen.getByRole('button', { name: 'Reload profile' }));
@@ -472,10 +472,10 @@ describe('Profile settings', () => {
     vi.mocked(getUserProfile).mockRejectedValueOnce(new Error('offline'));
     render(<ProfileSettings />);
     await screen.findByText('Could not load your profile. Please try again.');
-    expect(screen.getByLabelText('First Name')).toBeDisabled();
+    expect(screen.getByLabelText('First name')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByDisplayValue('Alice');
-    expect(screen.getByLabelText('First Name')).toBeEnabled();
+    expect(screen.getByLabelText('First name')).toBeEnabled();
   });
 
   it('clears drafts and aborts requests when the account changes', async () => {
@@ -487,7 +487,7 @@ describe('Profile settings', () => {
         }),
     );
     const view = await openProfile();
-    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Private draft' } });
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Private draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const signal = vi.mocked(saveUserProfile).mock.calls[0][1];
     auth.user = { id: 'bob' };
@@ -501,7 +501,7 @@ describe('Profile settings', () => {
     await screen.findByDisplayValue('Bob');
     expect(signal?.aborted).toBe(true);
     await act(async () => resolveOld?.({ ...profile, first_name: 'Private draft' }));
-    expect(screen.getByLabelText('First Name')).toHaveValue('Bob');
+    expect(screen.getByLabelText('First name')).toHaveValue('Bob');
     expect(screen.queryByText('alice@example.com')).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
       'src',

@@ -41,7 +41,7 @@ describe('the card of a turn that failed for want of a sign-in', () => {
   it('offers the sign-in, and says the message goes again by itself', () => {
     const offer = signIn('auto');
     render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={offer} />);
-    expect(screen.getByText('Codex is not signed in to ChatGPT in this chat')).toBeInTheDocument();
+    expect(screen.getByText('Codex is not signed in to ChatGPT in this task')).toBeInTheDocument();
     expect(
       screen.getByText('Sign in, and your message is sent again once you are signed in.'),
     ).toBeInTheDocument();

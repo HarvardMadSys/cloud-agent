@@ -140,7 +140,7 @@ export function LifecycleRow({
   const row = (
     <div data-block-key={caption ? undefined : blockKey} className={`${ROW} py-2`}>
       <StatusMark mark={lifecycleNeedsAttention(text) ? 'attention' : 'done'} />
-      <span className="capitalize">{label}</span>
+      <span>{label}</span>
     </div>
   );
   if (!caption) return row;

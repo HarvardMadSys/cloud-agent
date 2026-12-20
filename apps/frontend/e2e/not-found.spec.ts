@@ -18,7 +18,7 @@ test('an address under a page that matches nothing says so, with a way back', as
   const response = await page.goto('/settings/models/no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to Agents' }).click();
+  await page.getByRole('link', { name: 'Go to tasks' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#new-task-prompt')).toBeVisible();
 });

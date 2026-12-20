@@ -381,12 +381,12 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('Command Executions and File Activity in the one-flow layout', () => {
+describe('Command executions and File activity in the one-flow layout', () => {
   it('keeps both compact cards below the events, one of each, and opens their items with the page callbacks', async () => {
     const { onOpenPoint, onOpenTurn } = show();
     const events = await vi.waitFor(() => card('Context events'));
-    const files = await vi.waitFor(() => card('File Activity'));
-    const commands = await vi.waitFor(() => card('Command Executions'));
+    const files = await vi.waitFor(() => card('File activity'));
+    const commands = await vi.waitFor(() => card('Command executions'));
     expect(events.compareDocumentPosition(files)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(files.compareDocumentPosition(commands)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // None of the blocks this layout replaced came back with them.
@@ -394,17 +394,17 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { name: 'Command Executions' })).toHaveLength(1);
-    expect(screen.getAllByRole('heading', { name: 'File Activity' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Command executions' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'File activity' })).toHaveLength(1);
 
     // The card's heading renders before its executions have loaded.
-    const list = await within(commands).findByRole('list', { name: 'Command Executions' });
+    const list = await within(commands).findByRole('list', { name: 'Command executions' });
     const first = (await within(list).findAllByRole('listitem'))[0];
     fireEvent.click(within(first).getByRole('button', { expanded: false }));
     const details = within(first).getByLabelText('Execution details');
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 601 });
-    fireEvent.click(within(details).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
 
     // This card's heading, too, renders before its files have loaded.
@@ -412,7 +412,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     expect(await within(files).findByText(/of 1 recorded operations shown/)).toBeInTheDocument();
     fireEvent.click(within(files).getAllByRole('button', { name: 'Step' })[0]);
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 10 });
-    fireEvent.click(within(files).getAllByRole('button', { name: 'Turn' })[0]);
+    fireEvent.click(within(files).getAllByRole('button', { name: 'Run' })[0]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);
   });
 
@@ -431,8 +431,8 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
         <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
-    await screen.findByText('File Activity');
-    await screen.findByRole('heading', { name: 'Command Executions' });
+    await screen.findByText('File activity');
+    await screen.findByRole('heading', { name: 'Command executions' });
     const commandsBefore = vi.mocked(getThreadContextCommands).mock.calls.length;
     const filesBefore = vi.mocked(getAgentFileActivity).mock.calls.length;
 

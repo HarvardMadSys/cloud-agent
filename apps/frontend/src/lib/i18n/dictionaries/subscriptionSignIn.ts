@@ -9,21 +9,21 @@
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
   'subscription.own': 'Your own plan',
-  'subscription.planNote': 'Sign in from the chat’s Terminal tab once it starts.',
+  'subscription.planNote': 'Sign in from the task’s Terminal tab once it starts.',
   'subscription.planOnly': 'Runs only on your own {account} plan',
   'subscription.modeDescription':
-    'The agent runs on your own plan with its vendor, not on a model connection. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on a model connection. Once the task starts, sign in from its Terminal tab with the agent’s own login.',
   'subscription.modeDescriptionNamed':
-    'The agent runs on your own plan with its vendor, not on {name}. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
+    'The agent runs on your own plan with its vendor, not on {name}. Once the task starts, sign in from its Terminal tab with the agent’s own login.',
   'subscription.modeLeave': 'Use a model connection instead',
   'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',
   'subscription.choiceUnknown': '{model} · your own subscription',
   'subscription.signIn': 'Sign in to {account}',
   'subscription.signInHint':
-    'This chat runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this chat’s agent. The sign-in stays in this chat’s sandbox, and this service never receives it. It lasts while the sandbox runs: after the sandbox stops, sign in here again.',
+    'This task runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this task’s agent. The sign-in stays in this task’s sandbox, and this service never receives it. It lasts while the sandbox runs: after the sandbox stops, sign in here again.',
   'subscription.signInHintKept':
-    'This chat runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this chat’s agent. This service keeps the sign-in, encrypted, for your other chats: sign in once, and they start signed in too. To have it deleted, forget it under Settings → Models.',
+    'This task runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this task’s agent. This service keeps the sign-in, encrypted, for your other tasks: sign in once, and they start signed in too. To have it deleted, forget it under Settings → Models.',
   'subscription.signInClaude':
     'Open the link it prints, sign in to Claude, and paste the code Claude shows into the terminal.',
   'subscription.signInCodex':
@@ -34,21 +34,21 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
   'subscription.signInAntigravity':
     'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
-  'subscription.failedTitle': '{agent} is not signed in to {account} in this chat',
+  'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
   'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',
   'subscription.failedSendAgainFiles':
     'Sign in, then send your message again, attaching its files again.',
   'subscription.resendChanged':
-    'You are signed in. Your message was not sent again: the conversation has moved on since it failed.',
+    'You are signed in. Your message was not sent again: the task has moved on since it failed.',
   'subscription.resendFailed':
     'You are signed in, but your message could not be sent again. Send it again.',
-  'subscription.keptTitle': 'Sign-ins kept for your chats',
+  'subscription.keptTitle': 'Sign-ins kept for your tasks',
   'subscription.keptDescription':
-    'You signed in to these with an agent’s own login in one of your chats. This service keeps that sign-in, encrypted, so that your other chats on the agent start signed in. Forget one to have it deleted: each chat that still holds it drops it when its agent next starts, and you sign in there again.',
+    'You signed in to these with an agent’s own login in one of your tasks. This service keeps that sign-in, encrypted, so that your other tasks on the agent start signed in. Forget one to have it deleted: each task that still holds it drops it when its agent next starts, and you sign in there again.',
   'subscription.keptItem': '{agent} · your {account} plan',
   'subscription.keptForget': 'Forget',
   'subscription.keptForgetLabel': 'Forget your {account} sign-in for {agent}',
   'subscription.keptForgetFailed': 'The sign-in could not be forgotten. Try again.',
-  'subscription.keptNone': 'No sign-ins are kept for your chats now.',
+  'subscription.keptNone': 'No sign-ins are kept for your tasks now.',
 } as const;

@@ -268,7 +268,7 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   render(<JobDetail job={job('job-a', 'thread-a')} />);
   const box = await screen.findByLabelText('Add a follow-up');
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-  const workspace = screen.getByRole('region', { name: 'Job workspace' });
+  const workspace = screen.getByRole('region', { name: 'Task workspace' });
   const tabs = within(workspace).getByRole('tablist', { name: 'Workspace views' });
   expect(within(tabs).queryByRole('tab', { name: 'Context' })).not.toBeInTheDocument();
   fireEvent.click(within(tabs).getByRole('tab', { name: 'Terminal' }));

@@ -19,10 +19,10 @@ export const usageEn = {
   'settings.usage.cores': '{value} cores',
   'settings.usage.unmeasured':
     'Running containers without a recent reading are not in these sums: {count}.',
-  'settings.usage.empty': 'You have no containers yet. One starts when a chat runs its first task.',
+  'settings.usage.empty': 'You have no containers yet. One starts when a task first runs.',
   'settings.usage.showMore': 'Show {count} more',
   'settings.usage.loadingMore': 'Loading…',
-  'settings.usage.untitled': 'Untitled chat',
+  'settings.usage.untitled': 'Untitled task',
   'settings.usage.archived': 'Archived',
   'settings.usage.moreChats': '+{count} more',
   'settings.usage.reading': 'CPU {cpu} / {cpuLimit} cores · Memory {memory} / {memoryLimit}',
@@ -79,14 +79,14 @@ export const usageEn = {
   'settings.usage.model': 'Model',
   'settings.usage.tokensIn': 'Input tokens',
   'settings.usage.tokensOut': 'Output tokens',
-  'settings.usage.turnsColumn': 'Turns',
+  'settings.usage.turnsColumn': 'Runs',
   'settings.usage.unknownModel': 'Unknown model',
   'settings.usage.otherModels': 'Other models',
-  'settings.usage.noData': 'No turns in this period.',
+  'settings.usage.noData': 'No runs in this period.',
   'settings.usage.reportedNote':
-    'Tokens are what each agent reported for model calls it can tie to a turn. Some calls are not counted: Codex subagent work that continues after the turn that started it, or reports from an earlier session. Your provider may bill more than is shown here.',
+    'Tokens are what each agent reported for model calls it can tie to a run. Some calls are not counted: Codex subagent work that continues after the run that started it, or reports from an earlier agent session. Your provider may bill more than is shown here.',
   'settings.usage.utcNote':
-    'Days start at 00:00 UTC. A turn counts on the day it started; CPU and memory count when they were used.',
+    'Days start at 00:00 UTC. A run counts on the day it started; CPU and memory count when they were used.',
   'settings.usage.utcNoteLocal':
-    'Days start at 00:00 UTC ({time} your time). A turn counts on the day it started; CPU and memory count when they were used.',
+    'Days start at 00:00 UTC ({time} your time). A run counts on the day it started; CPU and memory count when they were used.',
 } as const;

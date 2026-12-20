@@ -227,7 +227,7 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         description=(
             "User documentation for this deployment, linked from the account menu's Help and "
-            "My Settings. Empty hides the link."
+            "My settings. Empty hides the link."
         ),
     ),
     Setting(

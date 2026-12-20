@@ -169,7 +169,7 @@ describe("a sandbox's setup", () => {
     const row = anchor(1) as HTMLElement;
     expect(within(row).getByText('Sandbox ready')).toBeVisible();
     expect(row).toHaveTextContent(/keeps going if you close this page/);
-    expect(row).toHaveTextContent(/Creating an isolated sandbox for this session/);
+    expect(row).toHaveTextContent(/Creating an isolated sandbox for this task/);
     expect(row).toHaveTextContent(/starts from an empty folder/);
   });
 

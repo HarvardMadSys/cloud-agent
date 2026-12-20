@@ -258,7 +258,7 @@ export function SkillsSection() {
           default_enabled: !skill.default_enabled,
         }),
       );
-      setNotice('Defaults updated for new chats.');
+      setNotice('Defaults updated for new tasks.');
     } catch (cause) {
       setMutationError(getErrorMessage(cause));
       void reload();
@@ -337,7 +337,7 @@ export function SkillsSection() {
             </span>
             <span
               className="mr-10 w-16 text-center sm:mr-11"
-              title="Automatically enable skills in new chats"
+              title="Automatically enable skills in new tasks"
             >
               Auto-use
             </span>

@@ -573,7 +573,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
   it('drops a day picked from the heatmap when the range changes, without a stale read', async () => {
     section();
     const day = await screen.findByRole('button', {
-      name: '2026-10-14: 412.8K input tokens over 12 requests, in 4 turns across 1 conversations, 1 compactions',
+      name: '2026-10-14: input tokens 412.8K · requests 12 · runs 4 · tasks 1 · compactions 1',
     });
     fireEvent.click(day);
     await waitFor(() =>
@@ -601,7 +601,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
     for (const [options] of thirty) expect(options.filters?.day).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show every day' })).not.toBeInTheDocument();
     const again = await screen.findByRole('button', {
-      name: '2026-10-14: 412.8K input tokens over 12 requests, in 4 turns across 1 conversations, 1 compactions',
+      name: '2026-10-14: input tokens 412.8K · requests 12 · runs 4 · tasks 1 · compactions 1',
     });
     expect(again).toHaveAttribute('aria-pressed', 'false');
   });
@@ -611,7 +611,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
     await screen.findByRole('link', { name: 'Long refactor' });
     const historyReads = vi.mocked(getOwnerTokens).mock.calls.length;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search conversations' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tasks' }), {
       target: { value: 'refactor' },
     });
     await act(async () => {
@@ -724,14 +724,14 @@ describe('UsageSettings through a change of language', () => {
     switchable();
     await screen.findByText('Fix login bug');
     await screen.findByText('glm-5.1');
-    expect(await screen.findByText('No conversation has turns in this range.')).toBeVisible();
+    expect(await screen.findByText('No task has runs in this range.')).toBeVisible();
     expect(readsSoFar()).toEqual([1, 1, 1, 1]);
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
 
     expect(readsSoFar()).toEqual([1, 1, 1, 1]);
     expect(screen.getByRole('heading', { name: '容器' })).toBeInTheDocument();
-    expect(screen.getByText('这个范围内没有会话。')).toBeVisible();
+    expect(screen.getByText('这个范围内没有任务。')).toBeVisible();
     expect(screen.getByText('glm-5.1')).toBeVisible();
   });
 

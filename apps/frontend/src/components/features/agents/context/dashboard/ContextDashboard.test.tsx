@@ -280,14 +280,23 @@ afterEach(() => {
 describe('ContextDashboard', () => {
   it('reads timing once, and shows its measured parts', async () => {
     show();
-    const timing = card('Timing Stats');
+    const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
+    // Each count in its own number: one unpaired call is "1 call", not "1 calls".
+    // The note on what active time measures follows in the same line.
+    expect(
+      within(timing).getByText(
+        '2 executions · 3 tool calls. 1 call had no result and no time. ' +
+          'Active time runs from each execution’s first recorded event to its last, so it is ' +
+          'shorter than the Trajectory’s Recorded execution, which counts from the start of each run to its end.',
+      ),
+    ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
   });
 
   it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
     show();
-    const timing = card('Timing Stats');
+    const timing = card('Timing stats');
     expect(
       await within(timing).findByText(/shorter than the Trajectory’s Recorded execution/),
     ).toBeInTheDocument();
@@ -312,7 +321,7 @@ describe('ContextDashboard', () => {
 
   it('switches the token basis between reported usage and estimated content', async () => {
     show();
-    const tokens = card('Token Stats');
+    const tokens = card('Token stats');
     // Reported first: the conversation's totals, as each turn's usage line reads them.
     expect(within(tokens).getByRole('button', { name: 'Reported' })).toHaveAttribute(
       'aria-pressed',
@@ -333,7 +342,7 @@ describe('ContextDashboard', () => {
 
   it('offers duration once a request joins a measured latency', async () => {
     show();
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     const duration = within(trend).getByRole('button', { name: 'Duration' });
     await vi.waitFor(() => expect(duration).toBeEnabled());
     fireEvent.click(duration);
@@ -342,7 +351,7 @@ describe('ContextDashboard', () => {
 
   it('marks items new since the compared request, by identity', async () => {
     show();
-    const browser = card('Context Browser');
+    const browser = card('Context browser');
     const row = await within(browser).findByRole('button', { name: /Tool results/ });
     await vi.waitFor(() => expect(row).toHaveTextContent('+1'));
     fireEvent.click(row);
@@ -358,8 +367,8 @@ describe('ContextDashboard', () => {
       (_job, eventId) => new Promise((resolve) => pending.set(eventId, resolve)),
     );
     show();
-    const browser = card('Context Browser');
-    fireEvent.keyDown(screen.getByRole('group', { name: /Context of 4 columns/ }), {
+    const browser = card('Context browser');
+    fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
@@ -374,7 +383,7 @@ describe('ContextDashboard', () => {
     show();
     const latest = card('Latest observed request');
     expect(within(latest).getByText('2.0%')).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole('group', { name: /Context of 4 columns/ }), {
+    fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
     const selected = card('Selected request');
@@ -386,18 +395,18 @@ describe('ContextDashboard', () => {
 
   it('keeps the selected request in a strip of the trend card, following the selection', async () => {
     show();
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 4 · turn 2 · 4k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 4 · run 2 · 4k')).toBeInTheDocument();
     expect(within(strip).getByText(/0 written · 0 uncached/)).toHaveAttribute(
       'title',
       expect.stringMatching(/billing, not more content/),
     );
     // The browser's own navigation moves the trend's strip too.
-    const browser = card('Context Browser');
+    const browser = card('Context browser');
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · turn 2 · 3k')).toBeInTheDocument();
-    expect(await within(browser).findByText('Request 3 · turn 2')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(await within(browser).findByText('Request 3 · run 2')).toBeInTheDocument();
     // No second full-width detail panel.
     expect(screen.getAllByRole('group', { name: 'Request details' })).toHaveLength(1);
   });
@@ -431,8 +440,8 @@ describe('ContextDashboard', () => {
         act(() => observers.forEach((fire) => fire()));
         const root = container.querySelector('[data-layout]')!;
         expect(root).toHaveAttribute('data-layout', layout);
-        const browser = card('Context Browser');
-        const trend = card('Context Trend');
+        const browser = card('Context browser');
+        const trend = card('Context trend');
         // Wide: the browser beside the window and trend; otherwise below them.
         if (layout === 'wide') {
           expect(browser.parentElement).not.toBe(root);
@@ -488,51 +497,60 @@ describe('ContextDashboard', () => {
         <Jump />
       </LocaleProvider>,
     );
-    const trend = card('Context Trend');
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    const trend = card('Context trend');
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     // Request 5 is turn 3's first request, not the turn's last (request 6).
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 3 · 2 requests/)).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · turn 3 · 5k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · run 3 · 5k')).toBeInTheDocument();
     // Arrow keys move turn columns, and select that turn's own last request.
-    fireEvent.keyDown(within(trend).getByRole('group', { name: /Context of 130 columns/ }), {
-      key: 'ArrowRight',
-    });
-    expect(within(trend).getByText(/Turn 4 · 2 requests/)).toBeInTheDocument();
-    expect(within(strip).getByText('Request 8 · turn 4 · 8k')).toBeInTheDocument();
+    fireEvent.keyDown(
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
+      {
+        key: 'ArrowRight',
+      },
+    );
+    expect(within(trend).getByText(/Run 4 · Requests 2/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 8 · run 4 · 8k')).toBeInTheDocument();
     // The browser shows the same exact request.
     expect(
-      await within(card('Context Browser')).findByText('Request 8 · turn 4'),
+      await within(card('Context browser')).findByText('Request 8 · run 4'),
     ).toBeInTheDocument();
   });
 
   it('aggregates by turn with DNA only per step, and navigates by request as the turnaround follows its turn', async () => {
     show();
-    const trend = card('Context Trend');
-    expect(within(trend).getByRole('group', { name: /Context of 4 columns/ })).toBeInTheDocument();
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
-    expect(within(trend).getByRole('group', { name: /Context of 2 columns/ })).toBeInTheDocument();
+    const trend = card('Context trend');
+    expect(
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 4\./ }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
+    expect(
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 2\./ }),
+    ).toBeInTheDocument();
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    const browser = card('Context Browser');
+    const browser = card('Context browser');
     // Turn 2's column stands for request 4 (its last); going back one request
     // keeps the chart on turn 2 but shows request 3 exactly.
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · turn 2 · 3k')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 2 · 2 requests/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 2 · Requests 2/)).toBeInTheDocument();
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 2 · turn 1 · 2k')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 1 · 2 requests/)).toBeInTheDocument();
+    expect(within(strip).getByText('Request 2 · run 1 · 2k')).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 1 · Requests 2/)).toBeInTheDocument();
     // Nothing to move along on an empty chart: no selection is made.
     cleanup();
     show({ data: { ...view(), requests: [], latest: null, peak: null } });
-    const empty = card('Context Trend');
-    expect(within(empty).getByRole('group', { name: /Context of 0 columns/ })).toBeInTheDocument();
+    const empty = card('Context trend');
+    expect(
+      within(empty).getByRole('group', { name: /Context chart\. Columns: 0\./ }),
+    ).toBeInTheDocument();
     expect(within(empty).getByRole('button', { name: 'Overview' })).toBeDisabled();
-    fireEvent.keyDown(within(empty).getByRole('group', { name: /Context of 0 columns/ }), {
+    fireEvent.keyDown(within(empty).getByRole('group', { name: /Context chart\. Columns: 0\./ }), {
       key: 'ArrowLeft',
     });
     expect(screen.queryByRole('group', { name: 'Request details' })).not.toBeInTheDocument();
@@ -549,7 +567,7 @@ describe('ContextDashboard', () => {
     );
     data.latest = { ...data.latest!, point: data.requests[129] };
     show({ data });
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     // The old miniature navigator and its buttons are gone before Overview is used.
     expect(within(trend).queryByRole('button', { name: 'Earlier' })).not.toBeInTheDocument();
     expect(within(trend).queryByRole('button', { name: 'Later' })).not.toBeInTheDocument();
@@ -571,7 +589,7 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
     // The whole conversation is drawn, but the request count is unchanged: no read.
     expect(
-      within(trend).getByRole('group', { name: /Context of 130 columns/ }),
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
     ).toBeInTheDocument();
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     expect(within(trend).getByRole('button', { name: 'Adaptive' })).toBeDisabled();
@@ -583,7 +601,7 @@ describe('ContextDashboard', () => {
 
   it('leaves DNA for Overview without reading more items, and keeps the range', async () => {
     show();
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     expect(getThreadContextDna).not.toHaveBeenCalled();
     fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
     await vi.waitFor(() =>
@@ -624,7 +642,7 @@ describe('ContextDashboard', () => {
         <Harness data={first} />
       </LocaleProvider>,
     );
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     rerender(
       <LocaleProvider>
@@ -658,7 +676,7 @@ describe('ContextDashboard', () => {
         <Harness data={first} />
       </LocaleProvider>,
     );
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     rerender(
@@ -667,7 +685,7 @@ describe('ContextDashboard', () => {
       </LocaleProvider>,
     );
     // No request was picked: the append only advanced the default latest one.
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 1–14 of 14')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     // The turns the original step range covered, not the appended turn 14.
@@ -676,7 +694,7 @@ describe('ContextDashboard', () => {
 
   it('leaves Overview when the conversation changes', () => {
     const { rerender } = show();
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByRole('button', { name: 'Overview' })).toHaveAttribute(
       'aria-pressed',
@@ -687,7 +705,7 @@ describe('ContextDashboard', () => {
         <Harness conversationKey="other" />
       </LocaleProvider>,
     );
-    expect(within(card('Context Trend')).getByRole('button', { name: 'Overview' })).toHaveAttribute(
+    expect(within(card('Context trend')).getByRole('button', { name: 'Overview' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
@@ -724,16 +742,16 @@ describe('ContextDashboard', () => {
         <Jump />
       </LocaleProvider>,
     );
-    const trend = card('Context Trend');
+    const trend = card('Context trend');
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
     // The whole conversation still shows; the saved range now contains request 3.
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText('Request 3 · turn 1 · 3k')).toBeInTheDocument();
+    expect(within(trend).getByText('Request 3 · run 1 · 3k')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 3 · turn 1'),
+      await within(card('Context browser')).findByText('Request 3 · run 1'),
     ).toBeInTheDocument();
   });
 

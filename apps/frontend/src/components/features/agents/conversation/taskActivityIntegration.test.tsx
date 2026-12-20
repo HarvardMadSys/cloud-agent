@@ -207,7 +207,7 @@ describe('task and delegation activity in the conversation', () => {
     expect(screen.getByText('Repair tests')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 marked completed')).toBeInTheDocument();
     expect(screen.getByText('Result received')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Task activity' })).toHaveAttribute(
+    expect(screen.getByRole('region', { name: 'To-do activity' })).toHaveAttribute(
       'data-block-key',
       'job:event:1',
     );

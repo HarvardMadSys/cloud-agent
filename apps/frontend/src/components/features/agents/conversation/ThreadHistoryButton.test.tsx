@@ -32,7 +32,7 @@ afterEach(() => {
 
 it('offers older history and says why it did not load, in English', () => {
   view(history({ error: { key: 'transcript.olderFailed' } }));
-  expect(screen.getByRole('button', { name: 'Load older conversation history' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Load older history' })).toBeEnabled();
   expect(screen.getByRole('alert')).toHaveTextContent('Could not load older history');
 });
 

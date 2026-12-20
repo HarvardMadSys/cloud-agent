@@ -237,10 +237,10 @@ describe('TurnFooter', () => {
     const badge = screen.getByRole('button', { name: 'Partial usage' });
 
     fireEvent.click(badge);
-    expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
+    expect(screen.getByText(/Usage is available for 40% of this run/)).toBeInTheDocument();
     fireEvent.click(badge);
 
-    expect(screen.queryByText(/Usage is available for 40% of this turn/)).toBeNull();
+    expect(screen.queryByText(/Usage is available for 40% of this run/)).toBeNull();
   });
 
   it('omits unavailable totals rather than showing zeros', () => {

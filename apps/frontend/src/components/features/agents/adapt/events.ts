@@ -50,10 +50,12 @@ function modelRetry(
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
 /**
- * The host's count of failed calls (`turn_stream.py`). Each call already
- * shows that it failed, and a turn often recovers from them.
+ * The host's count of failed calls (`turn_stream.py`): "1 tool call failed",
+ * "2 tool calls failed", or "N tool call(s) failed" in runs recorded before
+ * the host counted in real plurals. Each call already shows that it failed,
+ * and a run often recovers from them.
  */
-const TOOL_ERROR_COUNT = /^\d+ tool call\(s\) failed$/;
+const TOOL_ERROR_COUNT = /^\d+ tool call(?:s|\(s\))? failed$/;
 
 /** The event's time as a row's `at`, or nothing when it has none. */
 function recordedAt(event: AgentJobEventApi): { at?: string } {
@@ -310,7 +312,7 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   // A resident turn skipped the clone: the tree is the one this conversation
   // has been building. Saying "repository ready" either way told the owner
   // their thread had been rebuilt when it had not.
-  workspace_reused: 'Reusing this conversation\u2019s workspace',
+  workspace_reused: 'Reusing this task\u2019s workspace',
   // No repository: nothing was cloned, and the tree starts empty.
   workspace_created: 'Empty workspace ready',
   context_restored: 'Previous work restored',

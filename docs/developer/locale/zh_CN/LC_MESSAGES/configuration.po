@@ -3809,8 +3809,8 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "The deployment's user documentation, opened in a new tab from Help in the"
-" account menu and from the My Settings page. Empty hides the link."
-msgstr "本部署的用户文档，从账号菜单的 Help 和 My Settings 页面在新标签页中打开。留空则隐藏链接。"
+" account menu and from the My settings page. Empty hides the link."
+msgstr "本部署的用户文档，从账号菜单的 Help 和 My settings 页面在新标签页中打开。留空则隐藏链接。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_CONTACT_URL`"

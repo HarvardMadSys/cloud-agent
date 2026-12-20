@@ -190,7 +190,7 @@ describe('TaskComposer own-subscription mode', () => {
     // The section says where its sign-in happens, beside the choice.
     fireEvent.click(screen.getByLabelText('Model'));
     expect(screen.getByRole('group', { name: 'Your Claude plan' })).toHaveAccessibleDescription(
-      'Sign in from the chat’s Terminal tab once it starts.',
+      'Sign in from the task’s Terminal tab once it starts.',
     );
     fireEvent.click(screen.getByRole('option', { name: 'opus' }));
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('opus');

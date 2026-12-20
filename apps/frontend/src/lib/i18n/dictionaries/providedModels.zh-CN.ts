@@ -14,7 +14,7 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.featureOff':
     '此部署已关闭模型连接功能。这里的内容不会提供给任何人；重新开启之前，无法添加、验证或启用连接。',
   'adminModels.noRelayHosts':
-    '目前没有服务器可以运行本部署提供的模型。在有能连到模型中继的服务器加入之前，使用这些模型的对话轮次会一直等待。',
+    '目前没有服务器可以运行本部署提供的模型。在有能连到模型中继的服务器加入之前，使用这些模型的运行会一直等待。',
   'adminModels.add': '添加提供的连接',
   'adminModels.empty': '还没有提供的连接。',
   'adminModels.search.label': '提供的模型',
@@ -73,9 +73,9 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.card.keyRefused':
     '服务商自 {since} 起拒绝了已保存的 API key。在保存可用的 key 之前，此连接上的请求都会失败。',
   'adminModels.card.confirmDelete':
-    '删除 {name}？所有账号在它上面运行的 Agent 进程都会停止，使用它的会话需要选择其他模型。此操作不会在服务商处撤销密钥。',
+    '删除 {name}？所有账号在它上面运行的 Agent 进程都会停止，使用它的任务需要选择其他模型。此操作不会在服务商处撤销密钥。',
   'adminModels.card.confirmDisable':
-    '停用 {name}？所有账号在它上面运行的 Agent 进程都会停止，重新启用之前无法在它上面开始新的对话轮次。',
+    '停用 {name}？所有账号在它上面运行的 Agent 进程都会停止，重新启用之前无法在它上面开始新的运行。',
   'adminModels.error.listingFailed':
     '用这个 key 读不到服务商的模型列表。请检查 Base URL 和 key：服务商需要在 Base URL 下的 /models 列出模型。',
   'adminModels.error.listingEmpty': '服务商没有为这个 key 列出任何模型。',

@@ -133,7 +133,7 @@ describe('AgentsSidebar layout', () => {
     expect(
       archived.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'My Settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'My settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Documentation' })).not.toBeInTheDocument();
 
     const seam = screen.getByRole('separator', { name: 'Resize task list' });

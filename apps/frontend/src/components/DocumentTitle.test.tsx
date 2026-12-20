@@ -85,12 +85,12 @@ describe('useDocumentTitle', () => {
     render(inSite(<Titled title={{ key: 'settings.title' }} />));
 
     act(remountMetadataTitle);
-    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My settings · Example Agents'));
 
     act(() => {
       document.head.querySelector('title')!.textContent = 'Example Agents';
     });
-    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My settings · Example Agents'));
   });
 
   it('shows the innermost name, or the newest, and the other again once it goes', () => {

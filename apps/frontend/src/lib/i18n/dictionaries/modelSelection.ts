@@ -16,8 +16,8 @@ export const modelSelectionEn = {
   'picker.noResults': 'No matching options',
   'composer.model': 'Model',
   'composer.reasoning': 'Reasoning',
-  'composer.reasoningForTurn': 'Reasoning for this turn',
-  'composer.modelForTurn': 'Model for this turn',
+  'composer.reasoningForTurn': 'Reasoning for this run',
+  'composer.modelForTurn': 'Model for this run',
   'effort.auto': 'Auto',
   'effort.autoOnly': 'Auto only',
   'effort.unknown':

@@ -93,7 +93,7 @@ const LIVE_PATCH = [
   '',
 ].join('\n');
 
-const WORKSPACE_NOW = 'Shows the workspace as it is now; later turns may have changed it.';
+const WORKSPACE_NOW = 'Shows the workspace as it is now; later runs may have changed it.';
 
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
@@ -219,8 +219,8 @@ describe('the footer every turn ends with', () => {
     const earlier = footerOf('earlier-turn');
     const newest = footerOf('newest-turn');
     for (const [footer, turn] of [
-      [earlier, 'Turn 1'],
-      [newest, 'Turn 2'],
+      [earlier, 'Run 1'],
+      [newest, 'Run 2'],
     ] as const) {
       // Each turn's own footer, closing its own section.
       expect(screen.getByRole('region', { name: turn })).toContainElement(footer);
@@ -253,7 +253,7 @@ describe('the footer every turn ends with', () => {
     ).not.toBeInTheDocument();
 
     fireEvent.click(viewChanges);
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /^Git/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalled());
   });
@@ -352,7 +352,7 @@ describe('the footer every turn ends with', () => {
         })}
       />,
     );
-    const turn = screen.getByRole('region', { name: 'Turn 2' });
+    const turn = screen.getByRole('region', { name: 'Run 2' });
     const card = within(turn).getByText('Run stopped');
     const footer = footerOf('newest-turn');
     expect(within(footer).getByRole('button', { name: 'View changes' })).toBeInTheDocument();

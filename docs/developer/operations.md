@@ -460,7 +460,7 @@ with one empty commit, the same on every host
 (`77bbec2039abcd5c7663078db4f90f3c860a751a`), which becomes the job's base. A
 request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
-pull request. Everything else (archive, delete, Fork, Side Chat, goals, MCP,
+pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,
 retention, checkpoints, S3 archiving) works as for a repository chat, but no
 project memory is built. `temporary=true` on `GET /v1/agent/jobs`,
 `/conversations` and `/sessions` lists only these conversations and cannot be
@@ -724,7 +724,7 @@ It shows no disk usage and no cost.
 ## Usage
 
 The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
-usage footer (`/v1/agent/jobs/{id}/usage`), Token Stats in a conversation's
+usage footer (`/v1/agent/jobs/{id}/usage`), Token stats in a conversation's
 Context tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run detail all
 show the tokens each turn's agent reported about its own model calls
 (`source: "runtime_reported"`; the per-job read's `runtime.source` is
@@ -3220,7 +3220,7 @@ Every model request carries a system prompt and tool schemas ahead of the
 conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
-shows them as estimates in Token Stats and the Context Browser, and as not
+shows them as estimates in Token stats and the Context browser, and as not
 recorded until one of the conversation's turns is measured. A CLI or a sibling
 member can forge a record, so records are only shown to the owner and nothing
 acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
@@ -3248,7 +3248,7 @@ describes the boundary.
   each distinct prefix once per turn, up to 20, as a `lifecycle` event with
   `phase: "request_prefix"`. A conversation's own prefix is the first with tools
   in an attempt (a title or summary request offers none, and a subagent's comes
-  later): Token Stats shows the latest measured turn's, and the Context Browser
+  later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
 
 ### Signing in at a provider for a key
@@ -3497,13 +3497,13 @@ pays for as a subscription, and never share one owner's login with another.
 **How an owner signs in.** In New task, the Model menu lists the agent's
 plan models in a section of their own, under **Your Claude plan**, **Your
 ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
-plan**, which says that the owner signs in from the chat's **Terminal** tab
+plan**, which says that the owner signs in from the task's **Terminal** tab
 once it starts. Choosing one of them is what runs the agent on the plan. The
 Agent menu lists every agent, and marks each one only a plan runs (Grok Build,
 Muse Code and Antigravity) with *Runs only on your own … plan*: choosing it
 runs on that plan. While the agent runs on a plan, a badge beside the Model
 control names the plan, and a line under the controls says that the agent
-runs on the owner's plan, not on *name*, and signs in from the chat's
+runs on the owner's plan, not on *name*, and signs in from the task's
 **Terminal** tab. The badge's close button, **Use *name* instead**, goes back
 to the model connection, the agent and the model the composer showed before;
 choosing a connection's model in the Model menu does the same. *name* is the

@@ -77,6 +77,7 @@ import {
   storageCell,
 } from './capacity';
 import {
+  countOf,
   curveSource,
   curveSourceHosts,
   formatAge,
@@ -286,10 +287,11 @@ const UNMOVED_REASONS: Record<string, (host: string) => string> = {
     'because a checkpoint failed, so they cannot move. The others still move first.',
 };
 
-// What a moving removal still waits for. Sandboxes that cannot move hold it
-// until the administrator agrees to leave them, by removing again.
-function movingOutProgress(host: AgentRunnerHost): string {
-  const progress = `Moving out: ${host.sandboxes_left ?? 0} sandbox(es), ${host.slots_used} running turn(s) left`;
+// What a removal waits for. Unmovable sandboxes hold a moving one until it is removed again.
+function removalProgress(host: AgentRunnerHost): string {
+  const turns = `${countOf(host.slots_used, 'running turn', 'running turns')} left`;
+  if (!host.removal_moves_out) return turns;
+  const progress = `Moving out: ${countOf(host.sandboxes_left ?? 0, 'sandbox', 'sandboxes')}, ${turns}`;
   const unmovable = host.sandboxes_unmovable ?? 0;
   if (unmovable === 0) return progress;
   return host.removal_leaves_unmoved
@@ -654,14 +656,14 @@ function HostsView() {
         }
         return after.removal_moves_out
           ? `${host} stops taking new work, moves its sandboxes to other servers, and is removed once they have moved.`
-          : `${host} stops taking new work and is removed when its ${after.slots_used} running turn(s) finish.`;
+          : `${host} stops taking new work and is removed when its ${countOf(after.slots_used, 'running turn finishes', 'running turns finish')}.`;
       },
     );
 
   // The way out of waiting, with the consequence stated before the request.
   const handleRemoveNow = (host: string, slotsUsed: number, sandboxesLeft: number) => {
     const ok = window.confirm(
-      `${host} is still running ${slotsUsed} attempt(s) and holds ${sandboxesLeft} sandbox(es) ` +
+      `${host} is still running ${countOf(slotsUsed, 'attempt', 'attempts')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
         'not yet moved. Removing it now ends the attempts: their leases expire now, and the ' +
         'work is requeued once, or a chat whose turn may already have run is marked lost. ' +
         'Sandboxes not yet moved stay on it. Remove now?',
@@ -836,9 +838,7 @@ function HostsView() {
                           <StatusBadge host={host} />
                           {host.removal_pending && (
                             <span className="mt-1 block whitespace-nowrap text-[11px] text-gray-500 dark:text-gray-400">
-                              {host.removal_moves_out
-                                ? movingOutProgress(host)
-                                : `${host.slots_used} running turn(s) left`}
+                              {removalProgress(host)}
                             </span>
                           )}
                           {facts.stale && (

@@ -55,7 +55,7 @@ describe('ThreadStatsBar', () => {
   it('shows the conversation in one line that does not wrap beside the workspace', () => {
     render(<ThreadStatsBar />);
 
-    const region = screen.getByLabelText('Conversation totals');
+    const region = screen.getByLabelText('Task totals');
     const line = screen.getByText('3m 44s · 29 steps');
     expect(region).toContainElement(line);
     // One element, cut short rather than wrapped when the column narrows.
@@ -70,7 +70,7 @@ describe('ThreadStatsBar', () => {
     // layout itself at 320 x 568 and 1280 x 720.
     render(<ThreadStatsBar />);
 
-    const region = screen.getByLabelText('Conversation totals');
+    const region = screen.getByLabelText('Task totals');
     expect(region).toHaveClass('max-sm:hidden', 'flex');
   });
 

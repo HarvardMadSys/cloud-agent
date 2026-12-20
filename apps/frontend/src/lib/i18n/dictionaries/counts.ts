@@ -41,4 +41,19 @@ export const countsEn = {
   'archive.deleteSkipped': '{count} tasks preparing a fork are excluded.',
   'archive.andMoreOne': 'And 1 more task',
   'archive.andMore': 'And {count} more tasks',
+  'dashboard.timing.executionsOne': '1 execution',
+  'dashboard.timing.executions': '{count} executions',
+  'dashboard.timing.toolCallsOne': '1 tool call',
+  'dashboard.timing.toolCalls': '{count} tool calls',
+  // The plural, `dashboard.timing.unpaired`, stays in contextDashboard.ts.
+  'dashboard.timing.unpairedOne': '1 call had no result and no time.',
+  // The plurals of these stay in accountAdmin.ts.
+  'adminAccounts.erase.archivesOne':
+    '1 sandbox archive remains in object storage under its retention policy.',
+  'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',
+  'adminAccounts.erase.environmentsOne': '1 team environment it made stays with its team.',
+  // The plurals of these stay in their own dictionaries.
+  'goal.roundsRunOne': '1 round run',
+  'files.filesCountOne': '1 file',
+  'attach.mcpToolsOne': '1 tool',
 } as const;

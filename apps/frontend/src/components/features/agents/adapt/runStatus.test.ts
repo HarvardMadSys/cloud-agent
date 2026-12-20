@@ -162,6 +162,15 @@ describe('diagnostics', () => {
       diagnostic: true,
       sourceEventId: 7,
     });
+    // The host now counts in real plurals; both forms are the same diagnostic.
+    for (const detail of ['1 tool call failed', '3 tool calls failed']) {
+      expect(toDisplayEvent(event(9, 'error', { detail, first: 'exit 1' }))).toEqual({
+        kind: 'lifecycle',
+        text: detail,
+        diagnostic: true,
+        sourceEventId: 9,
+      });
+    }
     expect(
       toDisplayEvent(event(8, 'lifecycle', { phase: 'shared_tool_errors_observed', count: 1 })),
     ).toEqual({

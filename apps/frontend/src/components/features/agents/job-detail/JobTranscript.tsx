@@ -313,7 +313,7 @@ export function JobTranscript({
           />
         );
       })}
-      <section aria-label={`Turn ${currentTurn.displayNo}`} data-turn-key={currentTurn.key}>
+      <section aria-label={`Run ${currentTurn.displayNo}`} data-turn-key={currentTurn.key}>
         {threadMessages.map((message) => {
           // Only a prompt starts a turn a rewind could replace.
           const rewindAnchor =

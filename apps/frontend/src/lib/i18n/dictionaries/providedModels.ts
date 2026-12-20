@@ -19,7 +19,7 @@ export const providedModelsEn = {
   'adminModels.featureOff':
     'Model connections are switched off on this deployment. Nothing here is offered to anyone, and a connection cannot be added, verified or enabled until they are switched on.',
   'adminModels.noRelayHosts':
-    'No server can run provided models yet. A turn on one waits until a server that reaches the model relay is enrolled.',
+    'No server can run provided models yet. A run on one waits until a server that reaches the model relay is enrolled.',
   'adminModels.add': 'Add a provided connection',
   'adminModels.empty': 'No provided connections yet.',
   'adminModels.search.label': 'Provided models',
@@ -82,9 +82,9 @@ export const providedModelsEn = {
   'adminModels.card.keyRefused':
     'The provider has refused the stored API key since {since}. Requests on this connection fail until a working key is saved.',
   'adminModels.card.confirmDelete':
-    'Delete {name}? Agent processes running on it stop for every account, and chats that used it will need another model. This does not revoke the key at the provider.',
+    'Delete {name}? Agent processes running on it stop for every account, and tasks that used it will need another model. This does not revoke the key at the provider.',
   'adminModels.card.confirmDisable':
-    'Disable {name}? Agent processes running on it stop for every account, and no turn can start on it until it is enabled again.',
+    'Disable {name}? Agent processes running on it stop for every account, and no run can start on it until it is enabled again.',
   'adminModels.error.listingFailed':
     'The provider’s model list could not be read with this key. Check the Base URL and the key: the provider must list its models at the Base URL’s /models.',
   'adminModels.error.listingEmpty': 'The provider lists no model for this key.',

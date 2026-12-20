@@ -25,11 +25,11 @@ export const modelSourcesEn = {
   'modelSource.unavailableHint':
     '{label} cannot run with {runtime}, or its connection no longer offers it. Choose a model to continue.',
   'modelSource.inheritedUnavailable':
-    'This chat runs on {label}, which is unavailable. Choose a model for this turn.',
+    'This task runs on {label}, which is unavailable. Choose a model for this run.',
   'modelSource.usageProvided':
     'Ran on a model this deployment provides, on the deployment’s own key.',
   'modelSource.steerQueued':
-    'A different model is selected, so this message runs as the next turn instead of joining the running one.',
+    'A different model is selected, so this message starts the next run instead of joining the run in progress.',
   'modelSource.sendNowMismatch':
-    'This message uses a different model or source than the running turn, so it runs as its own next turn.',
+    'This message uses a different model or source than the run in progress, so it starts its own next run.',
 } as const;

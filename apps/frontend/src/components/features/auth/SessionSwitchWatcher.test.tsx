@@ -36,7 +36,7 @@ import { SessionSwitchWatcher } from './SessionSwitchWatcher';
 
 const access: AgentAccessApi = { allowed: true, permissions: ['agent.use'] };
 const SWITCHED =
-  'Agents switched to another account in a different tab, so this tab went back to the start.';
+  'You switched to another account in a different tab, so this tab went back to the start.';
 
 function sessionAnswers(id: string) {
   vi.mocked(getSessionUser).mockImplementation(

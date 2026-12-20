@@ -140,7 +140,7 @@ describe('TerminalWorkspace sign-in', () => {
     );
     expect(await screen.findByRole('button', { name: 'Sign in to ChatGPT' })).toBeInTheDocument();
     expect(
-      screen.getByText(/keeps the sign-in, encrypted, for your other chats/),
+      screen.getByText(/keeps the sign-in, encrypted, for your other tasks/),
     ).toBeInTheDocument();
     expect(screen.getByText(/forget it under Settings → Models/)).toBeInTheDocument();
     expect(screen.queryByText(/this service never receives it/)).not.toBeInTheDocument();

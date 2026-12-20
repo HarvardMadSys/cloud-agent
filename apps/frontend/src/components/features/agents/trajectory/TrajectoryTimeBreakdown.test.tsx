@@ -134,7 +134,7 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(value('Recorded execution')).toBe('2m');
     expect(value('Using tools')).toBe('30s');
     expect(value('Other work')).toBe('1m 30s');
-    expect(screen.getByText('By turn and attempt (2)')).toBeInTheDocument();
+    expect(screen.getByText('By run and attempt (2)')).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3);
   });
 

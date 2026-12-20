@@ -56,7 +56,6 @@ import {
   parseAttemptId,
   partialReasons,
   producerLabel,
-  runLabel,
   sampleResult,
   selectionFromQuery,
   selectionQuery,
@@ -66,6 +65,7 @@ import {
   type MeasurementSelection,
   type TimelineRow,
 } from './present';
+import { runLabel } from './runLabel';
 
 //: The catalogue is a bounded page, not the whole history.
 const RUN_LIMIT = 50;

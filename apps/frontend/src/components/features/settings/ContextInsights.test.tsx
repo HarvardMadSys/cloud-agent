@@ -151,7 +151,7 @@ describe('ContextInsights', () => {
     );
 
     // An unrecorded cache hit and window stay a dash or a label, never zero.
-    const untitled = (await screen.findByRole('link', { name: 'Untitled chat' })).closest('li')!;
+    const untitled = (await screen.findByRole('link', { name: 'Untitled task' })).closest('li')!;
     expect(within(untitled).getByText('Window not reported')).toBeInTheDocument();
     expect(within(untitled).getAllByText('—')).toHaveLength(1);
     expect(within(untitled).queryByText('$0')).not.toBeInTheDocument();
@@ -161,9 +161,7 @@ describe('ContextInsights', () => {
     expect(await screen.findByText('2 with request sizes recorded')).toBeInTheDocument();
     expect(screen.getByText('+7 by subagents')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        '4 turns in deleted conversations count in the usage above but are not listed.',
-      ),
+      screen.getByText('Runs in deleted tasks, counted in the usage above but not listed: 4.'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -220,7 +218,7 @@ describe('ContextInsights', () => {
     const arm = vi.spyOn(window, 'setTimeout');
     show();
     expect(
-      await screen.findByText(/Still reading 120 runs; numbers and order can change/),
+      await screen.findByText(/Attempts still to read: 120\. Numbers and order can change/),
     ).toBeInTheDocument();
     // The retry is armed by an effect that runs after the page is shown, not
     // with it; advancing the clock before then would skip the retry.
@@ -229,7 +227,9 @@ describe('ContextInsights', () => {
       vi.advanceTimersByTime(PROFILING_RETRY_MS);
     });
     await waitFor(() => expect(getContextInsights).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText(/Still reading/)).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText(/Attempts still to read/)).not.toBeInTheDocument(),
+    );
   });
 
   it('reads another ranking and continues a list from its cursor', async () => {

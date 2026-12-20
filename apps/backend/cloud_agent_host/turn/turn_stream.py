@@ -388,7 +388,9 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
         elif status != "completed" and exit_code == 0:
             exit_code = 1
         if tool_errors:
-            summary = {"detail": f"{len(tool_errors)} tool call(s) failed", "first": tool_errors[0]}
+            failed = len(tool_errors)
+            detail = f"{failed} tool call failed" if failed == 1 else f"{failed} tool calls failed"
+            summary = {"detail": detail, "first": tool_errors[0]}
             control.append_event(NormalizedEvent("error", summary))
         return outcome(exit_code)
     finally:

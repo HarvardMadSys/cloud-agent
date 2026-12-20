@@ -55,12 +55,12 @@ describe('commands a turn left in the background', () => {
     expect(within(region).getByText(LOOP)).toHaveAttribute('title', LOOP);
     expect(within(region).getByText(`Output: ${PATH}`)).toBeInTheDocument();
     expect(region).toHaveTextContent(
-      'This turn recorded no end for it, so it may still be running.',
+      'This run recorded no end for it, so it may still be running.',
     );
     expect(region).toHaveTextContent('Only the agent can read its output file');
     // Never that it runs: the platform does not watch the process.
     expect(region).not.toHaveTextContent(/is running|still runs/);
-    fireEvent.click(within(region).getByRole('button', { name: 'Open Terminal' }));
+    fireEvent.click(within(region).getByRole('button', { name: 'Open terminal' }));
     expect(onOpenTerminal).toHaveBeenCalledOnce();
   });
 
@@ -94,7 +94,7 @@ describe('commands a turn left in the background', () => {
     expect(within(region).getByText('4 commands started in the background')).toBeInTheDocument();
     expect(within(region).getAllByRole('listitem')).toHaveLength(3);
     expect(within(region).getByText('1 more')).toBeInTheDocument();
-    expect(region).toHaveTextContent('This turn recorded no end for them');
+    expect(region).toHaveTextContent('This run recorded no end for them');
     // No output file was named, so there is none to ask about.
     expect(region).not.toHaveTextContent('output file');
   });

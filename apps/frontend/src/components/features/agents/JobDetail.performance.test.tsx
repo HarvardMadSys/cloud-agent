@@ -323,7 +323,7 @@ afterEach(() => cleanup());
 describe('job page rendering work', () => {
   it('draws neither the transcript, the workspace, nor any link again while the owner types', async () => {
     render(<JobDetail job={conversation()} userId={OWNER} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     await retainWorkspace();
 
     resetCounts();
@@ -345,7 +345,7 @@ describe('job page rendering work', () => {
 
   it('leaves the retained workspace and the settled turns undrawn while the current turn streams', async () => {
     const view = render(<JobDetail job={conversation()} userId={OWNER} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     await retainWorkspace();
 
     resetCounts();
@@ -367,7 +367,7 @@ describe('job page rendering work', () => {
     // The stored record of the current turn's own command.
     let stored = [storedCall(101)];
     const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
 
     resetCounts();
     let streamed: AgentEvent[] = [];
@@ -384,7 +384,7 @@ describe('job page rendering work', () => {
     );
     // Inspecting reads the trajectory as it is now, through the same rows.
     fireEvent.click(
-      within(screen.getByRole('region', { name: 'Turn 5' })).getByRole('button', {
+      within(screen.getByRole('region', { name: 'Run 5' })).getByRole('button', {
         name: 'Inspect Bash: npm test -- current',
       }),
     );
@@ -398,7 +398,7 @@ describe('job page rendering work', () => {
     view.rerender(<JobDetail job={conversation([command('streamed', 200)])} userId={OWNER} />);
 
     fireEvent.click(
-      within(screen.getByRole('region', { name: 'Turn 2' })).getByRole('button', {
+      within(screen.getByRole('region', { name: 'Run 2' })).getByRole('button', {
         name: 'Switch to subagent: Review past-1',
       }),
     );
@@ -407,7 +407,7 @@ describe('job page rendering work', () => {
 
   it('opens a file named in a settled turn with the workspace as it is now', async () => {
     render(<JobDetail job={conversation()} userId={OWNER} />);
-    const turn = within(screen.getByRole('region', { name: 'Turn 1' }));
+    const turn = within(screen.getByRole('region', { name: 'Run 1' }));
 
     fireEvent.click(turn.getByRole('button', { name: 'app.ts' }));
     const files = await screen.findByLabelText('Workspace files');
@@ -443,8 +443,8 @@ describe('job page rendering work', () => {
 
   it('lets the browser skip only stored turns that were laid out before', async () => {
     const view = render(<JobDetail job={conversation()} userId={OWNER} />);
-    await screen.findByLabelText('Model for this turn');
-    const turn = (no: number) => screen.getByRole('region', { name: `Turn ${no}` });
+    await screen.findByLabelText('Model for this run');
+    const turn = (no: number) => screen.getByRole('region', { name: `Run ${no}` });
     const skippable = (no: number) => turn(no).classList.contains('[content-visibility:auto]');
 
     // Every stored turn remembers its size whenever it is laid out. The newest
@@ -458,7 +458,7 @@ describe('job page rendering work', () => {
     // the size it remembered, and the turn that just finished is laid out.
     const newest = turn(4);
     view.rerender(<JobDetail job={followedUp()} userId={OWNER} />);
-    await screen.findByRole('region', { name: 'Turn 6' });
+    await screen.findByRole('region', { name: 'Run 6' });
 
     expect(turn(4)).toBe(newest);
     expect([1, 2, 3, 4, 5, 6].map(skippable)).toEqual([true, true, true, true, false, false]);

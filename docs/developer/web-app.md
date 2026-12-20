@@ -27,7 +27,7 @@ and screen readers read the state as the row link's description
 (`ConversationStatusIcon.tsx`).
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
-**Fold the task list when a run starts** (**My Settings → Task list**, off by
+**Fold the task list when a run starts** (**My settings → Task list**, off by
 default, kept per account in the browser) has it fold away as a run's sandbox
 starts, so the run has the page's width. It folds once for each attempt,
 between the attempt's `started` lifecycle phase and the agent's first output,
@@ -191,7 +191,7 @@ conversation, and a reload opens the newest turn with the footer's counts and
 The rail sits in the Chat column's right gutter when the conversation has at
 least two visible turns, the column is at least 720px wide, the reading area
 at least 200px high, and the pointer is fine. Trajectory and Context have
-none, and the rail hides while a subagent's conversation or the **Tasks and
+none, and the rail hides while a subagent's conversation or the **To-dos and
 subagents** window is open. The current mark shows the turn being read, not
 the running one; it is the longest and has the most contrast. Mark length
 shows interaction state only, never message length, duration or tokens. Marks
@@ -199,8 +199,8 @@ stay 24px apart; when they do not fit, the rail scrolls on its own and fades
 at each end that has more marks.
 
 Each mark is one turn, however many attempts, messages and tool calls it
-holds. The rail lists the turns the page has loaded, and **Load older
-conversation history** adds earlier turns.
+holds. The rail lists the turns the page has loaded, and **Load older history**
+adds earlier turns.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without
@@ -250,7 +250,7 @@ The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
 `useConversationScroll` makes every write to the transcript's scroll position,
 and pauses while another view takes the transcript's place; the rail and
-**Back to bottom** only ask it to move, and a **Side Chat** tab uses it too.
+**Back to bottom** only ask it to move, and a **Side chat** tab uses it too.
 It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
 id and the row's durable message or stored event, so a new kind of row needs a
 `data-block-key` to serve as an anchor. `useJobConversation` derives the
@@ -279,19 +279,19 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   page's Stop applies.
 - Diagnostics show only in the **Detailed** view: a Claude Code
   `[ede_diagnostic]` reason in an error result, the host's count of a turn's
-  failed tool calls ("1 tool call(s) failed") and the
+  failed tool calls ("1 tool call failed") and the
   `shared_tool_errors_observed` milestone. A failed call stays visible on its
   own chip. When an error result also has other reasons, Chat shows those.
 - While the selected attempt runs, the line that says what the agent is doing
   (**Thinking…**, **Running tool call**, **Receiving LLM response**) is the
   last line of the Chat transcript. Trajectory and Context show it above the
-  composer, and Side Chat after its turns. It hides while a retry row is the
+  composer, and Side chat after its turns. It hides while a retry row is the
   last row, since that row says what is happening.
 
-### Tasks and subagents
+### To-dos and subagents
 
-The **Tasks and subagents** window shows the selected turn and attempt's
-latest task list and delegated agents, when either has recorded data. A
+The **To-dos and subagents** window shows the selected turn and attempt's
+latest to-do list and delegated agents, when either has recorded data. A
 subagent's reply, under **Returned to the main agent**, comes from:
 
 - Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
@@ -353,7 +353,7 @@ duration, number of calls, type and model, the instructions it was given, and
 its own transcript: reasoning, messages and calls. Each box scrolls on its own
 and follows its newest record while the reader is at its end. While the pane
 shows, Chat leaves the subagents' own calls to it, keeping the calls that
-started them, and the **Tasks and subagents** window shows only the task list.
+started them, and the **To-dos and subagents** window shows only the to-do list.
 A box's arrow opens the subagent's conversation in Chat, and the box shows
 **Current** while it is open.
 
@@ -361,7 +361,7 @@ The workspace and the inspector take the right-hand region while they are
 open, and opening the pane closes them. Closing the pane lasts while the
 conversation stays open; the next conversation, or a reload, opens it again.
 Its width is resizable and kept in the browser (`agents.subagents.width`). On a
-narrower screen the **Tasks and subagents** window lists the subagents instead
+narrower screen the **To-dos and subagents** window lists the subagents instead
 (`SubagentPane.tsx`, `JobSubagentPane.tsx`).
 
 ### The turn footer
@@ -435,11 +435,11 @@ things say which they are:
 | Number | Shown in | Source |
 |---|---|---|
 | Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
-| Active time | Timing Stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
+| Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
-| Reported tokens, cache hit, output speed | Token Stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
-| Estimated tokens | Token Stats in Context, **Estimated**, and the Context Browser | Stored text priced from its characters, always written with `≈`. |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
+| Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
@@ -460,7 +460,7 @@ and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/contex
 
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
-output goes to when the runtime named one, and **Open Terminal**, which opens
+output goes to when the runtime named one, and **Open terminal**, which opens
 the chat's Terminal tab. The note says a command started and may still be
 running, never that it runs, because the platform does not watch the process.
 
@@ -711,10 +711,10 @@ identifier or request text is embedded, and no image service or model is
 used.
 
 New task shows the avatar at 56px beside its heading. **How your avatar is
-generated**, under **My Settings → Profile**, explains the companion, its
+generated**, under **My settings → Profile**, explains the companion, its
 habitat and the work-area badges (`AvatarGuide.tsx`).
 
-An owner uploads or removes the photo, with their names, under **My Settings →
+An owner uploads or removes the photo, with their names, under **My settings →
 Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
 a picture the server will not keep, such as one that is not a PNG, JPEG or
 WebP image of up to 2 MB). Any other field it refuses, such as a name with a
@@ -749,7 +749,7 @@ files** in place of the tree and preview.
 
 ## Smaller features
 
-- **Notifications** (**My Settings → Notifications**): browser notifications
+- **Notifications** (**My settings → Notifications**): browser notifications
   for agent questions and finished turns, per account, while the app is open.
 - **Plugins** (**+ → Plugins**, before a chat's first task, up to eight):
   Claude Code and Codex take `name@marketplace` from a GitHub repository or

@@ -87,7 +87,7 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   ).toEqual(['聊天', '轨迹', '上下文']);
   expect(screen.getByRole('button', { name: '停止' })).toHaveAttribute('title', '停止运行（Esc）');
   expect(screen.getByRole('button', { name: '打开工作区' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '显示任务和子 Agent' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '显示待办和子 Agent' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '显示子 Agent（2）' })).toHaveAttribute(
     'aria-expanded',
     'false',

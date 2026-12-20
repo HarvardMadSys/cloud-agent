@@ -166,12 +166,12 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
   expect(mode).not.toHaveTextContent('Now');
 
   // What the platform added at claim is no trajectory step: it opens the turn.
-  fireEvent.click(within(injection).getByRole('button', { name: 'Open turn' }));
+  fireEvent.click(within(injection).getByRole('button', { name: 'Open run' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
   fireEvent.click(within(mode).getByRole('button', { name: 'Open step' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 23 });
   // A turn-level change has no stored event: it opens the turn.
-  fireEvent.click(within(modelSwitch).getByRole('button', { name: 'Open turn' }));
+  fireEvent.click(within(modelSwitch).getByRole('button', { name: 'Open run' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: null });
 });
 
@@ -341,7 +341,7 @@ describe('compactions in the events', () => {
     fireEvent.click(within(manual).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 16 });
     // No stored event recorded for it: its turn opens.
-    fireEvent.click(within(unknown).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(unknown).getByRole('button', { name: 'Open run' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
   });
 

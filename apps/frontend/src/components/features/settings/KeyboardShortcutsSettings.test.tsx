@@ -86,7 +86,7 @@ describe('keyboard shortcut settings', () => {
     renderSettings();
     const input = record();
     fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Already used by “Search chats”');
+    expect(screen.getByRole('alert')).toHaveTextContent('Already used by “Search tasks”');
     fireEvent.keyDown(input, { key: 'w', ctrlKey: true });
     expect(screen.getByRole('alert')).toHaveTextContent('reserved');
     fireEvent.keyDown(input, { key: 'g' });
@@ -155,15 +155,15 @@ describe('keyboard shortcut settings', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     renderSettings();
     expect(screen.getByRole('region', { name: '键盘快捷键' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '修改“搜索聊天”的快捷键' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改“搜索任务”的快捷键' })).toBeInTheDocument();
     expect(screen.getByText('Shift + Enter')).toBeInTheDocument();
-    expect(screen.getByText('聊天内置快捷键')).toBeInTheDocument();
+    expect(screen.getByText('内置快捷键')).toBeInTheDocument();
   });
 
   it('disables editing without an account', () => {
     auth.userId = undefined;
     renderSettings();
-    expect(screen.getByRole('button', { name: 'Change shortcut for Search chats' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change shortcut for Search tasks' })).toBeDisabled();
   });
 });
 

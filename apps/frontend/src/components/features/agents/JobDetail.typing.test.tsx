@@ -168,7 +168,7 @@ describe('typing a follow-up while the turn streams', () => {
       </Profiler>
     );
     const view = render(page(0));
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a follow-up' });
 
     const drawsPerKeystroke: number[] = [];
@@ -186,7 +186,7 @@ describe('typing a follow-up while the turn streams', () => {
 
   it('keeps a keystroke in the box when React does not draw it', async () => {
     const view = render(<JobDetail job={running(0)} userId={OWNER} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a follow-up' });
     view.rerender(<JobDetail job={running(1)} userId={OWNER} />);
 

@@ -7,6 +7,7 @@ import { removeComputeServer, type ComputeAllocation } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { buttonClass, dangerClass, ErrorNotice } from './compute-ui';
+import { countOf } from './format';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
 // in its activity, or a resource to release first.
@@ -76,7 +77,7 @@ export default function RemoveComputeServer({
     } catch (error) {
       if (removedHosts > 0) onPartialRemoval();
       setError(
-        `${removedHosts > 0 ? `${removedHosts} Host record(s) removed. Remaining records: ` : ''}${getErrorMessage(error)}`,
+        `${removedHosts > 0 ? `${countOf(removedHosts, 'host record', 'host records')} removed. Remaining records: ` : ''}${getErrorMessage(error)}`,
       );
       const code = error instanceof APIError ? error.code : null;
       setRefusal(code);
