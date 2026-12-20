@@ -14,7 +14,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './Select';
+import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './menuParts';
 import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL } from './menuStyles';

@@ -23,13 +23,11 @@ import { useTopLayerEscape } from './useTopLayerEscape';
 import {
   MENU_EMPTY,
   MENU_HEADING,
-  MENU_POSITIONED,
   MENU_SCROLL,
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
-  MENU_SURFACE,
-  menuOptionClass,
 } from './menuStyles';
+import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './menuParts';
 import {
   flatten,
   menuView,
@@ -84,28 +82,6 @@ function Chevron({ open }: { open: boolean }) {
       <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
     </svg>
   );
-}
-
-export function Check() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-4 w-4 shrink-0"
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
-    </svg>
-  );
-}
-
-/** The panel of a portalled menu, positioned by the shared anchored popover. */
-export const POPUP_CLASS = `${MENU_SURFACE} ${MENU_POSITIONED} w-max`;
-
-export function optionClass(selected: boolean, active: boolean, disabled: boolean) {
-  return menuOptionClass(selected, active, disabled);
 }
 
 /** The trigger's content: the chosen label, sized like a native select to its longest option. */
@@ -360,20 +336,6 @@ function useMenuBehaviour(
       document.removeEventListener('focusin', onFocusIn);
     };
   }, [visible, popup, trigger]);
-}
-
-/** The accessible name of a menu: its control's own label. */
-export function menuName(
-  node: HTMLButtonElement | HTMLInputElement,
-  ariaLabel?: string,
-): string | undefined {
-  const labels = [...(node.labels ?? [])].map((label) => label.textContent?.trim() ?? '');
-  return ariaLabel ?? (labels.join(' ') || undefined);
-}
-
-export function assignRef<E>(ref: ForwardedRef<E>, node: E | null) {
-  if (typeof ref === 'function') ref(node);
-  else if (ref) ref.current = node;
 }
 
 /**
