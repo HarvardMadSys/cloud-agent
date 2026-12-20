@@ -257,7 +257,7 @@ describe('workspace navigation and copying', () => {
     expect(screen.getByText('Keep this preview')).toBeVisible();
   });
 
-  it('keeps focused-folder navigation associated with the Files tab', async () => {
+  it('keeps focused-folder navigation associated with the All files tab', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
       path,
       kind: 'directory',
@@ -268,7 +268,7 @@ describe('workspace navigation and copying', () => {
     render(<WorkspaceFiles job={{ ...JOB, diffFiles: ['changed.txt'] }} active />);
     openPath('src');
     await screen.findByRole('button', { name: 'src/notes.txt' });
-    const files = screen.getByRole('tab', { name: 'Files' });
+    const files = screen.getByRole('tab', { name: 'All files' });
     expect(screen.getByRole('tabpanel')).toHaveAttribute('id', files.getAttribute('aria-controls'));
 
     fireEvent.click(screen.getByRole('tab', { name: /Changes/ }));
@@ -299,7 +299,7 @@ describe('workspace navigation and copying', () => {
     input.focus();
     openPath('src');
     await screen.findByRole('button', { name: 'src/notes.txt' });
-    expect(screen.getByRole('tab', { name: 'Files' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'All files' })).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Workspace root' })).toBeVisible();
 
     openPath('src/notes.txt');
@@ -527,7 +527,8 @@ describe('workspace navigation and copying', () => {
     render(<WorkspaceFiles job={JOB} active />);
 
     expect(await screen.findByText('Some entries in this folder are not listed.')).toBeVisible();
-    expect(screen.queryByText('Empty')).not.toBeInTheDocument();
+    expect(screen.queryByText('This folder is empty.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No files yet')).not.toBeInTheDocument();
   });
 
   it.each(['', Array.from({ length: 4002 }, (_, index) => `line ${index + 1}`).join('\n')])(
@@ -589,7 +590,7 @@ describe('workspace navigation and copying', () => {
       within(list)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['文件', '更改']);
+    ).toEqual(['全部文件', '更改']);
     expect(within(pane).getByRole('button', { name: '刷新文件' })).toBeInTheDocument();
     expect(within(pane).getByRole('button', { name: '隐藏文件树' })).toBeInTheDocument();
     // The server's own words stay as it sent them.

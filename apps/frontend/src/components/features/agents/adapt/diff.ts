@@ -22,7 +22,7 @@ const GIT_PATH_ESCAPES: Readonly<Record<string, number>> = {
 };
 
 /** The name a quoted Git path spells, or null when its bytes are not UTF-8. */
-function unquoteGitPath(quoted: string): string | null {
+export function unquoteGitPath(quoted: string): string | null {
   const encoder = new TextEncoder();
   const bytes: number[] = [];
   for (const [, escape, text] of quoted.matchAll(/\\([0-3][0-7]{2}|.)|([^\\]+)/g)) {

@@ -89,6 +89,29 @@ it('always offers the environment entry without a feature flag, and no Context t
   expect(screen.getAllByRole('tab')).toHaveLength(4);
 });
 
+it('gives each fixed view an icon for a narrow bar, keeping its label as its name and tooltip', () => {
+  render(<WorkspaceTabs />);
+  const views = within(screen.getByRole('tablist', { name: 'Workspace views' }));
+  for (const name of ['Terminal', 'Files', 'Environment']) {
+    const tab = views.getByRole('tab', { name });
+    expect(tab).toHaveAttribute('title', name);
+    // The bar's container query hides the icon or the words, never the name.
+    expect(tab.querySelector('svg.agent-workspace-tab-icon')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    expect(tab.querySelector('.agent-workspace-tab-label')).toHaveTextContent(name);
+  }
+  // Git's count of changed files is drawn beside the icon, outside the tooltip.
+  const git = views.getByRole('tab', { name: /^Git/ });
+  expect(git).toHaveAttribute('title', 'Git');
+  expect(git.querySelector('.agent-workspace-tab-label')).toHaveTextContent(/^Git$/);
+  expect(git).toHaveTextContent('3');
+  expect(document.querySelector('.agent-workspace-tabs')).toContainElement(
+    views.getByRole('tab', { name: 'Files' }),
+  );
+});
+
 function Bar(props: { fullScreen?: boolean; onToggleFullScreen?: () => void }) {
   return (
     <WorkspaceTabBar

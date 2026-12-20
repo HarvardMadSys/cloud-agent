@@ -534,6 +534,46 @@
   }
 }
 
+/* The workspace's tab bar. Its fixed views (Git, Terminal, Files, Environment)
+   need about 29rem for their words beside the bar's buttons; a narrower pane
+   shows their icons instead, each still named by its label for screen readers
+   and in a tooltip, so no view is cut off at the bar's edge. */
+.agent-workspace-tabs {
+  container: workspace-tabs / inline-size;
+}
+.agent-workspace-tab {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+.agent-workspace-tab-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+@container workspace-tabs (min-width: 32rem) {
+  .agent-workspace-tab {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+  .agent-workspace-tab-icon {
+    display: none;
+  }
+  .agent-workspace-tab-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+}
+
 /* The home page's small swaps: a card replaced by another fades in. */
 @keyframes landing-fade {
   from {

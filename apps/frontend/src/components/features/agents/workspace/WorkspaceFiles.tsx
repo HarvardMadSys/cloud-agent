@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { useT } from '@/components/providers';
 import type { AgentJobFileEntryApi } from '@/lib/api/agents';
+import type { TranslationKey } from '@/lib/i18n/translate';
 
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from '../useAgentJobs';
@@ -16,6 +17,9 @@ import {
   type MarkdownView,
 } from './WorkspaceFileView';
 import { deletedWorkspacePaths } from './workspaceGitMetadata';
+import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
+import { FileTreeToggle } from './FileTreeToggle';
+import { useSettledCount } from './useSettledCount';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -277,7 +281,7 @@ function TreeLevel({
     return (
       incomplete ?? (
         <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
-          {t('workspaceFiles.empty')}
+          {t('workspaceFiles.emptyFolder')}
         </p>
       )
     );
@@ -388,30 +392,14 @@ function ChangedList({
   );
 }
 
-/** How long a run of diff additions must go quiet before the tree reloads. */
-const DIFF_SETTLE_MS = 1500;
-
-/**
- * The diff count, but only once it stops moving.
- *
- * The agent adds files to the diff one at a time, and this count is part of
- * the workspace refresh key — so every single addition used to reload the
- * root, every expanded directory and the open file, each its own request over
- * a link where one round trip is several hundred milliseconds. A turn touching
- * twenty files with four directories open issued around a hundred and twenty.
- *
- * Collapsing a burst into one reload leaves the tree briefly stale while the
- * agent is mid-write, which is the right trade: `job.state` is also in the key,
- * so a settled turn still reloads immediately regardless of this delay.
- */
-export function useSettledCount(value: number, delayMs: number = DIFF_SETTLE_MS): number {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    if (settled === value) return;
-    const timer = setTimeout(() => setSettled(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs, settled]);
-  return settled;
+/** The header's note while the pane has not read the live workspace, or could not. */
+function sourceNote(
+  folder: WorkspaceDirectory | undefined,
+  file: { source?: 'workspace' } | null,
+  source: 'workspace' | null,
+): TranslationKey | null {
+  if (folder?.error) return 'workspaceFiles.unavailable';
+  return (file?.source ?? source) === 'workspace' ? null : 'common.loading';
 }
 
 /**
@@ -611,11 +599,15 @@ export function WorkspaceFiles({
     };
   }, []);
 
-  const sourceLabel = directories[directoryPath ?? '']?.error
-    ? t('workspaceFiles.unavailable')
-    : (file?.source ?? source) === 'workspace'
-      ? null
-      : t('common.loading');
+  const sourceKey = sourceNote(directories[directoryPath ?? ''], file, source);
+  const sourceLabel = sourceKey && t(sourceKey);
+  const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: job.diffFiles.length });
+  // With the tree hidden, the preview is all that replaces the empty state.
+  const refreshEmpty = useRefreshFromEmpty(
+    empty,
+    reload,
+    () => tabRefs.current[mode] ?? previewRef.current,
+  );
 
   return (
     <section
@@ -642,25 +634,8 @@ export function WorkspaceFiles({
             </svg>
             {t('workspaceFiles.back')}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((open) => !open)}
-            aria-label={t(showTree ? 'workspaceFiles.hideTree' : 'workspaceFiles.showTree')}
-            aria-pressed={showTree}
-            className={`ui-icon-button ui-button-ghost shrink-0 ${showTree ? 'bg-surface-hover text-foreground' : ''}`}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              className="h-4 w-4"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
+        ) : empty ? null : (
+          <FileTreeToggle shown={showTree} onToggle={() => setSidebarOpen((open) => !open)} />
         )}
 
         {selected ? (
@@ -675,7 +650,9 @@ export function WorkspaceFiles({
             ) : null}
           </span>
         ) : (
-          <span className="text-[13px] text-gray-500 dark:text-gray-400">{t('jobPage.files')}</span>
+          <span className="text-[13px] text-gray-500 dark:text-gray-400">
+            {t('workspaceFiles.noFileOpen')}
+          </span>
         )}
 
         {sourceLabel ? (
@@ -731,205 +708,209 @@ export function WorkspaceFiles({
         </p>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
-        {showTree ? (
-          <aside
-            className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 ${
-              narrow ? 'w-full' : 'w-56'
-            }`}
-          >
-            <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 text-[12px]">
-              <div
-                role="tablist"
-                aria-label={t('workspaceFiles.fileList')}
-                className="flex min-w-0 items-center gap-1"
-              >
-                {(['files', 'changes'] as SidebarMode[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    ref={(node) => {
-                      tabRefs.current[key] = node;
-                    }}
-                    id={`${listId}-tab-${key}`}
-                    role="tab"
-                    aria-selected={mode === key}
-                    aria-controls={`${listId}-panel-${key}`}
-                    tabIndex={mode === key ? 0 : -1}
-                    onClick={() => setMode(key)}
-                    onKeyDown={(event) => {
-                      const next =
-                        event.key === 'Home'
-                          ? 'files'
-                          : event.key === 'End'
-                            ? 'changes'
-                            : ['ArrowLeft', 'ArrowRight'].includes(event.key)
-                              ? key === 'files'
-                                ? 'changes'
-                                : 'files'
-                              : null;
-                      if (!next) return;
-                      event.preventDefault();
-                      setMode(next);
-                      tabRefs.current[next]?.focus();
-                    }}
-                    className="ui-tab min-h-10 px-2 font-medium"
+      {empty ? (
+        <WorkspaceFilesEmpty refreshing={root.loading} onRefresh={refreshEmpty} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {showTree ? (
+            <aside
+              className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 ${
+                narrow ? 'w-full' : 'w-56'
+              }`}
+            >
+              <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 text-[12px]">
+                <div
+                  role="tablist"
+                  aria-label={t('workspaceFiles.fileList')}
+                  className="flex min-w-0 items-center gap-1"
+                >
+                  {(['files', 'changes'] as SidebarMode[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      ref={(node) => {
+                        tabRefs.current[key] = node;
+                      }}
+                      id={`${listId}-tab-${key}`}
+                      role="tab"
+                      aria-selected={mode === key}
+                      aria-controls={`${listId}-panel-${key}`}
+                      tabIndex={mode === key ? 0 : -1}
+                      onClick={() => setMode(key)}
+                      onKeyDown={(event) => {
+                        const next =
+                          event.key === 'Home'
+                            ? 'files'
+                            : event.key === 'End'
+                              ? 'changes'
+                              : ['ArrowLeft', 'ArrowRight'].includes(event.key)
+                                ? key === 'files'
+                                  ? 'changes'
+                                  : 'files'
+                                : null;
+                        if (!next) return;
+                        event.preventDefault();
+                        setMode(next);
+                        tabRefs.current[next]?.focus();
+                      }}
+                      className="ui-tab min-h-10 px-2 font-medium"
+                    >
+                      {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
+                      {key === 'changes' && job.diffFiles.length ? (
+                        <span className="ml-1 text-[10px] text-muted">{job.diffFiles.length}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={reload}
+                  aria-label={t('workspaceFiles.refresh')}
+                  className="ui-icon-button ui-button-ghost ml-auto"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    className="h-3.5 w-3.5"
                   >
-                    {t(key === 'files' ? 'jobPage.files' : 'jobPage.changes')}
-                    {key === 'changes' && job.diffFiles.length ? (
-                      <span className="ml-1 text-[10px] text-muted">{job.diffFiles.length}</span>
-                    ) : null}
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 12a8 8 0 0 1 13.7-5.6L20 8m0-4v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 16m0 4v-4h4"
+                    />
+                  </svg>
+                </button>
+              </div>
+              {directoryPath && mode === 'files' ? (
+                <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[11px] dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={showRootDirectory}
+                    className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-gray-300 dark:hover:bg-white/10"
+                  >
+                    {t('workspaceFiles.root')}
                   </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={reload}
-                aria-label={t('workspaceFiles.refresh')}
-                className="ui-icon-button ui-button-ghost ml-auto"
+                  <span
+                    title={directoryPath}
+                    className="min-w-0 truncate font-mono text-gray-500 dark:text-gray-400"
+                  >
+                    {directoryPath}
+                  </span>
+                </div>
+              ) : null}
+              <div
+                id={`${listId}-panel-files`}
+                role="tabpanel"
+                aria-labelledby={`${listId}-tab-files`}
+                hidden={mode !== 'files'}
+                className="min-h-0 flex-1 overflow-auto px-1 py-1"
               >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.8}
-                  className="h-3.5 w-3.5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4 12a8 8 0 0 1 13.7-5.6L20 8m0-4v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 16m0 4v-4h4"
+                {mode === 'files' ? (
+                  <TreeLevel
+                    path={directoryPath ?? ''}
+                    depth={0}
+                    directories={directories}
+                    expanded={expanded}
+                    selected={selected}
+                    onToggle={toggleDirectory}
+                    onRetry={retryDirectory}
+                    onOpen={chooseFile}
                   />
-                </svg>
-              </button>
-            </div>
-            {directoryPath && mode === 'files' ? (
-              <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[11px] dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={showRootDirectory}
-                  className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-gray-300 dark:hover:bg-white/10"
-                >
-                  {t('workspaceFiles.root')}
-                </button>
-                <span
-                  title={directoryPath}
-                  className="min-w-0 truncate font-mono text-gray-500 dark:text-gray-400"
-                >
-                  {directoryPath}
-                </span>
+                ) : null}
               </div>
-            ) : null}
-            <div
-              id={`${listId}-panel-files`}
-              role="tabpanel"
-              aria-labelledby={`${listId}-tab-files`}
-              hidden={mode !== 'files'}
-              className="min-h-0 flex-1 overflow-auto px-1 py-1"
-            >
-              {mode === 'files' ? (
-                <TreeLevel
-                  path={directoryPath ?? ''}
-                  depth={0}
-                  directories={directories}
-                  expanded={expanded}
-                  selected={selected}
-                  onToggle={toggleDirectory}
-                  onRetry={retryDirectory}
-                  onOpen={chooseFile}
-                />
-              ) : null}
-            </div>
-            <div
-              id={`${listId}-panel-changes`}
-              role="tabpanel"
-              aria-labelledby={`${listId}-tab-changes`}
-              hidden={mode !== 'changes'}
-              className="min-h-0 flex-1 overflow-auto px-1 py-1"
-            >
-              {mode === 'changes' ? (
-                <ChangedList job={job} selected={selected} onOpen={chooseFile} />
-              ) : null}
-            </div>
-          </aside>
-        ) : null}
+              <div
+                id={`${listId}-panel-changes`}
+                role="tabpanel"
+                aria-labelledby={`${listId}-tab-changes`}
+                hidden={mode !== 'changes'}
+                className="min-h-0 flex-1 overflow-auto px-1 py-1"
+              >
+                {mode === 'changes' ? (
+                  <ChangedList job={job} selected={selected} onOpen={chooseFile} />
+                ) : null}
+              </div>
+            </aside>
+          ) : null}
 
-        <div
-          ref={previewRef}
-          role="region"
-          aria-label={
-            selected
-              ? t('workspaceFiles.previewAlt', { name: selected })
-              : t('workspaceFiles.filePreview')
-          }
-          aria-busy={fileLoading}
-          tabIndex={selected ? 0 : -1}
-          onKeyDown={(event) => {
-            if (narrow && selected && event.key === 'Escape' && !event.defaultPrevented) {
-              event.preventDefault();
-              event.stopPropagation();
-              returnToList();
+          <div
+            ref={previewRef}
+            role="region"
+            aria-label={
+              selected
+                ? t('workspaceFiles.previewAlt', { name: selected })
+                : t('workspaceFiles.filePreview')
             }
-          }}
-          className={`ui-focus-ring min-w-0 flex-1 overflow-auto bg-surface -outline-offset-2 ${showTree && narrow ? 'hidden' : ''}`}
-        >
-          {fileLoading ? (
-            <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>
-          ) : fileError && selectedDeleted ? (
-            <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
-          ) : fileError ? (
-            <PaneMessage>
-              <span className="flex flex-col items-center gap-3">
-                <span role="alert" className="text-red-600 dark:text-red-400">
-                  {fileError}
-                </span>
-                <button
-                  type="button"
-                  onClick={retryFile}
-                  aria-label={t('workspaceFiles.retryFile')}
-                  className="rounded-md border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
-                >
-                  {t('workspaceFiles.retry')}
-                </button>
-              </span>
-            </PaneMessage>
-          ) : !selected || !file ? (
-            <PaneMessage>
-              {directoryPath === null && root?.error ? (
+            aria-busy={fileLoading}
+            tabIndex={selected ? 0 : -1}
+            onKeyDown={(event) => {
+              if (narrow && selected && event.key === 'Escape' && !event.defaultPrevented) {
+                event.preventDefault();
+                event.stopPropagation();
+                returnToList();
+              }
+            }}
+            className={`ui-focus-ring min-w-0 flex-1 overflow-auto bg-surface -outline-offset-2 ${showTree && narrow ? 'hidden' : ''}`}
+          >
+            {fileLoading ? (
+              <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>
+            ) : fileError && selectedDeleted ? (
+              <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
+            ) : fileError ? (
+              <PaneMessage>
                 <span className="flex flex-col items-center gap-3">
                   <span role="alert" className="text-red-600 dark:text-red-400">
-                    {root.error}
+                    {fileError}
                   </span>
                   <button
                     type="button"
-                    onClick={() => retryDirectory('')}
-                    className="rounded-md border border-gray-200 dark:border-white/10 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+                    onClick={retryFile}
+                    aria-label={t('workspaceFiles.retryFile')}
+                    className="rounded-md border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
                   >
                     {t('workspaceFiles.retry')}
                   </button>
                 </span>
-              ) : (
-                t('workspaceFiles.selectFile')
-              )}
-            </PaneMessage>
-          ) : file.kind === 'symlink' ? (
-            <PaneMessage>{t('workspaceFiles.symlink')}</PaneMessage>
-          ) : file.status === 'deleted' ? (
-            <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
-          ) : (
-            <FileView
-              jobId={job.id}
-              file={file}
-              copying={copying}
-              markdownView={markdownView}
-              onMarkdownView={setMarkdownView}
-              onCopy={(contents) => void copy(contents, 'contents')}
-              onOpenFile={openPath}
-            />
-          )}
+              </PaneMessage>
+            ) : !selected || !file ? (
+              <PaneMessage>
+                {directoryPath === null && root?.error ? (
+                  <span className="flex flex-col items-center gap-3">
+                    <span role="alert" className="text-red-600 dark:text-red-400">
+                      {root.error}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => retryDirectory('')}
+                      className="rounded-md border border-gray-200 dark:border-white/10 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+                    >
+                      {t('workspaceFiles.retry')}
+                    </button>
+                  </span>
+                ) : (
+                  t('workspaceFiles.selectFile')
+                )}
+              </PaneMessage>
+            ) : file.kind === 'symlink' ? (
+              <PaneMessage>{t('workspaceFiles.symlink')}</PaneMessage>
+            ) : file.status === 'deleted' ? (
+              <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
+            ) : (
+              <FileView
+                jobId={job.id}
+                file={file}
+                copying={copying}
+                markdownView={markdownView}
+                onMarkdownView={setMarkdownView}
+                onCopy={(contents) => void copy(contents, 'contents')}
+                onOpenFile={openPath}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
