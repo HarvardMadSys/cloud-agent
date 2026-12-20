@@ -900,7 +900,8 @@ class ChameleonProvider(ComputeProvider):
                 session, config.public_network_id, str(config.floating_ip_marker)
             )
             on_port = [item for item in held if port_id and item.get("port_id") == port_id]
-            return (on_port or held or [None])[0]
+            chosen = on_port or held
+            return chosen[0] if chosen else None
         if config.floatingip_reservation_id:
             query = "tags=" + quote(f"reservation:{config.floatingip_reservation_id}", safe="")
         elif port_id:

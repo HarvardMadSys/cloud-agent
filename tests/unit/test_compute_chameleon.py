@@ -222,7 +222,9 @@ class Site:
     ) -> httpx.Response:
         if method == "POST":
             if self.refuse_on_demand:
-                return httpx.Response(409, json={"NeutronError": {"message": self.refuse_on_demand}})
+                return httpx.Response(
+                    409, json={"NeutronError": {"message": self.refuse_on_demand}}
+                )
             assert body["floatingip"]["floating_network_id"] == PUBLIC
             created = self.floating_ip(f"129.114.9.{len(self.pool) + 10}", "")
             created["description"] = body["floatingip"]["description"]
