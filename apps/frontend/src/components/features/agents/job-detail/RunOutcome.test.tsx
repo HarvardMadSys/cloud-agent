@@ -11,7 +11,7 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentJob } from '../types';
-import { OutcomeCard } from './RunOutcome';
+import { OutcomeCard, StoredTurnActions } from './RunOutcome';
 
 // The card under a turn that stopped or failed says so, why, and what to do
 // next, in the reader's language. `../JobDetail.test.tsx` covers the English.
@@ -52,4 +52,15 @@ it('says in Chinese that a run failed without a recorded reason, and what to do'
   expect(await screen.findByText('运行失败')).toBeInTheDocument();
   expect(screen.getByText('本轮在完成前停止，未记录失败详情。')).toBeInTheDocument();
   expect(screen.getByText('请先查看失败详情，再发送后续消息重试。')).toBeInTheDocument();
+});
+
+it('says in Chinese that an earlier turn’s changes are the workspace as it is now', async () => {
+  render(
+    <LocaleProvider>
+      <StoredTurnActions jobId="ajob_0" changes download={false} onOpenDiff={vi.fn()} />
+    </LocaleProvider>,
+  );
+  const note = '显示的是工作区现在的状态，之后的轮次可能已经改动过。';
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '查看更改' })).toHaveAccessibleDescription(note);
 });

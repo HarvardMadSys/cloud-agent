@@ -71,6 +71,8 @@ export const conversationActivityEn = {
   'turnFooter.partialDetail':
     'Usage is available for {percent}% of this turn. Actual usage may be higher.',
   'turnFooter.hide': 'Hide',
+  // The footer of a turn still running, before its tool-call count.
+  'turnFooter.inProgress': 'In progress',
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',

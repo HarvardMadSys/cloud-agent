@@ -14,7 +14,7 @@
 //      execution with platform event-processing delay until per-call
 //      boundaries land.
 
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -25,6 +25,7 @@ import type {
   ToolCallResources,
   TurnResources,
 } from '../types';
+import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
 /** One tool call's derived window, paired from the event stream. */
 interface ToolTiming {
@@ -558,10 +559,80 @@ function ProcessObservationTable({
   );
 }
 
-export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: number }) {
+/**
+ * Whether the numbers are floors. A sampler that reported at all but covered
+ * only part of the window makes every number below a floor. Saying so is the
+ * difference between a partial measurement and a wrong one.
+ * Warn only when the gap is material. Binding to a container the daemon
+ * has not finished creating costs a fraction of a second that no threshold
+ * can recover, so a warning at "anything short of perfect" fires on every
+ * healthy turn — and a warning that always fires is one nobody reads.
+ * Missing a tenth of a turn is worth saying; missing two percent is not.
+ */
+function partialCoverage(resources: TurnResources | undefined, statCount: number): boolean {
+  return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
+}
+
+/** The start of a running turn's footer: that it is still going. */
+function InProgress() {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const [showPartialDetails, setShowPartialDetails] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
+      />
+      {t('turnFooter.inProgress')}
+    </span>
+  );
+}
+
+const BOX =
+  'rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2';
+const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400';
+
+/**
+ * How the footer is drawn: a box of its own once the attempt has settled, and
+ * a line of the turn's action row while it runs, which says so first and
+ * boxes only the details it opens.
+ */
+const FRAMES = {
+  settled: {
+    section: `mt-3 ${BOX} text-[12px]`,
+    header: HEADER,
+    lead: null,
+    toggle: 'ml-auto ',
+    details: 'mt-2 border-t border-gray-200 dark:border-white/10 pt-2',
+  },
+  inProgress: {
+    section: 'text-[12px]',
+    header: `min-h-8 ${HEADER}`,
+    lead: <InProgress />,
+    toggle: '',
+    details: `mt-1 ${BOX}`,
+  },
+};
+
+export function TurnFooter({
+  job,
+  attemptNo,
+  variant = 'settled',
+  disclosure,
+}: {
+  job: AgentJob;
+  attemptNo?: number;
+  /**
+   * `inProgress` while the shown attempt is the one still running. The footer
+   * is then a line in the turn's action row (`TurnActionRow`) that says so,
+   * whether or not it has counted anything yet, rather than a box around the
+   * count.
+   */
+  variant?: keyof typeof FRAMES;
+  /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
+  disclosure?: FooterDisclosure;
+}) {
+  const t = useT();
+  const frame = FRAMES[variant];
   const selectedTelemetry =
     attemptNo !== undefined && attemptNo > 0
       ? job.attempts.find((attempt) => attempt.no === attemptNo)?.telemetry
@@ -579,16 +650,11 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
     (processes.length > 0 || resources.processObservationComplete !== true),
   );
   const hasDetails = timings.length > 0 || hasProcessObservation;
-  // A sampler that reported at all but covered only part of the window makes
-  // every number below a floor. Saying so is the difference between a partial
-  // measurement and a wrong one.
-  // Warn only when the gap is material. Binding to a container the daemon
-  // has not finished creating costs a fraction of a second that no threshold
-  // can recover, so a warning at "anything short of perfect" fires on every
-  // healthy turn — and a warning that always fires is one nobody reads.
-  // Missing a tenth of a turn is worth saying; missing two percent is not.
-  const partial = Boolean(resources && resources.coverage < 0.9 && stats.length > 0);
-  if (!duration && stats.length === 0 && !hasDetails) return null;
+  const partial = partialCoverage(resources, stats.length);
+  const controls = useFooterControls(disclosure, hasDetails, partial);
+  const { details: open, partial: showPartialDetails } = controls.opened;
+  // A running attempt says so before it has anything to count.
+  if (!frame.lead && !duration && stats.length === 0 && !hasDetails) return null;
   const calls = t(
     timings.length === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other',
     {
@@ -597,8 +663,9 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
   );
 
   return (
-    <section className="mt-3 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2 text-[12px]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400">
+    <section className={frame.section} {...controls.handlers}>
+      <div className={frame.header}>
+        {frame.lead}
         {duration ? <span className="tabular-nums">{duration}</span> : null}
         {stats.map((stat) => (
           <span key={stat.label} className="tabular-nums">
@@ -608,8 +675,9 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
         ))}
         {partial ? (
           <button
+            ref={controls.partial}
             type="button"
-            onClick={() => setShowPartialDetails((value) => !value)}
+            onClick={() => controls.toggle('partial')}
             aria-expanded={showPartialDetails}
             className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
           >
@@ -618,9 +686,11 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
         ) : null}
         {hasDetails ? (
           <button
+            ref={controls.details}
             type="button"
-            onClick={() => setOpen((value) => !value)}
-            className="ml-auto text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
+            onClick={() => controls.toggle('details')}
+            aria-expanded={open}
+            className={`${frame.toggle}text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline`}
           >
             {open
               ? t('turnFooter.hide')
@@ -638,7 +708,7 @@ export function TurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo?: numb
         </p>
       ) : null}
       {open && hasDetails ? (
-        <div className="mt-2 border-t border-gray-200 dark:border-white/10 pt-2">
+        <div className={frame.details}>
           {timings.length > 0 ? (
             <>
               <TimeSplit

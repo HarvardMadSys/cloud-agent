@@ -1,15 +1,17 @@
 'use client';
 
+import { useId, type ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { useT } from '@/components/providers';
 import Link from 'next/link';
 import { siteMisconfiguredReason } from '../adapt/jobState';
+import { TurnActionRow } from '../conversation/TurnActionRow';
 import { hasLostContext, ownerRunNote, workspaceStarted } from '../conversationJob';
 import type { AgentJob } from '../types';
 
-/** Whether the card offers the workspace's files: a chat stopped before it ran has none. */
-function offersDownload(job: AgentJob): boolean {
+/** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
+export function offersDownload(job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles'>): boolean {
   return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
 }
 
@@ -92,34 +94,73 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
   );
 }
 
+/** Opens the workspace's Git view: the changes from the conversation's base, as they are now. */
+function ViewChangesButton({
+  onOpenDiff,
+  describedBy,
+}: {
+  onOpenDiff: () => void;
+  describedBy?: string;
+}) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      onClick={onOpenDiff}
+      aria-describedby={describedBy}
+      className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
+    >
+      {t('outcome.viewChanges')}
+    </button>
+  );
+}
+
+/** Whether a settled turn has anything for `RunActions` to draw. */
+function hasRunActions(job: AgentJob): boolean {
+  return job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
+}
+
+/** Says that the Git view and the download show the workspace now, not as this turn left it. */
+function WorkspaceNowNote({ id }: { id: string }) {
+  const t = useT();
+  return (
+    <p id={id} className="text-[11px] text-muted">
+      {t('outcome.workspaceNow')}
+    </p>
+  );
+}
+
+/**
+ * A settled turn's actions, in the order every turn's footer shows them. When
+ * a later turn exists (the page shows an earlier turn at its own URL), the
+ * Git view and download carry the note `StoredTurnActions` gives them.
+ */
 function RunActions({
   job,
   onOpenDiff,
   onReview,
   onWatchPr,
-  showChanges = job.diffFiles.length > 0,
+  laterTurn,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
-  showChanges?: boolean;
+  laterTurn: boolean;
 }) {
   const t = useT();
+  const noteId = useId();
   const prUrl = turnPullRequestUrl(job);
+  const changes = job.diffFiles.length > 0;
+  const download = offersDownload(job);
+  const note = laterTurn && (changes || download);
   return (
     <>
-      {showChanges ? (
-        <button
-          type="button"
-          onClick={onOpenDiff}
-          className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
-        >
-          {t('outcome.viewChanges')}
-        </button>
+      {changes ? (
+        <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={note ? noteId : undefined} />
       ) : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
-      {offersDownload(job) ? <WorkspaceDownloadButton jobId={job.id} /> : null}
+      {download ? <WorkspaceDownloadButton jobId={job.id} /> : null}
       {prUrl ? (
         <>
           <a
@@ -134,6 +175,36 @@ function RunActions({
           <WatchPullRequestButton onWatchPr={onWatchPr} />
         </>
       ) : null}
+      {note ? <WorkspaceNowNote id={noteId} /> : null}
+    </>
+  );
+}
+
+/**
+ * A stored turn's workspace actions, in the places `RunActions` gives them.
+ * Its Git view and download read the conversation's workspace as it is now,
+ * not as this turn left it, and a later turn has run or is about to: the note
+ * says so, and the Git view's button names it as its description.
+ */
+export function StoredTurnActions({
+  jobId,
+  changes,
+  download,
+  onOpenDiff,
+}: {
+  jobId: string;
+  /** Whether the workspace has changes to show. */
+  changes: boolean;
+  /** Whether the workspace's files can be downloaded (`offersDownload`). */
+  download: boolean;
+  onOpenDiff: () => void;
+}) {
+  const noteId = useId();
+  return (
+    <>
+      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={noteId} /> : null}
+      {download ? <WorkspaceDownloadButton jobId={jobId} /> : null}
+      <WorkspaceNowNote id={noteId} />
     </>
   );
 }
@@ -141,19 +212,9 @@ function RunActions({
 /**
  * The first pull request someone gets: where it is, that merging is theirs,
  * and that the conversation goes on. Said once; later turns get the plain
- * actions.
+ * actions. The actions themselves are in the turn's footer, under the card.
  */
-function FirstRunOutcome({
-  job,
-  onOpenDiff,
-  onReview,
-  onWatchPr,
-}: {
-  job: AgentJob;
-  onOpenDiff: () => void;
-  onReview?: () => void;
-  onWatchPr?: () => void;
-}) {
+function FirstRunOutcome() {
   const t = useT();
   return (
     <div className="mt-6 flex gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3.5">
@@ -178,9 +239,6 @@ function FirstRunOutcome({
         <p className="mt-0.5 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
           {t('firstRun.doneBody')}
         </p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <RunActions job={job} onOpenDiff={onOpenDiff} onReview={onReview} onWatchPr={onWatchPr} />
-        </div>
       </div>
     </div>
   );
@@ -191,34 +249,21 @@ function FirstRunOutcome({
  * outcome: the owner cannot fix it, and a follow-up fails the same way until
  * an admin finishes setting up the site, which the reason says.
  */
-function SiteMisconfiguredAlert({
-  job,
-  note,
-  onOpenDiff,
-}: {
-  job: AgentJob;
-  note: string | undefined;
-  onOpenDiff: () => void;
-}) {
+function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
   const t = useT();
   return (
     <div
       role="alert"
       className="mt-6 rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-4 py-3"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-            {t('outcome.siteMisconfigured')}
-          </p>
-          {note ? (
-            <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]">
-              {siteMisconfiguredReason(note)}
-            </p>
-          ) : null}
-        </div>
-        <RunActions job={job} onOpenDiff={onOpenDiff} />
-      </div>
+      <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+        {t('outcome.siteMisconfigured')}
+      </p>
+      {note ? (
+        <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]">
+          {siteMisconfiguredReason(note)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -246,15 +291,7 @@ const RESEND_NOTES = {
  * card offers the sign-in itself, which opens the chat's Terminal tab with the
  * agent's own login running, and says what then becomes of the message.
  */
-function SignInRequiredCard({
-  job,
-  signIn,
-  onOpenDiff,
-}: {
-  job: AgentJob;
-  signIn: OutcomeSignIn;
-  onOpenDiff: () => void;
-}) {
+function SignInRequiredCard({ signIn }: { signIn: OutcomeSignIn }) {
   const t = useT();
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
@@ -274,50 +311,61 @@ function SignInRequiredCard({
         >
           {t('subscription.signIn', { account: signIn.account })}
         </button>
-        <RunActions job={job} onOpenDiff={onOpenDiff} />
       </div>
     </div>
   );
 }
 
 /** A turn that failed or was stopped: why, and what the owner can do next. */
-function StoppedOutcome({
-  job,
-  onOpenDiff,
-  signIn,
-}: {
-  job: AgentJob;
-  onOpenDiff: () => void;
-  signIn?: OutcomeSignIn;
-}) {
+function StoppedOutcome({ job, signIn }: { job: AgentJob; signIn?: OutcomeSignIn }) {
   const t = useT();
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   if (job.failureCause === 'site_misconfigured') {
-    return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
+    return <SiteMisconfiguredAlert note={runNote} />;
   }
   if (job.failureCause === 'subscription_sign_in_required' && signIn) {
-    return <SignInRequiredCard job={job} signIn={signIn} onOpenDiff={onOpenDiff} />;
+    return <SignInRequiredCard signIn={signIn} />;
   }
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
-          </p>
-          {runNote ? (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
-              {runNote}
-            </p>
-          ) : null}
-          <RunGuidance job={job} />
-        </div>
-        <RunActions job={job} onOpenDiff={onOpenDiff} />
-      </div>
+      <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+        {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
+      </p>
+      {runNote ? (
+        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
+          {runNote}
+        </p>
+      ) : null}
+      <RunGuidance job={job} />
     </div>
   );
 }
 
+/** What a settled turn's card says above its footer, if anything. */
+function OutcomeNotice({
+  job,
+  signIn,
+  firstRun,
+}: {
+  job: AgentJob;
+  signIn?: OutcomeSignIn;
+  firstRun: boolean;
+}) {
+  const successful = job.state === 'done' || job.state === 'needs_review';
+  if (!successful) return <StoppedOutcome job={job} signIn={signIn} />;
+  if (firstRun && job.prUrl) return <FirstRunOutcome />;
+  return hasLostContext(job) ? (
+    <div className="mt-4">
+      <RunGuidance job={job} />
+    </div>
+  ) : null;
+}
+
+/**
+ * How the newest turn ends: a settled turn's card, when it has something to
+ * say, then the footer every turn has (`TurnActionRow`). While the turn runs
+ * the footer shows `status` instead of actions.
+ */
 export function OutcomeCard({
   job,
   onOpenDiff,
@@ -325,6 +373,9 @@ export function OutcomeCard({
   onWatchPr,
   signIn,
   firstRun = false,
+  status,
+  onOpenRun,
+  laterTurn = false,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
@@ -333,37 +384,36 @@ export function OutcomeCard({
   /** The sign-in a turn that failed for want of it offers, when this chat can. */
   signIn?: OutcomeSignIn;
   firstRun?: boolean;
+  /** What the turn is doing, while it runs. */
+  status?: ReactNode;
+  /** Opens the inspector's Run details on this turn. */
+  onOpenRun?: () => void;
+  /** A later turn exists, so the workspace may have changed since this one. */
+  laterTurn?: boolean;
 }) {
-  if (job.state === 'running' || job.state === 'queued') return null;
+  const settled = job.state !== 'running' && job.state !== 'queued';
+  // A pull request is reviewed or watched from a turn that finished; a turn
+  // that stopped or failed still links it, with both offers disabled.
   const successful = job.state === 'done' || job.state === 'needs_review';
-  if (successful) {
-    const hasActions =
-      job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
-    if (!hasActions && !hasLostContext(job)) return null;
-    if (firstRun && job.prUrl)
-      return (
-        <FirstRunOutcome
-          job={job}
-          onOpenDiff={onOpenDiff}
-          onReview={onReview}
-          onWatchPr={onWatchPr}
-        />
-      );
-    return (
-      <div className="mt-6">
-        {hasActions ? (
-          <div className="flex flex-wrap items-center gap-3">
+  return (
+    <>
+      {settled ? <OutcomeNotice job={job} signIn={signIn} firstRun={firstRun} /> : null}
+      <TurnActionRow
+        jobId={job.id}
+        status={status}
+        actions={
+          settled && hasRunActions(job) ? (
             <RunActions
               job={job}
               onOpenDiff={onOpenDiff}
-              onReview={onReview}
-              onWatchPr={onWatchPr}
+              onReview={successful ? onReview : undefined}
+              onWatchPr={successful ? onWatchPr : undefined}
+              laterTurn={laterTurn}
             />
-          </div>
-        ) : null}
-        <RunGuidance job={job} />
-      </div>
-    );
-  }
-  return <StoppedOutcome job={job} onOpenDiff={onOpenDiff} signIn={signIn} />;
+          ) : undefined
+        }
+        onOpenRun={onOpenRun}
+      />
+    </>
+  );
 }

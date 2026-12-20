@@ -283,6 +283,29 @@ Its width is resizable and kept in the browser (`agents.subagents.width`). On a
 narrower screen the **Tasks and subagents** window lists the subagents instead
 (`SubagentPane.tsx`, `JobSubagentPane.tsx`).
 
+### The turn footer
+
+Every turn ends with the same row, whether it is stored or the newest and
+whatever its state. Its actions are on the left, always in this order:
+**View changes**, **Download workspace**, **Open PR**, **Review** and **Watch
+PR and merge**. **View execution** is always at the right. A card that says why
+a turn stopped or failed, or that a first pull request is ready, sits above
+the row and holds no actions except the sign-in a failed turn offers.
+
+While the shown attempt runs, the row starts with **In progress** and the
+turn's tool-call count, which opens the calls' measurements. Once the attempt
+settles, the measurements move to their own box above the turn's results.
+
+The Git view and the download read the conversation's workspace as it is now.
+An earlier turn keeps both once a newer turn starts, and a note under them
+says they show the workspace now. Its own recorded changes and pull request
+stay in its recorded results. Review and Watch PR and merge start a new turn,
+so only the newest turn offers them. The row's `data-block-key` is the turn's
+job id followed by `:footer`.
+
+Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)
+and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx).
+
 ### Turn screenshots and sandbox incidents
 
 After a turn settles, the transcript shows up to six of the latest raster

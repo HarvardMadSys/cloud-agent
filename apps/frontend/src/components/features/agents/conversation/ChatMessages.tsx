@@ -33,6 +33,7 @@ import {
   setupRun,
   type LifecycleEvent,
 } from './transcriptStatus';
+import { TurnActionRow } from './TurnActionRow';
 
 export type { InspectTranscriptEvent } from './ToolCallChip';
 
@@ -651,6 +652,7 @@ export function HistoryTurn({
   presentation,
   onInspectEvent,
   results,
+  actions,
   className,
   live = false,
 }: {
@@ -665,13 +667,14 @@ export function HistoryTurn({
   onInspectEvent?: InspectTranscriptEvent;
   /** Recorded artifacts stay within this turn's navigation boundary. */
   results?: ReactNode;
+  /** What the turn's footer offers before View execution (`TurnActionRow`). */
+  actions?: ReactNode;
   /** For the turn's section, such as how the browser may skip laying it out. */
   className?: string;
   /** The turn is running and shows its live attempt, so its newest status is current. */
   live?: boolean;
 }) {
   // Rendered once, from the turn description the navigation rail also reads.
-  const t = useT();
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
@@ -738,17 +741,12 @@ export function HistoryTurn({
         ))}
       </div>
       {results}
-      {onOpenRun ? (
-        <div className="mb-4 mt-2 flex justify-end text-[11px] text-muted">
-          <button
-            type="button"
-            onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
-            className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
-          >
-            {t('transcript.viewExecution')}
-          </button>
-        </div>
-      ) : null}
+      <TurnActionRow
+        jobId={jobId}
+        actions={actions}
+        onOpenRun={onOpenRun ? () => onOpenRun(jobId, turn.displayNo) : undefined}
+        className="mb-4"
+      />
     </section>
   );
 }

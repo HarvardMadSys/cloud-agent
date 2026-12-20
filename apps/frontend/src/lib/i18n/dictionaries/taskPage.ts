@@ -137,6 +137,8 @@ export const taskPageEn = {
     'We couldn’t reconnect this chat. You can still review the conversation and any available workspace files. Start a new chat to continue.',
   'outcome.newChat': 'New chat',
   'outcome.viewChanges': 'View changes',
+  // Under an earlier turn: its Git view and download read the workspace now.
+  'outcome.workspaceNow': 'Shows the workspace as it is now; later turns may have changed it.',
   'sideChat.new': 'New Side Chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',
