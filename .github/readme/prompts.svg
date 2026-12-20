@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="226" viewBox="0 0 880 226" role="img" aria-labelledby="title desc">
-  <title id="title">Automatic prompt optimization</title>
+  <title id="title">Improve prompt</title>
   <desc id="desc">You write a short draft; Improve prompt turns it into a full prompt with an objective, requirements, a deliverable and success criteria, which you review before pressing Run; the agent then receives your memories ahead of the prompt.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }

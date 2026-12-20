@@ -165,9 +165,16 @@ async function layout(page: Page, trigger: Locator) {
   };
 }
 
-for (const clarify of [false, true]) {
+for (const [clarify, width] of [
+  [false, undefined],
+  [true, undefined],
+  [false, 320],
+  [true, 320],
+] as const) {
   const working = clarify ? 'Preparing questions…' : 'Improving…';
-  test(`shows ${working} inside the button, and nothing around it moves`, async ({ page }) => {
+  const at = width ? ` at ${width}px wide` : '';
+  test(`shows ${working} inside the button, and nothing around it moves${at}`, async ({ page }) => {
+    if (width) await page.setViewportSize({ width, height: 700 });
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
     await page.route('**/api/v1/agent/prompts/rewrite', async (route) => {

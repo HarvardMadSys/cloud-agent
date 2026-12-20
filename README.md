@@ -29,7 +29,7 @@ a pull request as you.
   See [Agentability](#agentability).
 - **It completes your prompts.** Your memories travel with every request. One
   click turns a draft into a full prompt. See
-  [Automatic prompt optimization](#automatic-prompt-optimization).
+  [Improve prompt](#automatic-prompt-optimization).
 - **It manages its own memory.** Tell an agent a rule once, and every later
   task follows it. Cloud Agent scopes, deduplicates, and retires memories for
   you. See [Automatic memory management](#automatic-memory-management).

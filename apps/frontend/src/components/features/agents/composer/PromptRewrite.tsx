@@ -93,7 +93,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
       </button>
       {/* Tied to its label by id, not only by nesting, so every reader
           names it by its words rather than by its value, "on". */}
-      <span className="flex min-h-7 items-center gap-2 text-xs text-muted [@media(pointer:coarse)]:min-h-11">
+      <span className="flex min-h-7 items-center gap-2 text-xs text-muted max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
         <input
           id={clarifyId}
           type="checkbox"
@@ -116,7 +116,9 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         <button
           type="button"
           onClick={rewrite.cancel}
-          // As tall as the row, so the row does not grow when it appears.
+          // As tall as the row, so the row does not grow when it appears. On a
+          // narrow screen the checkbox takes its own row from the start, so
+          // Cancel joins the button's row instead of pushing the checkbox down.
           className="ui-button ui-button-ghost min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11"
         >
           {t('rewrite.cancel')}
