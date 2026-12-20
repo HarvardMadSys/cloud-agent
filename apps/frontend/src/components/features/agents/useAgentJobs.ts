@@ -58,6 +58,7 @@ function endsStreamingTurn(current: AgentJobApi | null, latest: AgentJobApi): bo
   );
 }
 
+/** One job, its event log, and its patch — kept live over SSE. */
 export function useAgentJob(
   jobId: string,
   {
