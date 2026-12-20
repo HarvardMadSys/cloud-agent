@@ -22,11 +22,11 @@ import type {
   HostSettingDefinition,
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { dateTime } from '../shared';
+import { accessDenied, AdminRequired, dateTime, RetryAlert } from '../shared';
 import {
   accountName,
   auditOutcome,
@@ -59,10 +59,12 @@ function historyOf(query: Record<string, string>): string {
   return `${AUDIT}?${new URLSearchParams(query).toString()}`;
 }
 
+const ADMINS_ONLY = 'The audit log is visible to admins only.';
+
 export default function AdminAuditLogPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AccessDenied />;
+    return <AdminRequired message={ADMINS_ONLY} />;
   }
   return (
     <Suspense fallback={null}>
@@ -79,19 +81,6 @@ function ScopedAuditLog({ userId }: { userId: string | null }) {
   const scope: Scope = { user, target: type && id ? { type, id } : null };
   // A new scope is a new list: its own filter, cursor and open row.
   return <AuditLogView key={`${userId}|${user}|${type}|${id}`} userId={userId} scope={scope} />;
-}
-
-function AccessDenied() {
-  return (
-    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-        Admin access required
-      </h1>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        The audit log is visible to admins only.
-      </p>
-    </div>
-  );
 }
 
 function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }) {
@@ -112,7 +101,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
   const request = useRef<AbortController | null>(null);
 
   const fail = useCallback((cause: unknown) => {
-    if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
+    if (accessDenied(cause)) {
       setDenied(true);
     } else {
       setError(getErrorMessage(cause));
@@ -179,7 +168,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
     return () => controller.abort();
   }, []);
 
-  if (denied) return <AccessDenied />;
+  if (denied) return <AdminRequired message={ADMINS_ONLY} />;
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -200,21 +189,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
           />
           {failures && failures.count > 0 && <WriteFailures failures={failures} />}
 
-          {error && (
-            <div
-              role="alert"
-              className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-            >
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => void load(null)}
-                className="shrink-0 font-medium underline"
-              >
-                Retry
-              </button>
-            </div>
-          )}
+          {error && <RetryAlert onRetry={() => void load(null)}>{error}</RetryAlert>}
 
           <Entries
             entries={entries}

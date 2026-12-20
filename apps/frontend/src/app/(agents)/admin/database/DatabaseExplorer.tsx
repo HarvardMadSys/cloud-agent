@@ -10,7 +10,8 @@ import {
 } from '@/lib/api/adminDatabase';
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { accessDenied, trackedRequest, type DatabaseAccessProps } from './requests';
+import { accessDenied } from '../shared';
+import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 const INPUT = 'ui-input min-h-11 disabled:opacity-50';
 const BUTTON = 'ui-button ui-button-secondary min-h-11';

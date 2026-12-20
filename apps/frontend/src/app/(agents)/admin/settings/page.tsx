@@ -16,7 +16,7 @@ import {
   getSandboxArchiveSettings,
   updateSandboxArchiveSettings,
 } from '@/lib/api/adminArchiveSettings';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -46,6 +46,7 @@ import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { GlobalSettingsCard, type NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
+import { accessDenied, AdminRequired } from '../shared';
 
 const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
@@ -119,13 +120,15 @@ function withArchiveSettings(
   return others;
 }
 
+const ADMINS_ONLY = 'Settings are visible to admins only.';
+
 const ALERT_CLASS =
   'mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400';
 
 export default function AdminSettingsPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AccessDenied />;
+    return <AdminRequired message={ADMINS_ONLY} />;
   }
   return (
     <Suspense>
@@ -186,19 +189,6 @@ function openEnclosingDetails(target: HTMLElement) {
   }
 }
 
-function AccessDenied() {
-  return (
-    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-        Admin access required
-      </h1>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        Settings are visible to admins only.
-      </p>
-    </div>
-  );
-}
-
 function SettingsView() {
   const { locale, t } = useLocale();
   // The page is English; the Models tab is in the administrator's language.
@@ -243,8 +233,7 @@ function SettingsView() {
 
   /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
   const revokedBy = useCallback((cause: unknown) => {
-    if (!(cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)))
-      return false;
+    if (!accessDenied(cause)) return false;
     revoked.current = true;
     request.current?.abort();
     sequence.current += 1;
@@ -484,7 +473,7 @@ function SettingsView() {
     return () => observer.disconnect();
   }, [searchTarget, selectedTab, denied]);
 
-  if (denied) return <AccessDenied />;
+  if (denied) return <AdminRequired message={ADMINS_ONLY} />;
 
   return (
     <div ref={content} lang="en" className="min-w-0 flex-1 overflow-y-auto">

@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { RuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { getRuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
+
+import { accessDenied } from '../shared';
 
 /**
  * Every npm release of each agent the page can update, read once per visit.
@@ -59,7 +61,7 @@ export function useRuntimeVersions({
         })
         .catch((cause: unknown) => {
           if (controller.signal.aborted) return;
-          if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
+          if (accessDenied(cause)) {
             denied.current(cause);
             return;
           }

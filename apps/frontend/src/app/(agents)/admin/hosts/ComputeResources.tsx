@@ -16,7 +16,7 @@ import {
   type ComputeOperation,
   type ComputeServerSnapshot,
 } from '@/lib/api/compute';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import AddComputeServer from './AddComputeServer';
 import { CREDENTIALS_SETUP } from './ComputeCredentials';
@@ -38,6 +38,7 @@ import {
   Panel,
   primaryClass,
 } from './compute-ui';
+import { accessDenied } from '../shared';
 
 type OpenPanel =
   | { kind: 'add' }
@@ -119,14 +120,7 @@ export default function ComputeResources({
       getComputeOperations(),
     ]);
     if (!mounted.current || current !== generation.current) return;
-    if (
-      result.some(
-        (item) =>
-          item.status === 'rejected' &&
-          item.reason instanceof APIError &&
-          [401, 403].includes(item.reason.statusCode ?? 0),
-      )
-    ) {
+    if (result.some((item) => item.status === 'rejected' && accessDenied(item.reason))) {
       setDenied(true);
       setPanel(null);
       setCatalog(null);
