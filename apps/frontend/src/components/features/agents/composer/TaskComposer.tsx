@@ -12,6 +12,7 @@ import type {
 import { isComposerSubmit } from './composerKeys';
 import { ConnectSourceControl } from './ConnectSourceControl';
 import { NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import {
   forgetComposerDraft,
@@ -861,6 +862,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         {t('composer.keyboardHint')}
       </p>
 
+      <GettingStartedChecklist />
       {userId ? (
         <UserHomeInsights
           view={userProfile.view}
@@ -869,7 +871,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
         />
       ) : null}
-
       {contextCommand.dialog}
       {pluginsOpen ? (
         <Suspense

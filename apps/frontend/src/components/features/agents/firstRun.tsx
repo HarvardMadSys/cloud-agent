@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -14,7 +15,7 @@ import {
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
 import { MODEL_CONNECTIONS_CHANGED } from './composer/modelConnectionEvents';
-import { modelSetupRequired } from './composer/providedModels';
+import { isSubscriptionId, modelSetupRequired } from './composer/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may
 // speak — decided once, for the whole app.
@@ -25,12 +26,14 @@ import { modelSetupRequired } from './composer/providedModels';
 // each step is read from what the owner has actually done, the model
 // connection, GitHub connection and repositories `/config` reports, then the
 // first conversation. A model the deployment provides counts as the model
-// connection. Only Skip is remembered, per account in this browser, and
-// Settings can undo it.
+// connection, and so does the owner's own plan once their newest task ran on
+// it. Only Skip is remembered, per account in this browser, and Settings can
+// undo it.
 //
-// The sidebar's getting-started row, the new-task page and the conversation
-// page all read this one answer. Three places each asking for themselves would
-// cost three requests and, sooner or later, three different answers.
+// The sidebar's getting-started row, the new-task page's checklist, the
+// Getting started settings page and the conversation page all read this one
+// answer. Places each asking for themselves would cost a request each and,
+// sooner or later, different answers: a tick on one and none on another.
 
 export type FirstRunStepId = 'model' | 'connect' | 'repository' | 'task';
 
@@ -58,8 +61,9 @@ export interface FirstRunItem {
  * The steps between this owner and a first task, in order, each with whether
  * it is behind them. A step nobody can take here is left out; with nothing to
  * set up, there is no list, and the new-task page is the whole story.
+ * `started`: the owner has a conversation, so the first task is behind them.
  */
-export function firstRunSteps(config: AgentConfigApi): FirstRunItem[] {
+export function firstRunSteps(config: AgentConfigApi, started = false): FirstRunItem[] {
   const steps: FirstRunItem[] = [];
   // Every task runs on a model connection, so this comes first. It is behind
   // an owner who has one of their own that can run, and equally behind one the
@@ -67,8 +71,12 @@ export function firstRunSteps(config: AgentConfigApi): FirstRunItem[] {
   // deployment does not let owners add one, the new-task page says so, and
   // there is nothing to do here. An owner whose connection could run but is
   // disabled has one already, and is asked to enable it, as the composer asks.
+  // An owner whose newest task ran on their own plan with an agent's vendor
+  // (`/config` names that source as where the next one starts) has something
+  // to run on too, though `model_connection_required` counts no plan.
   if (config.model_connections_enabled === true) {
-    const done = !modelSetupRequired(config);
+    const done =
+      !modelSetupRequired(config) || isSubscriptionId(config.default_model_connection_id);
     const enable = !done && config.disabled_model_connections > 0;
     steps.push(enable ? { id: 'model', done, enable: true } : { id: 'model', done });
   }
@@ -82,7 +90,7 @@ export function firstRunSteps(config: AgentConfigApi): FirstRunItem[] {
     steps.push({ id: 'repository', done: config.github_connected && config.repos.length > 0 });
   }
   if (steps.length === 0) return steps;
-  steps.push({ id: 'task', done: false });
+  steps.push({ id: 'task', done: started });
   return steps;
 }
 
@@ -91,29 +99,76 @@ interface FirstRun {
   newcomer: boolean;
   /** The owner's only conversation, while there is exactly one. */
   onlyThreadId: string | null;
-  /** What the getting-started row shows; `null` when it shows nothing. */
+  /**
+   * What the getting-started row and the new-task checklist show; `null` when
+   * they show nothing.
+   */
   step: FirstRunStep | null;
+  /**
+   * Every step with whether it is behind the owner, newcomer or not, for a
+   * checklist; `null` until both answers are in. Asked for by `useFirstRunSteps`.
+   */
+  steps: FirstRunItem[] | null;
   /** Put the getting-started row away for this account, in this browser. */
   skip: () => void;
   /** A newcomer who put the row away, so Settings offers it back. */
   hidden: boolean;
   /** Bring the getting-started row back. */
   show: () => void;
+  /** A checklist on this page shows the steps, so the sidebar row need not. */
+  listed: boolean;
+  /** Say a checklist is on the page. Returns its leaving. */
+  list: () => () => void;
+  /** Ask for `steps` whatever the owner's history or Skip. Returns the release. */
+  watch: () => () => void;
 }
 
 const NOTHING_KNOWN: FirstRun = {
   newcomer: false,
   onlyThreadId: null,
   step: null,
+  steps: null,
   skip: () => {},
   hidden: false,
   show: () => {},
+  listed: false,
+  list: () => () => {},
+  watch: () => () => {},
 };
 
 const FirstRunContext = createContext<FirstRun>(NOTHING_KNOWN);
 
 export function useFirstRun(): FirstRun {
   return useContext(FirstRunContext);
+}
+
+/**
+ * Every step with its tick, for whoever is reading it, newcomer or not:
+ * the Getting started settings page. `null` until it is known.
+ */
+export function useFirstRunSteps(): FirstRunItem[] | null {
+  const { steps, watch } = useFirstRun();
+  useEffect(() => watch(), [watch]);
+  return steps;
+}
+
+/**
+ * Mark a checklist of the steps as on the page while `shown`, before it is
+ * painted, so the sidebar row never shows the same step beside it.
+ */
+export function useChecklistOnPage(shown: boolean): void {
+  const { list } = useFirstRun();
+  useLayoutEffect(() => (shown ? list() : undefined), [shown, list]);
+}
+
+/** A counter that a reader raises while it is on the page. */
+function useReaders(): [boolean, () => () => void] {
+  const [readers, setReaders] = useState(0);
+  const enter = useCallback(() => {
+    setReaders((count) => count + 1);
+    return () => setReaders((count) => count - 1);
+  }, []);
+  return [readers > 0, enter];
 }
 
 /** The new-task box, so guidance elsewhere on the page can hand it the caret. */
@@ -147,8 +202,13 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
   const [skipped, setSkipped] = useState<boolean | null>(null);
   // Counts model connection changes, so saving one finishes its step at once.
   const [connectionsChanged, setConnectionsChanged] = useState(0);
+  const [watched, watch] = useReaders();
+  const [listed, list] = useReaders();
   const settled = history?.count === 2;
   const newcomer = history?.count === 0;
+  // Whose steps are asked for: a newcomer's while the row is up, and anyone's
+  // while a page asks to show them.
+  const tracked = (newcomer && skipped === false) || watched;
 
   useEffect(() => {
     if (!userId || settled) return undefined;
@@ -183,7 +243,7 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
   // A connection saved in Settings, in this tab or another, can finish the
   // model step without a page change here.
   useEffect(() => {
-    if (!newcomer) return undefined;
+    if (!tracked) return undefined;
     const changed = () => setConnectionsChanged((count) => count + 1);
     const storage = (event: StorageEvent) => {
       if (event.key === MODEL_CONNECTIONS_CHANGED) changed();
@@ -194,12 +254,12 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
       window.removeEventListener('storage', storage);
     };
-  }, [newcomer]);
+  }, [tracked]);
 
-  // Where the owner is with their model and GitHub, asked of newcomers only:
-  // nobody else is shown a step.
+  // Where the owner is with their model and GitHub, asked of newcomers, and of
+  // anyone while Settings shows the steps: nobody else is shown one.
   useEffect(() => {
-    if (!newcomer || skipped !== false) return undefined;
+    if (!tracked) return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -212,7 +272,7 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
     return () => {
       cancelled = true;
     };
-  }, [newcomer, skipped, pathname, connectionsChanged]);
+  }, [tracked, pathname, connectionsChanged]);
 
   const skip = useCallback(() => {
     setSkipped(true);
@@ -234,6 +294,15 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
     }
   }, [userId]);
 
+  const steps = useMemo((): FirstRunItem[] | null => {
+    if (!config || history === undefined) return null;
+    // A failed answer is read as no conversation: the first task is not ticked.
+    const started = (history?.count ?? 0) > 0;
+    const items = firstRunSteps(config, started);
+    // Nothing to set up here: the first task is the whole list.
+    return items.length ? items : [{ id: 'task', done: started }];
+  }, [config, history]);
+
   const step = useMemo((): FirstRunStep | null => {
     if (!newcomer || skipped !== false || !config) return null;
     const steps = firstRunSteps(config);
@@ -252,11 +321,15 @@ export function FirstRunProvider({ userId, children }: { userId?: string; childr
       newcomer,
       onlyThreadId: history?.count === 1 ? history.onlyThreadId : null,
       step,
+      steps,
       skip,
       hidden: newcomer && skipped === true,
       show,
+      listed,
+      list,
+      watch,
     }),
-    [newcomer, history, step, skip, skipped, show],
+    [newcomer, history, step, steps, skip, skipped, show, listed, list, watch],
   );
 
   return <FirstRunContext.Provider value={value}>{children}</FirstRunContext.Provider>;

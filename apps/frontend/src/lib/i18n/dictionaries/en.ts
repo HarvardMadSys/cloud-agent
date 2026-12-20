@@ -391,10 +391,7 @@ export const en = {
     'Manage repository environments, setup scripts, and personal variables.',
   'settings.helpDescription':
     'Connect a model and a repository, prepare its environment, and start your first chat.',
-  'settings.helpModel': '1. Connect a model with your provider’s API key',
-  'settings.helpConnect': '2. Connect your GitHub account and choose repositories',
-  'settings.helpEnvironment': '3. Set up a repository environment (optional)',
-  'settings.helpChat': '4. Start a chat',
+  'settings.helpEnvironment': 'Optional: set up a repository environment',
   'settings.title': 'My Settings',
   'settings.shortcuts.title': 'Keyboard shortcuts',
   'settings.shortcuts.description':
@@ -883,6 +880,7 @@ export const en = {
   'gettingStarted.connect': 'Connect GitHub',
   'gettingStarted.repository': 'Grant a repository',
   'gettingStarted.firstTask': 'Run your first task',
+  'gettingStarted.stepDone': '{step}, done',
   'firstRun.started':
     'The agent runs in the cloud and keeps going if you close this page. A blue dot appears next to the task when it finishes.',
   'firstRun.preparing':
