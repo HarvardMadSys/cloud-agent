@@ -169,8 +169,9 @@ export class TranscriptFold {
   // An answer's first piece has no row yet, and searching back for one read
   // every row before it, once per answer and again for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
-  // How each background task whose end is recorded ended, by task id, for a
-  // call whose result is folded after that end.
+  // How each background task whose end is recorded ended, by attempt and task
+  // id, for a call whose result is folded after that end. A task id names a
+  // task of its own attempt's process only.
   private readonly endedTasks = new Map<string, string>();
 
   constructor(job?: AgentJobApi) {
@@ -337,8 +338,11 @@ export class TranscriptFold {
     const taskId = asText(payload, 'task_id');
     const status = asText(payload, 'status');
     if (!taskId || !status) return true;
-    this.endedTasks.set(taskId, status);
-    const index = this.rows.findLastIndex((candidate) => backgroundTaskId(candidate) === taskId);
+    const attemptNo = this.attemptNos.get(event.attempt_id);
+    this.endedTasks.set(`${attemptNo}:${taskId}`, status);
+    const index = this.rows.findLastIndex(
+      (candidate) => candidate.attemptNo === attemptNo && backgroundTaskId(candidate) === taskId,
+    );
     const row = this.rows[index];
     if (row?.kind === 'tool_use') this.replace(index, { ...row, backgroundEnd: status });
     return true;
@@ -347,7 +351,8 @@ export class TranscriptFold {
   /** The call, marked with how its background task ended when that end is already recorded. */
   private withTaskEnd(row: ToolUseRow): ToolUseRow {
     const taskId = backgroundTaskId(row);
-    const status = taskId === undefined ? undefined : this.endedTasks.get(taskId);
+    const status =
+      taskId === undefined ? undefined : this.endedTasks.get(`${row.attemptNo}:${taskId}`);
     return status ? { ...row, backgroundEnd: status } : row;
   }
 

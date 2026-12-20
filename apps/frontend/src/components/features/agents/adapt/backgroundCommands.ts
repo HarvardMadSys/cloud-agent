@@ -76,12 +76,17 @@ function endsNamedTask(row: ToolUseRow): boolean {
   return status !== undefined && END_STATUSES.has(status);
 }
 
+/** A task in its attempt: a task id names a task of its own attempt's process only. */
+function attemptTask(row: ToolUseRow, taskId: string): string {
+  return `${row.attemptNo}:${taskId}`;
+}
+
 function endedByCalls(events: readonly AgentEvent[]): Set<string> {
   const ended = new Set<string>();
   for (const event of events) {
     if (!answeredMainCall(event)) continue;
     const taskId = namedTask(event);
-    if (taskId && endsNamedTask(event)) ended.add(taskId);
+    if (taskId && endsNamedTask(event)) ended.add(attemptTask(event, taskId));
   }
   return ended;
 }
@@ -103,7 +108,7 @@ export function backgroundCommandsWithoutEnd(events: readonly AgentEvent[]): Bac
   for (const event of events) {
     if (!answeredMainCall(event) || event.backgroundEnd) continue;
     const taskId = backgroundTaskId(event);
-    if (!taskId || ended.has(taskId)) continue;
+    if (!taskId || ended.has(attemptTask(event, taskId))) continue;
     const path = outputPath(event);
     commands.push({
       taskId,

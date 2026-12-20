@@ -23,52 +23,70 @@ function stored(
 const LOOP = 'for i in $(seq 1 20); do echo "tick $i"; sleep 30; done';
 const OUTPUT = '/tmp/claude-11001/-workspace/7c1d2e9a-0f4b-4c55-9a51-3be0c7d2a611/tasks';
 
-function bash(id: string, command: string, input: Record<string, unknown> = {}) {
-  return stored('tool_use', { name: 'Bash', id, input: { command, ...input } });
+function bash(id: string, command: string, input: Record<string, unknown> = {}, attempt = 1) {
+  return stored('tool_use', { name: 'Bash', id, input: { command, ...input } }, attempt);
 }
 
 /** `Bash` with `run_in_background`, answered as 2.1.334 and later answer it. */
-function startedInBackground(id: string, taskId: string, command: string) {
+function startedInBackground(id: string, taskId: string, command: string, attempt = 1) {
   const path = `${OUTPUT}/${taskId}.output`;
   return [
-    bash(id, command, { description: 'Run it in the background', run_in_background: true }),
-    stored('tool_result', {
-      tool_use_id: id,
-      is_error: false,
-      content:
-        `Command running in background with ID: ${taskId}. Output is being written to: ${path} ` +
-        'You will be notified when it completes — do not poll that file or sleep while waiting.',
-      structured_output: {
-        stdout: '',
-        stderr: '',
-        interrupted: false,
-        isImage: false,
-        noOutputExpected: false,
-        backgroundTaskId: taskId,
-        backgroundOutputPath: path,
+    bash(
+      id,
+      command,
+      { description: 'Run it in the background', run_in_background: true },
+      attempt,
+    ),
+    stored(
+      'tool_result',
+      {
+        tool_use_id: id,
+        is_error: false,
+        content:
+          `Command running in background with ID: ${taskId}. Output is being written to: ${path} ` +
+          'You will be notified when it completes — do not poll that file or sleep while waiting.',
+        structured_output: {
+          stdout: '',
+          stderr: '',
+          interrupted: false,
+          isImage: false,
+          noOutputExpected: false,
+          backgroundTaskId: taskId,
+          backgroundOutputPath: path,
+        },
       },
-    }),
+      attempt,
+    ),
   ];
 }
 
-function ended(taskId: string, toolUseId: string, status = 'completed') {
-  return stored('lifecycle', {
-    phase: 'background_task_ended',
-    task_id: taskId,
-    status,
-    tool_use_id: toolUseId,
-  });
+function ended(taskId: string, toolUseId: string, status = 'completed', attempt = 1) {
+  return stored(
+    'lifecycle',
+    { phase: 'background_task_ended', task_id: taskId, status, tool_use_id: toolUseId },
+    attempt,
+  );
 }
 
-function call(name: string, id: string, input: Record<string, unknown>, result: unknown) {
+function call(
+  name: string,
+  id: string,
+  input: Record<string, unknown>,
+  result: unknown,
+  attempt = 1,
+) {
   return [
-    stored('tool_use', { name, id, input }),
-    stored('tool_result', {
-      tool_use_id: id,
-      is_error: false,
-      content: JSON.stringify(result),
-      structured_output: result,
-    }),
+    stored('tool_use', { name, id, input }, attempt),
+    stored(
+      'tool_result',
+      {
+        tool_use_id: id,
+        is_error: false,
+        content: JSON.stringify(result),
+        structured_output: result,
+      },
+      attempt,
+    ),
   ];
 }
 
@@ -126,6 +144,39 @@ describe('commands a turn left in the background', () => {
     expect(fold.version).toBeGreaterThan(version);
     expect(fold.rows[0]).toMatchObject({ backgroundEnd: 'killed' });
     expect(backgroundCommandsWithoutEnd(fold.rows)).toEqual([]);
+  });
+
+  // Each attempt runs its own Claude Code process, and a task id names a task
+  // of that process only.
+  it('keeps a command when only another attempt recorded an end under its task id', () => {
+    const rows = displayEvents([
+      ...startedInBackground('toolu_loop', 'b2', LOOP, 1),
+      ended('b2', 'toolu_other', 'completed', 2),
+      result(),
+    ]);
+    expect(rows[0]).toMatchObject({ kind: 'tool_use', attemptNo: 1 });
+    expect(rows[0]).not.toHaveProperty('backgroundEnd');
+    expect(backgroundCommandsWithoutEnd(rows).map((command) => command.taskId)).toEqual(['b2']);
+  });
+
+  it('does not mark a later attempt’s call with an end an earlier attempt recorded first', () => {
+    const rows = displayEvents([
+      ended('b2', 'toolu_first', 'killed', 1),
+      ...startedInBackground('toolu_loop', 'b2', LOOP, 2),
+      result(),
+    ]);
+    expect(rows.find((row) => row.kind === 'tool_use')).not.toHaveProperty('backgroundEnd');
+    expect(backgroundCommandsWithoutEnd(rows).map((command) => command.taskId)).toEqual(['b2']);
+  });
+
+  it('keeps a command when only another attempt stopped a task under its id', () => {
+    expect(
+      leftInBackground([
+        ...startedInBackground('toolu_loop', 'b2', LOOP, 1),
+        ...call('TaskStop', 'toolu_stop', { task_id: 'b2' }, { task_id: 'b2' }, 2),
+        result(),
+      ]).map((command) => command.taskId),
+    ).toEqual(['b2']);
   });
 
   it('leaves out a command the agent stopped with TaskStop', () => {
