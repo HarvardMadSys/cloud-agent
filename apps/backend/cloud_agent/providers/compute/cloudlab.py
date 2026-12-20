@@ -965,7 +965,7 @@ class CloudLabProvider(ComputeProvider):
                     if index + 1 < len(candidates):
                         continue
                     raise exc from None
-                if exc.code == "request_rejected" and intent.unanswered_creates:
+                if exc.code == "request_rejected" and intent.unresolved_creates > 1:
                     return await self._refused_after_unanswered(config, intent, exc)
                 raise
             except (KeyError, ValueError):
@@ -1052,7 +1052,7 @@ class CloudLabProvider(ComputeProvider):
             return AcquisitionResolution(outcome="unknown")
         config = CloudLabConfig.model_validate(validated)
         matches = await self._experiments_named(config, intent)
-        if len(matches) > 1 or (matches and intent.unanswered_creates > 1):
+        if len(matches) > 1 or (matches and intent.unresolved_creates > 1):
             raise ProviderError(
                 "result_unknown",
                 "Several CloudLab experiments carry this server's name, or one appeared "

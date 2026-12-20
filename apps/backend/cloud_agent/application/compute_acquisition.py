@@ -705,9 +705,30 @@ class ComputeAcquisition:
         )
 
     async def _submitting(self, operation: dict[str, Any]) -> None:
-        """Record, before a create is sent, when it went."""
+        """Record, before a create is sent, when it went and that it is unresolved.
+
+        Counted before any provider I/O, so a create in flight when the worker
+        stops is still counted; a definite refusal takes it back.
+        """
+        count = int((operation.get("result") or {}).get("unresolved_creates") or 0) + 1
         await self.reconciler._checkpoint(
-            operation, "acquiring", {"submitted_at": _now().isoformat()}
+            operation,
+            "acquiring",
+            {"submitted_at": _now().isoformat(), "unresolved_creates": count},
+        )
+
+    async def _create_refused(self, operation: dict[str, Any]) -> None:
+        """Reset the step after a definite refusal, taking back its create's count.
+
+        An earlier create still unresolved may yet land, so it keeps the
+        acquisition from being cancelled as if nothing reached the provider.
+        """
+        count = int((operation.get("result") or {}).get("unresolved_creates") or 0) - 1
+        await self.reconciler._checkpoint(
+            operation,
+            "pending",
+            {"external_pending": count > 0, **({"unresolved_creates": count} if count > 0 else {})},
+            drop=() if count > 0 else ("unresolved_creates",),
         )
 
     async def _answered(
@@ -726,10 +747,7 @@ class ComputeAcquisition:
             and receipt.resource is None
             and provider.capabilities().recovers_unanswered_create
         ):
-            count = int((operation.get("result") or {}).get("unanswered_creates") or 0) + 1
-            await self.reconciler._checkpoint(
-                operation, "acquiring", {"external_pending": True, "unanswered_creates": count}
-            )
+            await self.reconciler._checkpoint(operation, "acquiring", {"external_pending": True})
             raise _create_unconfirmed(receipt.diagnostics)
         return receipt
 
@@ -767,7 +785,7 @@ class ComputeAcquisition:
                 raise
             # Nothing has reached the provider yet, so every failure here is
             # a definite refusal and can safely release an autoscaling slot.
-            await self.reconciler._checkpoint(operation, "pending", {"external_pending": False})
+            await self._create_refused(operation)
             raise
         try:
             return await provider.acquire(request, self.reconciler._intent(operation, allocation))
@@ -780,12 +798,7 @@ class ComputeAcquisition:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
                 # A definite rejection is safe to retry after credentials or
                 # capacity are repaired. Ambiguous submissions keep the fence.
-                await self.reconciler._checkpoint(
-                    operation,
-                    "pending",
-                    {"external_pending": False},
-                    drop=("unanswered_creates",),
-                )
+                await self._create_refused(operation)
             raise
 
     async def receipt_observation(
@@ -801,8 +814,8 @@ class ComputeAcquisition:
                     "external_id": receipt.resource.external_id,
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
-                # The create is identified: none of this acquisition's is unanswered.
-                drop=("unanswered_creates",),
+                # The create is identified: none of this acquisition's is unresolved.
+                drop=("unresolved_creates",),
             )
         if receipt.observation is not None:
             return receipt.observation
