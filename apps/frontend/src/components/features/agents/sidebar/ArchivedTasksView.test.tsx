@@ -250,7 +250,7 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     fireEvent.click(await screen.findByRole('button', { name: 'Unarchive Session one' }));
     await waitFor(() => expect(mocks.setArchived).toHaveBeenCalledWith(['thread-one'], false));
-    expect(await screen.findByText('1 session returned to its original project')).toBeVisible();
+    expect(await screen.findByText('1 task returned to its original project')).toBeVisible();
     expect(screen.queryByRole('link', { name: /Session one/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/job-one');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled());
@@ -267,7 +267,7 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     const alpha = await screen.findByRole('region', { name: 'owner/alpha' });
     await within(alpha).findByRole('link', { name: /Session 4 / });
-    expect(within(alpha).getByText('55 sessions')).toBeVisible();
+    expect(within(alpha).getByText('55 tasks')).toBeVisible();
     expect(optionNames(screen.getByRole('combobox', { name: 'Filter by project' }))).toContain(
       'other/beta',
     );
@@ -276,7 +276,7 @@ describe('archived session management', () => {
     expect(await within(alpha).findByRole('link', { name: /Session 9 / })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'beta' }));
     fireEvent.click(within(alpha).getByRole('button', { name: 'Unarchive Session 0' }));
-    await waitFor(() => expect(within(alpha).getByText('54 sessions')).toBeVisible());
+    await waitFor(() => expect(within(alpha).getByText('54 tasks')).toBeVisible());
     expect(screen.getByRole('button', { name: 'beta' })).toHaveAttribute('aria-expanded', 'false');
     expect(await within(alpha).findByRole('link', { name: /Session 9 / })).toBeVisible();
     expect(await within(alpha).findByRole('link', { name: /Session 10 / })).toBeVisible();
@@ -321,7 +321,7 @@ describe('archived session management', () => {
     ];
     render(<ArchivedTasksView />);
     await screen.findByRole('link', { name: /Session latest/ });
-    const search = screen.getByRole('searchbox', { name: 'Search archived sessions' });
+    const search = screen.getByRole('searchbox', { name: 'Search archived tasks' });
     // The API refuses a longer search (422) rather than truncating it.
     expect(search).toHaveAttribute('maxlength', '200');
     fireEvent.change(search, { target: { value: 'timeout' } });
@@ -367,7 +367,7 @@ describe('archived session management', () => {
         pending.push({ options, signal, resolve }),
       );
     });
-    const search = screen.getByRole('searchbox', { name: 'Search archived sessions' });
+    const search = screen.getByRole('searchbox', { name: 'Search archived tasks' });
     const status = screen.getByRole('combobox', { name: 'Filter by status' });
     const project = screen.getByRole('combobox', { name: 'Filter by project' });
     search.focus();
@@ -427,17 +427,15 @@ describe('archived session management', () => {
       expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete filtered' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Permanently delete 100 sessions?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Permanently delete 100 tasks?' });
     expect(within(dialog).getByText('Scope: current search and filters')).toBeVisible();
-    expect(within(dialog).getByText(/2 sessions preparing a fork are excluded/)).toBeVisible();
+    expect(within(dialog).getByText(/2 tasks preparing a fork are excluded/)).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       expect.objectContaining({ repo: 'owner/alpha', limit: 100, cursor: '100' }),
       expect.any(AbortSignal),
     );
     expect(mocks.deleteSessions).not.toHaveBeenCalled();
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Permanently delete 100 sessions' }),
-    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 100 tasks' }));
     await waitFor(() => expect(mocks.deleteSessions).toHaveBeenCalledOnce());
     const deleted = mocks.deleteSessions.mock.calls[0][0] as string[];
     expect(deleted).toHaveLength(100);
@@ -445,7 +443,7 @@ describe('archived session management', () => {
     expect(deleted).not.toContain('thread-0');
     expect(deleted).not.toContain('thread-101');
     expect(deleted).not.toContain('thread-unrelated');
-    expect(await screen.findByText('100 sessions deleted')).toBeVisible();
+    expect(await screen.findByText('100 tasks deleted')).toBeVisible();
   });
 
   it('keeps delete confirmation scoped to a group and supports keyboard cancellation', async () => {
@@ -454,7 +452,7 @@ describe('archived session management', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Actions for owner/alpha' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Permanently delete group (1)' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Scope: archived sessions in owner/alpha')).toBeVisible();
+    expect(within(dialog).getByText('Scope: archived tasks in owner/alpha')).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -486,9 +484,7 @@ describe('archived session management', () => {
     fireEvent.click(actions);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Permanently delete group (1)' }));
     const dialog = await screen.findByRole('dialog');
-    expect(
-      within(dialog).getByText('Scope: archived sessions in Start from scratch'),
-    ).toBeVisible();
+    expect(within(dialog).getByText('Scope: archived tasks in Start from scratch')).toBeVisible();
     expect(dialog).not.toHaveTextContent(':temporary');
   });
 
@@ -504,7 +500,7 @@ describe('archived session management', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Actions for owner/alpha' }));
         fireEvent.click(screen.getByRole('menuitem', { name: /Unarchive group/ }));
       }
-      expect(await screen.findByRole('alert')).toHaveTextContent('Select at most 1000 sessions');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Select at most 1000 tasks');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       const bulkCalls = mocks.list.mock.calls.filter(([options]) => options.limit === 100);
       expect(bulkCalls).toHaveLength(1);
@@ -525,7 +521,7 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     await screen.findByRole('link', { name: /Session 0 / });
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete all' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Select at most 1000 sessions');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select at most 1000 tasks');
     const bulkCalls = mocks.list.mock.calls.filter(([options]) => options.limit === 100);
     expect(bulkCalls).toHaveLength(11);
     expect(bulkCalls.slice(1).every(([options]) => options.includeSummary === false)).toBe(true);
@@ -549,9 +545,7 @@ describe('archived session management', () => {
       mocks.deleteSessions.mockRejectedValueOnce(
         new APIError(code, 'Server conflict', code === 'not_found' ? 404 : 409),
       );
-      fireEvent.click(
-        within(dialog).getByRole('button', { name: 'Permanently delete 2 sessions' }),
-      );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 2 tasks' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
       expect(screen.getByRole('alert')).toHaveTextContent('Review the refreshed list');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -560,9 +554,7 @@ describe('archived session management', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: 'Permanently delete all' }));
       const refreshed = await screen.findByRole('dialog');
-      fireEvent.click(
-        within(refreshed).getByRole('button', { name: 'Permanently delete 1 session' }),
-      );
+      fireEvent.click(within(refreshed).getByRole('button', { name: 'Permanently delete 1 task' }));
       await waitFor(() => expect(mocks.deleteSessions).toHaveBeenLastCalledWith(['thread-two']));
     },
   );
@@ -582,7 +574,7 @@ describe('archived session management', () => {
         screen.getByRole('button', { name: action === 'undo' ? 'Undo' : 'Unarchive Session one' }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
-      expect(await screen.findByText('All caught up')).toBeVisible();
+      expect(await screen.findByText('No archived tasks yet')).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     },
   );
@@ -594,9 +586,9 @@ describe('archived session management', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete Session one' }));
     const dialog = await screen.findByRole('dialog');
     mocks.deleteSessions.mockRejectedValueOnce(new Error('connection unavailable'));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Could not delete these sessions',
+      'Could not delete these tasks',
     );
     expect(screen.getByRole('link', { name: /Session one/ })).toBeVisible();
   });
@@ -605,10 +597,10 @@ describe('archived session management', () => {
     mocks.locale = 'zh-CN';
     render(<ArchivedTasksView />);
     await screen.findByRole('button', { name: '取消归档 Session one' });
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索已归档会话' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索已归档任务' }), {
       target: { value: '不存在的会话' },
     });
-    expect(await screen.findByText('没有找到匹配的会话')).toBeVisible();
+    expect(await screen.findByText('没有找到匹配的任务')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
     expect(await screen.findByRole('button', { name: '取消归档 Session one' })).toBeVisible();
   });
@@ -625,10 +617,47 @@ describe('archived session management', () => {
     render(<ArchivedTasksView />);
     sessions = [];
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: false }));
-    expect(await screen.findByText('All caught up')).toBeVisible();
+    expect(await screen.findByText('No archived tasks yet')).toBeVisible();
     await act(async () => finishStale?.(stale));
-    expect(screen.getByText('All caught up')).toBeVisible();
+    expect(screen.getByText('No archived tasks yet')).toBeVisible();
     expect(screen.queryByRole('link', { name: /Session one/ })).not.toBeInTheDocument();
+  });
+
+  it('says the archive is empty and offers no bulk delete until a session is archived', async () => {
+    sessions = [];
+    render(<ArchivedTasksView />);
+    expect(await screen.findByText('No archived tasks yet')).toBeVisible();
+    // The title, the empty state and its hint all call them tasks.
+    const page = screen.getByRole('region', { name: 'Archived tasks' });
+    expect(page).toHaveTextContent('Tasks you archive will appear here');
+    expect(page).not.toHaveTextContent(/session/i);
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
+    sessions = [session('one')];
+    act(() => announceAgentSessionsChanged({ threadIds: ['thread-one'], archived: true }));
+    expect(await screen.findByRole('button', { name: 'Permanently delete all' })).toBeEnabled();
+    expect(screen.queryByText('No archived tasks yet')).not.toBeInTheDocument();
+  });
+
+  it('takes the bulk delete away once the last archived session is deleted', async () => {
+    render(<ArchivedTasksView />);
+    await screen.findByRole('link', { name: /Session one/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete all' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
+    expect(await screen.findByText('No archived tasks yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
+    expect(mocks.deleteSessions).toHaveBeenCalledWith(['thread-one']);
+  });
+
+  it('localizes the empty archive', async () => {
+    mocks.locale = 'zh-CN';
+    sessions = [];
+    render(<ArchivedTasksView />);
+    expect(await screen.findByText('还没有已归档的任务')).toBeVisible();
+    const page = screen.getByRole('region', { name: '已归档任务' });
+    expect(page).toHaveTextContent('之后归档的任务会出现在这里');
+    expect(page).not.toHaveTextContent('会话');
+    expect(screen.queryByRole('button', { name: /永久删除/ })).not.toBeInTheDocument();
   });
 
   it('refreshes running sessions and stops polling after their work settles', async () => {
@@ -686,8 +715,9 @@ describe('archived session management', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(screen.getByText('No matching sessions')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Permanently delete filtered' })).toBeDisabled();
+    expect(screen.getByText('No matching tasks')).toBeVisible();
+    // Nothing matches, so there is nothing to delete: the bulk delete goes.
+    expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
   });
 
   it('keeps existing groups mounted when a background index refresh fails', async () => {

@@ -8,6 +8,7 @@ import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
+import { TaskRowMenu } from './TaskRowMenu';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -41,9 +42,11 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
 }
 /**
  * Mouse actions reveal on hover; touch actions stay visible and easy to reach.
- * A disabled action is dimmed only where it shows: a bare `disabled:opacity-60`
- * outranks `opacity-0`, and drew a hidden action over the row's title and time
- * (an archived row's Archive, or all three while a delete is being confirmed).
+ * They are Pin, Archive and More; permanent deletion is in More's menu, never
+ * a row's own button. A disabled action is dimmed only where it shows: a bare
+ * `disabled:opacity-60` outranks `opacity-0`, and drew a hidden action over
+ * the row's title and time (an archived row's Archive, or Pin and Archive
+ * while a delete is being confirmed).
  */
 const ROW_ACTION =
   'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60';
@@ -238,29 +241,14 @@ export function TaskRow({
           />
         </svg>
       </button>
-      <button
-        type="button"
-        aria-label={t('sidebar.delete', { title: job.title })}
-        title={t('sidebar.deleteTask')}
-        disabled={archiving === key || pinning === key || deleting === key}
-        onClick={() => onDelete(row)}
-        className={`${ROW_ACTION} right-1 opacity-0 hover:text-status-error group-hover:opacity-100 group-focus-within:opacity-100`}
-      >
-        <svg
-          className="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        >
-          <path
-            d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+      <TaskRowMenu
+        title={job.title}
+        // Not held while its confirmation is open: that is modal, and focus
+        // goes back here when it closes, which a disabled button cannot take.
+        disabled={archiving === key || pinning === key}
+        onDelete={() => onDelete(row)}
+        className={`${ROW_ACTION} right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`}
+      />
     </div>
   );
 }

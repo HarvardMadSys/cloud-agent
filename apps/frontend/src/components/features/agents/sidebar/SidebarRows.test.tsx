@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Highlight, TaskRow } from './SidebarRows';
 import type { AgentJob } from '../types';
@@ -216,12 +216,17 @@ describe('row actions at rest', () => {
 
   it('keeps every action hidden at rest while the row’s delete is being confirmed', () => {
     render(<TaskRow row={row} {...actions} deleting={row.key} />);
-    for (const action of ['Pin', 'Archive', 'Permanently delete']) {
+    for (const action of ['Pin', 'Archive']) {
       const button = screen.getByRole('button', { name: `${action} ${JOB.title}` });
       expect(button).toBeDisabled();
       expect(button).toHaveClass('opacity-0');
       expect(shownAtRestWhenDisabled(button)).toEqual([]);
     }
+    // More stays enabled: the confirmation is modal, and gives focus back to it.
+    const more = screen.getByRole('button', { name: `More actions for ${JOB.title}` });
+    expect(more).toBeEnabled();
+    expect(more).toHaveClass('opacity-0');
+    expect(shownAtRestWhenDisabled(more)).toEqual([]);
   });
 
   it('still dims a pinned row’s Pin, which always shows, while it is busy', () => {
@@ -230,5 +235,79 @@ describe('row actions at rest', () => {
     const pin = screen.getByRole('button', { name: `Unpin ${JOB.title}` });
     expect(pin).toBeDisabled();
     expect(pin).toHaveClass('opacity-100', 'disabled:opacity-60');
+  });
+});
+
+describe('permanent deletion from a row', () => {
+  const row = {
+    key: 'conversation-1',
+    job: JOB,
+    jobIds: [JOB.id],
+    archived: false,
+    lastActivityAt: null,
+  };
+  const actions = {
+    activeKey: null,
+    isUnread: () => false,
+    onRead: vi.fn(),
+    archiving: null,
+    pinning: null,
+    deleting: null,
+    onArchive: vi.fn(),
+    onSetPinned: vi.fn(),
+    onDelete: vi.fn(),
+  };
+  const more = () => screen.getByRole('button', { name: `More actions for ${JOB.title}` });
+
+  it('is not a button of the row: it is the destructive item of More’s menu', () => {
+    const onDelete = vi.fn();
+    render(<TaskRow row={row} {...actions} onDelete={onDelete} />);
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual([`Pin ${JOB.title}`, `Archive ${JOB.title}`, `More actions for ${JOB.title}`]);
+    expect(more()).toHaveAttribute('aria-haspopup', 'menu');
+    expect(more()).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(more());
+    const menu = screen.getByRole('menu', { name: `More actions for ${JOB.title}` });
+    expect(more()).toHaveAttribute('aria-expanded', 'true');
+    expect(more()).toHaveAttribute('aria-controls', menu.id);
+    const remove = within(menu).getByRole('menuitem', { name: 'Permanently delete…' });
+    expect(remove).toHaveClass('text-status-error');
+    expect(remove).toHaveFocus();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(remove);
+    expect(onDelete).toHaveBeenCalledWith(row);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    // The confirmation that opens gives focus back to what held it.
+    expect(more()).toHaveFocus();
+  });
+
+  it('opens from the keyboard, closes on Escape, and keeps its keys from the row', () => {
+    const onKeyDown = vi.fn();
+    const onDelete = vi.fn();
+    render(<TaskRow row={row} {...actions} onDelete={onDelete} reorderProps={{ onKeyDown }} />);
+    more().focus();
+    fireEvent.keyDown(more(), { key: 'ArrowDown' });
+    const remove = screen.getByRole('menuitem', { name: 'Permanently delete…' });
+    expect(remove).toHaveFocus();
+    // The row reorders on Alt + an arrow; search results move focus on the arrows.
+    fireEvent.keyDown(remove, { key: 'ArrowDown' });
+    fireEvent.keyDown(remove, { key: 'ArrowUp', altKey: true });
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(remove).toHaveFocus();
+
+    fireEvent.keyDown(remove, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(more()).toHaveFocus();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not open while the row is archiving or pinning', () => {
+    const { rerender } = render(<TaskRow row={row} {...actions} archiving={row.key} />);
+    expect(more()).toBeDisabled();
+    rerender(<TaskRow row={row} {...actions} pinning={row.key} />);
+    expect(more()).toBeDisabled();
   });
 });

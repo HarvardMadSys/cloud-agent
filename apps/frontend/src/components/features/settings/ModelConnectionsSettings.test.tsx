@@ -467,6 +467,33 @@ describe('a saved connection', () => {
     expect(await screen.findByText('No personal connections yet.')).toBeVisible();
   });
 
+  it('sets Delete apart in the error colour, and only its confirmation is destructive', async () => {
+    renderSettings();
+    const card = await screen.findByRole('article', { name: connection.name });
+    const remove = within(card).getByRole('button', { name: 'Delete' });
+    const others = ['Edit', 'Disable', 'Refresh reasoning levels'].map((name) =>
+      within(card).getByRole('button', { name }),
+    );
+    expect(remove).toHaveClass('text-status-error');
+    for (const other of others) {
+      expect(other).not.toHaveClass('text-status-error');
+      // Not in a group of their own: Delete's is drawn apart from theirs.
+      expect(other.parentElement).not.toBe(remove.parentElement);
+    }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Disable' }));
+    expect(within(card).getByRole('button', { name: 'Confirm' })).not.toHaveClass(
+      'ui-button-danger',
+    );
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(remove);
+    expect(within(card).getByRole('group', { name: 'Confirm' })).toHaveClass(
+      'border-status-error/40',
+    );
+    expect(within(card).getByRole('button', { name: 'Confirm' })).toHaveClass('ui-button-danger');
+    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+  });
+
   it('adds a suggested ID through a verified save and reports a refused one', async () => {
     vi.mocked(api.discoverModels).mockResolvedValue(['shared-model', 'third-model']);
     vi.mocked(api.updateModelConnection).mockRejectedValue(

@@ -177,8 +177,13 @@
       }
     },
     {
+      "files": ["src/components/features/agents/sidebar/SidebarRows.tsx"],
+      "rules": {
+        "complexity": ["error", 29]
+      }
+    },
+    {
       "files": [
-        "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
         "src/lib/codeHighlight.ts",
         "src/components/features/agents/sidebar/AccountMenu.tsx"
