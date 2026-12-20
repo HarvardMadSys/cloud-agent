@@ -347,7 +347,7 @@
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 74]
+        "complexity": ["error", 73]
       }
     },
     {
