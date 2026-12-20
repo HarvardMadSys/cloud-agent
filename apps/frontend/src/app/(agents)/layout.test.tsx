@@ -12,8 +12,10 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
+import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
+import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
 import { onPlatform } from '@/lib/platformTestSupport';
 
 let access: AgentAccessApi | undefined;
@@ -213,6 +215,57 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
+  it('moves the task list and the header controls together where the browser animates', () => {
+    const animations: { keyframes: Keyframe[]; onfinish: (() => void) | null }[] = [];
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((media: string) => ({
+        matches: false,
+        media,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const frames = HTMLDivElement.prototype as unknown as Record<string, unknown>;
+    frames.animate = (keyframes: Keyframe[]) => {
+      const animation = { keyframes, onfinish: null, cancel: vi.fn() };
+      animations.push(animation);
+      return animation;
+    };
+    const measure = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 260 } as DOMRect);
+    try {
+      render(
+        <AgentsLayout>
+          <p>job</p>
+        </AgentsLayout>,
+      );
+      const sidebar = screen.getByTestId('sidebar-stub');
+
+      fireEvent.click(toggle());
+
+      // The reader's choice is made at once: the header offers the way back...
+      expect(toggle()).toHaveAccessibleName('Expand task list');
+      expect(screen.getByRole('banner')).toContainElement(toggle());
+      expect(toggle().parentElement).toHaveClass('w-8', 'transition-[width,margin]');
+      // ...while the list, out of reach, shrinks away beside the page.
+      expect(screen.getByTestId('sidebar-stub')).toBe(sidebar);
+      expect(sidebar.parentElement).toHaveAttribute('inert');
+      expect(animations.map((animation) => animation.keyframes)).toEqual([
+        [{ width: '260px' }, { width: '0px' }],
+      ]);
+
+      act(() => animations[0].onfinish?.());
+      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+      expect(toggle().parentElement).not.toHaveClass('transition-[width,margin]');
+    } finally {
+      delete frames.animate;
+      measure.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('starts collapsed when that is how it was left', () => {
     localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, '1');
 
@@ -357,6 +410,9 @@ describe('AgentsLayout when a sandbox starts', () => {
   beforeEach(() => {
     localStorage.clear();
     pathname = '/job-1';
+    // An owner who turned folding on in My Settings, unless a test says otherwise.
+    userId = 'fold-on-start-owner';
+    localStorage.setItem(sidebarFoldStorageKey(userId), '1');
   });
   afterEach(() => cleanup());
 
@@ -437,6 +493,40 @@ describe('AgentsLayout when a sandbox starts', () => {
   it('leaves a run that is already under way as it is', () => {
     render(page(run([started(), { kind: 'message', text: 'Reading the code.', attemptNo: 1 }])));
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+  });
+
+  it('keeps the task list as the reader left it while folding is off, as it is by default', () => {
+    localStorage.removeItem(sidebarFoldStorageKey(userId!));
+    const view = render(page(run([])));
+
+    view.rerender(page(run([started()])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(toggle()).toHaveAccessibleName('Collapse task list');
+    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
+
+    // A reader who closed the list keeps it closed: nothing opens it either.
+    fireEvent.click(toggle());
+    view.rerender(page(run([started(), started(2)], 2)));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+  });
+
+  it('folds at the next start once the owner turns folding on in My Settings', () => {
+    localStorage.removeItem(sidebarFoldStorageKey(userId!));
+    const settingsPage = (job: AgentJob) => (
+      <AgentsLayout>
+        <TaskListSettings />
+        <Run job={job} />
+      </AgentsLayout>
+    );
+    const view = render(settingsPage(run([])));
+    const setting = screen.getByRole('checkbox', { name: 'Fold the task list when a run starts' });
+    expect(setting).not.toBeChecked();
+
+    fireEvent.click(setting);
+    expect(setting).toBeChecked();
+    expect(localStorage.getItem(sidebarFoldStorageKey(userId!))).toBe('1');
+    view.rerender(settingsPage(run([started()])));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
   });
 });
 

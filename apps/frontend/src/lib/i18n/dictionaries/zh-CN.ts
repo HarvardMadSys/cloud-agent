@@ -11,6 +11,7 @@ import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
 import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
+import { taskListZhCN } from './taskList.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -497,6 +498,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'settings.notifications.error': '无法启用通知。请检查浏览器设置后重试。',
   ...usageZhCN,
   ...notificationsZhCN,
+  ...taskListZhCN,
 
   'sessionArchive.badge': '已归档',
   'sessionArchive.back': '已归档会话',

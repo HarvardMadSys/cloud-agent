@@ -20,13 +20,23 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
-When a run's sandbox starts, the sidebar folds away so the run has the page's
-width. It folds once for each attempt, between the attempt's `started`
-lifecycle phase and the agent's first output, so opening a run that is already
-under way leaves it alone, and so does a start while focus is inside the
-sidebar. Reopening it lasts until the next start. The fold does not change the
-remembered collapse preference, which only the toggle and its shortcut set
-(`sidebarFold.ts`).
+A run starting leaves the sidebar as the reader left it. An owner who turns on
+**Fold the task list when a run starts** (**My Settings → Task list**, off by
+default, kept per account in the browser) has it fold away as a run's sandbox
+starts, so the run has the page's width. It folds once for each attempt,
+between the attempt's `started` lifecycle phase and the agent's first output,
+so opening a run that is already under way leaves it alone, and so does a
+start while focus is inside the sidebar. Reopening it lasts until the next
+start. The fold does not change the remembered collapse preference, which only
+the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
+
+Opening or closing the sidebar beside the page, with the toggle, its shortcut
+or the fold, animates its width over 240 ms. The header's toggle and account
+menu, which show only while the sidebar is closed, take or give back their
+places at the same pace, so the page and the header move with the sidebar. A
+closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
+and on a phone, where the open list covers the page, the change is immediate
+(`sidebarMotion.ts`).
 
 ### Deleting a conversation
 

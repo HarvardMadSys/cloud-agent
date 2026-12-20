@@ -11,6 +11,7 @@ import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
 import { homeSuggestionsEn } from './homeSuggestions';
+import { taskListEn } from './taskList';
 
 /**
  * The source dictionary.
@@ -529,6 +530,7 @@ export const en = {
     'Could not enable notifications. Check your browser settings and try again.',
   ...usageEn,
   ...notificationsEn,
+  ...taskListEn,
 
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived sessions',
