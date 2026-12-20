@@ -38,13 +38,13 @@ describe('offersShown', () => {
     ]);
   });
 
-  it('drops a model added from the list everywhere, and counts it in its own connection’s room', () => {
+  it('drops a model added from the list on its connection only, and counts it in that room', () => {
     const shown = offersShown(
       [offer('a', ['m1', 'm2'], 2), offer('b', ['m1', 'm3'], 5)],
       [],
       [{ connection: 'a', model: 'm1' }],
     );
-    expect(shown).toEqual([offer('a', ['m2'], 1), offer('b', ['m3'], 5)]);
+    expect(shown).toEqual([offer('a', ['m2'], 1), offer('b', ['m1', 'm3'], 5)]);
   });
 
   it('stops counting an addition once the offer read again no longer lists it', () => {

@@ -53,24 +53,26 @@ export interface AddedModel {
  * What the composer's list offers: each connection's new models, less those
  * added from the list whose offer has not been read again since. A model
  * added there takes room on its connection, which the offer counts once it
- * is read again; a model no offer lists any more has been counted.
+ * is read again; it stays offered for the other connections that list it.
  */
 export function offersShown(
   offers: readonly KeptModelOffer[],
   setAside: readonly string[],
   added: readonly AddedModel[],
 ): KeptModelOffer[] {
-  const gone = new Set([...setAside, ...added.map((item) => item.model)]);
   return offers
-    .map((offer) => ({
-      ...offer,
-      models: offer.models.filter((model) => !gone.has(model)),
-      room:
-        offer.room -
-        added.filter(
-          (item) => item.connection === offer.connection_id && offer.models.includes(item.model),
-        ).length,
-    }))
+    .map((offer) => {
+      const mine = added.filter(
+        (item) => item.connection === offer.connection_id && offer.models.includes(item.model),
+      );
+      return {
+        ...offer,
+        models: offer.models.filter(
+          (model) => !setAside.includes(model) && !mine.some((item) => item.model === model),
+        ),
+        room: offer.room - mine.length,
+      };
+    })
     .filter((offer) => offer.models.length > 0);
 }
 

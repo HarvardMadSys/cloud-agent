@@ -40,10 +40,15 @@ export function KeptModelsNotice({
   const [dismissed, setDismissed] = useState<string[]>(setAsideModels);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const pill = useRef<HTMLParagraphElement>(null);
   const close = useCallback(() => setOpen(false), []);
   // Models added from the list, until the offers are read again without them.
   const [added, setAdded] = useState<AddedModel[]>([]);
-  const counted = added.filter((item) => offers.some((offer) => offer.models.includes(item.model)));
+  const counted = added.filter((item) =>
+    offers.some(
+      (offer) => offer.connection_id === item.connection && offer.models.includes(item.model),
+    ),
+  );
   if (counted.length !== added.length) setAdded(counted);
   // Not now, or adding the last model, takes the line away, and the focus it
   // had with it: the new-task box takes it. Focus the owner moved elsewhere
@@ -74,7 +79,10 @@ export function KeptModelsNotice({
 
   return (
     <div className="relative mt-3 flex justify-center">
-      <p className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full border border-border bg-surface-muted/60 py-0.5 pl-3 pr-0.5 text-xs text-muted">
+      <p
+        ref={pill}
+        className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full border border-border bg-surface-muted/60 py-0.5 pl-3 pr-0.5 text-xs text-muted"
+      >
         <button
           ref={trigger}
           type="button"
@@ -117,6 +125,7 @@ export function KeptModelsNotice({
           id={id}
           offers={shown}
           triggerRef={trigger}
+          anchorRef={pill}
           onClose={close}
           onAdded={(connection, model) => {
             setAdded((current) => [...current, { connection, model }]);

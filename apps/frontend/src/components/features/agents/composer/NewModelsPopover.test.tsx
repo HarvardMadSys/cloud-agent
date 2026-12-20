@@ -192,7 +192,7 @@ describe('the new-models list', () => {
     expect(await line('3 new models')).toBeInTheDocument();
   });
 
-  it('names each connection when several offer models, and counts a model both offer once', async () => {
+  it('names each connection when several offer models, and keeps a model offered to the other after adding it to one', async () => {
     vi.mocked(listKeptModels).mockResolvedValue([
       { ...OFFER, models: ['kept-b', 'kept-c'] },
       {
@@ -213,10 +213,16 @@ describe('the new-models list', () => {
     press(within(second).getByRole('button', { name: 'Add kept-b' }));
 
     await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_2', 'kept-b'));
-    // Listed on a connection now, it is no longer new on either.
-    await waitFor(() => expect(within(list).queryByRole('button', { name: /kept-b/ })).toBeNull());
-    expect(await line('1 new model')).toBeInTheDocument();
-    expect(within(list).getByRole('button', { name: 'Add kept-c' })).toHaveFocus();
+    // Added to the second only: still offered, and counted, for the first.
+    await waitFor(() =>
+      expect(within(list).queryByRole('group', { name: 'Second Inference' })).toBeNull(),
+    );
+    expect(await line('2 new models')).toBeInTheDocument();
+    expect(
+      within(within(list).getByRole('group', { name: 'Example Inference' })).getByRole('button', {
+        name: 'Add kept-b',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('cannot add to a connection that lists all it can, and gives focus to the way to Settings', async () => {
@@ -259,10 +265,20 @@ describe('closing the list', () => {
 
     fireEvent.click(button);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    // Tab past the list, or back to Not now.
-    act(() => screen.getByRole('button', { name: 'Not now' }).focus());
+    // Tab past the list.
+    act(() => elsewhere.focus());
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Not now' })).toHaveFocus();
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('keeps the list open while focus moves within the line, to its Not now and back', async () => {
+    renderNotice();
+    const { button } = await openList();
+    act(() => screen.getByRole('button', { name: 'Not now' }).focus());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Not now' }));
+    act(() => button.focus());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('goes with the line when Not now sets the models aside', async () => {

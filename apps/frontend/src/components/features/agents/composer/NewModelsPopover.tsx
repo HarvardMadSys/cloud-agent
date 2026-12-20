@@ -32,6 +32,7 @@ export function NewModelsPopover({
   id,
   offers,
   triggerRef,
+  anchorRef,
   onClose,
   onAdded,
 }: {
@@ -39,6 +40,8 @@ export function NewModelsPopover({
   offers: KeptModelOffer[];
   /** The line's button, which opened the panel and gets focus back on Escape. */
   triggerRef: RefObject<HTMLButtonElement>;
+  /** The whole line, the trigger and its Not now: focus and presses there stay inside. */
+  anchorRef?: RefObject<HTMLElement>;
   onClose: () => void;
   onAdded: (connection: string, model: string) => void;
 }) {
@@ -73,6 +76,7 @@ export function NewModelsPopover({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      if (anchorRef?.current?.contains(target)) return;
       onClose();
     }
     document.addEventListener('pointerdown', outside);
@@ -81,7 +85,7 @@ export function NewModelsPopover({
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
     };
-  }, [onClose, triggerRef]);
+  }, [onClose, triggerRef, anchorRef]);
 
   // Escape belongs to this panel, and never reaches the page's own shortcut.
   useTopLayerEscape(true, onClose, triggerRef);
