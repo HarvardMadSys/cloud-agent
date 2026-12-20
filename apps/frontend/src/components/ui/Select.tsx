@@ -26,8 +26,9 @@ import {
   MENU_SCROLL,
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
+  menuOptionClass,
 } from './menuStyles';
-import { assignRef, Check, menuName, optionClass, POPUP_CLASS } from './menuParts';
+import { assignRef, Check, menuName, POPUP_CLASS } from './menuParts';
 import {
   flatten,
   menuView,
@@ -258,7 +259,11 @@ function SelectMenu<T extends string>({
                 if (!entry.disabled && entry !== current) onActive(entry.value);
               }}
               onClick={() => onChoose(entry)}
-              className={optionClass(entry.value === value, entry === current, !!entry.disabled)}
+              className={menuOptionClass(
+                entry.value === value,
+                entry === current,
+                !!entry.disabled,
+              )}
             >
               <span className="min-w-0 flex-1 break-words">{entry.label}</span>
               {entry.value === value ? <Check /> : null}
