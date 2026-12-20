@@ -45,3 +45,9 @@ DEFAULT_CHAMELEON_SSH_USER: Final = "cc"
 #: Hours a new lease lasts. Chameleon allows at most seven days at once.
 DEFAULT_CHAMELEON_DURATION: Final = 24
 MAX_CHAMELEON_DURATION: Final = 168
+
+#: Sandbox storage on a node the product creates. Every type above has one
+#: disk, its root disk, with nothing mounted beside it (reference API, read
+#: 2026-12-20), so the node's first-boot document binds this folder onto
+#: itself on that disk, as a one-disk machine is prepared by hand.
+CHAMELEON_SANDBOX_STORAGE_PATH: Final = "/srv/cloud-agent"

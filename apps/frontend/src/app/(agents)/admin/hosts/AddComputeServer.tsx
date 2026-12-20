@@ -116,6 +116,72 @@ function parseSandboxStoragePath(value: string): string {
 }
 
 /**
+ * Where the server keeps sandboxes, workspaces and session data: asked, or
+ * shown when the node prepares it itself at first boot.
+ */
+function SandboxStorage({
+  prepared,
+  value,
+  onChange,
+  error,
+  hint,
+}: {
+  prepared: string | null;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  hint: string;
+}) {
+  const id = useId();
+  if (prepared) {
+    return (
+      <Section title="Sandbox storage">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Sandboxes, workspaces, and session data are stored at{' '}
+          <code className="font-mono">{prepared}</code> on the node&apos;s own disk. The node
+          prepares it when it first boots, so there is nothing to set.
+        </p>
+      </Section>
+    );
+  }
+  return (
+    <Section title="Sandbox storage">
+      <div>
+        <Field label="Sandbox storage path">
+          <input
+            className={inputClass}
+            required
+            maxLength={4096}
+            value={value}
+            placeholder="e.g. /mnt/data"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={[`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ')}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </Field>
+        <p id={`${id}-help`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
+          workspaces, and session data are stored there. On a machine with one disk, bind a folder
+          onto itself in /etc/fstab.
+          {hint}
+        </p>
+        {error && (
+          <p
+            id={`${id}-error`}
+            role="alert"
+            className="mt-1 text-xs text-red-700 dark:text-red-300"
+          >
+            {error}
+          </p>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/**
  * The provider's fields this server uses: those of its mode, less the ones
  * setup needs when it only tracks the resource. Each one set in Settings goes
  * in `saved`; the form shows it and sends none, and the control plane fills it.
@@ -196,7 +262,8 @@ export default function AddComputeServer({
   // is where small-lan mounts it, and that follows the server type until then.
   const [sandboxStorageInput, setSandboxStorageInput] = useState<string | null>(null);
   const sandboxStoragePath = sandboxStorageInput ?? defaultSandboxStoragePath(providerId, mode);
-  const storageId = useId();
+  // A node the provider creates may prepare its own storage: nothing to ask.
+  const preparedStorage = (mode === 'provision' && provider?.provision_storage_path) || null;
   const [account, setAccount] = useState(() => initialCredential(provider, connections));
   const deploymentConfigured = catalog.deployment_profiles.length > 0;
   const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
@@ -276,7 +343,8 @@ export default function AddComputeServer({
         throw new Error('Configure server setup before this server can run sandboxes.');
       }
       const configuration = parseFields(fields, values);
-      const storagePath = observeOnly ? undefined : parseSandboxStoragePath(sandboxStoragePath);
+      const storagePath =
+        observeOnly || preparedStorage ? undefined : parseSandboxStoragePath(sandboxStoragePath);
       stage = 'account';
       // An existing machine names no key: it signs in with the one SSH key.
       const connectionId = cloud ? chosen(account, provider) : undefined;
@@ -450,46 +518,17 @@ export default function AddComputeServer({
           </Section>
         )}
         {!observeOnly && (
-          <Section title="Sandbox storage">
-            <div>
-              <Field label="Sandbox storage path">
-                <input
-                  className={inputClass}
-                  required
-                  maxLength={4096}
-                  value={sandboxStoragePath}
-                  placeholder="e.g. /mnt/data"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(fieldErrors.sandbox_storage_path) || undefined}
-                  aria-describedby={[
-                    `${storageId}-help`,
-                    fieldErrors.sandbox_storage_path && `${storageId}-error`,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  onChange={(event) => setSandboxStorageInput(event.target.value)}
-                />
-              </Field>
-              <p id={`${storageId}-help`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Absolute path to a mount point on this server, such as a mounted data disk.
-                Sandboxes, workspaces, and session data are stored there. On a machine with one
-                disk, bind a folder onto itself in /etc/fstab.
-                {providerId === 'cloudlab' &&
-                  mode === 'provision' &&
-                  ` CloudLab's small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`}
-              </p>
-              {fieldErrors.sandbox_storage_path && (
-                <p
-                  id={`${storageId}-error`}
-                  role="alert"
-                  className="mt-1 text-xs text-red-700 dark:text-red-300"
-                >
-                  {fieldErrors.sandbox_storage_path}
-                </p>
-              )}
-            </div>
-          </Section>
+          <SandboxStorage
+            prepared={preparedStorage}
+            value={sandboxStoragePath}
+            onChange={setSandboxStorageInput}
+            error={fieldErrors.sandbox_storage_path}
+            hint={
+              providerId === 'cloudlab' && mode === 'provision'
+                ? ` CloudLab's small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`
+                : ''
+            }
+          />
         )}
         {!observeOnly && provider && (!cloud || accessFields.length > 0) && (
           <Section title="SSH access">

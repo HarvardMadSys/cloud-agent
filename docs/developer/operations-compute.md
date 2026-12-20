@@ -221,7 +221,10 @@ machine with one disk can bind a folder onto itself
 ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
 servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
 mount their data disk; change it if your template mounts the disk elsewhere.
-Observation-only imports need no path.
+New Chameleon servers do not ask for it: every Chameleon node type has one
+disk, its root disk, so each new node binds `/srv/cloud-agent` onto itself on
+that disk at first boot. A Chameleon autoscaling policy with no path uses the
+same folder. Observation-only imports need no path.
 
 Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `<path>/containerd`, bound onto the daemons' standard `/var/lib/docker` and

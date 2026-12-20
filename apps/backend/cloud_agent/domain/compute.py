@@ -15,6 +15,7 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 
 if TYPE_CHECKING:
@@ -789,3 +790,13 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
     ):
         result["allowed_actions"].append("cancel")
     return result
+
+
+def provisioned_storage_path(provider_id: str) -> str | None:
+    """The sandbox storage path a provider's new nodes prepare themselves, if any.
+
+    A server it creates uses this path unless one is given, and Add server
+    does not ask for it. A server it attaches was not booted by Cloud Agent,
+    so its path is still asked.
+    """
+    return CHAMELEON_SANDBOX_STORAGE_PATH if provider_id == "chameleon" else None

@@ -10,7 +10,10 @@ import pytest
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
 from tests.unit.test_compute_autoscale import HostPool, Repository, autoscaler, runtime
 
-from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
+from cloud_agent.domain.chameleon import (
+    CHAMELEON_SANDBOX_STORAGE_PATH,
+    DEFAULT_CHAMELEON_NODE_TYPES,
+)
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
@@ -156,6 +159,13 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
     assert configuration["ssh_username"] == "cc"
     assert configuration["host_key_source"] == "registration"
     assert "canary" not in response.text
+    # No storage path was sent: the node prepares its own, which the form shows.
+    profile = allocation["deployment_profile"]
+    assert profile["sandbox_storage_path"] == CHAMELEON_SANDBOX_STORAGE_PATH
+    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    paths = {p["id"]: p["provision_storage_path"] for p in catalog["providers"]}
+    assert paths["chameleon"] == CHAMELEON_SANDBOX_STORAGE_PATH
+    assert paths["cloudlab"] is None
 
 
 async def test_empty_node_types_are_saved_and_the_form_starts_from_any_node(compute_api):
