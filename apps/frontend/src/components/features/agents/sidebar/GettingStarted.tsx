@@ -1,24 +1,34 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 
 import { useT } from '@/components/providers';
 
 import { useFirstRun, type FirstRunStep } from '../firstRun';
-import { ArrowIcon, SkipControl, StepAction, stepLabel, useSkip } from '../GettingStartedSteps';
+import {
+  ArrowIcon,
+  GitHubStep,
+  leavesForGitHub,
+  SkipControl,
+  StepAction,
+  stepLabel,
+  useSkip,
+} from '../GettingStartedSteps';
 
 // One quiet row above Settings for someone who has not started a task yet:
 // the next thing to do, how far along they are, and a way to put it away.
 //
-// It is not a second place to explain anything, and it decides nothing: which
-// step is next comes from the app's first-run answer (see firstRun.tsx). Each
-// step goes to the screen that does it — the Models settings, GitHub, or the
-// new-task box. Skip is undone here for a few seconds, and from Settings after
-// that. On the new-task page, the checklist under the box lists every step,
-// and the row leaves the next one to it.
+// It decides nothing: which step is next comes from the app's first-run answer
+// (see firstRun.tsx). Each step goes to the screen that does it, the Models
+// settings or the new-task box; a GitHub step first opens to say what GitHub
+// will be asked, with the button that goes there. Skip is undone here for a few
+// seconds, and from Settings after that. On the new-task page, the checklist
+// under the box lists every step, and the row leaves the next one to it.
 
 const ROW =
-  'ui-focus-ring group mt-2 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70 [@media(pointer:coarse)]:min-h-11';
+  'ui-focus-ring group mt-2 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11';
+// Under the step's label: past the row's padding, its icon and the gap after it.
+const ROW_PANEL = 'pb-1 pl-[2.125rem] pr-2';
 
 function StepIcon({ step }: { step: FirstRunStep['next'] }) {
   if (step === 'model') {
@@ -75,9 +85,21 @@ export function GettingStarted() {
   const headingId = useId();
   const { step, listed } = useFirstRun();
   const { skipButton, onSkip, note } = useSkip('shrink-0 px-3 pb-3');
+  // Which GitHub step is open; another step coming next closes it.
+  const [open, setOpen] = useState<FirstRunStep['next'] | null>(null);
 
   if (note) return note;
   if (!step || listed) return null;
+
+  const next = step.next;
+  const summary = (
+    <>
+      <StepIcon step={next} />
+      <span className="min-w-0 flex-1 truncate">
+        {t(stepLabel({ id: next, enable: step.enable }))}
+      </span>
+    </>
+  );
 
   return (
     <section aria-labelledby={headingId} className="shrink-0 px-3 pb-4 pt-3">
@@ -97,19 +119,26 @@ export function GettingStarted() {
           />
         ))}
       </div>
-      <StepAction step={step.next} className={ROW}>
-        {(leaving) => (
-          <>
-            <StepIcon step={step.next} />
-            <span className="min-w-0 flex-1 truncate">
-              {leaving
-                ? t('connect.leaving')
-                : t(stepLabel({ id: step.next, enable: step.enable }))}
-            </span>
-            <ArrowIcon />
-          </>
-        )}
-      </StepAction>
+      {leavesForGitHub(next) ? (
+        <GitHubStep
+          step={next}
+          open={open === next}
+          onToggle={() => setOpen((current) => (current === next ? null : next))}
+          className={ROW}
+          panelClassName={ROW_PANEL}
+        >
+          {summary}
+        </GitHubStep>
+      ) : (
+        <StepAction step={next} className={ROW}>
+          {() => (
+            <>
+              {summary}
+              <ArrowIcon />
+            </>
+          )}
+        </StepAction>
+      )}
     </section>
   );
 }

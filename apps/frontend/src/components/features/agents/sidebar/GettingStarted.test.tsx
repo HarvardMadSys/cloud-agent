@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import {
   getAgentConfig,
   listAgentConversations,
@@ -106,6 +108,7 @@ describe('GettingStarted', () => {
     // One step at a time: the later ones are not listed yet.
     expect(screen.queryByText('Grant a repository')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
 
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
@@ -115,6 +118,120 @@ describe('GettingStarted', () => {
     expect(JSON.parse(sessionStorage.getItem('agents.github.return')!).value).toBe('/');
   });
 
+  // GitHub's page names the App and asks to act on the owner's behalf. The
+  // step says first what that allows, and only its own button goes there.
+  it('opens a GitHub step in place, saying what it allows, before anything leaves', async () => {
+    newcomer();
+    vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
+
+    sidebar();
+
+    const step = await screen.findByRole('button', { name: 'Connect GitHub', expanded: false });
+    expect(screen.queryByRole('button', { name: 'Continue to GitHub' })).not.toBeInTheDocument();
+
+    fireEvent.click(step);
+
+    expect(githubAccessUrl).not.toHaveBeenCalled();
+    expect(leaveFor).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('agents.github.return')).toBeNull();
+    expect(step).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById(step.getAttribute('aria-controls') ?? '');
+    expect(panel).not.toBeNull();
+    const about =
+      'Authorize Cloud Agent on GitHub so that agents can push branches and open pull requests as you, only in the repository each task works on.';
+    expect(panel).toHaveTextContent(about);
+    expect(
+      within(panel!).getByRole('button', { name: 'Continue to GitHub' }),
+    ).toHaveAccessibleDescription(about);
+
+    // Pressed again, it closes, still without going anywhere.
+    fireEvent.click(step);
+    expect(step).toHaveAttribute('aria-expanded', 'false');
+    expect(step).not.toHaveAttribute('aria-controls');
+    expect(screen.queryByRole('button', { name: 'Continue to GitHub' })).not.toBeInTheDocument();
+    expect(githubAccessUrl).not.toHaveBeenCalled();
+  });
+
+  it('names the deployment as it is configured', async () => {
+    newcomer({ github_connected: true, repos: [] });
+    const site = {
+      ...NEUTRAL_SITE_CONFIG,
+      branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Example Agents' },
+    };
+
+    render(
+      <SiteConfigProvider config={site}>
+        <FirstRunProvider userId="alice">
+          <GettingStarted />
+        </FirstRunProvider>
+      </SiteConfigProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Grant a repository' }));
+
+    expect(
+      screen.getByText(
+        'Choose on GitHub which repositories, your own or an organization’s, Example Agents may work on. You can change the choice there at any time.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps focus on Continue to GitHub while GitHub is opening', async () => {
+    newcomer();
+    vi.mocked(githubAccessUrl).mockReturnValue(new Promise(() => {}));
+
+    sidebar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
+    const go = screen.getByRole('button', { name: 'Continue to GitHub' });
+    go.focus();
+    fireEvent.click(go);
+
+    // The same button, marked rather than disabled, so the browser keeps it focused.
+    expect(go).toHaveAccessibleName('Opening GitHub…');
+    expect(go).toHaveAttribute('aria-disabled', 'true');
+    expect(go).toBeEnabled();
+    expect(go).toHaveFocus();
+    fireEvent.click(go);
+    expect(githubAccessUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers the trip when the step is closed and opened again', async () => {
+    newcomer();
+    vi.mocked(githubAccessUrl).mockReturnValue(new Promise(() => {}));
+
+    sidebar();
+    const step = await screen.findByRole('button', { name: 'Connect GitHub' });
+    fireEvent.click(step);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    fireEvent.click(step);
+    fireEvent.click(step);
+
+    const again = screen.getByRole('button', { name: 'Opening GitHub…' });
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(again);
+    expect(githubAccessUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes an open GitHub step when the next step comes', async () => {
+    newcomer();
+    const view = sidebar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
+    expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toBeInTheDocument();
+
+    // Back from GitHub, connected: the repository is next, and starts closed.
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ github_connected: true }));
+    nav.pathname = '/connected';
+    view.rerender(
+      <FirstRunProvider userId="alice">
+        <GettingStarted />
+      </FirstRunProvider>,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: 'Grant a repository', expanded: false }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue to GitHub' })).not.toBeInTheDocument();
+  });
+
   it('hands the trip to the new-task box when one is on screen', async () => {
     newcomer();
     const take = vi.fn();
@@ -122,6 +239,7 @@ describe('GettingStarted', () => {
     try {
       sidebar();
       fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
 
       expect(take).toHaveBeenCalledWith('connect');
       expect(githubAccessUrl).not.toHaveBeenCalled();
@@ -140,6 +258,7 @@ describe('GettingStarted', () => {
 
     expect(await screen.findByRole('region', { name: 'Getting started' })).toHaveTextContent('1/3');
     fireEvent.click(screen.getByRole('button', { name: 'Grant a repository' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
     await waitFor(() => expect(githubAccessUrl).toHaveBeenCalledWith('manage'));
   });
 

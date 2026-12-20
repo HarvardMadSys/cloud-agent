@@ -184,6 +184,24 @@ describe('the steps on the Getting started page', () => {
     );
   });
 
+  it('opens a GitHub step in place, with a named button that goes', async () => {
+    renderProgress(0, { model_connection_required: false });
+
+    const steps = screen.getByRole('list', { name: 'Getting started' });
+    const connect = await within(steps).findByRole('button', {
+      name: 'Connect GitHub',
+      expanded: false,
+    });
+    fireEvent.click(connect);
+
+    expect(connect).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      within(steps).getByRole('button', { name: 'Continue to GitHub' }),
+    ).toHaveAccessibleDescription(
+      'Authorize Cloud Agent on GitHub so that agents can push branches and open pull requests as you, only in the repository each task works on.',
+    );
+  });
+
   it('lists every step, none ticked, until the answer is in', () => {
     vi.mocked(listAgentConversations).mockReturnValue(new Promise(() => {}));
     vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));

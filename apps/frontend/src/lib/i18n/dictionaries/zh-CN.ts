@@ -12,6 +12,7 @@ import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
 import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
 import { taskListZhCN } from './taskList.zh-CN';
+import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -818,16 +819,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'connect.bodyTemporarilyUnavailable': '仓库访问会自动恢复，请稍后再试。',
 
   // ── 第一次使用 ──────────────────────────────────────────────────────────
-  'gettingStarted.title': '新手指引',
-  'gettingStarted.progress': '{done}/{total}',
-  'gettingStarted.skip': '跳过',
-  'gettingStarted.hidden': '已隐藏，可在「设置」里找回',
-  'gettingStarted.undo': '撤销',
-  'gettingStarted.model': '连接模型',
-  'gettingStarted.connect': '连接 GitHub',
-  'gettingStarted.repository': '授权一个仓库',
-  'gettingStarted.firstTask': '跑第一个任务',
-  'gettingStarted.stepDone': '{step}，已完成',
+  ...gettingStartedZhCN,
   'firstRun.started': 'Agent 在云端运行，关掉这个页面也会继续；跑完后左边的任务旁会出现蓝点。',
   'firstRun.preparing': '为这个任务创建隔离沙箱。第一次运行会慢一点，之后的运行会复用它。',
   'firstRun.checkedOut': '仓库已经克隆进沙箱，Agent 只改这份副本。',

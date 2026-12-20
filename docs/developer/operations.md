@@ -1258,6 +1258,11 @@ the only one whose policy lets a form post to `https://github.com`, and it is
 reached by a full page load. Everything below still applies to an App
 registered by hand.
 
+**App logo.** A manifest cannot carry a logo, so upload one under **Display
+information** in the App's settings on GitHub. GitHub shows it on the
+authorization page every user sees when connecting, and a generated identicon
+without it.
+
 **GitHub credential.** Install a GitHub App and give the _control plane_ its
 private key. The platform signs a nine-minute App JWT (`github_app.py`; GitHub
 refuses more than ten) and exchanges it for an hour-long installation token for

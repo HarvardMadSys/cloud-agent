@@ -2915,6 +2915,14 @@ msgstr ""
 
 #: ../developer/operations.md:1261
 msgid ""
+"**App logo.** A manifest cannot carry a logo, so upload one under "
+"**Display information** in the App's settings on GitHub. GitHub shows it "
+"on the authorization page every user sees when connecting, and a "
+"generated identicon without it."
+msgstr "**App 图标。** 清单里不能带图标，请在 GitHub 上该 App 的设置中，于 **Display information** 下上传一个。每个用户连接时看到的授权页面都会显示它；没有图标时，GitHub 显示自动生成的 identicon。"
+
+#: ../developer/operations.md:1261
+msgid ""
 "**GitHub credential.** Install a GitHub App and give the _control plane_ "
 "its private key. The platform signs a nine-minute App JWT "
 "(`github_app.py`; GitHub refuses more than ten) and exchanges it for an "
